@@ -1,2 +1,104 @@
+<!-- SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc. -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
+
 # isotrip
-# isotrip
+
+**What survives a change of format?** isotrip lets a sender specify what
+a conversion must preserve and a receiver check the result. Its binary
+protocol carries RDF datasets, original files, or both.
+
+For example, a JSON table can preserve every cell of a CSV file while losing
+its quoting and line endings. The [native conversion example](reference/isotrip-0.3/examples/)
+shows how to recover those bytes and when to refuse a conversion.
+
+**Edition 0.3 is a working draft.** This repository contains specifications
+and a reference kit for trusted test inputs. The experiments cover a subset
+of the proposed library.
+
+## Explore the design
+
+The design extends the draft toward computable profiles. A publisher can
+describe what a field means, how to interpret it and which distinctions a
+reader must preserve. The library and language bindings are planned.
+
+| Question | Start here |
+| --- | --- |
+| How do logical values relate to physical storage? | [Architecture](docs/architecture/README.md) |
+| What can a format publisher specify? | [Profile design](spec/profiles/README.md) and [publication](profiles/README.md) |
+| How can a reader tell a measurement from an estimate? | [Climate example](examples/climate.md) |
+| What could be lost, and what was actually lost? | [Loss ledgers](spec/loss-ledger/README.md) and [CSV example](examples/csv.md) |
+| What evidence supports an implementation claim? | [Conformance](spec/conformance/README.md) |
+| Where does a change belong? | [Repository map](docs/architecture/README.md#repository-map) |
+
+## Read the drafts
+
+| Start here | What it covers |
+| --- | --- |
+| [Binary protocol](spec/protocol/isotrip-specification-0.3.md) | File layout, datagrams, validation and limits |
+| [Interchange and fidelity contract](spec/fidelity/isotrip-fidelity-0.3.md) | Value recovery, conversion requests and reports |
+| [Proposal](spec/isotrip-proposal-0.3.md) | Design rationale, measurements and planned adapters |
+
+The first two documents define the requirements. The proposal is informative.
+The [specification index](spec/README.md) distinguishes current requirements
+from design work. The [reference kit](reference/README.md) preserves the
+examples and the exact drafts used to produce them.
+
+## Try a conversion
+
+Use Python 3.11 or later with assertions enabled. The native example uses
+only the standard library.
+
+```sh
+cd reference/isotrip-0.3
+python3 -B exercise.py --native
+```
+
+The example converts CSV to JSON, checks four recovery methods, and tests
+refusal and mismatch handling. It compares the results with the saved fixtures.
+
+## Build and verify the kit
+
+Stay in the kit directory. Use a Python virtual environment, Node 24 or
+later, a POSIX shell, GNU binutils and a C99 compiler such as GCC.
+
+```sh
+python3 -m pip install -r wire-00-02/requirements.txt
+python3 -B check.py
+```
+
+The smoke check builds and tests the field codec and checks the manifest,
+specification examples, conversions and gateway. Run `sh radio/run.sh`
+for the codec alone.
+For a complete rebuild of the studies and wire experiments, add a C++20
+compiler and run `python3 -B check.py --full`. See the
+[kit instructions](reference/isotrip-0.3/README.md) for versions that
+affect byte comparisons.
+
+## Glossary
+
+| Term | Meaning |
+| --- | --- |
+| Profile | A versioned interpretation with an admitted domain, mapping rules and checks. |
+| Adapter | Software that reads or writes a physical format. |
+| Route | A named mapping in one direction with explicit comparison and recovery rules. |
+| Witness | Additional information delivered with a result to enable recovery. |
+| Unit | An RDF dataset and an ordered list of zero or more file assets. |
+| Archive | A unit with a directory for reading selected ranges. |
+| Stream | A unit that delivers ordered batches and ends with an explicit completion record. |
+| Compact | A self-contained RDF message without file assets. |
+| Radio-1 | A separate datagram format for measurements with a prearranged field layout. |
+| Fidelity | The properties a conversion preserves, such as values or exact source bytes. |
+
+## Participate
+
+Read the [contribution guide](CONTRIBUTING.md) and [code of conduct](CODE_OF_CONDUCT.md).
+[Report security concerns privately](SECURITY.md). See the
+[changelog](CHANGELOG.md) for the scope of the current draft.
+
+## License and citation
+
+© 2026 Blackcat Informatics® Inc. Choose MIT, Apache-2.0 or MulanPSL-2.0
+for first-party code. Documentation and specifications use CC BY 4.0.
+See the [licensing guide](LICENSING.md) and [source notices](PROVENANCE.md).
+Use [CITATION.cff](CITATION.cff) to cite the kit. When referencing a
+requirement, include the draft title, edition and section.

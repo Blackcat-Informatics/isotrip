@@ -1,13 +1,13 @@
 # isotrip 0.3 · One library for data exchange
 
 **Proposal · 22 December 2026**  
-[Binary protocol](isotrip-specification-0.3.md) · [Interchange and fidelity contract](isotrip-fidelity-0.3.md) · [Project home](https://isotrip.dev/)
+[Binary protocol](protocol/isotrip-specification-0.3.md) · [Interchange and fidelity contract](fidelity/isotrip-fidelity-0.3.md) · [Project home](https://isotrip.dev/)
 
 **Include isotrip in your software. Read and write the formats your users already have. When you control the exchange, use isotrip’s binary protocol to stream a feed, query a compact archive or send a few bytes from a sensor.**
 
 The engineering target is **48 external formats, each readable and writable**. One library should expose the same choices to an application developer, a command-line tool and an agent. A developer can ask for the exact file, a usable native table, a checked typed value or a graph. The library tells the caller what will survive and refuses a handoff it cannot honour. Section 8 gives a release test for each of the 96 directions. That is a plan for adapters. The kit implements a narrower set of experiments.
 
-The binary protocol is the centre of this proposal. It is where we can control the cost of representing terms, values, source spellings, dictionaries and evidence. The fidelity contract explains how to judge the result, including when the user wants a different file format at each end. Keeping these specifications separate lets an independent tool verify the conversion and lets an embedded device implement only the wire operations it needs.
+The binary protocol is the centre of this proposal. It is where we can control the cost of representing terms, values, source spellings, dictionaries and evidence. The fidelity contract explains how to judge the result, including exchanges with a different file format at each end. Keeping these specifications separate lets an independent tool verify the conversion and lets an embedded device implement only the wire operations it needs.
 
 ## 1. The developer experience
 
@@ -403,7 +403,7 @@ The skewed input shows a promising use for rANS. The periodic input rewards sequ
 
 #### FSST and ALP on actual columns
 
-The lab compiled selected upstream [FSST](https://github.com/cwida/fsst/tree/e638d4cf8c26129d73c242a4127b42b975de5b63) and [ALP](https://github.com/cwida/ALP/tree/31ca0ed11c93c99d3f5b5c30e01a3e1c3832d3ce) code. The harness verified recovery of the strings and binary64 bit patterns. These are isolated **column bytes**, each with its own count and necessary decoding information. An indexed form and a sequential form offer different access properties.
+The lab compiled selected upstream [FSST](https://github.com/cwida/fsst/tree/e638d4cf8c26129d73c242a4127b42b975de5b63) and [ALP](https://github.com/cwida/ALP/tree/31ca0ed11c93c99d3f5b5c30e01a3e1c3832d3ce) code. The harness verified recovery of the strings and `binary64` bit patterns. These are isolated **column bytes**, each with its own count and necessary decoding information. An indexed form and a sequential form offer different access properties.
 
 | String column | Sequential strings + Zstd | FSST with 32-bit offsets | Sequential FSST | Sequential FSST + Zstd |
 |---|---:|---:|---:|---:|
@@ -414,14 +414,14 @@ The lab compiled selected upstream [FSST](https://github.com/cwida/fsst/tree/e63
 
 The offset table alone cost 5,848 bytes on the weather labels. A sequential recoding exchanges those offsets for variable lengths. FSST can have a point-access advantage in its indexed form. These measurements establish the storage trade only.
 
-| Binary64 input | Raw doubles + Zstd | ALP family | Encoding chosen |
+| `binary64` input | Raw doubles + Zstd | ALP family | Encoding chosen |
 |---|---:|---:|---|
 | First 1,024 Seattle daily maxima | 1,661 | **1,170** | ALP |
 | 8,192 centi-unit readings | 27,301 | **16,493** | ALP |
 | 8,192 periodic values | **173** | 12,397 | ALP |
 | 8,192 high-precision values | 61,038 | **53,276** | ALP-RD |
 
-The ALP measurement uses the upstream model with local scalar frame-of-reference packing and exception storage. It measures this container, with no claim about FastLanes performance. Even perfect binary64 recovery cannot reconstruct a decimal source spelling or an exact decimal that was rounded on import. ALP merits another experiment on explicitly binary floating-point data. It has no authority to change a declared Scaled type.
+The ALP measurement uses the upstream model with local scalar frame-of-reference packing and exception storage. It measures this container, with no claim about FastLanes performance. Even perfect `binary64` recovery cannot reconstruct a decimal source spelling or an exact decimal that was rounded on import. ALP merits another experiment on explicitly binary floating-point data. It has no authority to change a declared Scaled type.
 
 **Decision.** The normative `size-v1` policy compares complete legal candidates. The codec experiments are deliberately separate from the protocol registry. A new decoder should earn inclusion through wins on independent corpora at equal fidelity, a second decoder, bounded failure tests and measured decoder cost.
 
@@ -496,7 +496,7 @@ The semantic pass checked 31 negative cases, including stale sources, conflictin
 
 #### A concrete contract for the Blackcat stack
 
-[PurRDF #1860](https://github.com/Blackcat-Informatics/purrdf/issues/1860) calls for a pinned schema, an explicit ISO mapping and fidelity at the MVHP boundary. In a future adapter, advertise the exact mapping and schema digest, verify the caller's expected pin, then validate the instance. Preserve the difference between [RDF term identity and XSD value comparison](https://github.com/Blackcat-Informatics/purrdf/blob/f2a7c7e5e6ba8587ebac89af7389a16f527165f7/crates/xsd/README.md#L20-L49).
+At the MVHP boundary, require a pinned schema, an explicit ISO mapping and fidelity. In a future adapter, advertise the exact mapping and schema digest, verify the caller's expected pin, then validate the instance. Preserve the difference between [RDF term identity and XSD value comparison](https://github.com/Blackcat-Informatics/purrdf/blob/f2a7c7e5e6ba8587ebac89af7389a16f527165f7/crates/xsd/README.md#L20-L49).
 
 [GTS v2 P12](https://github.com/Blackcat-Informatics/gmeow-gts/blob/d07e378cbfb3b5300c22466585dcc2c69da0a5de/docs/v2/P12.md#L60-L104) separates schema and physical layout. A gateway can encode a bounded Scaled coefficient as an integer only when the agreed range fits and factor, units and presence survive. Keep the SHA-256 of the exact schema, its GTS P4 name, and the state layout agreement separate. A typed value alone grants no update or execution authority.
 

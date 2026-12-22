@@ -1,0 +1,111 @@
+<!-- SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc. -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
+
+# Security policy
+
+## Report a security concern privately
+
+Email <security@blackcatinformatics.ca> with `SECURITY isotrip` in the
+subject. Keep potential vulnerabilities out of public issues, pull requests
+and discussion threads.
+
+Include the draft edition or commit, the affected section or component,
+the expected behavior, and the impact you observed. For a kit issue,
+include the platform, tool versions and a minimal, sanitized example
+when safe. Remove credentials, personal data and private payloads.
+
+State whether you want public credit or prefer anonymity. Coordinate
+disclosure privately while the report is under review.
+
+For sensitive details, use the [OpenPGP key below](#encrypted-reports).
+If you cannot verify the key, request a secure channel before sharing
+sensitive material.
+
+## Scope
+
+Reports can concern the 0.3 working drafts, reference code, test fixtures
+or build scripts. For an issue in the preserved wire laboratory, identify
+the affected path and whether the 0.3 checks invoke it.
+
+Use the reference kit only with trusted fixtures. It demonstrates specific
+cases and has no production support or security maintenance guarantee.
+Read the [threat model](docs/THREAT-MODEL.md) before adapting an example
+to process external input.
+
+For ordinary bugs and specification questions, use
+[GitHub Issues](https://github.com/Blackcat-Informatics/isotrip/issues).
+
+## Encrypted reports
+
+Import the public key below and verify its primary fingerprint before
+encrypting your report.
+
+```text
+94DE 1664 00CC E70B 83E3  E90D 3DE7 57D4 3DE9 08A1
+```
+
+The Blackcat Informatics Secure Inbound Key lists
+`secure@blackcatinformatics.ca` as its identity. Send the encrypted report
+to <security@blackcatinformatics.ca>. Keep sensitive details out of the
+subject line.
+
+```text
+-----BEGIN PGP PUBLIC KEY BLOCK-----
+
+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
+=rzmE
+-----END PGP PUBLIC KEY BLOCK-----
+```

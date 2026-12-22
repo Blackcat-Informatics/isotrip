@@ -25,7 +25,7 @@ All three file modes require exact consumption. Radio-1 is a separately selected
 
 The key words MUST, MUST NOT, REQUIRED, SHALL, SHALL NOT, SHOULD, SHOULD NOT, RECOMMENDED, NOT RECOMMENDED, MAY and OPTIONAL have the meanings in BCP 14 [RFC 2119, RFC 8174] only in uppercase. Examples and §15 are informative. Unless explicitly marked otherwise, requirements in this document are normative.
 
-An unqualified section number refers to this document. **Core**, **Profile U** and **Profile T** refer to [isotrip interchange and fidelity contract, edition 0.3](isotrip-fidelity-0.3.md). Core §§1–8 supply the operation, fidelity, reporting, diagnostic and conformance rules. Profile U supplies the logical unit and its interpretation. This document defines how to encode and validate its bytes. Profile T defines the T5 interchange route if separately selected.
+An unqualified section number refers to this document. **Core**, **Profile U** and **Profile T** refer to [isotrip interchange and fidelity contract, edition 0.3](../fidelity/isotrip-fidelity-0.3.md). Core §§1–8 supply the operation, fidelity, reporting, diagnostic and conformance rules. Profile U supplies the logical unit and its interpretation. This document defines how to encode and validate its bytes. Profile T defines the T5 interchange route if separately selected.
 
 ### 1.1 Independent roles
 
@@ -80,7 +80,7 @@ The **explicit** view is D. The **expanded** view joins D with the graphs genera
 
 ### 2.2 RDF and reference scope
 
-Use §§2–4 of [RDF12], including full triple terms. Interpret a dataset as a default graph, a set of named graph names and the set of quads `(g,s,p,o)`. Every graph occurring in a quad exists. The default always exists. A named graph may exist without quads. There is no default union. Repeated declarations and quads are idempotent. Iteration order and duplicate counts carry no meaning.
+Use §§2–4 of [RDF 1.2](https://www.w3.org/TR/2026/CRD-rdf12-concepts-20261116/), including full triple terms. Interpret a dataset as a default graph, a set of named graph names and the set of quads `(g,s,p,o)`. Every graph occurring in a quad exists. The default always exists. A named graph may exist without quads. There is no default union. Repeated declarations and quads are idempotent. Iteration order and duplicate counts carry no meaning.
 
 | Position | Admitted terms |
 |---|---|
@@ -89,7 +89,7 @@ Use §§2–4 of [RDF12], including full triple terms. Interpret a dataset as a 
 | Predicate, including inside a triple term | Absolute RDF IRI |
 | Object, including inside a triple term | IRI, blank node, literal or finite triple term |
 
-An IRI is a resolved [RFC 3987] IRI with a scheme as required by [RDF12]. A fragment is permitted. The narrower RFC grammar production that omits fragments is not used. Resolve relative references in the source syntax with its effective base before encoding. Preserve the resulting scalar sequence. Never apply Unicode normalization, URL reserialization, percent decoding or case folding to RDF IRIs or literal lexical forms.
+An IRI is a resolved [RFC 3987] IRI with a scheme as required by [RDF 1.2](https://www.w3.org/TR/2026/CRD-rdf12-concepts-20261116/). A fragment is permitted. The narrower RFC grammar production that omits fragments is not used. Resolve relative references in the source syntax with its effective base before encoding. Preserve the resulting scalar sequence. Never apply Unicode normalization, URL reserialization, percent decoding or case folding to RDF IRIs or literal lexical forms.
 
 A literal retains its lexical form and datatype. A language tag MUST be well formed under BCP 47, including its well-formedness rules. Use ASCII lowercase in the wire representation. A writer lowers ASCII tag letters only. A change of tag case is invisible to RDF 1.2 term equality. Base direction is absent, `ltr` or `rtl`. Exactly the language datatypes in §5.1 carry language, and only the directional one carries direction. Unknown datatypes, strings containing controls and ill-typed lexical forms remain representable. RDF validity does not require datatype value validation.
 
@@ -619,9 +619,9 @@ The following evidence is required for the applicable role or option. A Binary R
 
 The following references fix the interpretation of this edition. Changes to external publications do not automatically change the wire revision.
 
-- [isotrip interchange and fidelity contract, edition 0.3](isotrip-fidelity-0.3.md). Core §§1–8 and Profile U are normative. Profile T governs separately selected T5 operations.
+- [isotrip interchange and fidelity contract, edition 0.3](../fidelity/isotrip-fidelity-0.3.md). Core §§1–8 and Profile U are normative. Profile T governs separately selected T5 operations.
 - BCP 14, [RFC 2119](https://www.rfc-editor.org/rfc/rfc2119) and [RFC 8174](https://www.rfc-editor.org/rfc/rfc8174).
-- [RDF12 · RDF 1.2 Concepts and Abstract Data Model, 16 November 2026](https://www.w3.org/TR/2026/CRD-rdf12-concepts-20261116/), especially §§2–4. [RFC 3987 · IRIs](https://www.rfc-editor.org/rfc/rfc3987) and [BCP 47 · Language tags](https://www.rfc-editor.org/rfc/rfc5646).
+- [RDF 1.2 Concepts and Abstract Data Model, 16 November 2026](https://www.w3.org/TR/2026/CRD-rdf12-concepts-20261116/), especially §§2–4. [RFC 3987 · IRIs](https://www.rfc-editor.org/rfc/rfc3987) and [BCP 47 · Language tags](https://www.rfc-editor.org/rfc/rfc5646).
 - [RFC 3629 · UTF-8](https://www.rfc-editor.org/rfc/rfc3629) and [FIPS 180-4 · Secure Hash Standard](https://csrc.nist.gov/pubs/fips/180-4/upd1/final).
 - [RFC 8878 · Zstandard](https://www.rfc-editor.org/rfc/rfc8878) with [RFC 9659 · Window sizing update](https://www.rfc-editor.org/rfc/rfc9659).
 - [RFC 9110 · HTTP Semantics](https://www.rfc-editor.org/rfc/rfc9110) for the optional HTTP binding.

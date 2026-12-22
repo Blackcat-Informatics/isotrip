@@ -1,0 +1,2 @@
+# The kit manifest covers exact bytes, including mixed CSV record endings.
+reference/isotrip-0.3/** -text whitespace=cr-at-eol

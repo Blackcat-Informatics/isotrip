@@ -1,0 +1,57 @@
+# Repository Guidelines
+
+## Project Structure
+
+isotrip carries RDF datasets, original files, or both. Start in
+[the 0.3 reference kit](reference/isotrip-0.3/README.md). Its binary
+specification defines the wire format, and its fidelity contract defines
+what conversions preserve. These drafts take precedence over the earlier
+release in `wire-00-02/`.
+
+The kit pairs Python checks with fixtures in `examples/` and conversion
+reports in `chain/`. The C99 field codec and its tests live in `radio/`.
+Find reproducibility experiments in `binary-study/`, `stream-study/`, and
+`ontology/`.
+
+## Build and Run Checks
+
+Run `cd reference/isotrip-0.3` from the repository root. Use Python 3.11+
+with assertions enabled and trusted inputs.
+
+- `python3 -B exercise.py --native` checks CSV-to-JSON recovery and refusal
+  cases using only the standard library.
+- `sh radio/run.sh` builds and tests the codec with warnings treated as errors.
+
+For the kit checks, install Node 24+, a C99 compiler, GNU binutils, and a
+POSIX shell. In an active virtual environment, run
+`python3 -m pip install -r wire-00-02/requirements.txt`.
+
+- `python3 -B check.py` verifies checksums, wire examples, conversion reports,
+  gateway behavior, and the codec.
+- `python3 -B check.py --full` also rebuilds the studies and earlier wire
+  experiments for byte comparisons. This requires a C++20 compiler.
+
+## Coding and Testing Conventions
+
+Indent Python and C with four spaces. Use `snake_case` for functions and
+variables. Keep the `itp_radio_` prefix on public codec functions.
+
+Extend `radio/test_radio.c` for codec changes. Check both round trips and
+rejection of malformed packets. For conversion cases, pair
+`<case>.request.json` with `<case>.report.json`. Prefer the check scripts,
+which isolate generated output. Running generators directly can overwrite
+tracked fixtures.
+
+## Commits and Pull Requests
+
+Use short, descriptive commit subjects like `add the v0.3 spec`. In each
+pull request, identify the affected specification section or behavior,
+explain fixture changes, and list the checks run. Keep issue links in the
+pull request and out of committed files.
+
+## Copyright and Licensing
+
+First-party material is © 2026 Blackcat Informatics® Inc. Use
+`MIT OR Apache-2.0 OR MulanPSL-2.0` for code and `CC-BY-4.0` for
+documentation, including the specification. Preserve third-party notices
+and license terms.

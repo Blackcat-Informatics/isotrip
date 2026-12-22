@@ -1,0 +1,42 @@
+# SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
+# SPDX-License-Identifier: CC-BY-4.0
+cff-version: 1.2.0
+message: >-
+  Cite the isotrip reference kit using this record. For a specification
+  requirement, also identify the draft title, edition and section.
+title: "isotrip 0.3 reference kit"
+type: software
+authors:
+  - name: "Blackcat Informatics® Inc."
+    website: "https://blackcatinformatics.ca/"
+version: "0.3"
+repository-code: "https://github.com/Blackcat-Informatics/isotrip"
+url: "https://isotrip.dev/"
+abstract: >-
+  The isotrip reference kit demonstrates binary interchange of RDF
+  datasets and original files. It includes conversion checks, a C99
+  field codec, test fixtures and reproducible experiments.
+license:
+  - MIT
+  - Apache-2.0
+  - MulanPSL-2.0
+keywords:
+  - RDF
+  - binary interchange
+  - data conversion
+  - fidelity
+references:
+  - type: report
+    title: "isotrip 0.3 · Binary interchange protocol"
+    authors:
+      - name: "Blackcat Informatics® Inc."
+    year: 2026
+    license: CC-BY-4.0
+    url: "https://github.com/Blackcat-Informatics/isotrip/blob/main/spec/protocol/isotrip-specification-0.3.md"
+  - type: report
+    title: "isotrip 0.3 · Interchange and fidelity contract"
+    authors:
+      - name: "Blackcat Informatics® Inc."
+    year: 2026
+    license: CC-BY-4.0
+    url: "https://github.com/Blackcat-Informatics/isotrip/blob/main/spec/fidelity/isotrip-fidelity-0.3.md"

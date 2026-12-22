@@ -1,0 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
+# SPDX-License-Identifier: CC-BY-4.0
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security concern privately
+    url: https://github.com/Blackcat-Informatics/isotrip/blob/main/SECURITY.md
+    about: Follow the private reporting instructions before sharing sensitive details.
