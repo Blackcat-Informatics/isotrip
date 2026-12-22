@@ -3,6 +3,17 @@
 
 # Provenance
 
+## Brand artwork
+
+The [logo and sharing card](docs/BRAND.md) adapt the cat and layout from the
+[PurRDF logo](https://github.com/Blackcat-Informatics/purrdf/blob/485a87be958e6fca2124a3e3780600899b6f80e3/docs/purrdf-logo.svg)
+and [sharing card](https://github.com/Blackcat-Informatics/purrdf/blob/485a87be958e6fca2124a3e3780600899b6f80e3/docs/social-preview.svg).
+The SVGs and rendered PNG retain the source terms, © 2026 Blackcat Informatics® Inc.,
+`MIT OR Apache-2.0 OR MulanPSL-2.0`. See the [licensing guide](LICENSING.md#code)
+for the license texts.
+
+## Reference kit
+
 The 0.3 reference kit incorporates the following external materials.
 
 | Material | Origin and terms |
