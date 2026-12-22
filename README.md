@@ -1,7 +1,13 @@
 <!-- SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc. -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-# isotrip
+<p align="center">
+  <a href="./docs/social-preview.png">
+    <img src="./docs/isotrip-logo.svg" alt="isotrip sharing card — a black cat holds two files linked by round-trip arrows" width="128" height="128">
+  </a>
+</p>
+
+<h1 align="center">isotrip</h1>
 
 **What survives a change of format?** isotrip lets a sender specify what
 a conversion must preserve and a receiver check the result. Its binary
