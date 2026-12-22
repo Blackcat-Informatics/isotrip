@@ -1,0 +1,37 @@
+# SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
+# SPDX-License-Identifier: CC-BY-4.0
+name: Bug report
+description: Report an unexpected result in the reference kit or a draft example.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For security concerns, use the [private reporting process](https://github.com/Blackcat-Informatics/isotrip/blob/main/SECURITY.md).
+        Remove private data from examples and logs.
+  - type: input
+    id: version
+    attributes:
+      label: Draft edition or commit
+      placeholder: "0.3"
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce
+      description: Give the command, fixture path or draft section and the smallest example that shows the problem.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and observed behavior
+      description: Include the relevant error message or the first difference in the output.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Include the platform and relevant runtime, compiler and compression library versions.
