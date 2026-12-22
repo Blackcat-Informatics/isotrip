@@ -1,0 +1,35 @@
+Python 3.12.16, Node v24.24.0, zstandard 0.25.0, libzstd (1, 5, 7)
+Four wire examples and the station schema match the specification
+44/44 passed (wire, explicit dataset, asset hashes)
+Priors passed (inline, external, missing, substituted)
+compact 27 accepted, 13 expected refusals
+columns 19 accepted, 15 expected refusals
+chunks 7 accepted, 7 expected refusals
+neighbourhood 2 accepted, 1 expected refusals
+91/91 frozen fixtures passed
+65 proper prefixes rejected
+28 profile admission cases in fresh ASSET records
+Composed messages 4 accepted, 26 expected refusals
+98304 quad comparisons passed across the six size fixtures
+Packed vector Wasm probe passed 1060 checks, including 1040 seeded comparisons.
+GPD typed views passed 3 pin checks, 519 records and 42 expected refusals.
+First mixed ID as Number = 9007199254740992, as BigInt = 9007199254740993. Missing, null and empty text remain distinct.
+Web demo decoder passed 5 inputs, 3 expected refusals and 150 truncated prefixes.
+Compact passed 4 examples, 7 expected refusals, 65 truncated prefixes and the 65 vs 150 byte comparison.
+GPD digit boundaries passed 8 typed round trips and 7 E_LIMIT refusals.
+28 asset view tests passed
+13 fixtures × CSV and JSON = 26 T5 round trips passed
+Rebuilding build.py
+Rebuilding lifting.py
+Rebuilding columns.py
+Rebuilding chunks.py
+Rebuilding compact.py
+Rebuilding identity.py
+Rebuilding adaptive.py
+Rebuilding neighbourhood.py
+Rebuilding proofs.py
+Rebuilding test-gpd.py
+Rebuilding query.py
+Rebuilding web/fixtures.py
+Rebuilding native/measure.py
+All 230 rebuilt files match the frozen kit byte for byte

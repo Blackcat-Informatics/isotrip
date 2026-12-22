@@ -1,0 +1,21 @@
+{
+  "revision": "0.3",
+  "id": "radio-emit-1",
+  "route": "radio-emit-1",
+  "from": "itp-a",
+  "to": "radio-1",
+  "scope": "observation",
+  "requested": "typed",
+  "recover": "typed",
+  "methods": [
+    "intrinsic"
+  ],
+  "allowLoss": [],
+  "input": "file-sha256:b3e39e6b7abcbb10820b4bf906e27534550881d26322b105c2bf214cd07a378b",
+  "dependencies": [
+    "context:c953f01b4b09a8a73af7a6a52dc556062f97fe7b3f6690ecaa9063a2f1542195"
+  ],
+  "pins": {
+    "1": "fb788de489c0f3461f891a225bd745ee476504a5faa974fda7198014dbedfe91"
+  }
+}

@@ -1,0 +1,232 @@
+{
+  "seattle": {
+    "splitHeaderBytes": 7333,
+    "kinds": [
+      49,
+      50,
+      52
+    ],
+    "plainParts": 11734,
+    "wholeTable": 9295,
+    "wholeAsset": 11633,
+    "sourceHash": "0845078a290b48e3149ab8639966824110a251db4e06fc144c06ebb534af23be"
+  },
+  "csv": {
+    "bytes": 1529899,
+    "sha256": "17f7bc5ae077a412b507bdc7a3d39e235ea2c88bd7c5eb2d50e8a8d439899738",
+    "oneAssetZstd": 303771,
+    "probes": 128,
+    "sizes": [
+      {
+        "targetKiB": 4,
+        "parts": 375,
+        "archive": 351973,
+        "metadata": 14771,
+        "cold": {
+          "mean": 15670.2,
+          "p50": 15670,
+          "p95": 15687,
+          "max": 15698
+        },
+        "warm": {
+          "mean": 899.2,
+          "p50": 899,
+          "p95": 916,
+          "max": 927
+        },
+        "coldCalls": {
+          "mean": 5,
+          "p50": 5,
+          "p95": 5,
+          "max": 5
+        }
+      },
+      {
+        "targetKiB": 16,
+        "parts": 94,
+        "archive": 301607,
+        "metadata": 3904,
+        "cold": {
+          "mean": 7079.1,
+          "p50": 7077,
+          "p95": 7124,
+          "max": 7144
+        },
+        "warm": {
+          "mean": 3175.1,
+          "p50": 3173,
+          "p95": 3220,
+          "max": 3240
+        },
+        "coldCalls": {
+          "mean": 5,
+          "p50": 5,
+          "p95": 5,
+          "max": 5
+        }
+      },
+      {
+        "targetKiB": 64,
+        "parts": 24,
+        "archive": 305455,
+        "metadata": 1128,
+        "cold": {
+          "mean": 14162.2,
+          "p50": 14164,
+          "p95": 14211,
+          "max": 14252
+        },
+        "warm": {
+          "mean": 13034.2,
+          "p50": 13036,
+          "p95": 13083,
+          "max": 13124
+        },
+        "coldCalls": {
+          "mean": 5,
+          "p50": 5,
+          "p95": 5,
+          "max": 5
+        }
+      },
+      {
+        "targetKiB": 256,
+        "parts": 6,
+        "archive": 297124,
+        "metadata": 393,
+        "cold": {
+          "mean": 49996.4,
+          "p50": 51159,
+          "p95": 51388,
+          "max": 51388
+        },
+        "warm": {
+          "mean": 49603.4,
+          "p50": 50766,
+          "p95": 50995,
+          "max": 50995
+        },
+        "coldCalls": {
+          "mean": 5,
+          "p50": 5,
+          "p95": 5,
+          "max": 5
+        }
+      }
+    ]
+  },
+  "text": {
+    "bytes": 1440000,
+    "sha256": "eb43a032a422dff0b9ceed3f435738cfd60167e0f912961162088202bb9b4f21",
+    "oneAssetZstd": 340905,
+    "probes": 128,
+    "sizes": [
+      {
+        "targetKiB": 4,
+        "parts": 353,
+        "archive": 348567,
+        "metadata": 13918,
+        "cold": {
+          "mean": 14931.7,
+          "p50": 14867,
+          "p95": 15806,
+          "max": 15829
+        },
+        "warm": {
+          "mean": 1013.7,
+          "p50": 949,
+          "p95": 1888,
+          "max": 1911
+        },
+        "coldCalls": {
+          "mean": 5.1,
+          "p50": 5,
+          "p95": 6,
+          "max": 6
+        }
+      },
+      {
+        "targetKiB": 16,
+        "parts": 89,
+        "archive": 317743,
+        "metadata": 3708,
+        "cold": {
+          "mean": 7351.3,
+          "p50": 7269,
+          "p95": 7285,
+          "max": 10855
+        },
+        "warm": {
+          "mean": 3643.3,
+          "p50": 3561,
+          "p95": 3577,
+          "max": 7147
+        },
+        "coldCalls": {
+          "mean": 5.0,
+          "p50": 5,
+          "p95": 5,
+          "max": 6
+        }
+      },
+      {
+        "targetKiB": 64,
+        "parts": 22,
+        "archive": 336270,
+        "metadata": 1051,
+        "cold": {
+          "mean": 16416.5,
+          "p50": 16307,
+          "p95": 16340,
+          "max": 31580
+        },
+        "warm": {
+          "mean": 15365.5,
+          "p50": 15256,
+          "p95": 15289,
+          "max": 30529
+        },
+        "coldCalls": {
+          "mean": 5.0,
+          "p50": 5,
+          "p95": 5,
+          "max": 6
+        }
+      },
+      {
+        "targetKiB": 256,
+        "parts": 6,
+        "archive": 321292,
+        "metadata": 398,
+        "cold": {
+          "mean": 55842.8,
+          "p50": 58369,
+          "p95": 58401,
+          "max": 58401
+        },
+        "warm": {
+          "mean": 55444.8,
+          "p50": 57971,
+          "p95": 58003,
+          "max": 58003
+        },
+        "coldCalls": {
+          "mean": 5,
+          "p50": 5,
+          "p95": 5,
+          "max": 5
+        }
+      }
+    ]
+  },
+  "splitEveryByte": 105,
+  "refusals": {
+    "counts": "E_MAP",
+    "boundary": "E_MAP",
+    "length": "E_MAP",
+    "digest": "E_HASH",
+    "displaced": "E_MAP",
+    "part": "E_HASH",
+    "root": "E_ROOT"
+  }
+}

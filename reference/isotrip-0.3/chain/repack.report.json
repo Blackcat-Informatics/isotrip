@@ -1,0 +1,43 @@
+{
+  "revision": "0.3",
+  "id": "station-chain",
+  "route": "itp-repack-1",
+  "from": "itp-a",
+  "to": "itp-a",
+  "scope": "unit",
+  "requested": "unit",
+  "recover": "unit",
+  "input": "file-sha256:e0da01724e782dcb3080f545b18e405e2d98dd5ab6cf1a07116ea3ed64f8a73a",
+  "request": "file-sha256:29dcd83fde28b69f6c30ae732f834771b0e523490ecffac95a1ea490491e70de",
+  "status": "committed",
+  "achieved": "unit",
+  "recovery": "intrinsic",
+  "commitment": "file-sha256:2fcd5b7144c43d39b6871db8724985cf3bbcd6e0a622bbf57b2bca722c1f8c10",
+  "witnesses": [],
+  "losses": [],
+  "exclusions": [],
+  "dependencies": [],
+  "types": [
+    {
+      "asset": "1",
+      "mapping": "https://isotrip.dev/0.2/gpd-2007-v1",
+      "schemaHash": "464a622af2d176fecb18a1a93161f850b21d8a2b7e6b3c8b6f81a4b6119bef67",
+      "sourceHash": "3d02b51a5883f71c0dae5c56dbd430d8f674a287a1373521a960a766d8526878",
+      "pin": "external",
+      "check": "validated",
+      "coverage": "instance"
+    }
+  ],
+  "check": "inverse",
+  "error": null,
+  "steps": [
+    {
+      "request": "file-sha256:1354f00dd2396e943bf338a3b56c7a24a37fcef3151c0b2148f138d7426e6cb9",
+      "report": "file-sha256:f6da16b4179b088a8bb6e740553fcbb27ab7382fd3c2b018842e91401a033f75"
+    },
+    {
+      "request": "file-sha256:18665bad5b8f638fbcfc5e41dc48787d7c55d83219fd43d44d1d2db892966e1d",
+      "report": "file-sha256:1309a14837bd0ed650ab110051788d06b3149b59cc2b06da306f434a10bc25a9"
+    }
+  ]
+}

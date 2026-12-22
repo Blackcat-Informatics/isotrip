@@ -1,0 +1,41 @@
+{
+  "zstd": [
+    1,
+    5,
+    7
+  ],
+  "cases": [
+    {
+      "case": "repeated",
+      "quads": 16384,
+      "stream_zstd6": 30821,
+      "nq_reset1024_zstd6": 35839,
+      "nq": 1212416,
+      "nq_zstd6": 35165,
+      "archive_raw": 27512,
+      "archive_zstd6": 674,
+      "group_and_column_record_bytes_raw": 10310,
+      "group_and_column_record_bytes_zstd6": 207
+    },
+    {
+      "case": "unique",
+      "quads": 16384,
+      "stream_zstd6": 374692,
+      "nq_reset1024_zstd6": 374908,
+      "nq": 1720320,
+      "nq_zstd6": 368844,
+      "archive_raw": 602978,
+      "archive_zstd6": 320582,
+      "group_and_column_record_bytes_raw": 28743,
+      "group_and_column_record_bytes_zstd6": 24704
+    },
+    {
+      "case": "tiny",
+      "quads": 1,
+      "nq": 24,
+      "nq_zstd6": 33,
+      "archive_raw": 201,
+      "stream_raw": 150
+    }
+  ]
+}

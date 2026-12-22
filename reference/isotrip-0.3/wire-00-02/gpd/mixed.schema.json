@@ -1,0 +1,1 @@
+["sequence",["record",["id","!",["range","0","18446744073709551615"]],["flag","!",["boolean"]],["memo","?",["nullable",["text"]]],["v","!",["choice",["bytes",["octets"]],["ratio",["rational"]],["series",["sequence",["integer"]]]]]]]

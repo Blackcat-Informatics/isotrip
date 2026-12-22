@@ -1,0 +1,246 @@
+[
+  {
+    "file": "opaque.bin",
+    "key": 1,
+    "profile": 0,
+    "media": "application/octet-stream",
+    "sha256": "2d75f84de96be6dba9b1e48d2994df26ede680ad1f7cfb0263d1252f08655694",
+    "error": null,
+    "nq": "opaque.nq",
+    "quads": 4
+  },
+  {
+    "file": "duplicates.json",
+    "key": 1,
+    "profile": 1,
+    "media": "application/json",
+    "sha256": "34277235afb8673670baaa0796807356233042049f308c5d50ee4b5d3431bf94",
+    "error": null,
+    "nq": "duplicates.nq",
+    "quads": 52
+  },
+  {
+    "file": "scalar.json",
+    "key": 79,
+    "profile": 1,
+    "media": "application/json",
+    "sha256": "b200c4cf0cfdbce2cebc9def2e0c8ddaeb8312258e3527af77c1a00f77bcf693",
+    "error": null,
+    "nq": "scalar.nq",
+    "quads": 7
+  },
+  {
+    "file": "quoted.csv",
+    "key": 1,
+    "profile": 2,
+    "media": "text/csv",
+    "sha256": "cf89e9b59cafb923caa09c946d9dbf00a088b136339aba6658c1485e8f382a2b",
+    "error": null,
+    "nq": "quoted.nq",
+    "quads": 36
+  },
+  {
+    "file": "empty-table.csv",
+    "key": 1,
+    "profile": 2,
+    "media": "text/csv",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "error": null,
+    "nq": "empty-table.nq",
+    "quads": 6
+  },
+  {
+    "file": "blank.csv",
+    "key": 1,
+    "profile": 2,
+    "media": "text/csv",
+    "sha256": "a8998cc78c429638550fa6ee150ce0741d662520f0802df4b44b86c17d0a0c82",
+    "error": null,
+    "nq": "blank.nq",
+    "quads": 18
+  },
+  {
+    "file": "trailing.csv",
+    "key": 1,
+    "profile": 2,
+    "media": "text/csv",
+    "sha256": "60de5a695b6d63260d236e994710056b3c466bf82f7a7dfd1589fbf5972f41dc",
+    "error": null,
+    "nq": "trailing.nq",
+    "quads": 20
+  },
+  {
+    "file": "lines.md",
+    "key": 1,
+    "profile": 3,
+    "media": "text/markdown",
+    "sha256": "523418965e1aeb8984a9daf7929b2bff34f02d6303acba6804557dc4845ecad7",
+    "error": null,
+    "nq": "lines.nq",
+    "quads": 17
+  },
+  {
+    "file": "empty.txt",
+    "key": 1,
+    "profile": 3,
+    "media": "text/plain",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "error": null,
+    "nq": "empty.nq",
+    "quads": 5
+  },
+  {
+    "file": "single-lf.txt",
+    "key": 1,
+    "profile": 3,
+    "media": "text/plain",
+    "sha256": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+    "error": null,
+    "nq": "single-lf.nq",
+    "quads": 9
+  },
+  {
+    "file": "bad-code.bin",
+    "key": 1,
+    "profile": 4,
+    "media": "text/plain",
+    "sha256": "2f05d4b689d270cafb02285f35f44866f7dc8a2d368a3f9d1124373eeab31fb1",
+    "error": "E_PROFILE"
+  },
+  {
+    "file": "bad-case.bin",
+    "key": 1,
+    "profile": 0,
+    "media": "Binary/plain",
+    "sha256": "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d",
+    "error": "E_PROFILE"
+  },
+  {
+    "file": "bad-params.bin",
+    "key": 1,
+    "profile": 0,
+    "media": "text/plain;charset=utf-8",
+    "sha256": "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d",
+    "error": "E_PROFILE"
+  },
+  {
+    "file": "bad-mismatch.json",
+    "key": 1,
+    "profile": 1,
+    "media": "text/plain",
+    "sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+    "error": "E_PROFILE"
+  },
+  {
+    "file": "bad-number.json",
+    "key": 1,
+    "profile": 1,
+    "media": "application/json",
+    "sha256": "938db8c9f82c8cb58d3f3ef4fd250036a48d26a712753d2fde5abd03a85cabf4",
+    "error": "E_PROFILE"
+  },
+  {
+    "file": "bad-nan.json",
+    "key": 1,
+    "profile": 1,
+    "media": "application/json",
+    "sha256": "638577393ecb248f472c18a1a95104181a3188551615d763873393eaf4eff186",
+    "error": "E_PROFILE"
+  },
+  {
+    "file": "bad-values.json",
+    "key": 1,
+    "profile": 1,
+    "media": "application/json",
+    "sha256": "5cc3a6551605a0b4e9c3334f5eb5554c404973daf0b1a58655fa29c0ba3d47b0",
+    "error": "E_PROFILE"
+  },
+  {
+    "file": "bad-comma.json",
+    "key": 1,
+    "profile": 1,
+    "media": "application/json",
+    "sha256": "60081c95d47e84620db9cfe2e196d636745e99175134da5b04a290ac82ca4a1a",
+    "error": "E_PROFILE"
+  },
+  {
+    "file": "bad-surrogate.json",
+    "key": 1,
+    "profile": 1,
+    "media": "application/json",
+    "sha256": "8c0c59dd0d275aadcd462a5fe12eb352cbdfeaf961eae4f85a4660521df7d2f5",
+    "error": "E_PROFILE"
+  },
+  {
+    "file": "bad-key.json",
+    "key": 1,
+    "profile": 1,
+    "media": "application/json",
+    "sha256": "e3667620e5308faa2d8bba085de4fa1fcc2cdd4227354de96d155b3f35f9a929",
+    "error": "E_PROFILE"
+  },
+  {
+    "file": "bad-bom.json",
+    "key": 1,
+    "profile": 1,
+    "media": "application/json",
+    "sha256": "63047947e10336a5ce5e61416c05aaed41f995a7437049af440ffacebd9f04b8",
+    "error": "E_PROFILE"
+  },
+  {
+    "file": "bad-bom.csv",
+    "key": 1,
+    "profile": 2,
+    "media": "text/csv",
+    "sha256": "e3d20f4c9852cfe9eb1cbbe16c6838ff24945899a5fdb7575847d913ffadfa85",
+    "error": "E_PROFILE"
+  },
+  {
+    "file": "bad-cr.csv",
+    "key": 1,
+    "profile": 2,
+    "media": "text/csv",
+    "sha256": "af9081672dd5ef3247a30c2db5b0dafcc9bcf981a26aefb3c55d210d43fcc14e",
+    "error": "E_PROFILE"
+  },
+  {
+    "file": "bad-quote.csv",
+    "key": 1,
+    "profile": 2,
+    "media": "text/csv",
+    "sha256": "02eb80fa377cd41a66379be604e8698baa40e82200ea2a0c7f72db0d0858dcae",
+    "error": "E_PROFILE"
+  },
+  {
+    "file": "bad-closed.csv",
+    "key": 1,
+    "profile": 2,
+    "media": "text/csv",
+    "sha256": "5d5d3033b2ac4820ff203f7df7fc7b861c6cb4632192cba1e1e9748f81c99137",
+    "error": "E_PROFILE"
+  },
+  {
+    "file": "bad-unclosed.csv",
+    "key": 1,
+    "profile": 2,
+    "media": "text/csv",
+    "sha256": "d387e6d81963fea3945fd9b4a23ae31fe469f582f96230d67d6abc427431d6c4",
+    "error": "E_PROFILE"
+  },
+  {
+    "file": "bad-ragged.csv",
+    "key": 1,
+    "profile": 2,
+    "media": "text/csv",
+    "sha256": "13b65d57940d62c348e36aff91b6e4e9c0334c97c6cba250dc48229cee8120c6",
+    "error": "E_PROFILE"
+  },
+  {
+    "file": "bad-utf8.txt",
+    "key": 1,
+    "profile": 3,
+    "media": "text/plain",
+    "sha256": "5f3393bc653ad255e9d9058c57f28b0edd0faf802532151914ce174c83fec81a",
+    "error": "E_PROFILE"
+  }
+]

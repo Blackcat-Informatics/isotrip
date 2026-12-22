@@ -1,0 +1,50 @@
+{
+  "rows": 512,
+  "cells_checked": 2560,
+  "station": "0011",
+  "matching_rows": 32,
+  "reviewed": [
+    [
+      "https://isotrip.dev/0.2/a/1/3d02b51a5883f71c0dae5c56dbd430d8f674a287a1373521a960a766d8526878/r/42/c/0",
+      "Keep leading zeros in station ID"
+    ]
+  ],
+  "reviewed_row_zero_based": 42,
+  "typed_row": [
+    [
+      "0011"
+    ],
+    [
+      "2026-06-01T00:10:00Z"
+    ],
+    [
+      "1440"
+    ],
+    [
+      "85"
+    ],
+    [
+      "north, exposed"
+    ]
+  ],
+  "equal_routes": [
+    "CSV scan",
+    "CSV virtual RDF",
+    "GPD projection"
+  ],
+  "source_virtual_quads": 8198,
+  "contract_virtual_quads": 9,
+  "explicit_quads": 1,
+  "t5_rows": 3,
+  "round_trips": [
+    "T5 JSON",
+    "T5 CSV"
+  ],
+  "bytes": {
+    "bound": 1317,
+    "annotated": 1601,
+    "t5_json": 37066,
+    "t5_csv": 37062
+  },
+  "annotated_sha256": "e0da01724e782dcb3080f545b18e405e2d98dd5ab6cf1a07116ea3ed64f8a73a"
+}

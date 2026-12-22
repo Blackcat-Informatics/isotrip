@@ -1,0 +1,98 @@
+[
+  {
+    "column": "Seattle conditions",
+    "entries": 1461,
+    "raw": 6725,
+    "zstd6": 648,
+    "engine": "FSST",
+    "engine_bytes": 7360,
+    "engine_then_zstd6": 3348,
+    "sequential_bytes": 2968,
+    "sequential_then_zstd6": 524,
+    "indexed_input_bytes": 11114,
+    "table_bytes": 43,
+    "index_bytes": 5848,
+    "codes_bytes": 1461
+  },
+  {
+    "column": "IRIs",
+    "entries": 8192,
+    "raw": 449452,
+    "zstd6": 24909,
+    "engine": "FSST",
+    "engine_bytes": 127708,
+    "engine_then_zstd6": 55199,
+    "sequential_bytes": 103124,
+    "sequential_then_zstd6": 29747,
+    "indexed_input_bytes": 474034,
+    "table_bytes": 486,
+    "index_bytes": 32772,
+    "codes_bytes": 94442
+  },
+  {
+    "column": "labels",
+    "entries": 8192,
+    "raw": 404911,
+    "zstd6": 39258,
+    "engine": "FSST",
+    "engine_bytes": 122159,
+    "engine_then_zstd6": 81756,
+    "sequential_bytes": 97575,
+    "sequential_then_zstd6": 41346,
+    "indexed_input_bytes": 429493,
+    "table_bytes": 586,
+    "index_bytes": 32772,
+    "codes_bytes": 88793
+  },
+  {
+    "column": "random hex",
+    "entries": 8192,
+    "raw": 270338,
+    "zstd6": 142856,
+    "engine": "FSST",
+    "engine_bytes": 170865,
+    "engine_then_zstd6": 164905,
+    "sequential_bytes": 146281,
+    "sequential_then_zstd6": 146296,
+    "indexed_input_bytes": 294920,
+    "table_bytes": 510,
+    "index_bytes": 32772,
+    "codes_bytes": 137575
+  },
+  {
+    "column": "Seattle max first 1024",
+    "entries": 1024,
+    "raw": 8196,
+    "zstd6": 1661,
+    "engine": "ALP",
+    "engine_bytes": 1170,
+    "engine_then_zstd6": 1180
+  },
+  {
+    "column": "centi-units",
+    "entries": 8192,
+    "raw": 65540,
+    "zstd6": 27301,
+    "engine": "ALP",
+    "engine_bytes": 16493,
+    "engine_then_zstd6": 16503
+  },
+  {
+    "column": "periodic",
+    "entries": 8192,
+    "raw": 65540,
+    "zstd6": 173,
+    "engine": "ALP",
+    "engine_bytes": 12397,
+    "engine_then_zstd6": 386
+  },
+  {
+    "column": "high precision",
+    "entries": 8192,
+    "raw": 65540,
+    "zstd6": 61038,
+    "engine": "ALP-RD",
+    "engine_bytes": 53276,
+    "engine_then_zstd6": 53286
+  }
+]

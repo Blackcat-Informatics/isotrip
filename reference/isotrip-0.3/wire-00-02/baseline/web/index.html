@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>isotrip · Stream inspector</title>
+<style>
+:root { --ink:#142f36; --sea:#006654; --pale:#d9e7de; --line:#ced6ce; --muted:#51635e; --mono:ui-monospace,"SFMono-Regular",Consolas,monospace }
+* { box-sizing:border-box }
+body { margin:0; background:#f7f8f2; color:var(--ink); font:16px/1.55 system-ui,sans-serif; border-top:5px solid var(--ink) }
+main { width:min(100% - 40px,940px); margin:auto }
+header, nav, .bar { display:flex; align-items:center; flex-wrap:wrap; gap:.7rem; justify-content:space-between }
+header { padding:20px 0; border-bottom:1px solid var(--line) }
+strong { display:flex; align-items:center; gap:.65rem; font-size:22px; letter-spacing:-1px }
+strong::before { content:""; width:22px; height:20px; background:repeating-linear-gradient(90deg,var(--sea) 0 5px,transparent 5px 8px); transform:skew(-16deg) }
+small, h2, #state { font:600 12px/1.5 var(--mono); text-transform:uppercase; letter-spacing:.08em }
+h1 { margin:28px 0 4px; font:500 clamp(36px,6vw,55px)/1.1 Georgia,serif; letter-spacing:-.035em }
+p { margin:8px 0 16px; max-width:75ch; color:var(--muted) }
+nav { justify-content:start; margin:22px 0 14px; gap:7px }
+button { background:transparent; border:1px solid #9aafa7; color:inherit; font:600 14px system-ui; cursor:pointer; padding:10px 14px; border-radius:5px }
+button:hover { background:var(--pale) }
+button[aria-pressed=true] { color:white; background:var(--sea); border-color:var(--sea) }
+button:focus-visible { outline:3px solid #c7771c; outline-offset:2px }
+#open { margin-left:auto; border-style:dashed }
+#sample { overflow-wrap:anywhere; font:14px var(--mono) }
+#state { color:var(--sea) }
+body[data-state=error] #state, body[data-state=error] #summary { color:#a43417 }
+progress { display:block; width:100%; height:4px; border:0; background:var(--line); accent-color:var(--sea); margin:9px 0 }
+progress::-webkit-progress-bar { background:var(--line) }
+progress::-webkit-progress-value { background:var(--sea) }
+#summary { font-size:14px; margin-bottom:20px }
+article { display:grid; grid-template-columns:1fr 1.4fr; border:1px solid var(--line); border-radius:8px; overflow:hidden; background:white }
+section { min-width:0; padding:20px }
+h2 { margin:0 0 14px }
+#records { max-height:240px; overflow:auto }
+.row { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:6px; font:14px/1.4 var(--mono); border-top:1px solid var(--line); padding:10px 0 }
+.row span:first-child { color:var(--sea); font-weight:bold }
+.row em { width:100%; font:13px/1.4 system-ui; color:var(--muted) }
+.rdf { background:var(--ink); color:#fff }
+.rdf h2 { color:#a2deca }
+pre { margin:0; font:14px/1.7 var(--mono); overflow:auto; max-height:240px; white-space:pre-wrap; overflow-wrap:anywhere }
+#chain { display:block; font:13px/1.6 var(--mono); overflow-wrap:anywhere; margin-top:14px; color:var(--muted) }
+aside { padding:16px 0 24px; font-size:14px }
+aside p { max-width:none; margin:4px 0 }
+@media (max-width:740px) { article { grid-template-columns:1fr } #open { margin:0 } section { padding:14px } }
+</style>
+<main>
+<header><strong>isotrip</strong><small>Working draft 0.1</small></header>
+<h1>Stream inspector</h1>
+<p>Follow a binary stream from its first record to a readable RDF dataset. Change one byte in the final digest to see when the decoder withholds output.</p>
+<nav aria-label="Choose an example or local file">
+  <button data-src="../vectors/s-one.itp">One triple</button>
+  <button data-src="weather.itp">Three stations</button>
+  <button data-src="../vectors/s-carry.itp">Two batches</button>
+  <button data-src="../vectors/s-one.itp" data-tamper>Change last byte</button>
+  <button id="open">Open local file</button>
+  <input id="file" type="file" accept=".itp" hidden>
+</nav>
+<div class="bar"><span id="sample">Starting worker</span><span id="state" role="status">Waiting</span></div>
+<progress id="progress" value="0" max="1" aria-label="Bytes checked"></progress>
+<p id="summary" aria-live="polite">Use localhost or HTTPS to enable Web Crypto.</p>
+<article>
+  <section><h2>Verified records · bytes</h2><div id="records"></div></section>
+  <section class="rdf"><h2>RDF output · TriG</h2><pre id="output">Waiting for END</pre></section>
+</article>
+<code id="chain"></code>
+<aside>
+  <p>The module worker checks SHA-256 with Web Crypto and unpacks columns with WebAssembly. JavaScript reads the framing and builds the RDF text. Files stay on this device. A matching digest checks integrity only.</p>
+  <p><b>Demo subset.</b> One standalone, uncompressed Stream with at most one epoch. Simple ASCII <code>urn:</code> IRIs, strings and packed vectors only. No assets or priors. Limits include 64 KiB input, 256 records, 1,024 terms of up to 1 KiB each and 1,024 combined rows and graph declarations. Full Web conformance requires additional features.</p>
+</aside>
+</main>
+<script type="module" src="page.mjs"></script>
+</html>

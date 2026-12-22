@@ -1,0 +1,506 @@
+{
+  "subjects": 8192,
+  "quads": 51153,
+  "tests": [
+    {
+      "pages": 64,
+      "entries_per_leaf": 0,
+      "archive": 223224,
+      "total_metadata": 2357,
+      "top_directory": 2305,
+      "root_hash": "b775443486644f45105cbb02321e9f57917865e60a1059246eaf129d49cfd02d",
+      "cold_ranges": 4,
+      "cold_median": 5801.0,
+      "cold_p95": 6284,
+      "cached_median": 3444.0,
+      "example_ranges": [
+        [
+          0,
+          8
+        ],
+        [
+          223180,
+          44
+        ],
+        [
+          220875,
+          2305
+        ],
+        [
+          142598,
+          3452
+        ]
+      ]
+    },
+    {
+      "pages": 64,
+      "entries_per_leaf": 4,
+      "archive": 223862,
+      "total_metadata": 2995,
+      "top_directory": 639,
+      "root_hash": "d1dbb638d65e7becfc8c339a05c936cc87dccdf51a6f631508cb00afde2c3658",
+      "cold_ranges": 5,
+      "cold_median": 4279.0,
+      "cold_p95": 4762,
+      "cached_median": 3444.0,
+      "example_ranges": [
+        [
+          0,
+          8
+        ],
+        [
+          223818,
+          44
+        ],
+        [
+          223179,
+          639
+        ],
+        [
+          222315,
+          144
+        ],
+        [
+          142598,
+          3452
+        ]
+      ],
+      "leaf_count": 16,
+      "leaf_min": 144,
+      "leaf_max": 144,
+      "top_digest_bytes": 512,
+      "top_address_bytes": 125,
+      "rejected_mutations": [
+        "root",
+        "leaf",
+        "page"
+      ]
+    },
+    {
+      "pages": 64,
+      "entries_per_leaf": 8,
+      "archive": 223543,
+      "total_metadata": 2676,
+      "top_directory": 320,
+      "root_hash": "f8a604eafb38e9a0ca9a7b20ed6a4352748bcb48f060f01edf687be40ce07010",
+      "cold_ranges": 5,
+      "cold_median": 4104.0,
+      "cold_p95": 4587,
+      "cached_median": 3444.0,
+      "example_ranges": [
+        [
+          0,
+          8
+        ],
+        [
+          223499,
+          44
+        ],
+        [
+          223179,
+          320
+        ],
+        [
+          222315,
+          288
+        ],
+        [
+          142598,
+          3452
+        ]
+      ],
+      "leaf_count": 8,
+      "leaf_min": 288,
+      "leaf_max": 288,
+      "top_digest_bytes": 256,
+      "top_address_bytes": 62,
+      "rejected_mutations": [
+        "root",
+        "leaf",
+        "page"
+      ]
+    },
+    {
+      "pages": 64,
+      "entries_per_leaf": 16,
+      "archive": 223383,
+      "total_metadata": 2516,
+      "top_directory": 160,
+      "root_hash": "8ac67709d48b8409ee339c4aefe001755417d4a4e006f4b85aeea70cd2fa9eb3",
+      "cold_ranges": 5,
+      "cold_median": 4232.0,
+      "cold_p95": 4715,
+      "cached_median": 3444.0,
+      "example_ranges": [
+        [
+          0,
+          8
+        ],
+        [
+          223339,
+          44
+        ],
+        [
+          223179,
+          160
+        ],
+        [
+          222027,
+          576
+        ],
+        [
+          142598,
+          3452
+        ]
+      ],
+      "leaf_count": 4,
+      "leaf_min": 576,
+      "leaf_max": 576,
+      "top_digest_bytes": 128,
+      "top_address_bytes": 30,
+      "rejected_mutations": [
+        "root",
+        "leaf",
+        "page"
+      ]
+    },
+    {
+      "pages": 64,
+      "entries_per_leaf": 32,
+      "archive": 223303,
+      "total_metadata": 2436,
+      "top_directory": 80,
+      "root_hash": "f8d4d4e4c320a037822eb28cf7ff7b8732408e3d22234da78a9795bd9ec1fc5b",
+      "cold_ranges": 5,
+      "cold_median": 4728.0,
+      "cold_p95": 5211,
+      "cached_median": 3444.0,
+      "example_ranges": [
+        [
+          0,
+          8
+        ],
+        [
+          223259,
+          44
+        ],
+        [
+          223179,
+          80
+        ],
+        [
+          222027,
+          1152
+        ],
+        [
+          142598,
+          3452
+        ]
+      ],
+      "leaf_count": 2,
+      "leaf_min": 1152,
+      "leaf_max": 1152,
+      "top_digest_bytes": 64,
+      "top_address_bytes": 14,
+      "rejected_mutations": [
+        "root",
+        "leaf",
+        "page"
+      ]
+    },
+    {
+      "pages": 64,
+      "entries_per_leaf": 64,
+      "archive": 223263,
+      "total_metadata": 2396,
+      "top_directory": 40,
+      "root_hash": "21a8a2505a6752299ee49918b319e980df86f48c965e4c62fb335fb400e6a9d6",
+      "cold_ranges": 5,
+      "cold_median": 5840.0,
+      "cold_p95": 6323,
+      "cached_median": 3444.0,
+      "example_ranges": [
+        [
+          0,
+          8
+        ],
+        [
+          223219,
+          44
+        ],
+        [
+          223179,
+          40
+        ],
+        [
+          220875,
+          2304
+        ],
+        [
+          142598,
+          3452
+        ]
+      ],
+      "leaf_count": 1,
+      "leaf_min": 2304,
+      "leaf_max": 2304,
+      "top_digest_bytes": 32,
+      "top_address_bytes": 6,
+      "rejected_mutations": [
+        "root",
+        "leaf",
+        "page"
+      ]
+    },
+    {
+      "pages": 256,
+      "entries_per_leaf": 0,
+      "archive": 286832,
+      "total_metadata": 9399,
+      "top_directory": 9347,
+      "root_hash": "33530635c37e669370072f29a48f8fb13c2d333c3dee2a5245ce42858cc091b6",
+      "cold_ranges": 4,
+      "cold_median": 10524.0,
+      "cold_p95": 10681,
+      "cached_median": 1125.0,
+      "example_ranges": [
+        [
+          0,
+          8
+        ],
+        [
+          286788,
+          44
+        ],
+        [
+          277441,
+          9347
+        ],
+        [
+          182923,
+          1185
+        ]
+      ]
+    },
+    {
+      "pages": 256,
+      "entries_per_leaf": 4,
+      "archive": 289388,
+      "total_metadata": 11955,
+      "top_directory": 2558,
+      "root_hash": "25af8a4e95632360a691fe803755c25e95ca86737389d45418151f2e90bbc4cf",
+      "cold_ranges": 5,
+      "cold_median": 3879.0,
+      "cold_p95": 4036,
+      "cached_median": 1125.0,
+      "example_ranges": [
+        [
+          0,
+          8
+        ],
+        [
+          289344,
+          44
+        ],
+        [
+          286786,
+          2558
+        ],
+        [
+          283530,
+          148
+        ],
+        [
+          182923,
+          1185
+        ]
+      ],
+      "leaf_count": 64,
+      "leaf_min": 144,
+      "leaf_max": 148,
+      "top_digest_bytes": 2048,
+      "top_address_bytes": 507,
+      "rejected_mutations": [
+        "root",
+        "leaf",
+        "page"
+      ]
+    },
+    {
+      "pages": 256,
+      "entries_per_leaf": 8,
+      "archive": 288110,
+      "total_metadata": 10677,
+      "top_directory": 1280,
+      "root_hash": "7370978c1e0b2f89150d00941476def0144e8381eaff83d71aee8aa42fd0c015",
+      "cold_ranges": 5,
+      "cold_median": 2748.0,
+      "cold_p95": 2902,
+      "cached_median": 1125.0,
+      "example_ranges": [
+        [
+          0,
+          8
+        ],
+        [
+          288066,
+          44
+        ],
+        [
+          286786,
+          1280
+        ],
+        [
+          283530,
+          296
+        ],
+        [
+          182923,
+          1185
+        ]
+      ],
+      "leaf_count": 32,
+      "leaf_min": 288,
+      "leaf_max": 296,
+      "top_digest_bytes": 1024,
+      "top_address_bytes": 253,
+      "rejected_mutations": [
+        "root",
+        "leaf",
+        "page"
+      ]
+    },
+    {
+      "pages": 256,
+      "entries_per_leaf": 16,
+      "archive": 287471,
+      "total_metadata": 10038,
+      "top_directory": 641,
+      "root_hash": "50675b63cce6b462b781e2de847b73819e98be4dad618632cbfd9f9dee17b9d5",
+      "cold_ranges": 5,
+      "cold_median": 2399.0,
+      "cold_p95": 2556,
+      "cached_median": 1125.0,
+      "example_ranges": [
+        [
+          0,
+          8
+        ],
+        [
+          287427,
+          44
+        ],
+        [
+          286786,
+          641
+        ],
+        [
+          283234,
+          592
+        ],
+        [
+          182923,
+          1185
+        ]
+      ],
+      "leaf_count": 16,
+      "leaf_min": 576,
+      "leaf_max": 592,
+      "top_digest_bytes": 512,
+      "top_address_bytes": 126,
+      "rejected_mutations": [
+        "root",
+        "leaf",
+        "page"
+      ]
+    },
+    {
+      "pages": 256,
+      "entries_per_leaf": 32,
+      "archive": 287151,
+      "total_metadata": 9718,
+      "top_directory": 321,
+      "root_hash": "3b903826d76949aed1f60a55e17e1912769883306c2ccb921b225b4d3efd0624",
+      "cold_ranges": 5,
+      "cold_median": 2660.0,
+      "cold_p95": 2823,
+      "cached_median": 1125.0,
+      "example_ranges": [
+        [
+          0,
+          8
+        ],
+        [
+          287107,
+          44
+        ],
+        [
+          286786,
+          321
+        ],
+        [
+          283234,
+          1184
+        ],
+        [
+          182923,
+          1185
+        ]
+      ],
+      "leaf_count": 8,
+      "leaf_min": 1152,
+      "leaf_max": 1184,
+      "top_digest_bytes": 256,
+      "top_address_bytes": 62,
+      "rejected_mutations": [
+        "root",
+        "leaf",
+        "page"
+      ]
+    },
+    {
+      "pages": 256,
+      "entries_per_leaf": 64,
+      "archive": 286991,
+      "total_metadata": 9558,
+      "top_directory": 161,
+      "root_hash": "b875f0cc3e3e0db02b0f29da6636e158b098730e794c37ede759c11fa984ca3d",
+      "cold_ranges": 5,
+      "cold_median": 3671.0,
+      "cold_p95": 3847,
+      "cached_median": 1125.0,
+      "example_ranges": [
+        [
+          0,
+          8
+        ],
+        [
+          286947,
+          44
+        ],
+        [
+          286786,
+          161
+        ],
+        [
+          282050,
+          2368
+        ],
+        [
+          182923,
+          1185
+        ]
+      ],
+      "leaf_count": 4,
+      "leaf_min": 2304,
+      "leaf_max": 2368,
+      "top_digest_bytes": 128,
+      "top_address_bytes": 30,
+      "rejected_mutations": [
+        "root",
+        "leaf",
+        "page"
+      ]
+    }
+  ]
+}

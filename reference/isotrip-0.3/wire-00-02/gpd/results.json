@@ -1,0 +1,73 @@
+{
+  "positive": {
+    "station": {
+      "schemaSHA256": "464a622af2d176fecb18a1a93161f850b21d8a2b7e6b3c8b6f81a4b6119bef67",
+      "source": 27136,
+      "rows": 512,
+      "sourceOnly": 2665,
+      "physicalOnly": 968,
+      "boundSource": 3014,
+      "boundPhysical": 1317,
+      "typedView": 37222
+    },
+    "mixed": {
+      "schemaSHA256": "d2c8874d8802bc9725d509723b5a44b51481e38d1450367274f90321f5e8df5d",
+      "source": 216,
+      "rows": 3,
+      "sourceOnly": 268,
+      "physicalOnly": 268,
+      "boundSource": 616,
+      "boundPhysical": 616,
+      "typedView": 555
+    },
+    "spelling": {
+      "schemaSHA256": "d2f07d04a312a03e1a70e69d8c5231a17ce0f236192f739cab4bc9a532322dd8",
+      "source": 36,
+      "rows": 4,
+      "sourceOnly": 149,
+      "physicalOnly": 180,
+      "boundSource": 412,
+      "boundPhysical": 443,
+      "typedView": 270
+    }
+  },
+  "roundtrips": 6,
+  "typedInverses": 3,
+  "refusals": {
+    "negative": "E_TYPE",
+    "overflow": "E_TYPE",
+    "not-number": "E_TYPE",
+    "exponent": "E_TYPE",
+    "excess-scale": "E_TYPE",
+    "wrong-boolean": "E_TYPE",
+    "bad-date": "E_TYPE",
+    "bad-padding": "E_TYPE",
+    "bad-denominator": "E_TYPE",
+    "bad-tag": "E_TYPE",
+    "no-member": "E_TYPE",
+    "extra-field": "E_TYPE",
+    "null": "E_TYPE",
+    "duplicate-name": "E_TYPE",
+    "bad-enum": "E_TYPE",
+    "unknown": "E_SCHEMA",
+    "bad-scale": "E_SCHEMA",
+    "inverted": "E_SCHEMA",
+    "duplicate-field": "E_SCHEMA",
+    "ambiguous-null": "E_SCHEMA",
+    "number-param": "E_SCHEMA",
+    "csv-shape": "E_TYPE",
+    "csv-optional": "E_SCHEMA",
+    "slot": "E_SCHEMA",
+    "edition": "E_SCHEMA",
+    "hash": "E_BIND",
+    "source-profile": "E_BIND",
+    "stale": "E_BIND",
+    "second": "E_BIND",
+    "caller-pin": "E_BIND",
+    "removed": "E_BIND"
+  },
+  "externalPins": {
+    "caller-pin": "0000000000000000000000000000000000000000000000000000000000000000",
+    "removed": "d2f07d04a312a03e1a70e69d8c5231a17ce0f236192f739cab4bc9a532322dd8"
+  }
+}

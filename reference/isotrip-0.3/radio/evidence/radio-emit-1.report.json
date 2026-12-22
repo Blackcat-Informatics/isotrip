@@ -1,0 +1,46 @@
+{
+  "revision": "0.3",
+  "id": "radio-emit-1",
+  "route": "radio-emit-1",
+  "from": "itp-a",
+  "to": "radio-1",
+  "scope": "observation",
+  "requested": "typed",
+  "recover": "typed",
+  "input": "file-sha256:b3e39e6b7abcbb10820b4bf906e27534550881d26322b105c2bf214cd07a378b",
+  "request": "file-sha256:a1ade5436fea083efe84e049b47436d76acb89c29e7a48e5e0bc2367bb2b1865",
+  "status": "committed",
+  "achieved": "typed",
+  "recovery": "intrinsic",
+  "commitment": "file-sha256:55845906ffa1255a1aa31918e8b625b64afa162dbe8c0b7fff68a0498f3d2f07",
+  "witnesses": [],
+  "losses": [],
+  "exclusions": [
+    {
+      "feature": "source-bytes",
+      "count": "3",
+      "location": "assets/1-3"
+    },
+    {
+      "feature": "wire",
+      "count": "1",
+      "location": "file"
+    }
+  ],
+  "dependencies": [
+    "context:c953f01b4b09a8a73af7a6a52dc556062f97fe7b3f6690ecaa9063a2f1542195"
+  ],
+  "types": [
+    {
+      "asset": "1",
+      "mapping": "https://isotrip.dev/0.2/gpd-2007-v1",
+      "schemaHash": "fb788de489c0f3461f891a225bd745ee476504a5faa974fda7198014dbedfe91",
+      "sourceHash": "bec21860cdd59fdc31e55443f76ea4d52b0ea2dda6cbd45fbbdd3446b3d9cafc",
+      "pin": "external",
+      "check": "validated",
+      "coverage": "instance"
+    }
+  ],
+  "check": "inverse",
+  "error": null
+}

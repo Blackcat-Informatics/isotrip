@@ -1,0 +1,939 @@
+[
+  {
+    "file": "vectors/a-empty.itp",
+    "bytes": 53,
+    "sha256": "30db335ac315b52ac310cfb3b538ec99f2d6c93db417aa768f37ef269271a1be",
+    "error": null,
+    "expected": {
+      "quads": 0,
+      "names": 0,
+      "assets": [],
+      "logical": {
+        "quads": [],
+        "names": []
+      }
+    }
+  },
+  {
+    "file": "vectors/s-empty.itp",
+    "bytes": 45,
+    "sha256": "27969a7668324224ff55b31d7a13c7f8cf7181fdc84e753148a861104b5f0974",
+    "error": null,
+    "expected": {
+      "quads": 0,
+      "names": 0,
+      "assets": [],
+      "logical": {
+        "quads": [],
+        "names": []
+      }
+    }
+  },
+  {
+    "file": "vectors/a-one.itp",
+    "bytes": 201,
+    "sha256": "8248d780df488ace948a1c541d5e19a4a5d540a0ad69c7712bf0498ebec891be",
+    "error": null,
+    "expected": {
+      "quads": 1,
+      "names": 0,
+      "assets": [],
+      "logical": {
+        "quads": [
+          [
+            null,
+            [
+              "I",
+              "urn:s"
+            ],
+            [
+              "I",
+              "urn:p"
+            ],
+            [
+              "L",
+              "cat",
+              "http://www.w3.org/2001/XMLSchema#string"
+            ]
+          ]
+        ],
+        "names": []
+      }
+    }
+  },
+  {
+    "file": "vectors/s-one.itp",
+    "bytes": 150,
+    "sha256": "64a088eb3fa46f12e744ee85b8e0a2595216624d061da55fb261a0721cdb9073",
+    "error": null,
+    "expected": {
+      "quads": 1,
+      "names": 0,
+      "assets": [],
+      "logical": {
+        "quads": [
+          [
+            null,
+            [
+              "I",
+              "urn:s"
+            ],
+            [
+              "I",
+              "urn:p"
+            ],
+            [
+              "L",
+              "cat",
+              "http://www.w3.org/2001/XMLSchema#string"
+            ]
+          ]
+        ],
+        "names": []
+      }
+    }
+  },
+  {
+    "file": "vectors/s-carry.itp",
+    "bytes": 203,
+    "sha256": "55e6e5ae46769b5836948a2c1159806f56085c6448855fc33316c9ddb167d472",
+    "error": null,
+    "expected": {
+      "quads": 1,
+      "names": 1,
+      "assets": [],
+      "logical": {
+        "quads": [
+          [
+            null,
+            [
+              "I",
+              "urn:s"
+            ],
+            [
+              "I",
+              "urn:p"
+            ],
+            [
+              "L",
+              "cat",
+              "http://www.w3.org/2001/XMLSchema#string"
+            ]
+          ]
+        ],
+        "names": [
+          [
+            "I",
+            "urn:s"
+          ]
+        ]
+      }
+    }
+  },
+  {
+    "file": "vectors/a-rdf12.itp",
+    "bytes": 560,
+    "sha256": "d0ec81fbbb0107fed3ee63a9128b7152edf6abc72f6993785bc20f458f71eeab",
+    "error": null,
+    "expected": {
+      "quads": 5,
+      "names": 2,
+      "assets": [],
+      "logical": {
+        "quads": [
+          [
+            null,
+            [
+              "B",
+              "7"
+            ],
+            [
+              "I",
+              "urn:p"
+            ],
+            [
+              "L",
+              "01",
+              "http://www.w3.org/2001/XMLSchema#integer"
+            ]
+          ],
+          [
+            null,
+            [
+              "B",
+              "7"
+            ],
+            [
+              "I",
+              "urn:p"
+            ],
+            [
+              "L",
+              "1",
+              "http://www.w3.org/2001/XMLSchema#integer"
+            ]
+          ],
+          [
+            [
+              "I",
+              "urn:g"
+            ],
+            [
+              "I",
+              "urn:r"
+            ],
+            [
+              "I",
+              "http://www.w3.org/1999/02/22-rdf-syntax-ns#reifies"
+            ],
+            [
+              "T",
+              [
+                "I",
+                "urn:g"
+              ],
+              [
+                "I",
+                "urn:p"
+              ],
+              [
+                "T",
+                [
+                  "B",
+                  "7"
+                ],
+                [
+                  "I",
+                  "urn:p"
+                ],
+                [
+                  "D",
+                  "قطة",
+                  "ar",
+                  2
+                ]
+              ]
+            ]
+          ],
+          [
+            [
+              "I",
+              "urn:g"
+            ],
+            [
+              "I",
+              "urn:r2"
+            ],
+            [
+              "I",
+              "http://www.w3.org/1999/02/22-rdf-syntax-ns#reifies"
+            ],
+            [
+              "T",
+              [
+                "I",
+                "urn:g"
+              ],
+              [
+                "I",
+                "urn:p"
+              ],
+              [
+                "T",
+                [
+                  "B",
+                  "7"
+                ],
+                [
+                  "I",
+                  "urn:p"
+                ],
+                [
+                  "D",
+                  "قطة",
+                  "ar",
+                  2
+                ]
+              ]
+            ]
+          ],
+          [
+            [
+              "I",
+              "urn:g"
+            ],
+            [
+              "B",
+              "7"
+            ],
+            [
+              "I",
+              "urn:p"
+            ],
+            [
+              "D",
+              "قطة",
+              "ar",
+              2
+            ]
+          ]
+        ],
+        "names": [
+          [
+            "B",
+            "7"
+          ],
+          [
+            "I",
+            "urn:g"
+          ]
+        ]
+      }
+    }
+  },
+  {
+    "file": "vectors/s-rdf12.itp",
+    "bytes": 492,
+    "sha256": "02d3689e94528680e8f35fb2498341427423465c6bd5eef44d806882c81503da",
+    "error": null,
+    "expected": {
+      "quads": 5,
+      "names": 2,
+      "assets": [],
+      "logical": {
+        "quads": [
+          [
+            null,
+            [
+              "B",
+              "7"
+            ],
+            [
+              "I",
+              "urn:p"
+            ],
+            [
+              "L",
+              "01",
+              "http://www.w3.org/2001/XMLSchema#integer"
+            ]
+          ],
+          [
+            null,
+            [
+              "B",
+              "7"
+            ],
+            [
+              "I",
+              "urn:p"
+            ],
+            [
+              "L",
+              "1",
+              "http://www.w3.org/2001/XMLSchema#integer"
+            ]
+          ],
+          [
+            [
+              "I",
+              "urn:g"
+            ],
+            [
+              "I",
+              "urn:r"
+            ],
+            [
+              "I",
+              "http://www.w3.org/1999/02/22-rdf-syntax-ns#reifies"
+            ],
+            [
+              "T",
+              [
+                "I",
+                "urn:g"
+              ],
+              [
+                "I",
+                "urn:p"
+              ],
+              [
+                "T",
+                [
+                  "B",
+                  "7"
+                ],
+                [
+                  "I",
+                  "urn:p"
+                ],
+                [
+                  "D",
+                  "قطة",
+                  "ar",
+                  2
+                ]
+              ]
+            ]
+          ],
+          [
+            [
+              "I",
+              "urn:g"
+            ],
+            [
+              "I",
+              "urn:r2"
+            ],
+            [
+              "I",
+              "http://www.w3.org/1999/02/22-rdf-syntax-ns#reifies"
+            ],
+            [
+              "T",
+              [
+                "I",
+                "urn:g"
+              ],
+              [
+                "I",
+                "urn:p"
+              ],
+              [
+                "T",
+                [
+                  "B",
+                  "7"
+                ],
+                [
+                  "I",
+                  "urn:p"
+                ],
+                [
+                  "D",
+                  "قطة",
+                  "ar",
+                  2
+                ]
+              ]
+            ]
+          ],
+          [
+            [
+              "I",
+              "urn:g"
+            ],
+            [
+              "B",
+              "7"
+            ],
+            [
+              "I",
+              "urn:p"
+            ],
+            [
+              "D",
+              "قطة",
+              "ar",
+              2
+            ]
+          ]
+        ],
+        "names": [
+          [
+            "B",
+            "7"
+          ],
+          [
+            "I",
+            "urn:g"
+          ]
+        ]
+      }
+    }
+  },
+  {
+    "file": "vectors/a-lexical.itp",
+    "bytes": 363,
+    "sha256": "df90cd8f45fb2851b935fb040942faac6d77b79532957fc182f71978fb4c534d",
+    "error": null,
+    "expected": {
+      "quads": 7,
+      "names": 0,
+      "assets": [],
+      "logical": {
+        "quads": [
+          [
+            null,
+            [
+              "I",
+              "urn:s"
+            ],
+            [
+              "I",
+              "urn:p"
+            ],
+            [
+              "L",
+              "abc",
+              "http://www.w3.org/2001/XMLSchema#integer"
+            ]
+          ],
+          [
+            null,
+            [
+              "I",
+              "urn:s"
+            ],
+            [
+              "I",
+              "urn:p"
+            ],
+            [
+              "L",
+              "-9223372036854775808",
+              "http://www.w3.org/2001/XMLSchema#integer"
+            ]
+          ],
+          [
+            null,
+            [
+              "I",
+              "urn:s"
+            ],
+            [
+              "I",
+              "urn:p"
+            ],
+            [
+              "L",
+              "9223372036854775807",
+              "http://www.w3.org/2001/XMLSchema#integer"
+            ]
+          ],
+          [
+            null,
+            [
+              "I",
+              "urn:s"
+            ],
+            [
+              "I",
+              "urn:q"
+            ],
+            [
+              "D",
+              "été",
+              "fr-ca",
+              0
+            ]
+          ],
+          [
+            null,
+            [
+              "I",
+              "urn:s"
+            ],
+            [
+              "I",
+              "urn:q"
+            ],
+            [
+              "D",
+              "cat",
+              "en",
+              1
+            ]
+          ],
+          [
+            null,
+            [
+              "I",
+              "urn:s"
+            ],
+            [
+              "I",
+              "urn:q"
+            ],
+            [
+              "L",
+              "é",
+              "http://www.w3.org/2001/XMLSchema#string"
+            ]
+          ],
+          [
+            null,
+            [
+              "I",
+              "urn:s"
+            ],
+            [
+              "I",
+              "urn:q"
+            ],
+            [
+              "L",
+              "é",
+              "http://www.w3.org/2001/XMLSchema#string"
+            ]
+          ]
+        ],
+        "names": []
+      }
+    }
+  },
+  {
+    "file": "vectors/a-assets.itp",
+    "bytes": 375,
+    "sha256": "592b375d5454313c6bcd38be18546d46c673679c6b46c175393f1f825cab0e8a",
+    "error": null,
+    "expected": {
+      "quads": 0,
+      "names": 0,
+      "assets": [
+        "06eb7d6a69ee19e5fbdf749018d3d2abfa04bcbd1365db312eb86dc7169389b8",
+        "edee7e1daa2c5fc16b2d7f2ed138168f8602db414864e734831e326aa36a1231",
+        "9884cddc8fe070147394c86aee595f9a935d9d16062b08bb03dfb8609e975646",
+        "d9b615e40b2c18884820180241b194888f5ba721a2ea9b33f39c7a2160a05808"
+      ],
+      "logical": {
+        "quads": [],
+        "names": []
+      }
+    }
+  },
+  {
+    "file": "vectors/s-assets.itp",
+    "bytes": 355,
+    "sha256": "2900bbe38d397ec1346cdaeaf07606c93770bc7572840bbd1f010e0d42fa4adc",
+    "error": null,
+    "expected": {
+      "quads": 0,
+      "names": 0,
+      "assets": [
+        "06eb7d6a69ee19e5fbdf749018d3d2abfa04bcbd1365db312eb86dc7169389b8",
+        "edee7e1daa2c5fc16b2d7f2ed138168f8602db414864e734831e326aa36a1231",
+        "9884cddc8fe070147394c86aee595f9a935d9d16062b08bb03dfb8609e975646",
+        "d9b615e40b2c18884820180241b194888f5ba721a2ea9b33f39c7a2160a05808"
+      ],
+      "logical": {
+        "quads": [],
+        "names": []
+      }
+    }
+  },
+  {
+    "file": "vectors/a-overlay.itp",
+    "bytes": 402,
+    "sha256": "880c7d5f5408cf843f8eeed5c284371b0014876bf27232331dd7b29fdffff6ec",
+    "error": null,
+    "expected": {
+      "quads": 1,
+      "names": 0,
+      "assets": [
+        "9884cddc8fe070147394c86aee595f9a935d9d16062b08bb03dfb8609e975646"
+      ],
+      "logical": {
+        "quads": [
+          [
+            null,
+            [
+              "I",
+              "https://isotrip.dev/0.2/a/1/9884cddc8fe070147394c86aee595f9a935d9d16062b08bb03dfb8609e975646/r/1/c/0"
+            ],
+            [
+              "I",
+              "urn:review"
+            ],
+            [
+              "L",
+              "preserve leading zero",
+              "http://www.w3.org/2001/XMLSchema#string"
+            ]
+          ]
+        ],
+        "names": []
+      }
+    }
+  },
+  {
+    "file": "vectors/a-prior.itp",
+    "bytes": 244,
+    "sha256": "b2eefa192f1652ba53dd2c4e8a32a721c2809bad7244de54cc23e2038e9b0293",
+    "error": null,
+    "expected": {
+      "quads": 1,
+      "names": 0,
+      "assets": [],
+      "logical": {
+        "quads": [
+          [
+            null,
+            [
+              "I",
+              "urn:s"
+            ],
+            [
+              "I",
+              "urn:p"
+            ],
+            [
+              "L",
+              "cat",
+              "http://www.w3.org/2001/XMLSchema#string"
+            ]
+          ]
+        ],
+        "names": []
+      }
+    }
+  },
+  {
+    "file": "vectors/s-prior.itp",
+    "bytes": 190,
+    "sha256": "151c900884504be77f60a6e9e5b7e93258e34bdd7b319a9ef97da9eca269dd1c",
+    "error": null,
+    "expected": {
+      "quads": 1,
+      "names": 0,
+      "assets": [],
+      "logical": {
+        "quads": [
+          [
+            null,
+            [
+              "I",
+              "urn:s"
+            ],
+            [
+              "I",
+              "urn:p"
+            ],
+            [
+              "L",
+              "cat",
+              "http://www.w3.org/2001/XMLSchema#string"
+            ]
+          ]
+        ],
+        "names": []
+      }
+    }
+  },
+  {
+    "file": "vectors/bad-magic.itp",
+    "bytes": 201,
+    "sha256": "434313088d6f6fdc296fa1c4cc920f830850bc349457b75bb5dc9cb4c369b59e",
+    "error": "E_MAGIC"
+  },
+  {
+    "file": "vectors/bad-version.itp",
+    "bytes": 201,
+    "sha256": "dea6fbeee52ac356ea51679cb0a61f763abf6bf0ccc26a3991b22efa0c631ee0",
+    "error": "E_VERSION"
+  },
+  {
+    "file": "vectors/bad-flags.itp",
+    "bytes": 201,
+    "sha256": "3622194fbbbc1976b9d0e408eb28dcbeb27623f4f0bb6bfeca5f57bc8e2b29e3",
+    "error": "E_FLAGS"
+  },
+  {
+    "file": "vectors/bad-mode.itp",
+    "bytes": 201,
+    "sha256": "5a1eb7663b8f051d694ca4c1e5682c485d39f9b07e2a0b12998b186fc387c236",
+    "error": "E_MODE"
+  },
+  {
+    "file": "vectors/bad-root.itp",
+    "bytes": 201,
+    "sha256": "547e89c4ef7de988c00ab7d7e380fff89a470cb0d765817811a04b24c55fdada",
+    "error": "E_ROOT"
+  },
+  {
+    "file": "vectors/bad-leaf.itp",
+    "bytes": 201,
+    "sha256": "18f0d8b69a10696fb5c11312ea1ddf485f9056c3bcff18dca09ef8c0dddfeafa",
+    "error": "E_HASH"
+  },
+  {
+    "file": "vectors/bad-index.itp",
+    "bytes": 110,
+    "sha256": "85820d2d410415204908ef3389f75e1b6146a778da4e346dd4e58fea7f3d7c47",
+    "error": "E_INDEX"
+  },
+  {
+    "file": "vectors/bad-no-end.itp",
+    "bytes": 97,
+    "sha256": "94c447d4e8ee3e78cf1a3037e7a54642738c8ccd6fae1c32b9efcc98142d1259",
+    "error": "E_END"
+  },
+  {
+    "file": "vectors/bad-after-end.itp",
+    "bytes": 46,
+    "sha256": "65b9ac69c413a77763de9ad64ba57629ad8d0786a4744d7ef46ac9db91b26809",
+    "error": "E_TRAILING"
+  },
+  {
+    "file": "vectors/bad-chain.itp",
+    "bytes": 45,
+    "sha256": "f22d8a8358ca73136a29da1cf1727f97e9468264db005cbd6bb8a3ba929d2baa",
+    "error": "E_HASH"
+  },
+  {
+    "file": "vectors/bad-batch-first.itp",
+    "bytes": 97,
+    "sha256": "742e72f868f4cea99d837fe55fb5f4679c94c47b9fa12c34134c0873cd18b5d1",
+    "error": "E_ORDER"
+  },
+  {
+    "file": "vectors/bad-stale-id.itp",
+    "bytes": 239,
+    "sha256": "7b38adf2d19176762b3b3fd687326711e64757beb4ffcee309ce0422775a44ac",
+    "error": "E_REF"
+  },
+  {
+    "file": "vectors/bad-nonminimal.itp",
+    "bytes": 95,
+    "sha256": "58d087ef4bcd630498d821d7131288c38dffa0a83c5734efc8d054cf65b13e77",
+    "error": "E_VARINT"
+  },
+  {
+    "file": "vectors/bad-overflow.itp",
+    "bytes": 103,
+    "sha256": "f196347ed9147fd973bb98212caaf2ea2b535978ec82d3ee03f7096e9b60cac4",
+    "error": "E_VARINT"
+  },
+  {
+    "file": "vectors/bad-utf8.itp",
+    "bytes": 97,
+    "sha256": "9d957ed399414b0c1adda2d6944544ee7ceecaca9ce81d11ed5d893e16ac29a0",
+    "error": "E_UTF8"
+  },
+  {
+    "file": "vectors/bad-direction.itp",
+    "bytes": 104,
+    "sha256": "a8ba906a8be1060a0cbb8f9669403c1d90eb948b7668e4740242805a0ca96d33",
+    "error": "E_TERM"
+  },
+  {
+    "file": "vectors/bad-predicate.itp",
+    "bytes": 201,
+    "sha256": "044155ba5fc4aebcd55ffafb6cb93159b1a0dfe605f27b747a8b159b0f55c95e",
+    "error": "E_TERM"
+  },
+  {
+    "file": "vectors/bad-forward.itp",
+    "bytes": 98,
+    "sha256": "9e0973063490cdea4cc48f11e6b7007f7a0d2ad20c46d11b17dd1fb9da622452",
+    "error": "E_REF"
+  },
+  {
+    "file": "vectors/bad-dangling.itp",
+    "bytes": 201,
+    "sha256": "503379310f8f74c38e1905eb2b09a1ae918f2bbd8ab47399210b8d276aaf4c74",
+    "error": "E_REF"
+  },
+  {
+    "file": "vectors/bad-order.itp",
+    "bytes": 202,
+    "sha256": "364edb1109e3a6b17c15b04202c76ea6d97b64ac5741bdb122eee4b031478617",
+    "error": "E_ORDER"
+  },
+  {
+    "file": "vectors/bad-padding.itp",
+    "bytes": 202,
+    "sha256": "2bc466dc7512c8fc96c4f7a60cd7eb5ed624772cbe4cdea1725cebd1cca3d3b8",
+    "error": "E_VECTOR"
+  },
+  {
+    "file": "vectors/bad-width.itp",
+    "bytes": 210,
+    "sha256": "5805c8fc3d5431fd87d5fbda1f99e15345e6d4da42cb300b30d9418f2ca34adc",
+    "error": "E_VECTOR"
+  },
+  {
+    "file": "vectors/bad-codec.itp",
+    "bytes": 94,
+    "sha256": "3e2bc49a0def531c5419ccd58723a9e35734908332ce24789f9b291442b1071e",
+    "error": "E_CODEC"
+  },
+  {
+    "file": "vectors/bad-length.itp",
+    "bytes": 94,
+    "sha256": "b1d75be0ae20bdccdc9af29e3dfe301a5b5f0157ead1510f31419e33673e647e",
+    "error": "E_LENGTH"
+  },
+  {
+    "file": "vectors/bad-extra-byte.itp",
+    "bytes": 95,
+    "sha256": "f0fa612f36014f050d1f980312b20ba9e1ef48e19e57da757348abb91c91e496",
+    "error": "E_TRAILING"
+  },
+  {
+    "file": "vectors/size-repeated-hot.itp",
+    "bytes": 27512,
+    "sha256": "84a85d771c9b437a538d2977cf9b6a51b38f94cb7fdd86399e45e4195fcd3018",
+    "error": null,
+    "expected": {
+      "quads": 16384,
+      "names": 0,
+      "assets": []
+    }
+  },
+  {
+    "file": "vectors/size-repeated-cold.itp",
+    "bytes": 674,
+    "sha256": "923f20f3ac7360240161d6abe1b3d8d22d4117731669ac4ef0f41c364a2812b1",
+    "error": null,
+    "expected": {
+      "quads": 16384,
+      "names": 0,
+      "assets": []
+    }
+  },
+  {
+    "file": "vectors/size-repeated-stream.itp",
+    "bytes": 30821,
+    "sha256": "e0cd8dac3a2abe1108765889540f62b8d6b260fbe1539fac612f3d135f8c12dd",
+    "error": null,
+    "expected": {
+      "quads": 16384,
+      "names": 0,
+      "assets": []
+    }
+  },
+  {
+    "file": "vectors/size-unique-hot.itp",
+    "bytes": 602978,
+    "sha256": "ba354ca38b62d3cf5ac6cc2b0190e8e0fb930d88843a5f2502b7df06a7d9eb6f",
+    "error": null,
+    "expected": {
+      "quads": 16384,
+      "names": 0,
+      "assets": []
+    }
+  },
+  {
+    "file": "vectors/size-unique-cold.itp",
+    "bytes": 320582,
+    "sha256": "4f4d61e6c714ac5bcd6236a6b219c22516fa5fe2fb20e1576fc43bdd064f4753",
+    "error": null,
+    "expected": {
+      "quads": 16384,
+      "names": 0,
+      "assets": []
+    }
+  },
+  {
+    "file": "vectors/size-unique-stream.itp",
+    "bytes": 374692,
+    "sha256": "982de2b6ee4947b0aac06dd2991e28a3dd2b0a9e787c1998405a55da880e4d83",
+    "error": null,
+    "expected": {
+      "quads": 16384,
+      "names": 0,
+      "assets": []
+    }
+  }
+]

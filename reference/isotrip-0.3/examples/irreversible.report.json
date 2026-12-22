@@ -1,0 +1,29 @@
+{
+  "revision": "0.3",
+  "id": "irreversible",
+  "route": "csv-matrix-1",
+  "from": "csv-rect",
+  "to": "json-matrix",
+  "scope": "document",
+  "requested": "view",
+  "recover": "source",
+  "input": "file-sha256:b51cf2740016e3c6a11c6bc1e72f2807c9a5c2df4c864bab5a43c92cc1c507ea",
+  "request": "file-sha256:e5216be00601921365bc0642af9ae0aef56886d466f35b5d7fe0797327f95043",
+  "status": "committed",
+  "achieved": "view",
+  "recovery": "irreversible",
+  "commitment": "file-sha256:067237269993c9e6e66f617509243b069f41d5cd1f0b6ca14235d109f1cb868c",
+  "witnesses": [],
+  "losses": [
+    {
+      "feature": "csv-syntax",
+      "count": null,
+      "location": null
+    }
+  ],
+  "exclusions": [],
+  "dependencies": [],
+  "types": [],
+  "check": "forward",
+  "error": null
+}

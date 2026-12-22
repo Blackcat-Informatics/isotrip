@@ -1,0 +1,17 @@
+{
+  "revision": "0.3",
+  "id": "intrinsic",
+  "route": "csv-matrix-1",
+  "from": "csv-rect",
+  "to": "json-matrix",
+  "scope": "document",
+  "requested": "view",
+  "recover": "source",
+  "methods": [
+    "intrinsic"
+  ],
+  "allowLoss": [],
+  "input": "file-sha256:20d9a76f09fc46ab7c55039022e632fe7dacc3163df9a5a5a5696f41bd65e8f6",
+  "dependencies": [],
+  "pins": {}
+}

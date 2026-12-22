@@ -1,0 +1,1197 @@
+{
+  "rows_per_source": 128,
+  "transitions": 24,
+  "totals": {
+    "position": {
+      "opportunities": 3072,
+      "eligible": 2816,
+      "proposed": 3008,
+      "correct": 1602,
+      "unsafe": 1406,
+      "missed": 1214,
+      "abstentions": 64,
+      "precision": 0.53258,
+      "recall": 0.568892
+    },
+    "unique_value_hash": {
+      "opportunities": 3072,
+      "eligible": 2816,
+      "proposed": 1440,
+      "correct": 1376,
+      "unsafe": 64,
+      "missed": 1440,
+      "abstentions": 1632,
+      "precision": 0.955556,
+      "recall": 0.488636
+    },
+    "unique_whole_row_hash": {
+      "opportunities": 3072,
+      "eligible": 2816,
+      "proposed": 2624,
+      "correct": 2624,
+      "unsafe": 0,
+      "missed": 192,
+      "abstentions": 448,
+      "precision": 1.0,
+      "recall": 0.931818
+    },
+    "anchor_v1": {
+      "opportunities": 3072,
+      "eligible": 2816,
+      "proposed": 2560,
+      "correct": 2560,
+      "unsafe": 0,
+      "missed": 256,
+      "abstentions": 512,
+      "precision": 1.0,
+      "recall": 0.909091
+    }
+  },
+  "outcomes": {
+    "unchanged": 2560,
+    "absent": 64,
+    "changed": 128,
+    "ambiguous": 128,
+    "unresolved": 128,
+    "replaced": 64
+  },
+  "cases": {
+    "1/reformat": {
+      "position": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 128,
+        "correct": 128,
+        "unsafe": 0,
+        "missed": 0,
+        "abstentions": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "unique_value_hash": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 64,
+        "correct": 64,
+        "unsafe": 0,
+        "missed": 64,
+        "abstentions": 64,
+        "precision": 1.0,
+        "recall": 0.5
+      },
+      "unique_whole_row_hash": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 128,
+        "correct": 128,
+        "unsafe": 0,
+        "missed": 0,
+        "abstentions": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "anchor_v1": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 128,
+        "correct": 128,
+        "unsafe": 0,
+        "missed": 0,
+        "abstentions": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      }
+    },
+    "1/reverse": {
+      "position": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 128,
+        "correct": 0,
+        "unsafe": 128,
+        "missed": 128,
+        "abstentions": 0,
+        "precision": 0.0,
+        "recall": 0.0
+      },
+      "unique_value_hash": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 64,
+        "correct": 64,
+        "unsafe": 0,
+        "missed": 64,
+        "abstentions": 64,
+        "precision": 1.0,
+        "recall": 0.5
+      },
+      "unique_whole_row_hash": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 128,
+        "correct": 128,
+        "unsafe": 0,
+        "missed": 0,
+        "abstentions": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "anchor_v1": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 128,
+        "correct": 128,
+        "unsafe": 0,
+        "missed": 0,
+        "abstentions": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      }
+    },
+    "1/rotate": {
+      "position": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 128,
+        "correct": 0,
+        "unsafe": 128,
+        "missed": 128,
+        "abstentions": 0,
+        "precision": 0.0,
+        "recall": 0.0
+      },
+      "unique_value_hash": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 64,
+        "correct": 64,
+        "unsafe": 0,
+        "missed": 64,
+        "abstentions": 64,
+        "precision": 1.0,
+        "recall": 0.5
+      },
+      "unique_whole_row_hash": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 128,
+        "correct": 128,
+        "unsafe": 0,
+        "missed": 0,
+        "abstentions": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "anchor_v1": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 128,
+        "correct": 128,
+        "unsafe": 0,
+        "missed": 0,
+        "abstentions": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      }
+    },
+    "1/insert": {
+      "position": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 128,
+        "correct": 0,
+        "unsafe": 128,
+        "missed": 128,
+        "abstentions": 0,
+        "precision": 0.0,
+        "recall": 0.0
+      },
+      "unique_value_hash": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 64,
+        "correct": 64,
+        "unsafe": 0,
+        "missed": 64,
+        "abstentions": 64,
+        "precision": 1.0,
+        "recall": 0.5
+      },
+      "unique_whole_row_hash": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 128,
+        "correct": 128,
+        "unsafe": 0,
+        "missed": 0,
+        "abstentions": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "anchor_v1": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 128,
+        "correct": 128,
+        "unsafe": 0,
+        "missed": 0,
+        "abstentions": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      }
+    },
+    "1/remove": {
+      "position": {
+        "opportunities": 128,
+        "eligible": 96,
+        "proposed": 96,
+        "correct": 0,
+        "unsafe": 96,
+        "missed": 96,
+        "abstentions": 32,
+        "precision": 0.0,
+        "recall": 0.0
+      },
+      "unique_value_hash": {
+        "opportunities": 128,
+        "eligible": 96,
+        "proposed": 48,
+        "correct": 48,
+        "unsafe": 0,
+        "missed": 48,
+        "abstentions": 80,
+        "precision": 1.0,
+        "recall": 0.5
+      },
+      "unique_whole_row_hash": {
+        "opportunities": 128,
+        "eligible": 96,
+        "proposed": 96,
+        "correct": 96,
+        "unsafe": 0,
+        "missed": 0,
+        "abstentions": 32,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "anchor_v1": {
+        "opportunities": 128,
+        "eligible": 96,
+        "proposed": 96,
+        "correct": 96,
+        "unsafe": 0,
+        "missed": 0,
+        "abstentions": 32,
+        "precision": 1.0,
+        "recall": 1.0
+      }
+    },
+    "1/edit-value": {
+      "position": {
+        "opportunities": 128,
+        "eligible": 96,
+        "proposed": 128,
+        "correct": 96,
+        "unsafe": 32,
+        "missed": 0,
+        "abstentions": 0,
+        "precision": 0.75,
+        "recall": 1.0
+      },
+      "unique_value_hash": {
+        "opportunities": 128,
+        "eligible": 96,
+        "proposed": 48,
+        "correct": 48,
+        "unsafe": 0,
+        "missed": 48,
+        "abstentions": 80,
+        "precision": 1.0,
+        "recall": 0.5
+      },
+      "unique_whole_row_hash": {
+        "opportunities": 128,
+        "eligible": 96,
+        "proposed": 96,
+        "correct": 96,
+        "unsafe": 0,
+        "missed": 0,
+        "abstentions": 32,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "anchor_v1": {
+        "opportunities": 128,
+        "eligible": 96,
+        "proposed": 96,
+        "correct": 96,
+        "unsafe": 0,
+        "missed": 0,
+        "abstentions": 32,
+        "precision": 1.0,
+        "recall": 1.0
+      }
+    },
+    "1/edit-context": {
+      "position": {
+        "opportunities": 128,
+        "eligible": 96,
+        "proposed": 128,
+        "correct": 96,
+        "unsafe": 32,
+        "missed": 0,
+        "abstentions": 0,
+        "precision": 0.75,
+        "recall": 1.0
+      },
+      "unique_value_hash": {
+        "opportunities": 128,
+        "eligible": 96,
+        "proposed": 64,
+        "correct": 48,
+        "unsafe": 16,
+        "missed": 48,
+        "abstentions": 64,
+        "precision": 0.75,
+        "recall": 0.5
+      },
+      "unique_whole_row_hash": {
+        "opportunities": 128,
+        "eligible": 96,
+        "proposed": 96,
+        "correct": 96,
+        "unsafe": 0,
+        "missed": 0,
+        "abstentions": 32,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "anchor_v1": {
+        "opportunities": 128,
+        "eligible": 96,
+        "proposed": 96,
+        "correct": 96,
+        "unsafe": 0,
+        "missed": 0,
+        "abstentions": 32,
+        "precision": 1.0,
+        "recall": 1.0
+      }
+    },
+    "1/twin": {
+      "position": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 128,
+        "correct": 1,
+        "unsafe": 127,
+        "missed": 127,
+        "abstentions": 0,
+        "precision": 0.007812,
+        "recall": 0.007812
+      },
+      "unique_value_hash": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 48,
+        "correct": 48,
+        "unsafe": 0,
+        "missed": 80,
+        "abstentions": 80,
+        "precision": 1.0,
+        "recall": 0.375
+      },
+      "unique_whole_row_hash": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 96,
+        "correct": 96,
+        "unsafe": 0,
+        "missed": 32,
+        "abstentions": 32,
+        "precision": 1.0,
+        "recall": 0.75
+      },
+      "anchor_v1": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 96,
+        "correct": 96,
+        "unsafe": 0,
+        "missed": 32,
+        "abstentions": 32,
+        "precision": 1.0,
+        "recall": 0.75
+      }
+    },
+    "1/duplicate-key": {
+      "position": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 128,
+        "correct": 128,
+        "unsafe": 0,
+        "missed": 0,
+        "abstentions": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "unique_value_hash": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 64,
+        "correct": 64,
+        "unsafe": 0,
+        "missed": 64,
+        "abstentions": 64,
+        "precision": 1.0,
+        "recall": 0.5
+      },
+      "unique_whole_row_hash": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 128,
+        "correct": 128,
+        "unsafe": 0,
+        "missed": 0,
+        "abstentions": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "anchor_v1": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 96,
+        "correct": 96,
+        "unsafe": 0,
+        "missed": 32,
+        "abstentions": 32,
+        "precision": 1.0,
+        "recall": 0.75
+      }
+    },
+    "1/missing-id": {
+      "position": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 128,
+        "correct": 128,
+        "unsafe": 0,
+        "missed": 0,
+        "abstentions": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "unique_value_hash": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 64,
+        "correct": 64,
+        "unsafe": 0,
+        "missed": 64,
+        "abstentions": 64,
+        "precision": 1.0,
+        "recall": 0.5
+      },
+      "unique_whole_row_hash": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 96,
+        "correct": 96,
+        "unsafe": 0,
+        "missed": 32,
+        "abstentions": 32,
+        "precision": 1.0,
+        "recall": 0.75
+      },
+      "anchor_v1": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 96,
+        "correct": 96,
+        "unsafe": 0,
+        "missed": 32,
+        "abstentions": 32,
+        "precision": 1.0,
+        "recall": 0.75
+      }
+    },
+    "1/missing-generation": {
+      "position": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 128,
+        "correct": 128,
+        "unsafe": 0,
+        "missed": 0,
+        "abstentions": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "unique_value_hash": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 64,
+        "correct": 64,
+        "unsafe": 0,
+        "missed": 64,
+        "abstentions": 64,
+        "precision": 1.0,
+        "recall": 0.5
+      },
+      "unique_whole_row_hash": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 96,
+        "correct": 96,
+        "unsafe": 0,
+        "missed": 32,
+        "abstentions": 32,
+        "precision": 1.0,
+        "recall": 0.75
+      },
+      "anchor_v1": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 96,
+        "correct": 96,
+        "unsafe": 0,
+        "missed": 32,
+        "abstentions": 32,
+        "precision": 1.0,
+        "recall": 0.75
+      }
+    },
+    "1/recycle-key": {
+      "position": {
+        "opportunities": 128,
+        "eligible": 96,
+        "proposed": 128,
+        "correct": 96,
+        "unsafe": 32,
+        "missed": 0,
+        "abstentions": 0,
+        "precision": 0.75,
+        "recall": 1.0
+      },
+      "unique_value_hash": {
+        "opportunities": 128,
+        "eligible": 96,
+        "proposed": 64,
+        "correct": 48,
+        "unsafe": 16,
+        "missed": 48,
+        "abstentions": 64,
+        "precision": 0.75,
+        "recall": 0.5
+      },
+      "unique_whole_row_hash": {
+        "opportunities": 128,
+        "eligible": 96,
+        "proposed": 96,
+        "correct": 96,
+        "unsafe": 0,
+        "missed": 0,
+        "abstentions": 32,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "anchor_v1": {
+        "opportunities": 128,
+        "eligible": 96,
+        "proposed": 96,
+        "correct": 96,
+        "unsafe": 0,
+        "missed": 0,
+        "abstentions": 32,
+        "precision": 1.0,
+        "recall": 1.0
+      }
+    },
+    "2/reformat": {
+      "position": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 128,
+        "correct": 128,
+        "unsafe": 0,
+        "missed": 0,
+        "abstentions": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "unique_value_hash": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 64,
+        "correct": 64,
+        "unsafe": 0,
+        "missed": 64,
+        "abstentions": 64,
+        "precision": 1.0,
+        "recall": 0.5
+      },
+      "unique_whole_row_hash": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 128,
+        "correct": 128,
+        "unsafe": 0,
+        "missed": 0,
+        "abstentions": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "anchor_v1": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 128,
+        "correct": 128,
+        "unsafe": 0,
+        "missed": 0,
+        "abstentions": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      }
+    },
+    "2/reverse": {
+      "position": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 128,
+        "correct": 0,
+        "unsafe": 128,
+        "missed": 128,
+        "abstentions": 0,
+        "precision": 0.0,
+        "recall": 0.0
+      },
+      "unique_value_hash": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 64,
+        "correct": 64,
+        "unsafe": 0,
+        "missed": 64,
+        "abstentions": 64,
+        "precision": 1.0,
+        "recall": 0.5
+      },
+      "unique_whole_row_hash": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 128,
+        "correct": 128,
+        "unsafe": 0,
+        "missed": 0,
+        "abstentions": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "anchor_v1": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 128,
+        "correct": 128,
+        "unsafe": 0,
+        "missed": 0,
+        "abstentions": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      }
+    },
+    "2/rotate": {
+      "position": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 128,
+        "correct": 0,
+        "unsafe": 128,
+        "missed": 128,
+        "abstentions": 0,
+        "precision": 0.0,
+        "recall": 0.0
+      },
+      "unique_value_hash": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 64,
+        "correct": 64,
+        "unsafe": 0,
+        "missed": 64,
+        "abstentions": 64,
+        "precision": 1.0,
+        "recall": 0.5
+      },
+      "unique_whole_row_hash": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 128,
+        "correct": 128,
+        "unsafe": 0,
+        "missed": 0,
+        "abstentions": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "anchor_v1": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 128,
+        "correct": 128,
+        "unsafe": 0,
+        "missed": 0,
+        "abstentions": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      }
+    },
+    "2/insert": {
+      "position": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 128,
+        "correct": 0,
+        "unsafe": 128,
+        "missed": 128,
+        "abstentions": 0,
+        "precision": 0.0,
+        "recall": 0.0
+      },
+      "unique_value_hash": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 64,
+        "correct": 64,
+        "unsafe": 0,
+        "missed": 64,
+        "abstentions": 64,
+        "precision": 1.0,
+        "recall": 0.5
+      },
+      "unique_whole_row_hash": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 128,
+        "correct": 128,
+        "unsafe": 0,
+        "missed": 0,
+        "abstentions": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "anchor_v1": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 128,
+        "correct": 128,
+        "unsafe": 0,
+        "missed": 0,
+        "abstentions": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      }
+    },
+    "2/remove": {
+      "position": {
+        "opportunities": 128,
+        "eligible": 96,
+        "proposed": 96,
+        "correct": 0,
+        "unsafe": 96,
+        "missed": 96,
+        "abstentions": 32,
+        "precision": 0.0,
+        "recall": 0.0
+      },
+      "unique_value_hash": {
+        "opportunities": 128,
+        "eligible": 96,
+        "proposed": 48,
+        "correct": 48,
+        "unsafe": 0,
+        "missed": 48,
+        "abstentions": 80,
+        "precision": 1.0,
+        "recall": 0.5
+      },
+      "unique_whole_row_hash": {
+        "opportunities": 128,
+        "eligible": 96,
+        "proposed": 96,
+        "correct": 96,
+        "unsafe": 0,
+        "missed": 0,
+        "abstentions": 32,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "anchor_v1": {
+        "opportunities": 128,
+        "eligible": 96,
+        "proposed": 96,
+        "correct": 96,
+        "unsafe": 0,
+        "missed": 0,
+        "abstentions": 32,
+        "precision": 1.0,
+        "recall": 1.0
+      }
+    },
+    "2/edit-value": {
+      "position": {
+        "opportunities": 128,
+        "eligible": 96,
+        "proposed": 128,
+        "correct": 96,
+        "unsafe": 32,
+        "missed": 0,
+        "abstentions": 0,
+        "precision": 0.75,
+        "recall": 1.0
+      },
+      "unique_value_hash": {
+        "opportunities": 128,
+        "eligible": 96,
+        "proposed": 48,
+        "correct": 48,
+        "unsafe": 0,
+        "missed": 48,
+        "abstentions": 80,
+        "precision": 1.0,
+        "recall": 0.5
+      },
+      "unique_whole_row_hash": {
+        "opportunities": 128,
+        "eligible": 96,
+        "proposed": 96,
+        "correct": 96,
+        "unsafe": 0,
+        "missed": 0,
+        "abstentions": 32,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "anchor_v1": {
+        "opportunities": 128,
+        "eligible": 96,
+        "proposed": 96,
+        "correct": 96,
+        "unsafe": 0,
+        "missed": 0,
+        "abstentions": 32,
+        "precision": 1.0,
+        "recall": 1.0
+      }
+    },
+    "2/edit-context": {
+      "position": {
+        "opportunities": 128,
+        "eligible": 96,
+        "proposed": 128,
+        "correct": 96,
+        "unsafe": 32,
+        "missed": 0,
+        "abstentions": 0,
+        "precision": 0.75,
+        "recall": 1.0
+      },
+      "unique_value_hash": {
+        "opportunities": 128,
+        "eligible": 96,
+        "proposed": 64,
+        "correct": 48,
+        "unsafe": 16,
+        "missed": 48,
+        "abstentions": 64,
+        "precision": 0.75,
+        "recall": 0.5
+      },
+      "unique_whole_row_hash": {
+        "opportunities": 128,
+        "eligible": 96,
+        "proposed": 96,
+        "correct": 96,
+        "unsafe": 0,
+        "missed": 0,
+        "abstentions": 32,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "anchor_v1": {
+        "opportunities": 128,
+        "eligible": 96,
+        "proposed": 96,
+        "correct": 96,
+        "unsafe": 0,
+        "missed": 0,
+        "abstentions": 32,
+        "precision": 1.0,
+        "recall": 1.0
+      }
+    },
+    "2/twin": {
+      "position": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 128,
+        "correct": 1,
+        "unsafe": 127,
+        "missed": 127,
+        "abstentions": 0,
+        "precision": 0.007812,
+        "recall": 0.007812
+      },
+      "unique_value_hash": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 48,
+        "correct": 48,
+        "unsafe": 0,
+        "missed": 80,
+        "abstentions": 80,
+        "precision": 1.0,
+        "recall": 0.375
+      },
+      "unique_whole_row_hash": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 96,
+        "correct": 96,
+        "unsafe": 0,
+        "missed": 32,
+        "abstentions": 32,
+        "precision": 1.0,
+        "recall": 0.75
+      },
+      "anchor_v1": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 96,
+        "correct": 96,
+        "unsafe": 0,
+        "missed": 32,
+        "abstentions": 32,
+        "precision": 1.0,
+        "recall": 0.75
+      }
+    },
+    "2/duplicate-key": {
+      "position": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 128,
+        "correct": 128,
+        "unsafe": 0,
+        "missed": 0,
+        "abstentions": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "unique_value_hash": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 64,
+        "correct": 64,
+        "unsafe": 0,
+        "missed": 64,
+        "abstentions": 64,
+        "precision": 1.0,
+        "recall": 0.5
+      },
+      "unique_whole_row_hash": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 128,
+        "correct": 128,
+        "unsafe": 0,
+        "missed": 0,
+        "abstentions": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "anchor_v1": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 96,
+        "correct": 96,
+        "unsafe": 0,
+        "missed": 32,
+        "abstentions": 32,
+        "precision": 1.0,
+        "recall": 0.75
+      }
+    },
+    "2/missing-id": {
+      "position": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 128,
+        "correct": 128,
+        "unsafe": 0,
+        "missed": 0,
+        "abstentions": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "unique_value_hash": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 64,
+        "correct": 64,
+        "unsafe": 0,
+        "missed": 64,
+        "abstentions": 64,
+        "precision": 1.0,
+        "recall": 0.5
+      },
+      "unique_whole_row_hash": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 96,
+        "correct": 96,
+        "unsafe": 0,
+        "missed": 32,
+        "abstentions": 32,
+        "precision": 1.0,
+        "recall": 0.75
+      },
+      "anchor_v1": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 96,
+        "correct": 96,
+        "unsafe": 0,
+        "missed": 32,
+        "abstentions": 32,
+        "precision": 1.0,
+        "recall": 0.75
+      }
+    },
+    "2/missing-generation": {
+      "position": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 128,
+        "correct": 128,
+        "unsafe": 0,
+        "missed": 0,
+        "abstentions": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "unique_value_hash": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 64,
+        "correct": 64,
+        "unsafe": 0,
+        "missed": 64,
+        "abstentions": 64,
+        "precision": 1.0,
+        "recall": 0.5
+      },
+      "unique_whole_row_hash": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 96,
+        "correct": 96,
+        "unsafe": 0,
+        "missed": 32,
+        "abstentions": 32,
+        "precision": 1.0,
+        "recall": 0.75
+      },
+      "anchor_v1": {
+        "opportunities": 128,
+        "eligible": 128,
+        "proposed": 96,
+        "correct": 96,
+        "unsafe": 0,
+        "missed": 32,
+        "abstentions": 32,
+        "precision": 1.0,
+        "recall": 0.75
+      }
+    },
+    "2/recycle-key": {
+      "position": {
+        "opportunities": 128,
+        "eligible": 96,
+        "proposed": 128,
+        "correct": 96,
+        "unsafe": 32,
+        "missed": 0,
+        "abstentions": 0,
+        "precision": 0.75,
+        "recall": 1.0
+      },
+      "unique_value_hash": {
+        "opportunities": 128,
+        "eligible": 96,
+        "proposed": 64,
+        "correct": 48,
+        "unsafe": 16,
+        "missed": 48,
+        "abstentions": 64,
+        "precision": 0.75,
+        "recall": 0.5
+      },
+      "unique_whole_row_hash": {
+        "opportunities": 128,
+        "eligible": 96,
+        "proposed": 96,
+        "correct": 96,
+        "unsafe": 0,
+        "missed": 0,
+        "abstentions": 32,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "anchor_v1": {
+        "opportunities": 128,
+        "eligible": 96,
+        "proposed": 96,
+        "correct": 96,
+        "unsafe": 0,
+        "missed": 0,
+        "abstentions": 32,
+        "precision": 1.0,
+        "recall": 1.0
+      }
+    }
+  },
+  "violated_issuer_contract_excluded_from_totals": {
+    "opportunities": 2,
+    "eligible": 0,
+    "proposed": 2,
+    "correct": 0,
+    "unsafe": 2,
+    "missed": 0,
+    "abstentions": 0,
+    "precision": 0.0,
+    "recall": null
+  },
+  "wire_examples": {
+    "1": {
+      "wire_bytes": 1203,
+      "wire_sha256": "b29699b3c5926f326549db3960acbc979a586047b319f2c5d3baf00a19ff6e91",
+      "comparison_graph": "https://isotrip.dev/0.2/comparison/90a966164803127780c4ed1d40c6e980fcb6dc9cdb6819dcfd031a810669cbae",
+      "explicit_quads": 17,
+      "matched_key": "00003",
+      "matched_anchor": "https://isotrip.dev/0.2/anchor/600a7456953250047a0ef5a56b1e4b37c4a531923d3af8c645ab099b1a162fb2",
+      "old_target": "https://isotrip.dev/0.2/a/1/85cf01531983dcece56b182549e3dfbc132ed662a2c0fdcc8be08e1f51b5f85e/j/19",
+      "new_target": "https://isotrip.dev/0.2/a/2/55c9302fdba9182765c468e67aaa23999de8bce14cd164289b762c9e754aa50c/j/4"
+    },
+    "2": {
+      "wire_bytes": 1098,
+      "wire_sha256": "01957e14df42040fbdd18ee21eb311927d5a57889d5f8bab8ea8e9abe536478a",
+      "comparison_graph": "https://isotrip.dev/0.2/comparison/3a3cc15b0e54150f066d7825fbf37957402f60dc139aed59a473b16c03a44bd4",
+      "explicit_quads": 17,
+      "matched_key": "00003",
+      "matched_anchor": "https://isotrip.dev/0.2/anchor/fbf5d5ce436341a5fedf7adfc14612d01a6aa83686ad126880d9b01bbb921fdc",
+      "old_target": "https://isotrip.dev/0.2/a/1/4214c2aa85d1bd0a35fe31ab6b0f3693ec28543ef71c705fd29cc4eab0eea6e2/r/3/c/2",
+      "new_target": "https://isotrip.dev/0.2/a/2/2e37ce7ac4a471c4de076555d4105bbe6b725b6936d8fe7ce3a11060e71d3310/r/0/c/2"
+    }
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "revision": "0.3",
+  "id": "intrinsic",
+  "route": "csv-matrix-1",
+  "from": "csv-rect",
+  "to": "json-matrix",
+  "scope": "document",
+  "requested": "view",
+  "recover": "source",
+  "input": "file-sha256:20d9a76f09fc46ab7c55039022e632fe7dacc3163df9a5a5a5696f41bd65e8f6",
+  "request": "file-sha256:ed722e09284e15daafb726d70498bb8e079d4f62ff9f4a2fe3f99a0a7d40c531",
+  "status": "committed",
+  "achieved": "view",
+  "recovery": "intrinsic",
+  "commitment": "file-sha256:067237269993c9e6e66f617509243b069f41d5cd1f0b6ca14235d109f1cb868c",
+  "witnesses": [],
+  "losses": [],
+  "exclusions": [],
+  "dependencies": [],
+  "types": [],
+  "check": "inverse",
+  "error": null
+}

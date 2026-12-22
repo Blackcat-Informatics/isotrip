@@ -1,0 +1,400 @@
+{
+  "zstd": [
+    1,
+    5,
+    7
+  ],
+  "level": 6,
+  "cases": {
+    "empty": {
+      "quads": 0,
+      "names": 0,
+      "nq": 0,
+      "nqZstd6": 9,
+      "packedStream": 45,
+      "optimizedStream": 45,
+      "streamVectors": "empty",
+      "streamCodec": 0,
+      "proposedPackedSingleBatch": 60,
+      "compactBySelector": {
+        "0": 45,
+        "2": 55,
+        "1": 49,
+        "3": 59
+      },
+      "compact": 41,
+      "selector": null,
+      "vectors": "empty"
+    },
+    "one": {
+      "quads": 1,
+      "names": 0,
+      "nq": 24,
+      "nqZstd6": 33,
+      "packedStream": 150,
+      "optimizedStream": 146,
+      "streamVectors": "u/u/u/u",
+      "streamCodec": 0,
+      "proposedPackedSingleBatch": 76,
+      "compactBySelector": {
+        "0": 65,
+        "2": 75,
+        "1": 69,
+        "3": 79
+      },
+      "compact": 65,
+      "selector": 0,
+      "vectors": "rows"
+    },
+    "rdf12": {
+      "quads": 5,
+      "names": 2,
+      "nq": null,
+      "nqZstd6": null,
+      "packedStream": 298,
+      "optimizedStream": 282,
+      "streamVectors": "u/u/packed/packed",
+      "streamCodec": 1,
+      "proposedPackedSingleBatch": 224,
+      "compactBySelector": {
+        "0": 219,
+        "2": 207,
+        "1": 220,
+        "3": 206
+      },
+      "compact": 206,
+      "selector": 3,
+      "vectors": "u/u/packed/packed"
+    },
+    "short-1": {
+      "quads": 1,
+      "names": 0,
+      "nq": 40,
+      "nqZstd6": 49,
+      "packedStream": 166,
+      "optimizedStream": 162,
+      "streamVectors": "u/u/u/u",
+      "streamCodec": 0,
+      "proposedPackedSingleBatch": 92,
+      "compactBySelector": {
+        "0": 81,
+        "2": 91,
+        "1": 85,
+        "3": 95
+      },
+      "compact": 81,
+      "selector": 0,
+      "vectors": "rows"
+    },
+    "short-4": {
+      "quads": 4,
+      "names": 0,
+      "nq": 160,
+      "nqZstd6": 76,
+      "packedStream": 198,
+      "optimizedStream": 198,
+      "streamVectors": "packed/packed/packed/packed",
+      "streamCodec": 0,
+      "proposedPackedSingleBatch": 124,
+      "compactBySelector": {
+        "0": 123,
+        "2": 128,
+        "1": 121,
+        "3": 126
+      },
+      "compact": 121,
+      "selector": 1,
+      "vectors": "packed/packed/packed/packed"
+    },
+    "short-16": {
+      "quads": 16,
+      "names": 0,
+      "nq": 640,
+      "nqZstd6": 121,
+      "packedStream": 335,
+      "optimizedStream": 267,
+      "streamVectors": "packed/gaps/packed/gaps",
+      "streamCodec": 1,
+      "proposedPackedSingleBatch": 261,
+      "compactBySelector": {
+        "0": 293,
+        "2": 233,
+        "1": 257,
+        "3": 191
+      },
+      "compact": 191,
+      "selector": 3,
+      "vectors": "packed/gaps/packed/gaps"
+    },
+    "short-64": {
+      "quads": 64,
+      "names": 0,
+      "nq": 2560,
+      "nqZstd6": 213,
+      "packedStream": 901,
+      "optimizedStream": 338,
+      "streamVectors": "packed/gaps/packed/gaps",
+      "streamCodec": 1,
+      "proposedPackedSingleBatch": 827,
+      "compactBySelector": {
+        "0": 973,
+        "2": 459,
+        "1": 823,
+        "3": 262
+      },
+      "compact": 262,
+      "selector": 3,
+      "vectors": "packed/gaps/packed/gaps"
+    },
+    "short-256": {
+      "quads": 256,
+      "names": 0,
+      "nq": 10240,
+      "nqZstd6": 541,
+      "packedStream": 2745,
+      "optimizedStream": 670,
+      "streamVectors": "packed/gaps/packed/packed",
+      "streamCodec": 1,
+      "proposedPackedSingleBatch": 2671,
+      "compactBySelector": {
+        "0": 3806,
+        "2": 1443,
+        "1": 2665,
+        "3": 594
+      },
+      "compact": 594,
+      "selector": 3,
+      "vectors": "packed/gaps/packed/packed"
+    },
+    "short-1024": {
+      "quads": 1024,
+      "names": 0,
+      "nq": 40960,
+      "nqZstd6": 1582,
+      "packedStream": 7695,
+      "optimizedStream": 698,
+      "streamVectors": "packed/gaps/packed/packed",
+      "streamCodec": 1,
+      "proposedPackedSingleBatch": 7621,
+      "compactBySelector": {
+        "0": 12340,
+        "2": 3047,
+        "1": 7359,
+        "3": 622
+      },
+      "compact": 622,
+      "selector": 3,
+      "vectors": "packed/gaps/packed/packed"
+    },
+    "unique-1": {
+      "quads": 1,
+      "names": 0,
+      "nq": 68,
+      "nqZstd6": 77,
+      "packedStream": 194,
+      "optimizedStream": 190,
+      "streamVectors": "u/u/u/u",
+      "streamCodec": 0,
+      "proposedPackedSingleBatch": 120,
+      "compactBySelector": {
+        "0": 109,
+        "2": 119,
+        "1": 113,
+        "3": 123
+      },
+      "compact": 109,
+      "selector": 0,
+      "vectors": "rows"
+    },
+    "unique-4": {
+      "quads": 4,
+      "names": 0,
+      "nq": 272,
+      "nqZstd6": 150,
+      "packedStream": 312,
+      "optimizedStream": 279,
+      "streamVectors": "packed/gaps/packed/gaps",
+      "streamCodec": 1,
+      "proposedPackedSingleBatch": 238,
+      "compactBySelector": {
+        "0": 236,
+        "2": 205,
+        "1": 234,
+        "3": 203
+      },
+      "compact": 203,
+      "selector": 3,
+      "vectors": "packed/gaps/packed/gaps"
+    },
+    "unique-16": {
+      "quads": 16,
+      "names": 0,
+      "nq": 1088,
+      "nqZstd6": 399,
+      "packedStream": 783,
+      "optimizedStream": 539,
+      "streamVectors": "packed/gaps/packed/gaps",
+      "streamCodec": 1,
+      "proposedPackedSingleBatch": 709,
+      "compactBySelector": {
+        "0": 741,
+        "2": 521,
+        "1": 705,
+        "3": 463
+      },
+      "compact": 463,
+      "selector": 3,
+      "vectors": "packed/gaps/packed/gaps"
+    },
+    "unique-64": {
+      "quads": 64,
+      "names": 0,
+      "nq": 4352,
+      "nqZstd6": 1330,
+      "packedStream": 2693,
+      "optimizedStream": 1435,
+      "streamVectors": "u/gaps/packed/gaps",
+      "streamCodec": 1,
+      "proposedPackedSingleBatch": 2619,
+      "compactBySelector": {
+        "0": 2765,
+        "2": 1631,
+        "1": 2615,
+        "3": 1359
+      },
+      "compact": 1359,
+      "selector": 3,
+      "vectors": "u/gaps/packed/gaps"
+    },
+    "unique-256": {
+      "quads": 256,
+      "names": 0,
+      "nq": 17408,
+      "nqZstd6": 5389,
+      "packedStream": 10429,
+      "optimizedStream": 4938,
+      "streamVectors": "u/gaps/packed/gaps",
+      "streamCodec": 1,
+      "proposedPackedSingleBatch": 10355,
+      "compactBySelector": {
+        "0": 11490,
+        "2": 6643,
+        "1": 10347,
+        "3": 4862
+      },
+      "compact": 4862,
+      "selector": 3,
+      "vectors": "u/gaps/packed/gaps"
+    },
+    "unique-1024": {
+      "quads": 1024,
+      "names": 0,
+      "nq": 69632,
+      "nqZstd6": 22622,
+      "packedStream": 41749,
+      "optimizedStream": 19204,
+      "streamVectors": "packed/gaps/packed/gaps",
+      "streamCodec": 1,
+      "proposedPackedSingleBatch": 41675,
+      "compactBySelector": {
+        "0": 46137,
+        "2": 26666,
+        "1": 41154,
+        "3": 19128
+      },
+      "compact": 19128,
+      "selector": 3,
+      "vectors": "packed/gaps/packed/gaps"
+    }
+  },
+  "aggregateLab": {
+    "short": [
+      {
+        "count": 1,
+        "independentCompact": 81,
+        "outerZstdCompact": 90,
+        "singleCommitLab": 87,
+        "boundariesRecovered": 1
+      },
+      {
+        "count": 4,
+        "independentCompact": 324,
+        "outerZstdCompact": 218,
+        "singleCommitLab": 119,
+        "boundariesRecovered": 4
+      },
+      {
+        "count": 16,
+        "independentCompact": 1296,
+        "outerZstdCompact": 676,
+        "singleCommitLab": 168,
+        "boundariesRecovered": 16
+      },
+      {
+        "count": 64,
+        "independentCompact": 5184,
+        "outerZstdCompact": 2428,
+        "singleCommitLab": 265,
+        "boundariesRecovered": 64
+      },
+      {
+        "count": 256,
+        "independentCompact": 20736,
+        "outerZstdCompact": 9387,
+        "singleCommitLab": 617,
+        "boundariesRecovered": 256
+      },
+      {
+        "count": 1024,
+        "independentCompact": 82944,
+        "outerZstdCompact": 36549,
+        "singleCommitLab": 1664,
+        "boundariesRecovered": 1024
+      }
+    ],
+    "unique": [
+      {
+        "count": 1,
+        "independentCompact": 109,
+        "outerZstdCompact": 118,
+        "singleCommitLab": 115,
+        "boundariesRecovered": 1
+      },
+      {
+        "count": 4,
+        "independentCompact": 436,
+        "outerZstdCompact": 333,
+        "singleCommitLab": 196,
+        "boundariesRecovered": 4
+      },
+      {
+        "count": 16,
+        "independentCompact": 1744,
+        "outerZstdCompact": 1067,
+        "singleCommitLab": 449,
+        "boundariesRecovered": 16
+      },
+      {
+        "count": 64,
+        "independentCompact": 6976,
+        "outerZstdCompact": 3898,
+        "singleCommitLab": 1403,
+        "boundariesRecovered": 64
+      },
+      {
+        "count": 256,
+        "independentCompact": 27904,
+        "outerZstdCompact": 15618,
+        "singleCommitLab": 5489,
+        "boundariesRecovered": 256
+      },
+      {
+        "count": 1024,
+        "independentCompact": 111616,
+        "outerZstdCompact": 63009,
+        "singleCommitLab": 22848,
+        "boundariesRecovered": 1024
+      }
+    ]
+  }
+}

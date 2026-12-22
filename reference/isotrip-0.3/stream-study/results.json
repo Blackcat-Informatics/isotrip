@@ -1,0 +1,246 @@
+{
+  "observations": 1024,
+  "zstd": [
+    1,
+    5,
+    7
+  ],
+  "level": 6,
+  "truncatedBytes": 1,
+  "trials": [
+    {
+      "batch": 1,
+      "epoch": 1024,
+      "unitSize": 1024,
+      "bytes": 69259,
+      "units": 1,
+      "batches": 1024,
+      "resets": 1,
+      "zstdBatches": 0,
+      "firstBatch": 126,
+      "firstCommit": 69259,
+      "peakActiveTerms": 1126,
+      "truncated": {
+        "retainedUnits": 0,
+        "retainedObservations": 0,
+        "error": "E_EOF"
+      }
+    },
+    {
+      "batch": 1,
+      "epoch": 1,
+      "unitSize": 1024,
+      "bytes": 122144,
+      "units": 1,
+      "batches": 1024,
+      "resets": 1024,
+      "zstdBatches": 0,
+      "firstBatch": 126,
+      "firstCommit": 122144,
+      "peakActiveTerms": 3,
+      "truncated": {
+        "retainedUnits": 0,
+        "retainedObservations": 0,
+        "error": "E_EOF"
+      }
+    },
+    {
+      "batch": 1,
+      "epoch": 1,
+      "unitSize": 1,
+      "bytes": 167282,
+      "units": 1024,
+      "batches": 1024,
+      "resets": 1024,
+      "zstdBatches": 0,
+      "firstBatch": 126,
+      "firstCommit": 163,
+      "peakActiveTerms": 3,
+      "truncated": {
+        "retainedUnits": 1023,
+        "retainedObservations": 1023,
+        "error": "E_EOF"
+      }
+    },
+    {
+      "batch": 16,
+      "epoch": 1024,
+      "unitSize": 1024,
+      "bytes": 8805,
+      "units": 1,
+      "batches": 64,
+      "resets": 1,
+      "zstdBatches": 64,
+      "firstBatch": 226,
+      "firstCommit": 8805,
+      "peakActiveTerms": 1126,
+      "truncated": {
+        "retainedUnits": 0,
+        "retainedObservations": 0,
+        "error": "E_EOF"
+      }
+    },
+    {
+      "batch": 16,
+      "epoch": 16,
+      "unitSize": 1024,
+      "bytes": 14151,
+      "units": 1,
+      "batches": 64,
+      "resets": 64,
+      "zstdBatches": 64,
+      "firstBatch": 226,
+      "firstCommit": 14151,
+      "peakActiveTerms": 33,
+      "truncated": {
+        "retainedUnits": 0,
+        "retainedObservations": 0,
+        "error": "E_EOF"
+      }
+    },
+    {
+      "batch": 16,
+      "epoch": 16,
+      "unitSize": 16,
+      "bytes": 16986,
+      "units": 64,
+      "batches": 64,
+      "resets": 64,
+      "zstdBatches": 64,
+      "firstBatch": 226,
+      "firstCommit": 263,
+      "peakActiveTerms": 33,
+      "truncated": {
+        "retainedUnits": 63,
+        "retainedObservations": 1008,
+        "error": "E_EOF"
+      }
+    },
+    {
+      "batch": 64,
+      "epoch": 1024,
+      "unitSize": 1024,
+      "bytes": 4899,
+      "units": 1,
+      "batches": 16,
+      "resets": 1,
+      "zstdBatches": 16,
+      "firstBatch": 476,
+      "firstCommit": 4899,
+      "peakActiveTerms": 1126,
+      "truncated": {
+        "retainedUnits": 0,
+        "retainedObservations": 0,
+        "error": "E_EOF"
+      }
+    },
+    {
+      "batch": 64,
+      "epoch": 64,
+      "unitSize": 1024,
+      "bytes": 7686,
+      "units": 1,
+      "batches": 16,
+      "resets": 16,
+      "zstdBatches": 16,
+      "firstBatch": 476,
+      "firstCommit": 7686,
+      "peakActiveTerms": 129,
+      "truncated": {
+        "retainedUnits": 0,
+        "retainedObservations": 0,
+        "error": "E_EOF"
+      }
+    },
+    {
+      "batch": 64,
+      "epoch": 64,
+      "unitSize": 64,
+      "bytes": 8361,
+      "units": 16,
+      "batches": 16,
+      "resets": 16,
+      "zstdBatches": 16,
+      "firstBatch": 476,
+      "firstCommit": 513,
+      "peakActiveTerms": 129,
+      "truncated": {
+        "retainedUnits": 15,
+        "retainedObservations": 960,
+        "error": "E_EOF"
+      }
+    },
+    {
+      "batch": 256,
+      "epoch": 1024,
+      "unitSize": 1024,
+      "bytes": 3351,
+      "units": 1,
+      "batches": 4,
+      "resets": 1,
+      "zstdBatches": 4,
+      "firstBatch": 1056,
+      "firstCommit": 3351,
+      "peakActiveTerms": 1126,
+      "truncated": {
+        "retainedUnits": 0,
+        "retainedObservations": 0,
+        "error": "E_EOF"
+      }
+    },
+    {
+      "batch": 256,
+      "epoch": 256,
+      "unitSize": 1024,
+      "bytes": 4234,
+      "units": 1,
+      "batches": 4,
+      "resets": 4,
+      "zstdBatches": 4,
+      "firstBatch": 1056,
+      "firstCommit": 4234,
+      "peakActiveTerms": 358,
+      "truncated": {
+        "retainedUnits": 0,
+        "retainedObservations": 0,
+        "error": "E_EOF"
+      }
+    },
+    {
+      "batch": 256,
+      "epoch": 256,
+      "unitSize": 256,
+      "bytes": 4369,
+      "units": 4,
+      "batches": 4,
+      "resets": 4,
+      "zstdBatches": 4,
+      "firstBatch": 1056,
+      "firstCommit": 1093,
+      "peakActiveTerms": 358,
+      "truncated": {
+        "retainedUnits": 3,
+        "retainedObservations": 768,
+        "error": "E_EOF"
+      }
+    },
+    {
+      "batch": 1024,
+      "epoch": 1024,
+      "unitSize": 1024,
+      "bytes": 2812,
+      "units": 1,
+      "batches": 1,
+      "resets": 1,
+      "zstdBatches": 1,
+      "firstBatch": 2775,
+      "firstCommit": 2812,
+      "peakActiveTerms": 1126,
+      "truncated": {
+        "retainedUnits": 0,
+        "retainedObservations": 0,
+        "error": "E_EOF"
+      }
+    }
+  ]
+}

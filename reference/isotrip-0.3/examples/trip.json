@@ -1,0 +1,57 @@
+{
+  "start": 1601,
+  "stream": 3238,
+  "returned": 3298,
+  "ledger": {
+    "header": 8,
+    "records": [
+      {
+        "kind": "10",
+        "key": 0,
+        "codec": 0,
+        "raw": 150,
+        "stored": 150,
+        "extent": 157
+      },
+      {
+        "kind": "12",
+        "key": 1,
+        "codec": 0,
+        "raw": 7,
+        "stored": 7,
+        "extent": 12
+      },
+      {
+        "kind": "13",
+        "key": 2,
+        "codec": 0,
+        "raw": 4,
+        "stored": 4,
+        "extent": 9
+      },
+      {
+        "kind": "33",
+        "key": 1,
+        "codec": 1,
+        "raw": 21376,
+        "stored": 871,
+        "extent": 879
+      },
+      {
+        "kind": "30",
+        "key": 2,
+        "codec": 1,
+        "raw": 451,
+        "stored": 306,
+        "extent": 313
+      }
+    ],
+    "directory": 179,
+    "trailer": 44
+  },
+  "equalUnit": true,
+  "equalWire": false,
+  "quads": 1,
+  "assets": 2,
+  "expectedNegativeChecks": 5
+}

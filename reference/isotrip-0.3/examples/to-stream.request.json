@@ -1,0 +1,19 @@
+{
+  "revision": "0.3",
+  "id": "to-stream",
+  "route": "itp-repack-1",
+  "from": "itp-a",
+  "to": "itp-s",
+  "scope": "unit",
+  "requested": "unit",
+  "recover": "unit",
+  "methods": [
+    "intrinsic"
+  ],
+  "allowLoss": [],
+  "input": "file-sha256:e0da01724e782dcb3080f545b18e405e2d98dd5ab6cf1a07116ea3ed64f8a73a",
+  "dependencies": [],
+  "pins": {
+    "1": "464a622af2d176fecb18a1a93161f850b21d8a2b7e6b3c8b6f81a4b6119bef67"
+  }
+}

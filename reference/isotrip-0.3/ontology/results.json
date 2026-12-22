@@ -1,0 +1,246 @@
+{
+  "input_sha256": "2eff5f894dfa75bf11813f2cbf1107d909a139844b65ef0dc5cc6085c62d0736",
+  "input_rows": 19541,
+  "triples": 19541,
+  "subjects": 3105,
+  "predicates": 133,
+  "dictionary_entries": 11403,
+  "dictionary_bytes": 1571479,
+  "dictionary_types": {
+    "I": 3299,
+    "D": 7940,
+    "L": 164
+  },
+  "ntriples": 4300370,
+  "ntriples_sha256": "531d8bb324058a43e8af3e34a4e4df940ee54b7567cda1576518efd17695c517",
+  "ntriples_zstd6": 487898,
+  "zstd": [
+    1,
+    5,
+    7
+  ],
+  "archives": {
+    "page-raw": {
+      "bytes": 1664415,
+      "sha256": "ad83d6b81a5da0c7677298b22f7aeeb8f33e0d7682289496641d7e0f5e9e55c2",
+      "records": 1,
+      "zstd_records": 0,
+      "record_bytes": {
+        "page": 1664325
+      },
+      "directory_bytes": 38,
+      "header_trailer": 52
+    },
+    "page-zstd": {
+      "bytes": 418646,
+      "sha256": "30103f7ee842822a6bd5ec7351304018fcf8e1a139e9c6bc5577e8fa518839b1",
+      "records": 1,
+      "zstd_records": 1,
+      "record_bytes": {
+        "page": 418556
+      },
+      "directory_bytes": 38,
+      "header_trailer": 52
+    },
+    "predicate-raw": {
+      "bytes": 1627997,
+      "sha256": "72cfc62e17df3a5cb5b736515729f3ee31f8c78768761aff2470334a422f72d1",
+      "records": 267,
+      "zstd_records": 0,
+      "record_bytes": {
+        "dictionary": 1571488,
+        "groups": 20495,
+        "columns": 26456
+      },
+      "directory_bytes": 9506,
+      "header_trailer": 52
+    },
+    "predicate-zstd": {
+      "bytes": 417705,
+      "sha256": "b97db1ec865c595955bdd4f578898796bfe15666a8c4fe8b58db8ccc4943068a",
+      "records": 267,
+      "zstd_records": 35,
+      "record_bytes": {
+        "dictionary": 378492,
+        "groups": 7861,
+        "columns": 21794
+      },
+      "directory_bytes": 9506,
+      "header_trailer": 52
+    },
+    "split-raw": {
+      "bytes": 1628045,
+      "sha256": "337757b551328b19eb01dc7e444c5ce932601d7fca1c4626e26c58e6ebe3e9e7",
+      "records": 268,
+      "zstd_records": 0,
+      "record_bytes": {
+        "dictionary": 1571499,
+        "groups": 20495,
+        "columns": 26456
+      },
+      "directory_bytes": 9543,
+      "header_trailer": 52
+    },
+    "split-zstd": {
+      "bytes": 418843,
+      "sha256": "746ad0ffaf104b02a1f2bbb982383e7fa9e2af2ca3608d6da54141dd3efc0590",
+      "records": 268,
+      "zstd_records": 36,
+      "record_bytes": {
+        "dictionary": 379593,
+        "groups": 7861,
+        "columns": 21794
+      },
+      "directory_bytes": 9543,
+      "header_trailer": 52
+    },
+    "signature-raw": {
+      "bytes": 1657287,
+      "sha256": "171fa2a775a66e7d6afa7870b7787278c0e0fc43f94d6a6710b79e8a37ec502f",
+      "records": 1331,
+      "zstd_records": 0,
+      "record_bytes": {
+        "dictionary": 1571488,
+        "groups": 6288,
+        "columns": 32284
+      },
+      "directory_bytes": 47175,
+      "header_trailer": 52
+    },
+    "signature-zstd": {
+      "bytes": 462300,
+      "sha256": "f171bd39aab21db3ffb844ee0c6f87100cd88d76d5058df1f57c1ba62eb3c4b5",
+      "records": 1331,
+      "zstd_records": 24,
+      "record_bytes": {
+        "dictionary": 378492,
+        "groups": 5641,
+        "columns": 30941
+      },
+      "directory_bytes": 47174,
+      "header_trailer": 52
+    }
+  },
+  "id_query": {
+    "predicate-zstd": {
+      "predicate": "https://blackcatinformatics.ca/logic/subClassOf",
+      "object": "https://blackcatinformatics.ca/logic/LogicConformanceFailure",
+      "predicate_id": 3172,
+      "object_id": 720,
+      "predicate_edges": 77,
+      "direct_subjects": 24,
+      "join_predicate": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+      "join_object": "https://blackcatinformatics.ca/logic/Category",
+      "join_predicate_id": 11,
+      "join_object_id": 308,
+      "join_predicate_edges": 3669,
+      "joined_subjects": 5,
+      "joined_iris": [
+        "https://blackcatinformatics.ca/logic/BrokenToolRegistration",
+        "https://blackcatinformatics.ca/logic/DevToolSurfaceFailure",
+        "https://blackcatinformatics.ca/logic/UnadvertisedResourceRead",
+        "https://blackcatinformatics.ca/logic/UnadvertisedToolInvocation",
+        "https://blackcatinformatics.ca/logic/UnloadedEngineSegment"
+      ],
+      "direct_cold_bytes": 388247,
+      "direct_warm_bytes": 197,
+      "join_cold_bytes": 390788,
+      "join_warm_bytes": 2738,
+      "ranges": [
+        [
+          0,
+          8
+        ],
+        [
+          417661,
+          44
+        ],
+        [
+          408155,
+          9506
+        ],
+        [
+          8,
+          378492
+        ],
+        [
+          407399,
+          89
+        ],
+        [
+          407488,
+          108
+        ],
+        [
+          378637,
+          137
+        ],
+        [
+          378774,
+          2404
+        ]
+      ],
+      "root": "8cee092649436961af9f27e111d59c56289c861acb86cc530a80ed62df8a286c"
+    },
+    "split-zstd": {
+      "predicate": "https://blackcatinformatics.ca/logic/subClassOf",
+      "object": "https://blackcatinformatics.ca/logic/LogicConformanceFailure",
+      "predicate_id": 3172,
+      "object_id": 720,
+      "predicate_edges": 77,
+      "direct_subjects": 24,
+      "join_predicate": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+      "join_object": "https://blackcatinformatics.ca/logic/Category",
+      "join_predicate_id": 11,
+      "join_object_id": 308,
+      "join_predicate_edges": 3669,
+      "joined_subjects": 5,
+      "joined_iris": [
+        "https://blackcatinformatics.ca/logic/BrokenToolRegistration",
+        "https://blackcatinformatics.ca/logic/DevToolSurfaceFailure",
+        "https://blackcatinformatics.ca/logic/UnadvertisedResourceRead",
+        "https://blackcatinformatics.ca/logic/UnadvertisedToolInvocation",
+        "https://blackcatinformatics.ca/logic/UnloadedEngineSegment"
+      ],
+      "direct_cold_bytes": 28288,
+      "direct_warm_bytes": 197,
+      "join_cold_bytes": 30829,
+      "join_warm_bytes": 2738,
+      "ranges": [
+        [
+          0,
+          8
+        ],
+        [
+          418799,
+          44
+        ],
+        [
+          409256,
+          9543
+        ],
+        [
+          8,
+          18496
+        ],
+        [
+          408500,
+          89
+        ],
+        [
+          408589,
+          108
+        ],
+        [
+          379738,
+          137
+        ],
+        [
+          379875,
+          2404
+        ]
+      ],
+      "root": "e33005ed45d4c9fe52d7cb6c649529077b6a09079a046a02592ec8c58d754ac5"
+    }
+  }
+}

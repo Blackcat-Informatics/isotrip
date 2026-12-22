@@ -1,0 +1,17 @@
+{
+  "revision": "0.3",
+  "id": "archival",
+  "route": "csv-matrix-1",
+  "from": "csv-rect",
+  "to": "json-matrix",
+  "scope": "document",
+  "requested": "view",
+  "recover": "source",
+  "methods": [
+    "archival"
+  ],
+  "allowLoss": [],
+  "input": "file-sha256:b51cf2740016e3c6a11c6bc1e72f2807c9a5c2df4c864bab5a43c92cc1c507ea",
+  "dependencies": [],
+  "pins": {}
+}

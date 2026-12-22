@@ -1,0 +1,13 @@
+{
+  "contextSHA256": "c953f01b4b09a8a73af7a6a52dc556062f97fe7b3f6690ecaa9063a2f1542195",
+  "contextBytes": 420,
+  "schemaSHA256": "fb788de489c0f3461f891a225bd745ee476504a5faa974fda7198014dbedfe91",
+  "applicationBytes": 7,
+  "packet": "052ade92da9d19",
+  "payloadBits": 37,
+  "readingBytes": 81,
+  "archive": 859,
+  "stream": 840,
+  "refusals": 10,
+  "undetectedChangedValueIfIntegrityIsFalselyReported": true
+}

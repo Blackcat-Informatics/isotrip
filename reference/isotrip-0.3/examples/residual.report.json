@@ -1,0 +1,29 @@
+{
+  "revision": "0.3",
+  "id": "residual",
+  "route": "csv-matrix-1",
+  "from": "csv-rect",
+  "to": "json-matrix",
+  "scope": "document",
+  "requested": "view",
+  "recover": "source",
+  "input": "file-sha256:b51cf2740016e3c6a11c6bc1e72f2807c9a5c2df4c864bab5a43c92cc1c507ea",
+  "request": "file-sha256:6b4e737ef45523c567ff0cfa2f80e355b2b4d7167291b097c71f31046f3c5454",
+  "status": "committed",
+  "achieved": "view",
+  "recovery": "residual",
+  "commitment": "file-sha256:067237269993c9e6e66f617509243b069f41d5cd1f0b6ca14235d109f1cb868c",
+  "witnesses": [
+    {
+      "role": "residual",
+      "format": "csv-shape-1",
+      "commitment": "file-sha256:2cdf812dd9fc447252b9991a18f8a455f13580f2a78342a867a9f2f73f36bae2"
+    }
+  ],
+  "losses": [],
+  "exclusions": [],
+  "dependencies": [],
+  "types": [],
+  "check": "inverse",
+  "error": null
+}

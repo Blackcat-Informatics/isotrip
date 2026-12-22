@@ -1,0 +1,25 @@
+{
+  "revision": "0.3",
+  "id": "station-chain",
+  "route": "itp-repack-1",
+  "from": "itp-a",
+  "to": "itp-a",
+  "scope": "unit",
+  "requested": "unit",
+  "recover": "unit",
+  "methods": [
+    "intrinsic"
+  ],
+  "allowLoss": [],
+  "input": "file-sha256:e0da01724e782dcb3080f545b18e405e2d98dd5ab6cf1a07116ea3ed64f8a73a",
+  "dependencies": [],
+  "pins": {
+    "1": "464a622af2d176fecb18a1a93161f850b21d8a2b7e6b3c8b6f81a4b6119bef67"
+  },
+  "parameters": {
+    "via": [
+      "file-sha256:1354f00dd2396e943bf338a3b56c7a24a37fcef3151c0b2148f138d7426e6cb9",
+      "file-sha256:18665bad5b8f638fbcfc5e41dc48787d7c55d83219fd43d44d1d2db892966e1d"
+    ]
+  }
+}

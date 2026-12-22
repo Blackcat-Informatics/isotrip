@@ -1,0 +1,160 @@
+{
+  "subjects": 8192,
+  "quads": 51153,
+  "named_graphs": 3,
+  "empty_graphs": 1,
+  "packed_archive": 58933,
+  "packed_strategy": {
+    "common_bytes": 8821,
+    "median_cold": 58911.0,
+    "p95_cold": 58923
+  },
+  "quad_set_sha256": "4f6924cfdb789e53a8732d17d5a64e055d2709be74ccf7e3fa326c1feff34059",
+  "tests": [
+    {
+      "pages": 1,
+      "archive": 125236,
+      "header_directory_trailer": 90,
+      "median_cold": 125236.0,
+      "p95_cold": 125236,
+      "median_cached": 125146.0,
+      "example_page": 1,
+      "example_ranges": [
+        [
+          0,
+          8
+        ],
+        [
+          125192,
+          44
+        ],
+        [
+          125154,
+          38
+        ],
+        [
+          8,
+          125146
+        ]
+      ],
+      "example_cold": 125236,
+      "example_quads": 7
+    },
+    {
+      "pages": 4,
+      "archive": 176558,
+      "header_directory_trailer": 201,
+      "median_cold": 44216.0,
+      "p95_cold": 45005,
+      "median_cached": 44015.0,
+      "example_page": 2,
+      "example_ranges": [
+        [
+          0,
+          8
+        ],
+        [
+          176514,
+          44
+        ],
+        [
+          176365,
+          149
+        ],
+        [
+          44812,
+          43789
+        ]
+      ],
+      "example_cold": 43990,
+      "example_quads": 7
+    },
+    {
+      "pages": 16,
+      "archive": 192492,
+      "header_directory_trailer": 629,
+      "median_cold": 12653.0,
+      "p95_cold": 13733,
+      "median_cached": 12024.0,
+      "example_page": 10,
+      "example_ranges": [
+        [
+          0,
+          8
+        ],
+        [
+          192448,
+          44
+        ],
+        [
+          191871,
+          577
+        ],
+        [
+          108961,
+          11843
+        ]
+      ],
+      "example_cold": 12472,
+      "example_quads": 7
+    },
+    {
+      "pages": 64,
+      "archive": 223224,
+      "header_directory_trailer": 2357,
+      "median_cold": 5801.0,
+      "p95_cold": 6284,
+      "median_cached": 3444.0,
+      "example_page": 42,
+      "example_ranges": [
+        [
+          0,
+          8
+        ],
+        [
+          223180,
+          44
+        ],
+        [
+          220875,
+          2305
+        ],
+        [
+          142598,
+          3452
+        ]
+      ],
+      "example_cold": 5809,
+      "example_quads": 7
+    },
+    {
+      "pages": 256,
+      "archive": 286832,
+      "header_directory_trailer": 9399,
+      "median_cold": 10524.0,
+      "p95_cold": 10681,
+      "median_cached": 1125.0,
+      "example_page": 170,
+      "example_ranges": [
+        [
+          0,
+          8
+        ],
+        [
+          286788,
+          44
+        ],
+        [
+          277441,
+          9347
+        ],
+        [
+          182923,
+          1185
+        ]
+      ],
+      "example_cold": 10584,
+      "example_quads": 7
+    }
+  ]
+}

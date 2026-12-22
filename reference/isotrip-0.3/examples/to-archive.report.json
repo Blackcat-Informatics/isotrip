@@ -1,0 +1,33 @@
+{
+  "revision": "0.3",
+  "id": "to-archive",
+  "route": "itp-repack-1",
+  "from": "itp-s",
+  "to": "itp-a",
+  "scope": "unit",
+  "requested": "unit",
+  "recover": "unit",
+  "input": "file-sha256:276e79994108f8f7aa8b4bbc252280d875d5c47359aa15de3c3fcb0ece69a0fe",
+  "request": "file-sha256:18665bad5b8f638fbcfc5e41dc48787d7c55d83219fd43d44d1d2db892966e1d",
+  "status": "committed",
+  "achieved": "unit",
+  "recovery": "intrinsic",
+  "commitment": "file-sha256:2fcd5b7144c43d39b6871db8724985cf3bbcd6e0a622bbf57b2bca722c1f8c10",
+  "witnesses": [],
+  "losses": [],
+  "exclusions": [],
+  "dependencies": [],
+  "types": [
+    {
+      "asset": "1",
+      "mapping": "https://isotrip.dev/0.2/gpd-2007-v1",
+      "schemaHash": "464a622af2d176fecb18a1a93161f850b21d8a2b7e6b3c8b6f81a4b6119bef67",
+      "sourceHash": "3d02b51a5883f71c0dae5c56dbd430d8f674a287a1373521a960a766d8526878",
+      "pin": "external",
+      "check": "validated",
+      "coverage": "instance"
+    }
+  ],
+  "check": "inverse",
+  "error": null
+}

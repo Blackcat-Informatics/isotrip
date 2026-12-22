@@ -1,0 +1,1 @@
+["sequence",["record",["station","!",["text"]],["utc","!",["utc"]],["temperature_c","!",["scaled","2","-999999","999999"]],["humidity_pct","!",["range","0","100"]],["site","!",["enum","north, exposed","south, sheltered"]]]]

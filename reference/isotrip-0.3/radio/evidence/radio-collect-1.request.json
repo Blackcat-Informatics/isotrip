@@ -1,0 +1,21 @@
+{
+  "revision": "0.3",
+  "id": "radio-collect-1",
+  "route": "radio-collect-1",
+  "from": "radio-1",
+  "to": "itp-a",
+  "scope": "observation",
+  "requested": "typed",
+  "recover": "wire",
+  "methods": [
+    "residual"
+  ],
+  "allowLoss": [],
+  "input": "file-sha256:55845906ffa1255a1aa31918e8b625b64afa162dbe8c0b7fff68a0498f3d2f07",
+  "dependencies": [
+    "context:c953f01b4b09a8a73af7a6a52dc556062f97fe7b3f6690ecaa9063a2f1542195"
+  ],
+  "pins": {
+    "1": "fb788de489c0f3461f891a225bd745ee476504a5faa974fda7198014dbedfe91"
+  }
+}

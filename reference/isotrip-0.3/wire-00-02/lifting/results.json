@@ -1,0 +1,36 @@
+{
+  "rows": 512,
+  "fields": [
+    "station",
+    "utc",
+    "temperature_c",
+    "relative_humidity_pct",
+    "site"
+  ],
+  "reviewed_cell": "https://isotrip.dev/0.2/a/1/3d02b51a5883f71c0dae5c56dbd430d8f674a287a1373521a960a766d8526878/r/42/c/0",
+  "reviewed_value": "0011",
+  "virtual_quads": 8198,
+  "explicit_quads": 1,
+  "csv_sha256": "3d02b51a5883f71c0dae5c56dbd430d8f674a287a1373521a960a766d8526878",
+  "archive_sha256": "9509af4ec902a9ed935d3a29e59abaa6a5daee4ecbdab6c03357050c4104d873",
+  "extraction_and_overlay_verified": true,
+  "zstd": [
+    1,
+    5,
+    7
+  ],
+  "bytes": {
+    "csv": 27136,
+    "csv_zstd6": 2545,
+    "archive_with_overlay": 2949,
+    "overhead_over_csv_zstd6": 404,
+    "csv_and_overlay_separate_zstd6_frames": 2687,
+    "materialized_nq_with_overlay": 2411944,
+    "materialized_nq_with_overlay_zstd6": 27735
+  },
+  "comparison": [
+    "CSV alone omits the review. Two compressed frames carry both files without packaging.",
+    "Archive includes the compressed source, explicit review, directory and integrity fields.",
+    "Byte-sorted N-Quads with the review has lower fidelity. It omits the exact CSV source."
+  ]
+}

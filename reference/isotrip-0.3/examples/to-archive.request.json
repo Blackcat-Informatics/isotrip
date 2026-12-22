@@ -1,0 +1,19 @@
+{
+  "revision": "0.3",
+  "id": "to-archive",
+  "route": "itp-repack-1",
+  "from": "itp-s",
+  "to": "itp-a",
+  "scope": "unit",
+  "requested": "unit",
+  "recover": "unit",
+  "methods": [
+    "intrinsic"
+  ],
+  "allowLoss": [],
+  "input": "file-sha256:276e79994108f8f7aa8b4bbc252280d875d5c47359aa15de3c3fcb0ece69a0fe",
+  "dependencies": [],
+  "pins": {
+    "1": "464a622af2d176fecb18a1a93161f850b21d8a2b7e6b3c8b6f81a4b6119bef67"
+  }
+}

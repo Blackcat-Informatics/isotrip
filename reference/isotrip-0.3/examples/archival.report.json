@@ -1,0 +1,29 @@
+{
+  "revision": "0.3",
+  "id": "archival",
+  "route": "csv-matrix-1",
+  "from": "csv-rect",
+  "to": "json-matrix",
+  "scope": "document",
+  "requested": "view",
+  "recover": "source",
+  "input": "file-sha256:b51cf2740016e3c6a11c6bc1e72f2807c9a5c2df4c864bab5a43c92cc1c507ea",
+  "request": "file-sha256:324b900cf1d60bfadb36c38a87dbd98d028c18575e7125c80ba158b6485bdf46",
+  "status": "committed",
+  "achieved": "view",
+  "recovery": "archival",
+  "commitment": "file-sha256:067237269993c9e6e66f617509243b069f41d5cd1f0b6ca14235d109f1cb868c",
+  "witnesses": [
+    {
+      "role": "archive",
+      "format": "csv-rect",
+      "commitment": "file-sha256:b51cf2740016e3c6a11c6bc1e72f2807c9a5c2df4c864bab5a43c92cc1c507ea"
+    }
+  ],
+  "losses": [],
+  "exclusions": [],
+  "dependencies": [],
+  "types": [],
+  "check": "inverse",
+  "error": null
+}

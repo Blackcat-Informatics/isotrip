@@ -1,0 +1,284 @@
+{
+  "fullJsonSHA256": "08a5b612fa5d92de08631890fd19c9b44c8a68bc9fd49c0c2c26a04cd81e2153",
+  "triples": 25171,
+  "root": "1b34a96d99a804cac364cb8b5ba0a60a628babc713c34784c526ead0f4e97b03",
+  "archive": {
+    "bytes": 419724,
+    "records": 306,
+    "groups": 152,
+    "recordBytes": {
+      "dictionary": 371233,
+      "groups": 9932,
+      "columns": 27577,
+      "asset": 0
+    },
+    "headerDirectoryTrailerBytes": 10982,
+    "sha256": "7e9d54aa01b1a8a5502149934932990238a2b19d2f023b86cb7ab4586e316dc7"
+  },
+  "termCounts": {
+    "B": 1987,
+    "D": 7940,
+    "I": 3331,
+    "L": 425,
+    "T": 221
+  },
+  "verifiedByNodeAndPython": true,
+  "controls": {
+    "sameIRI": "E_LAYOUT",
+    "sameLiteral": "E_LAYOUT",
+    "samePair": "E_LAYOUT",
+    "twoGraphsOnePredicate": true,
+    "emptyGraph": true,
+    "differentRoot": "refused"
+  },
+  "selection": {
+    "subClassOfEdges": 212,
+    "direct": 24,
+    "selection": {
+      "cold": 30162,
+      "cachedDirectoryAndIRIs": 519,
+      "cachedDirectoryAndBothDicts": 519,
+      "extents": [
+        [
+          0,
+          8
+        ],
+        [
+          419680,
+          44
+        ],
+        [
+          408750,
+          10930
+        ],
+        [
+          8,
+          18661
+        ],
+        [
+          405603,
+          107
+        ],
+        [
+          405710,
+          412
+        ]
+      ]
+    },
+    "typeEdges": 4157,
+    "joined": 5,
+    "join": {
+      "cold": 32650,
+      "cachedDirectoryAndIRIs": 3007,
+      "cachedDirectoryAndBothDicts": 3007,
+      "extents": [
+        [
+          0,
+          8
+        ],
+        [
+          419680,
+          44
+        ],
+        [
+          408750,
+          10930
+        ],
+        [
+          8,
+          18661
+        ],
+        [
+          405603,
+          107
+        ],
+        [
+          405710,
+          412
+        ],
+        [
+          372093,
+          287
+        ],
+        [
+          372380,
+          2201
+        ]
+      ]
+    },
+    "joinedIRIs": [
+      "https://blackcatinformatics.ca/logic/BrokenToolRegistration",
+      "https://blackcatinformatics.ca/logic/DevToolSurfaceFailure",
+      "https://blackcatinformatics.ca/logic/UnadvertisedResourceRead",
+      "https://blackcatinformatics.ca/logic/UnadvertisedToolInvocation",
+      "https://blackcatinformatics.ca/logic/UnloadedEngineSegment"
+    ]
+  },
+  "rules": {
+    "headEdges": 53,
+    "bodyEdges": 167,
+    "withHeadAndBody": 53,
+    "presence": {
+      "cold": 30040,
+      "cachedDirectoryAndIRIs": 397,
+      "cachedDirectoryAndBothDicts": 397,
+      "extents": [
+        [
+          0,
+          8
+        ],
+        [
+          419680,
+          44
+        ],
+        [
+          408750,
+          10930
+        ],
+        [
+          8,
+          18661
+        ],
+        [
+          400334,
+          30
+        ],
+        [
+          400364,
+          78
+        ],
+        [
+          396334,
+          30
+        ],
+        [
+          396364,
+          259
+        ]
+      ]
+    },
+    "reificationEdges": 221,
+    "entryLabelHeads": 16,
+    "headPredicate": {
+      "cold": 382757,
+      "cachedDirectoryAndIRIs": 353114,
+      "cachedDirectoryAndBothDicts": 542,
+      "extents": [
+        [
+          0,
+          8
+        ],
+        [
+          419680,
+          44
+        ],
+        [
+          408750,
+          10930
+        ],
+        [
+          8,
+          18661
+        ],
+        [
+          400334,
+          30
+        ],
+        [
+          400364,
+          78
+        ],
+        [
+          396334,
+          30
+        ],
+        [
+          396364,
+          259
+        ],
+        [
+          371591,
+          118
+        ],
+        [
+          371709,
+          27
+        ],
+        [
+          18669,
+          352572
+        ]
+      ]
+    },
+    "retainedDecomposition": {
+      "serializedBytes": 1797,
+      "entries": 221,
+      "localDigestBytes": 32,
+      "readWithCache": {
+        "cold": 30185,
+        "cachedDirectoryAndIRIs": 542,
+        "cachedDirectoryAndBothDicts": 542,
+        "extents": [
+          [
+            0,
+            8
+          ],
+          [
+            419680,
+            44
+          ],
+          [
+            408750,
+            10930
+          ],
+          [
+            8,
+            18661
+          ],
+          [
+            400334,
+            30
+          ],
+          [
+            400364,
+            78
+          ],
+          [
+            396334,
+            30
+          ],
+          [
+            396364,
+            259
+          ],
+          [
+            371591,
+            118
+          ],
+          [
+            371709,
+            27
+          ]
+        ]
+      }
+    },
+    "matchingIRIs": [
+      "https://blackcatinformatics.ca/logic/ruleFrontierBlockedCapability",
+      "https://blackcatinformatics.ca/logic/ruleFrontierBlockedPrecondition",
+      "https://blackcatinformatics.ca/logic/ruleFrontierCancelled",
+      "https://blackcatinformatics.ca/logic/ruleFrontierCancelledWithInFlightEffects",
+      "https://blackcatinformatics.ca/logic/ruleFrontierCompensationEligible",
+      "https://blackcatinformatics.ca/logic/ruleFrontierCompensationFailedForwardCommitted",
+      "https://blackcatinformatics.ca/logic/ruleFrontierCompensationRequired",
+      "https://blackcatinformatics.ca/logic/ruleFrontierCompleted",
+      "https://blackcatinformatics.ca/logic/ruleFrontierMutuallyExclusive",
+      "https://blackcatinformatics.ca/logic/ruleFrontierReadyApprovalRequired",
+      "https://blackcatinformatics.ca/logic/ruleFrontierReadyAuthorized",
+      "https://blackcatinformatics.ca/logic/ruleFrontierReconciliationImpossible",
+      "https://blackcatinformatics.ca/logic/ruleFrontierReconciliationRequired",
+      "https://blackcatinformatics.ca/logic/ruleFrontierSkippedWithTypedReason",
+      "https://blackcatinformatics.ca/logic/ruleFrontierTerminallyFailed",
+      "https://blackcatinformatics.ca/logic/ruleFrontierWaitingOnEventTimeOrInput"
+    ]
+  }
+}

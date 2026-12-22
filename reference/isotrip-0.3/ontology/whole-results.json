@@ -1,0 +1,167 @@
+{
+  "moduleBytes": 2573226,
+  "moduleSHA256": "f273d56cf2f659c2bd95aad83f464dc7d5b026462bcbb3e76c8326bc4d133072",
+  "fullJsonSHA256": "08a5b612fa5d92de08631890fd19c9b44c8a68bc9fd49c0c2c26a04cd81e2153",
+  "triples": 25171,
+  "tripleTermObjects": 221,
+  "subjects": 5092,
+  "predicates": 152,
+  "zstdVersion": [
+    1,
+    5,
+    7
+  ],
+  "level": 6,
+  "moduleZstd6Bytes": 411726,
+  "candidates": [
+    {
+      "order": "encounter",
+      "layout": "predicate",
+      "verified": true,
+      "bytes": 417950,
+      "records": 305,
+      "groups": 152,
+      "recordBytes": {
+        "dictionary": 369496,
+        "groups": 9932,
+        "columns": 27577,
+        "asset": 0
+      },
+      "headerDirectoryTrailerBytes": 10945,
+      "sha256": "3f6b53e6135e1795cbd7ccb1c1b2c186a3eba2c11bb91d3892a81fa8c99d7780"
+    },
+    {
+      "order": "encounter",
+      "layout": "signature",
+      "verified": true,
+      "bytes": 466310,
+      "records": 1499,
+      "groups": 169,
+      "recordBytes": {
+        "dictionary": 369496,
+        "groups": 7064,
+        "columns": 36525,
+        "asset": 0
+      },
+      "headerDirectoryTrailerBytes": 53225,
+      "sha256": "855f736b52d6de0ae087660f1b5ca3c86b9db3c71509f1901a23eca55ad70f8b"
+    },
+    {
+      "order": "lexical",
+      "layout": "predicate",
+      "verified": true,
+      "bytes": 434496,
+      "records": 305,
+      "groups": 152,
+      "recordBytes": {
+        "dictionary": 387178,
+        "groups": 9932,
+        "columns": 26443,
+        "asset": 0
+      },
+      "headerDirectoryTrailerBytes": 10943,
+      "sha256": "0be7f1e0d5de507da0478482ccbfc595de7c1986855f3349f053068651b9c089"
+    },
+    {
+      "order": "lexical",
+      "layout": "signature",
+      "verified": true,
+      "bytes": 483024,
+      "records": 1499,
+      "groups": 169,
+      "recordBytes": {
+        "dictionary": 387178,
+        "groups": 7064,
+        "columns": 35555,
+        "asset": 0
+      },
+      "headerDirectoryTrailerBytes": 53227,
+      "sha256": "d9da02a3caf7f8768f72a7b596c9b1ef4aaa518273b9b809f148d767700ab3eb"
+    },
+    {
+      "order": "column",
+      "layout": "predicate",
+      "verified": true,
+      "bytes": 433735,
+      "records": 305,
+      "groups": 152,
+      "recordBytes": {
+        "dictionary": 388674,
+        "groups": 9803,
+        "columns": 24423,
+        "asset": 0
+      },
+      "headerDirectoryTrailerBytes": 10835,
+      "sha256": "4c6d237ddac8165b88f39aa371fb56b356fef5066e1e00c7e70afb784e597610"
+    },
+    {
+      "order": "column",
+      "layout": "signature",
+      "verified": true,
+      "bytes": 479403,
+      "records": 1499,
+      "groups": 169,
+      "recordBytes": {
+        "dictionary": 388674,
+        "groups": 6748,
+        "columns": 31325,
+        "asset": 0
+      },
+      "headerDirectoryTrailerBytes": 52656,
+      "sha256": "6f182fe74a0546f88b29546425bf2f964c5421e04dd548f97d0e4e3d2c197f70"
+    }
+  ],
+  "termCounts": {
+    "B": 1987,
+    "D": 7940,
+    "I": 3331,
+    "L": 425,
+    "T": 221
+  },
+  "selected": {
+    "order": "encounter",
+    "layout": "predicate",
+    "verified": true,
+    "bytes": 417950,
+    "records": 305,
+    "groups": 152,
+    "recordBytes": {
+      "dictionary": 369496,
+      "groups": 9932,
+      "columns": 27577,
+      "asset": 0
+    },
+    "headerDirectoryTrailerBytes": 10945,
+    "sha256": "3f6b53e6135e1795cbd7ccb1c1b2c186a3eba2c11bb91d3892a81fa8c99d7780"
+  },
+  "sourceOnly": {
+    "verified": true,
+    "bytes": 411927,
+    "records": 1,
+    "groups": 0,
+    "recordBytes": {
+      "dictionary": 0,
+      "groups": 0,
+      "columns": 0,
+      "asset": 411837
+    },
+    "headerDirectoryTrailerBytes": 90,
+    "sha256": "5756679fb3234e7848f75af4b363a56a06adb55003461f1850eaca42c5a7afc4",
+    "explicitTriples": 0
+  },
+  "graphAndSource": {
+    "verified": true,
+    "bytes": 829824,
+    "records": 306,
+    "groups": 152,
+    "recordBytes": {
+      "dictionary": 369496,
+      "groups": 9932,
+      "columns": 27577,
+      "asset": 411837
+    },
+    "headerDirectoryTrailerBytes": 10982,
+    "sha256": "6e7bfc7326d5a95f07db28a71a929038f0c7efda576c9cc9d05f2e4a2be4310e",
+    "explicitTriples": 25171
+  }
+}

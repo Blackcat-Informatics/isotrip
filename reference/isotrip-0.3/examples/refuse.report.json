@@ -1,0 +1,33 @@
+{
+  "revision": "0.3",
+  "id": "refuse",
+  "route": "csv-matrix-1",
+  "from": "csv-rect",
+  "to": "json-matrix",
+  "scope": "document",
+  "requested": "view",
+  "recover": "source",
+  "input": "file-sha256:b51cf2740016e3c6a11c6bc1e72f2807c9a5c2df4c864bab5a43c92cc1c507ea",
+  "request": "file-sha256:71ccc895ebec24f6b77d5a47f531f45be2237d829224583c8e349fd2d6e88609",
+  "status": "refused",
+  "achieved": null,
+  "recovery": null,
+  "commitment": null,
+  "witnesses": [],
+  "losses": [
+    {
+      "feature": "csv-syntax",
+      "count": null,
+      "location": null
+    }
+  ],
+  "exclusions": [],
+  "dependencies": [],
+  "types": [],
+  "check": null,
+  "error": {
+    "code": "E_LOSS",
+    "record": null,
+    "offset": null
+  }
+}

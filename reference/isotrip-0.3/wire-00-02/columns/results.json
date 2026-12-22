@@ -1,0 +1,464 @@
+{
+  "zstd": [
+    1,
+    5,
+    7
+  ],
+  "level": 6,
+  "cases": {
+    "seattle": {
+      "sourceBytes": 48219,
+      "rows": 1462,
+      "columns": 6,
+      "sourceSha256": "0845078a290b48e3149ab8639966824110a251db4e06fc144c06ebb534af23be",
+      "graphSha256": "d78ada3870bcb1e74b638044fb2f1cc686432e1856c451929e4df1450a22b19a",
+      "quads": 27784,
+      "fixedColumns": {},
+      "archiveBytes": {
+        "assetRaw": 48331,
+        "assetZstd": 11633,
+        "textColumnsZstd": 9295,
+        "absoluteColumnsZstd": 9295,
+        "deltaColumnsZstd": 9295,
+        "bestZstdLayoutRaw": 50934,
+        "bestColumnsZstd": 9295
+      },
+      "selectedColumnTags": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "combinations": 1,
+      "streamBytes": {
+        "assetZstd": 11621,
+        "bestColumnsZstd": 9283
+      },
+      "smallestArchive": "textColumnsZstd"
+    },
+    "seattle-no-header": {
+      "sourceBytes": 48169,
+      "rows": 1461,
+      "columns": 6,
+      "sourceSha256": "46434b87f4b03cfbb1c9b741cf47196408cba3427fbede9dcc4112d4b525f698",
+      "graphSha256": "b2798953a23b85de0922d5ff2751a2ede82487832232a0899ec6e6957caf0757",
+      "quads": 27765,
+      "fixedColumns": {
+        "1": {
+          "scale": 1,
+          "coefficientSum": "44260",
+          "sliceBytes": 1870
+        },
+        "2": {
+          "scale": 1,
+          "coefficientSum": "240175",
+          "sliceBytes": 1701
+        },
+        "3": {
+          "scale": 1,
+          "coefficientSum": "120310",
+          "sliceBytes": 1652
+        },
+        "4": {
+          "scale": 1,
+          "coefficientSum": "47353",
+          "sliceBytes": 1650
+        }
+      },
+      "archiveBytes": {
+        "assetRaw": 48281,
+        "assetZstd": 11576,
+        "textColumnsZstd": 9230,
+        "absoluteColumnsZstd": 8077,
+        "deltaColumnsZstd": 7340,
+        "bestZstdLayoutRaw": 31645,
+        "bestColumnsZstd": 7148
+      },
+      "selectedColumnTags": [
+        0,
+        1,
+        2,
+        2,
+        2,
+        0
+      ],
+      "combinations": 81,
+      "streamBytes": {
+        "assetZstd": 11564,
+        "bestColumnsZstd": 7136
+      },
+      "smallestArchive": "bestColumnsZstd"
+    },
+    "zero": {
+      "sourceBytes": 0,
+      "rows": 0,
+      "columns": 0,
+      "sourceSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "graphSha256": "5ca0d6c586827b466b4b672e936cc11b020d17c25e5101b5f367bb33a60c3028",
+      "quads": 6,
+      "fixedColumns": {},
+      "archiveBytes": {
+        "assetRaw": 104,
+        "assetZstd": 113,
+        "textColumnsZstd": 137,
+        "absoluteColumnsZstd": 137,
+        "deltaColumnsZstd": 137,
+        "bestZstdLayoutRaw": 128,
+        "bestColumnsZstd": 137
+      },
+      "selectedColumnTags": [],
+      "combinations": 1,
+      "streamBytes": {
+        "assetZstd": 102,
+        "bestColumnsZstd": 126
+      },
+      "smallestArchive": "assetRaw"
+    },
+    "tiny": {
+      "sourceBytes": 10,
+      "rows": 1,
+      "columns": 2,
+      "sourceSha256": "79cd58e47592e0e1b11b47d8963e03460aa14bec179a8261f5b57e3399ced960",
+      "graphSha256": "b0bcedcb8618f9b97b9b49c808de17de5c2e192cd6168d96d9c51cc0053746f5",
+      "quads": 13,
+      "fixedColumns": {
+        "0": {
+          "scale": 0,
+          "coefficientSum": "11",
+          "sliceBytes": 6
+        }
+      },
+      "archiveBytes": {
+        "assetRaw": 114,
+        "assetZstd": 123,
+        "textColumnsZstd": 151,
+        "absoluteColumnsZstd": 150,
+        "deltaColumnsZstd": 150,
+        "bestZstdLayoutRaw": 141,
+        "bestColumnsZstd": 150
+      },
+      "selectedColumnTags": [
+        1,
+        0
+      ],
+      "combinations": 3,
+      "streamBytes": {
+        "assetZstd": 112,
+        "bestColumnsZstd": 139
+      },
+      "smallestArchive": "assetRaw"
+    },
+    "station": {
+      "sourceBytes": 27136,
+      "rows": 512,
+      "columns": 5,
+      "sourceSha256": "3d02b51a5883f71c0dae5c56dbd430d8f674a287a1373521a960a766d8526878",
+      "graphSha256": "ac41b3ab16594102f63d9a648221a6e0fffc4f4cb39a08be2f566b7c5123bd72",
+      "quads": 8198,
+      "fixedColumns": {
+        "0": {
+          "scale": 0,
+          "coefficientSum": "4352",
+          "sliceBytes": 580
+        },
+        "2": {
+          "scale": 1,
+          "coefficientSum": "77853",
+          "sliceBytes": 581
+        },
+        "3": {
+          "scale": 0,
+          "coefficientSum": "39185",
+          "sliceBytes": 581
+        }
+      },
+      "archiveBytes": {
+        "assetRaw": 27248,
+        "assetZstd": 2665,
+        "textColumnsZstd": 1385,
+        "absoluteColumnsZstd": 1309,
+        "deltaColumnsZstd": 968,
+        "bestZstdLayoutRaw": 21475,
+        "bestColumnsZstd": 968
+      },
+      "selectedColumnTags": [
+        2,
+        0,
+        2,
+        2,
+        0
+      ],
+      "combinations": 27,
+      "streamBytes": {
+        "assetZstd": 2653,
+        "bestColumnsZstd": 956
+      },
+      "smallestArchive": "deltaColumnsZstd"
+    },
+    "numeric": {
+      "sourceBytes": 124742,
+      "rows": 4096,
+      "columns": 4,
+      "sourceSha256": "3584f2303f933b00bbc8470efc952ed2fd0f78d2f0787d2d297b937f5d26eb9e",
+      "graphSha256": "47e7c95c59e01bb3d2bc8ad823ed42024c1d234ab46a30200979f7c8d55fc7ba",
+      "quads": 53254,
+      "fixedColumns": {
+        "0": {
+          "scale": 0,
+          "coefficientSum": "8386560",
+          "sliceBytes": 4612
+        },
+        "1": {
+          "scale": 0,
+          "coefficientSum": "7372808386560",
+          "sliceBytes": 4616
+        },
+        "2": {
+          "scale": 2,
+          "coefficientSum": "50458620",
+          "sliceBytes": 8445
+        },
+        "3": {
+          "scale": 0,
+          "coefficientSum": "-58",
+          "sliceBytes": 4612
+        }
+      },
+      "archiveBytes": {
+        "assetRaw": 124854,
+        "assetZstd": 21336,
+        "textColumnsZstd": 7560,
+        "absoluteColumnsZstd": 12732,
+        "deltaColumnsZstd": 270,
+        "bestZstdLayoutRaw": 26526,
+        "bestColumnsZstd": 270
+      },
+      "selectedColumnTags": [
+        2,
+        2,
+        2,
+        2
+      ],
+      "combinations": 81,
+      "streamBytes": {
+        "assetZstd": 21323,
+        "bestColumnsZstd": 258
+      },
+      "smallestArchive": "deltaColumnsZstd"
+    },
+    "text": {
+      "sourceBytes": 57344,
+      "rows": 1024,
+      "columns": 3,
+      "sourceSha256": "fab241979606952cbc2033ff53517729b921767876aa6385e2d6144b4ea2d2af",
+      "graphSha256": "c0da8952e0dc614cad11dc874db4f611b30139fa291e24bef8891e8f6f1848de",
+      "quads": 10246,
+      "fixedColumns": {},
+      "archiveBytes": {
+        "assetRaw": 57456,
+        "assetZstd": 32043,
+        "textColumnsZstd": 32041,
+        "absoluteColumnsZstd": 32041,
+        "deltaColumnsZstd": 32041,
+        "bestZstdLayoutRaw": 57876,
+        "bestColumnsZstd": 32041
+      },
+      "selectedColumnTags": [
+        0,
+        0,
+        0
+      ],
+      "combinations": 1,
+      "streamBytes": {
+        "assetZstd": 32030,
+        "bestColumnsZstd": 32028
+      },
+      "smallestArchive": "textColumnsZstd"
+    },
+    "entropy": {
+      "sourceBytes": 185344,
+      "rows": 1024,
+      "columns": 4,
+      "sourceSha256": "e3bb877e67d20b79f8d527fb2d011b710dd2ec390ffdfecbcae7527b9c743e9d",
+      "graphSha256": "bcc033f6e1e1c1be4efc5e3be70b0ab7e91d6945032fcc1f2d4dd45f3db6c55e",
+      "quads": 13318,
+      "fixedColumns": {},
+      "archiveBytes": {
+        "assetRaw": 185456,
+        "assetZstd": 141516,
+        "textColumnsZstd": 140868,
+        "absoluteColumnsZstd": 140868,
+        "deltaColumnsZstd": 140868,
+        "bestZstdLayoutRaw": 186009,
+        "bestColumnsZstd": 140868
+      },
+      "selectedColumnTags": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "combinations": 1,
+      "streamBytes": {
+        "assetZstd": 141503,
+        "bestColumnsZstd": 140855
+      },
+      "smallestArchive": "textColumnsZstd"
+    },
+    "quoted": {
+      "sourceBytes": 32171,
+      "rows": 1024,
+      "columns": 3,
+      "sourceSha256": "7593a41b1e632f2d7868d2eb2a152ef8c570165a00cbbe083b3a07a1fe792ba4",
+      "graphSha256": "146c72071a15b953c1f688264bfbe946e19a5e174a889ba993e3665f3d2a737c",
+      "quads": 10246,
+      "fixedColumns": {},
+      "archiveBytes": {
+        "assetRaw": 32283,
+        "assetZstd": 5607,
+        "textColumnsZstd": 4315,
+        "absoluteColumnsZstd": 7352,
+        "deltaColumnsZstd": 7425,
+        "bestZstdLayoutRaw": 28117,
+        "bestColumnsZstd": 4315
+      },
+      "selectedColumnTags": [
+        0,
+        0,
+        0
+      ],
+      "combinations": 9,
+      "streamBytes": {
+        "assetZstd": 5595,
+        "bestColumnsZstd": 4303
+      },
+      "smallestArchive": "textColumnsZstd"
+    },
+    "irregular": {
+      "sourceBytes": 92,
+      "rows": 4,
+      "columns": 4,
+      "sourceSha256": "2f8365e7b12ba190bf2f2152e4d091ab5caa8a7b658f238112950d4dd0e78130",
+      "graphSha256": "8647d7360d9e4e7e42125e68a161f775289656e01a507e3c714389ce37855754",
+      "quads": 58,
+      "fixedColumns": {},
+      "archiveBytes": {
+        "assetRaw": 196,
+        "assetZstd": 201,
+        "textColumnsZstd": 231,
+        "absoluteColumnsZstd": 251,
+        "deltaColumnsZstd": 252,
+        "bestZstdLayoutRaw": 221,
+        "bestColumnsZstd": 231
+      },
+      "selectedColumnTags": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "combinations": 9,
+      "streamBytes": {
+        "assetZstd": 190,
+        "bestColumnsZstd": 219
+      },
+      "smallestArchive": "assetRaw"
+    },
+    "limits": {
+      "sourceBytes": 117,
+      "rows": 2,
+      "columns": 4,
+      "sourceSha256": "5fe933571bcb15aaa860db300f2d06733cf252e87d6ea086909156f63d27a756",
+      "graphSha256": "69b5e949d0ea52f183f7ca062a0880b27389f362419817839fa62c881c847c33",
+      "quads": 32,
+      "fixedColumns": {},
+      "archiveBytes": {
+        "assetRaw": 224,
+        "assetZstd": 172,
+        "textColumnsZstd": 209,
+        "absoluteColumnsZstd": 212,
+        "deltaColumnsZstd": 212,
+        "bestZstdLayoutRaw": 261,
+        "bestColumnsZstd": 209
+      },
+      "selectedColumnTags": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "combinations": 2,
+      "streamBytes": {
+        "assetZstd": 161,
+        "bestColumnsZstd": 198
+      },
+      "smallestArchive": "assetZstd"
+    },
+    "mixed": {
+      "sourceBytes": 116056,
+      "rows": 4096,
+      "columns": 5,
+      "sourceSha256": "5106599c67e768e4301c3cc49d7c7f7d7d1264e32ec94a0fd4c83dabcc107ce7",
+      "graphSha256": "11ddfebec40e1c70f75a62352c30ce896907e6520e53134d44ce6644a1b112c6",
+      "quads": 65542,
+      "fixedColumns": {
+        "0": {
+          "scale": 0,
+          "coefficientSum": "242880",
+          "sliceBytes": 4646
+        },
+        "3": {
+          "scale": 0,
+          "coefficientSum": "530243",
+          "sliceBytes": 7722
+        },
+        "4": {
+          "scale": 0,
+          "coefficientSum": "45056",
+          "sliceBytes": 4612
+        }
+      },
+      "archiveBytes": {
+        "assetRaw": 116168,
+        "assetZstd": 18216,
+        "textColumnsZstd": 6792,
+        "absoluteColumnsZstd": 7535,
+        "deltaColumnsZstd": 7184,
+        "bestZstdLayoutRaw": 78228,
+        "bestColumnsZstd": 5496
+      },
+      "selectedColumnTags": [
+        2,
+        0,
+        0,
+        1,
+        1
+      ],
+      "combinations": 81,
+      "streamBytes": {
+        "assetZstd": 18203,
+        "bestColumnsZstd": 5484
+      },
+      "smallestArchive": "bestColumnsZstd"
+    }
+  },
+  "refusals": {
+    "bad-overflow.itp": "E_TABLE",
+    "bad-dimensions.itp": "E_TABLE",
+    "bad-early-end.itp": "E_TABLE",
+    "bad-padding.itp": "E_TABLE",
+    "bad-kind.itp": "E_TABLE",
+    "bad-scale.itp": "E_TABLE",
+    "bad-width.itp": "E_TABLE",
+    "bad-contradiction.itp": "E_TABLE",
+    "bad-redundant.itp": "E_TABLE",
+    "bad-exponent.itp": "E_TABLE",
+    "bad-quote.itp": "E_TABLE",
+    "bad-missing-row.itp": "E_PROFILE",
+    "bad-digest.itp": "E_HASH",
+    "bad-length.itp": "E_LENGTH",
+    "bad-surplus.itp": "E_TRAILING"
+  }
+}
