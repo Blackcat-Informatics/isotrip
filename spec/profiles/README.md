@@ -46,9 +46,9 @@ missing proof of compatibility leaves the claim unresolved.
 
 ## Semantic ownership
 
-Use the [GMEOW grounding contract](https://github.com/Blackcat-Informatics/gmeow-ontology/blob/9ae49a55d843d7b51b9352b6d84b7033316392f0/slices/grounding/README.md)
-for expression, mathematical domains and logic. The planned GMEOW **core
-interchange** slice owns shared profile and ledger vocabulary. Isotrip
+Use the [GMEOW grounding contract](https://github.com/Blackcat-Informatics/gmeow-ontology/blob/03d31095680813e86aeae6b94f8d1deee3c951f0/slices/grounding/README.md)
+for expression, mathematical domains and logic. The
+[GMEOW core interchange slice](https://github.com/Blackcat-Informatics/gmeow-ontology/blob/03d31095680813e86aeae6b94f8d1deee3c951f0/slices/core/interchange/docs.md) owns shared profile and ledger vocabulary. Isotrip
 defines operational obligations and [publication requirements](../../profiles/README.md).
 A publisher owns its domain specializations and bindings.
 

@@ -3,10 +3,12 @@
 
 # Rust workspace design
 
-The planned public library assembles capabilities for each build. Its
-dependency graph points from a consumer to the component it uses. The
-names below describe responsibilities. The repository currently ships
-the [reference kit](../reference/README.md).
+[`isotrip-core`](isotrip-core/src/lib.rs) supplies cancellation and shared
+input limits. [`isotrip-model`](isotrip-model/src/lib.rs) uses them to
+compare RDF datasets. See the [build instructions](../README.md#build-and-check-the-rust-library).
+
+The diagram shows the intended library. Arrows point from each consumer
+to the component it uses. The remaining components describe planned work.
 
 ```mermaid
 flowchart TD
