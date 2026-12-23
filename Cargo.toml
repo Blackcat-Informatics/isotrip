@@ -4,9 +4,11 @@
 [workspace]
 resolver = "3"
 members = [
+    "crates/isotrip-columnar",
     "crates/isotrip-core",
     "crates/isotrip-gpd",
     "crates/isotrip-model",
+    "crates/isotrip-profile",
     "crates/isotrip-radio",
     "crates/isotrip-rdf",
     "crates/isotrip-wire",
@@ -21,6 +23,9 @@ repository = "https://github.com/Blackcat-Informatics/isotrip"
 publish = false
 
 [workspace.dependencies]
+isotrip-profile = { path = "crates/isotrip-profile" }
+polars-arrow-format = { version = "0.2.1", default-features = false, features = ["ipc"] }
+parquet-format-safe = "0.2.4"
 isotrip-model = { path = "crates/isotrip-model" }
 isotrip-gpd = { path = "crates/isotrip-gpd" }
 isotrip-core = { path = "crates/isotrip-core" }

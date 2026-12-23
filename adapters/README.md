@@ -22,6 +22,9 @@ independent reader where available. Supply an example that distinguishes
 the promised equality from a weaker one. A [CSV string matrix](../examples/csv.md)
 tests this boundary without an intermediate binary file.
 
+See [columnar exchange](columnar.md) for Arrow IPC and Parquet operations,
+physical limits and independent file checks.
+
 ## Native RDF 1.2
 
 Use [`isotrip_rdf::Adapter`](../crates/isotrip-rdf/src/lib.rs) for

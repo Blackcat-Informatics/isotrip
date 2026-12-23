@@ -8,6 +8,7 @@ mod binding;
 mod domain;
 mod value;
 
+pub use atom::utc;
 pub use binding::Binding;
 pub use domain::{Cardinality, Declaration, Domain, Field, Mapping};
 pub use isotrip_core::{Budget, Cancellation, Interrupt, Limits};
