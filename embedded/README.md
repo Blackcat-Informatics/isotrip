@@ -4,8 +4,9 @@
 # Field deployments
 
 A field device can exchange a fixed measurement without loading an RDF
-dataset. The [C99 probe](../reference/isotrip-0.3/radio/README.md)
-demonstrates field packing independently of the proposed Rust library.
+dataset. The [Rust field codec](../crates/isotrip-radio/README.md) and
+[C99 probe](../reference/isotrip-0.3/radio/README.md) implement the same
+packet layout independently.
 
 | Boundary | Supplied information | Check before claiming success |
 | --- | --- | --- |
