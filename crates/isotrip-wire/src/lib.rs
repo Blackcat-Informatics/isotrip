@@ -6,6 +6,7 @@
 
 pub mod assets;
 mod fields;
+mod file;
 mod frame;
 mod payload;
 mod rdf;
@@ -13,10 +14,12 @@ mod read;
 mod write;
 
 pub use fields::{Decoder, Encoder};
+pub use file::{FileLimits, Opened, Reader, output::write_unit};
 pub use frame::{Envelope, FrameLimits, Mode, Record};
 pub use isotrip_core::{Cancellation, Limits};
 pub use payload::{Payload, Payloads, Prior, PriorStore, unpack};
 pub use purrdf_hash::hex::Lower as Hex;
+pub use rdf::index::{PredicateIndex, PredicateView, Relation};
 pub use rdf::{BodyLimits, RdfBody, RdfReader, RowLayout, decode_rows, encode_rows};
 pub use read::{decode, read};
 pub use write::encode;
@@ -85,6 +88,30 @@ pub enum Code {
     /// Invalid unsigned vector or arithmetic overflow.
     #[error("E_VECTOR")]
     Vector,
+    /// A PAGE assignment or empty graph declaration is invalid.
+    #[error("E_PAGE")]
+    Page,
+    /// Predicate layout or root disagreement.
+    #[error("E_LAYOUT")]
+    Layout,
+    /// Selected mode cannot carry the requested object.
+    #[error("E_SELECTION")]
+    Selection,
+    /// An explicit graph conflicts with generated graph ownership.
+    #[error("E_OWNERSHIP")]
+    Ownership,
+    /// Invalid type declaration.
+    #[error("E_SCHEMA")]
+    Schema,
+    /// Invalid schema pin, target or association.
+    #[error("E_BIND")]
+    Bind,
+    /// Value outside the declared domain.
+    #[error("E_TYPE")]
+    Type,
+    /// Output changed the requested logical unit.
+    #[error("E_EVIDENCE")]
+    Evidence,
     /// Invalid asset profile, media or source grammar.
     #[error("E_PROFILE")]
     Profile,

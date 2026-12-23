@@ -21,10 +21,22 @@ const COMPACT_PROBE: usize = 65_579 + 1;
 /// Returns [`decode`] failures, `E_IO` with the original transport error,
 /// or `E_LIMIT` before buffering excess input. No prefix is returned.
 pub fn read(
-    mut input: impl Read,
+    input: impl Read,
     mode: Mode,
     expected: Option<[u8; 32]>,
     mut limits: FrameLimits,
+    stop: &Cancellation,
+) -> Result<Vec<u8>, Error> {
+    let bytes = buffer(input, mode, limits, stop)?;
+    limits.scratch -= bytes.len();
+    decode(&bytes, mode, expected, limits, stop)?;
+    Ok(bytes)
+}
+
+pub(super) fn buffer(
+    mut input: impl Read,
+    mode: Mode,
+    limits: FrameLimits,
     stop: &Cancellation,
 ) -> Result<Vec<u8>, Error> {
     let mut bytes = Vec::new();
@@ -62,8 +74,6 @@ pub fn read(
             .map_err(|_reserve| Code::Limit.at(at))?;
         bytes.extend_from_slice(&buffer[..n]);
     }
-    limits.scratch -= bytes.len();
-    decode(&bytes, mode, expected, limits, stop)?;
     Ok(bytes)
 }
 

@@ -187,3 +187,55 @@ omits unused adapters and exposes its resulting capabilities. Features
 cannot change the meaning of a retained operation. Keep the field path
 usable without a host allocator or operating system. See the
 [embedded boundary](../embedded/README.md) for the standalone option.
+
+## Complete binary files
+
+Use [`Reader::open`](isotrip-wire/src/file.rs) on a standalone file or
+`Reader::receive` on a finite transport. Select Archive, Stream or Compact
+and supply an optional trusted commitment, the authorized prior store
+and any required external schema pins. Both operations withhold the unit
+until the complete envelope, record order, RDF, sources and bindings pass.
+The result includes the checked commitment, used external package IDs and
+MAP locations. Diagnostics inside compressed content identify the stored
+body origin. A logical check without a record location identifies the
+admission boundary.
+
+Set `FileLimits` for the frame, RDF, assets, unit and comparison. Check
+`reservation()` against `workspace` before choosing ceilings. The logical
+byte reservation combines these budgets with descriptor and staging space.
+It excludes caller inputs, stack buffers, allocator overhead and spare
+capacity. Use an independent process memory limit for resident memory.
+
+Call [`write_unit`](isotrip-wire/src/file/output.rs) for self-contained
+Archive, Stream or Compact Rows. The writer stages and reopens the exact
+output and compares complete units. Compact refuses assets. No automatic
+mode change occurs. To request the separate Archive `predicate-1` checks,
+set `predicate` and bind the [index](isotrip-wire/src/rdf/index.rs) to
+the verified root with `at_root`. Keep numeric IDs within that view.
+
+### Binary qualification
+
+Run `cargo test --locked --release -p isotrip-wire --lib` for the bounded
+checks. For the larger cases install Node 24 or later and run
+`RUSTFLAGS=-Dwarnings cargo run --locked --release -p isotrip-wire --example binary`
+from the root. The [qualification runner](isotrip-wire/examples/binary.rs)
+defines the exact ceilings, including 32 MiB wire, 64 MiB raw total,
+150,000 records and a 6 GiB logical reservation ceiling.
+
+The standalone checks cover the applicable parts of
+[binary B01–B11 and B14](../spec/protocol/isotrip-specification-0.3.md).
+The runner requires all 137 manifest outcomes, including 46 admissions
+and 91 expected refusals. It compares counts on admission and codes on
+refusal. The [independent Node reader](../conformance/binary.mjs) compares
+13 blank-free outputs with their originals. Three additional large files
+exercise page unions and mapped cells. The GMEOW check reads 25,171 rows,
+selects 24 failures and compares the five joined and 16 rule IRIs with
+the independent expectations. These checks share the frozen kit. They
+do not establish a second complete implementation or qualify sequence,
+range, HTTP, storage optimization or negotiated conversion roles.
+
+On x86_64 Linux with rustc 1.103.0-nightly and Node 27.0.0-alpha.0.4.0,
+all 137 discovered read cases applied and ran. All expected outcomes
+matched with no additional resource refusals, failures or skips.
+The 13 writes, three large cases and one numeric case all passed.
+The write cases reuse manifest sources. Count them separately by role.

@@ -3,6 +3,8 @@
 
 //! Emit a single self-contained body from the reachable RDF term closure.
 
+pub(crate) mod archive;
+
 use purrdf_core::{
     QuadIds, RdfDataset, RdfTextDirection, TermId, TermRef,
     datatype::{XSD_INTEGER, XSD_STRING},

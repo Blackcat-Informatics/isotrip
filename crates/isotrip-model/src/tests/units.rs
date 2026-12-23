@@ -285,8 +285,11 @@ fn binding_graph_checks_both_pins_and_owns_exactly_five_additional_facts() {
     assert!(unit.typed(2).is_none());
     assert_eq!(unit.typed(1).expect("bound").declaration().text(), schema);
     let empty = trig("{}");
+    assert!(matches!(
+        Unit::validate(&empty, &[bind(&binding)], LIMITS.input, &stop),
+        Err(UnitError::Typed(Error::Schema(_)))
+    ));
     for bad in [
-        vec![bind(&binding)],
         vec![json(b"0"), bind(&binding)],
         vec![json(b"-0"), bind(&binding), bind(&binding)],
         vec![json(b"-0"), bind(&binding.replace(pin, j))],
