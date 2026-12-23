@@ -42,7 +42,11 @@ name = "isotrip-wire"
 version = "0.1.0"
 dependencies = [
  "isotrip-core",
+ "isotrip-model",
+ "purrdf-core",
  "purrdf-hash",
+ "purrdf-lex",
+ "purrdf-rdf",
  "purrdf-zstd",
  "thiserror",
 ]

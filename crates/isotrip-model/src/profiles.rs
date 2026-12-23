@@ -21,6 +21,23 @@ fn media_part(value: &str) -> bool {
         && value.bytes().all(|b| alnum(b) || b".+_-".contains(&b))
 }
 
+impl Asset {
+    /// Check the profile octet and exact media spelling in isolation.
+    /// Unit admission still checks the source and any associated binding.
+    #[must_use]
+    pub fn accepts_media(profile: u8, media: &str) -> bool {
+        match (profile, media) {
+            (0, name) => name
+                .split_once('/')
+                .is_some_and(|(a, b)| media_part(a) && media_part(b)),
+            (1 | 4, "application/json") | (2, "text/csv") | (3, "text/plain" | "text/markdown") => {
+                true
+            }
+            _ => false,
+        }
+    }
+}
+
 pub(super) fn generate(
     assets: &[Asset],
     builder: &mut RdfDatasetBuilder,
@@ -30,21 +47,11 @@ pub(super) fn generate(
     for (key, asset) in (1..).zip(assets) {
         asset.charge(budget)?;
         let profile_error = |reason| UnitError::Profile { key, reason };
-        if !asset
-            .media
-            .split_once('/')
-            .is_some_and(|(a, b)| media_part(a) && media_part(b))
-        {
-            return Err(profile_error("invalid media string"));
+        if !Asset::accepts_media(asset.profile, &asset.media) {
+            return Err(profile_error("unknown profile or incompatible media"));
         }
-        match (asset.profile, asset.media.as_str()) {
-            (0, _)
-            | (1, "application/json")
-            | (2, "text/csv")
-            | (3, "text/plain" | "text/markdown") => {}
-            (4, "application/json") => return Err(UnitError::UnsupportedBinding(key)),
-            (1..=4, _) => return Err(profile_error("media incompatible with profile")),
-            _ => return Err(profile_error("unknown profile")),
+        if asset.profile == 4 {
+            return Err(UnitError::UnsupportedBinding(key));
         }
         let digest = ContentDigest::of(&asset.source).to_hex();
         let iri = format!("https://isotrip.dev/0.2/a/{key}/{digest}");
@@ -133,10 +140,9 @@ impl Emitter<'_, '_> {
     }
 
     fn csv(&mut self, text: &str) -> Result<(), UnitError> {
-        check_csv_delimiters(text, self.key)?;
+        let mut reader = csv_reader(text, self.key)?;
         let mut rows = 0;
         let mut columns = 0;
-        let mut reader = Reader::new(Dialect::RFC4180, text.as_bytes());
         for (i, record) in reader.records().enumerate() {
             let record = record.map_err(|source| UnitError::Csv {
                 key: self.key,
@@ -220,7 +226,19 @@ impl Emitter<'_, '_> {
 
 // The CSVW reader accepts bare CR and doubled quotes in raw fields.
 // Check these two stricter §U.4.4 rules before decoding the records.
-fn check_csv_delimiters(text: &str, key: usize) -> Result<(), UnitError> {
+/// Open a complete Profile 02 source at its one-based asset key.
+/// Consume every record to validate the quoted fields and row widths.
+///
+/// # Errors
+/// Rejects an initial BOM, bare CR outside quotes or a quote in a raw field.
+/// The returned reader reports remaining CSV errors during iteration.
+pub fn csv_reader(text: &str, key: usize) -> Result<Reader<'_>, UnitError> {
+    if text.starts_with('\u{feff}') {
+        return Err(UnitError::Profile {
+            key,
+            reason: "initial byte order mark",
+        });
+    }
     let mut quoted = false;
     let mut start = true;
     let mut bytes = text.bytes().peekable();
@@ -246,5 +264,5 @@ fn check_csv_delimiters(text: &str, key: usize) -> Result<(), UnitError> {
         }
         start = !quoted && matches!(byte, b',' | b'\n');
     }
-    Ok(())
+    Ok(Reader::new(Dialect::RFC4180, text.as_bytes()))
 }

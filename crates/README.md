@@ -6,7 +6,8 @@
 [`isotrip-core`](isotrip-core/src/lib.rs) supplies cancellation and shared
 input limits. [`isotrip-model`](isotrip-model/src/lib.rs) uses them to
 compare RDF datasets and [verify logical units](../integrations/README.md#logical-units).
-[`isotrip-wire`](isotrip-wire/src/lib.rs) verifies physical envelopes.
+[`isotrip-wire`](isotrip-wire/src/lib.rs) verifies physical envelopes and
+reads and writes [RDF bodies](#rdf-bodies).
 See the [build instructions](../README.md#build-and-check-the-rust-library).
 
 The diagram shows the intended library. Arrows point from each consumer
@@ -107,6 +108,75 @@ produced by libzstd 1.6.0 with content checksums, one using raw history.
 They check decompression and dependency handling. Validate record
 sequences, term and asset bodies and the logical unit separately before
 commit. These checks alone do not qualify a full binary role.
+
+## RDF bodies
+
+Use one [`RdfReader`](isotrip-wire/src/rdf/mod.rs) per unit. Pass each
+complete uncompressed body and its starting offset to `append`. It consumes
+the previous state. Only `finish` returns a dataset. Use `RdfBody::Prelude`
+for the restricted dictionary inside a resolved prior, before any ordinary
+body. Append DICT and GRAPH bodies separately or use BATCH for the combined
+dictionary, declarations and four vectors. A dictionary always starts with
+an empty IRI prefix. Call `reset` at the start of another epoch to clear
+wire IDs while retaining quads, graph names and unit blank identities.
+
+For a single Compact Rows body use `decode_rows`. Use
+[`encode_rows`](isotrip-wire/src/rdf/write.rs) with `RowLayout::Rows` or
+`RowLayout::Batch` for a self-contained body. It selects only terms reachable
+from graph declarations and assertions, including annotations and reifiers.
+Apply both Compact ceilings at the envelope boundary. Strip or add the
+selector outside the body operations. These functions do not validate
+record order, decompress data or assemble assets.
+
+Set `BodyLimits` separately from physical limits. Count each field read or
+write as in the field API and charge every decoded vector element, including
+constants. Bound active wire slots, triple depth and individual vector
+lengths. Count explicit graph declarations and rows before deduplication.
+Charge each term and its expanded text at every occurrence, including
+literal datatypes and repeated references inside quoted triples. Count
+blank keys in decimal. Only the active slot count resets between epochs.
+The memory ceiling covers native dataset construction and freezing,
+wire IDs, reconstructed prefixes, datatype copies and vector buffers.
+Caller-owned input, fixed state, short integer formatting, diagnostic
+wrappers, allocator overhead and encoded output are separate. The field
+byte limit bounds encoded output.
+
+Run `cargo test --locked --release -p isotrip-wire --lib rdf::` for focused
+[body checks](isotrip-wire/src/rdf/tests.rs). They compare both layouts with
+the [reference Compact fixtures](../reference/isotrip-0.3/wire-00-02/compact/),
+including exact one-quad bytes and RDF dataset comparison for nested terms.
+
+## Asset bodies
+
+Pass the entire contiguous asset section of an Archive or Stream to
+[`isotrip_wire::assets::decode`](isotrip-wire/src/assets.rs) after
+verifying the envelope, decompressing each record and checking its length.
+Provide the first record ordinal and a diagnostic byte origin per body.
+For raw bodies use the absolute payload offset. A position within a
+decompressed body identifies a decoded byte. It cannot locate that byte
+in the compressed representation.
+
+The result contains the original [assets](isotrip-model/src/unit.rs)
+in key order. ASSET and TABLE each supply one source. A MAP and all its
+parts supply one source, even when a CSV mixes PART and TABLEPART. The
+decoder checks boundaries, counts and digests and independently reparses
+each reconstructed TABLE. Use the returned MAP index for zero-based byte
+spans, CSV rows and cells or document lines. Slice text only at verified
+UTF-8 boundaries. The index requires complete reconstruction.
+
+Submit the full sequence and explicit dataset to `Unit::attach` before
+use. Unit admission checks JSON, bindings and graph ownership. Call
+`assets::encode` on each admitted asset to emit a plain ASSET body under
+the same key. Compression and record framing remain separate operations.
+
+Set `AssetLimits` for the complete section. Bound body count and bytes,
+asset count and combined source and media bytes, total parts and total CSV
+cells. Scratch covers retained asset and MAP descriptors and cumulative
+part offsets. Each TABLE temporarily adds a cell descriptor per field.
+CSV parsing reserves logical space for two source-sized text buffers and
+three machine words per column. Input slices, allocator overhead, spare
+capacity and a single decimal prediction of at most 275 bytes are outside
+that count. Logical unit processing uses its own budget.
 
 ## Deployment
 

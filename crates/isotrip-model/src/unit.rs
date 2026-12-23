@@ -10,7 +10,7 @@ use purrdf_core::{
     BlankScope, QuadIds, RdfDataset, RdfDatasetBuilder, TermId,
     ir::import::{DatasetImportError, DatasetImporter},
 };
-use purrdf_lex::allocation::StorageError;
+use purrdf_lex::allocation::{Admission, Memory, Resident, StorageError};
 use thiserror::Error;
 
 use crate::{
@@ -105,7 +105,21 @@ pub fn intern_unit_blank(
     builder: &mut RdfDatasetBuilder,
     key: NonZeroU64,
 ) -> Result<TermId, StorageError> {
-    builder.intern_blank(&key.to_string(), BlankScope(0))
+    let live = builder.native_buffer_bytes()?;
+    intern_unit_blank_with_memory(builder, key, &mut Memory::resume(&mut Resident, live))
+}
+
+/// Intern a positive key under the builder's original storage account.
+/// The builder and account must belong to a single unit, as in [`intern_unit_blank`].
+///
+/// # Errors
+/// Returns the storage refusal if the builder cannot admit the term.
+pub fn intern_unit_blank_with_memory<S: Admission + ?Sized>(
+    builder: &mut RdfDatasetBuilder,
+    key: NonZeroU64,
+    memory: &mut Memory<'_, S>,
+) -> Result<TermId, StorageError> {
+    builder.intern_blank_with_memory(&key.to_string(), BlankScope::DEFAULT, memory)
 }
 
 /// Immutable §U.1 views and their admitted assets. Each asset owns one
