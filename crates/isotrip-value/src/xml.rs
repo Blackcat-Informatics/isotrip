@@ -35,7 +35,9 @@ use purrdf_lex::allocation::{Ceiling, Memory, Resident};
 use purrdf_lex::terminals::is_ncname;
 use purrdf_lex::xml::{DEFAULT_MAX_DEPTH, XMLNS_NAMESPACE};
 
-use crate::{Codec, ModelError, ModelPath, PathSegment, Sink, StorageError};
+use crate::{
+    Codec, DocumentAccount, DocumentStorage, ModelError, ModelPath, PathSegment, Sink, StorageError,
+};
 
 mod read;
 mod write;
@@ -317,17 +319,11 @@ fn locate(mut error: ModelError, at: &[Segment]) -> ModelError {
     error
 }
 
-struct Account {
-    ceiling: Ceiling,
-    live: usize,
-}
+struct Account(DocumentAccount<Ceiling>);
 
 impl Account {
     const fn new(max: usize) -> Self {
-        Self {
-            ceiling: Ceiling(max),
-            live: 0,
-        }
+        Self(DocumentAccount::new(Ceiling(max)))
     }
 
     fn admit<T>(
@@ -335,9 +331,8 @@ impl Account {
         path: &ModelPath<'_>,
         apply: impl FnOnce(&mut Memory<'_, Ceiling>) -> Result<T, StorageError>,
     ) -> Result<T, ModelError> {
-        let mut memory = Memory::resume(&mut self.ceiling, self.live);
-        let value = apply(&mut memory);
-        self.live = memory.admitted_bytes();
-        value.map_err(|cause| ModelError::storage(path, cause))
+        self.0
+            .document_memory(apply)
+            .map_err(|cause| ModelError::storage(path, cause))
     }
 }

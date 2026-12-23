@@ -13,18 +13,15 @@ pub const fn engine(stop: &Cancellation) -> Engine<'_> {
 
 fn read(bytes: &[u8], stop: &Cancellation) -> Result<Vec<Vec<ParquetCell>>, Error> {
     let (fields, table) = isotrip_columnar::read_parquet(bytes, Amounts::default(), stop)?;
-    let mut rows = vec![
-        fields
-            .iter()
-            .map(|f| ParquetCell::Scalar(f.name.clone()))
-            .collect(),
-    ];
+    let mut rows = Vec::with_capacity(table.len() + 1);
+    // Keep the fields for display, then move their names into the header.
+    rows.push(Vec::new());
     for row in table {
         stop.check()?;
         if row.len() != fields.len() {
             return Err("Parquet row width mismatch".into());
         }
-        let mut values = Vec::new();
+        let mut values = Vec::with_capacity(fields.len());
         for (field, cell) in fields.iter().zip(row) {
             let value = field.display_cell(&cell)?;
             values.push(match cell {
@@ -35,6 +32,10 @@ fn read(bytes: &[u8], stop: &Cancellation) -> Result<Vec<Vec<ParquetCell>>, Erro
         }
         rows.push(values);
     }
+    rows[0] = fields
+        .into_iter()
+        .map(|f| ParquetCell::Scalar(f.name))
+        .collect();
     Ok(rows)
 }
 
@@ -55,16 +56,13 @@ pub fn parquet_unit(
     if let Some(profile) = profile {
         let projection = isotrip_columnar::read(
             profile,
-            Source {
-                codec: Codec::Parquet,
-                bytes,
-                digest: purrdf_hash::sha2::Sha256::digest(bytes),
-            },
+            Source::from_bytes(Codec::Parquet, bytes),
             false,
             stop,
         )?;
         let fields = projection.fields();
-        let mut rows: Vec<Vec<String>> = vec![fields.iter().map(|f| f.name.clone()).collect()];
+        let mut rows = Vec::with_capacity(projection.rows().len() + 1);
+        rows.push(fields.iter().map(|f| f.name.clone()).collect());
         for row in projection.rows() {
             if row.len() != fields.len() {
                 return Err("Parquet row width mismatch".into());

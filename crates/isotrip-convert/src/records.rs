@@ -3,50 +3,63 @@
 
 use super::{Engine, Format, Result, Step, Unit, check_size, portable_limits, report};
 use isotrip_value::{InputLimits, ModelPath, OrderedMap, json::Json};
+use purrdf_core::csv::{Dialect, FieldWriter, StringRecord};
 use purrdf_core::{RdfDataset, TermId, TermRef, datatype::XSD_STRING};
 use std::collections::{HashMap, HashSet};
 
 type Rows = Vec<Vec<String>>;
 
-fn parse_csv(bytes: &[u8]) -> Result<Rows> {
-    let mut reader = isotrip_model::csv_reader(std::str::from_utf8(bytes)?, 1)?;
-    let mut rows = Vec::new();
+fn visit_csv(text: &str, mut visit: impl FnMut(&StringRecord) -> Result<()>) -> Result<()> {
+    let mut reader = isotrip_model::csv_reader(text, 1)?;
+    let mut width = None;
     let mut remaining = portable_limits().0.items;
     for record in reader.records() {
         let record = record?;
         remaining = remaining.checked_sub(record.len()).ok_or("cell limit")?;
-        if record.is_empty()
-            || rows
-                .first()
-                .is_some_and(|r: &Vec<String>| r.len() != record.len())
-        {
+        if record.is_empty() || *width.get_or_insert(record.len()) != record.len() {
             return Err("expected rectangular CSV".into());
         }
-        rows.push(record.iter().map(str::to_owned).collect());
+        visit(&record)?;
     }
+    Ok(())
+}
+
+fn parse_csv(bytes: &[u8]) -> Result<Rows> {
+    let mut rows = Vec::new();
+    visit_csv(std::str::from_utf8(bytes)?, |record| {
+        rows.push(record.iter().map(str::to_owned).collect());
+        Ok(())
+    })?;
     Ok(rows)
 }
 
 pub(super) fn csv(rows: &[Vec<String>]) -> Result<Vec<u8>> {
+    const FIELDS: FieldWriter = FieldWriter::new(Dialect::RFC4180);
     let mut out = String::new();
     for row in rows {
         for (index, cell) in row.iter().enumerate() {
             if index > 0 {
-                out.push(',');
+                FIELDS.write_delimiter(&mut out);
             }
-            if cell.is_empty() || cell.contains([',', '"', '\r', '\n']) {
-                out.push('"');
-                out.push_str(&cell.replace('"', "\"\""));
-                out.push('"');
+            if cell.is_empty() {
+                out.push_str("\"\"");
             } else {
-                out.push_str(cell);
+                FIELDS.write_field(cell, &mut out);
             }
         }
         out.push_str("\r\n");
         check_size(out.as_bytes())?;
     }
-    if parse_csv(out.as_bytes())? != rows {
-        return Err("CSV forward check failed".into());
+    let mut expected = rows.iter();
+    visit_csv(&out, |record| {
+        let row = expected.next().ok_or("extra CSV row")?;
+        if record.iter().ne(row.iter().map(String::as_str)) {
+            return Err("CSV forward check failed".into());
+        }
+        Ok(())
+    })?;
+    if expected.next().is_some() {
+        return Err("missing CSV row".into());
     }
     Ok(out.into_bytes())
 }
@@ -58,7 +71,10 @@ fn json(rows: &Rows) -> Result<Vec<u8>> {
         .map(|row| {
             OrderedMap::from_entries(
                 &ModelPath::root(),
-                fields.iter().cloned().zip(row.iter().cloned()),
+                fields
+                    .iter()
+                    .map(String::as_str)
+                    .zip(row.iter().map(String::as_str)),
             )
         })
         .collect::<std::result::Result<Vec<_>, _>>()?;
@@ -155,6 +171,26 @@ fn object_losses(
     Ok(())
 }
 
+fn overlay_losses(overlay: &RdfDataset, step: &mut Step) {
+    let mut empty = overlay
+        .named_graphs()
+        .collect::<std::collections::BTreeSet<_>>();
+    for (index, q) in overlay
+        .quads()
+        .chain(overlay.reifier_quads())
+        .chain(overlay.annotation_quads())
+        .enumerate()
+    {
+        if let Some(graph) = q.g {
+            empty.remove(&graph);
+        }
+        step.record(report::UNMAPPED, "overlay assertion", index + 1);
+    }
+    for index in 1..=empty.len() {
+        step.record(report::EMPTY, "empty graph", index);
+    }
+}
+
 impl Engine<'_> {
     fn assertions(&self, data: &RdfDataset, step: &mut Step) -> Result<Rows> {
         let mut terms = DisplayTerms {
@@ -234,27 +270,15 @@ impl Engine<'_> {
                 report::NULL,
                 report::LIST,
             ]);
-            let overlay = unit.explicit();
-            let mut empty = overlay
-                .named_graphs()
-                .collect::<std::collections::BTreeSet<_>>();
-            for (index, q) in overlay
-                .quads()
-                .chain(overlay.reifier_quads())
-                .chain(overlay.annotation_quads())
-                .enumerate()
-            {
-                if let Some(graph) = q.g {
-                    empty.remove(&graph);
-                }
-                step.record(report::UNMAPPED, "overlay assertion", index + 1);
-            }
-            for index in 1..=empty.len() {
-                step.record(report::EMPTY, "empty graph", index);
-            }
+            overlay_losses(unit.explicit(), step);
             let checked = self.parquet_rows(&original.source, Some(step))?;
-            if csv(&checked)? != records.source {
+            let verified = csv(&checked)?;
+            if verified != records.source {
                 return Err("Parquet record projection does not match the source file".into());
+            }
+            if format == Format::Csv {
+                step.assets(unit.assets().len());
+                return Ok(verified);
             }
             checked
         } else if let [asset] = unit.assets()
@@ -389,14 +413,14 @@ impl Engine<'_> {
         if let Some(step) = evidence.as_mut() {
             step.record(report::SCHEMA, "schema", 1);
         }
-        let mut result = Vec::new();
+        let mut result = Vec::with_capacity(table.len());
         let mut index = 0;
         for (i, row) in table.into_iter().enumerate() {
             self.stop.check()?;
             if row.len() != width {
                 return Err("Parquet row width mismatch".into());
             }
-            let mut values = Vec::new();
+            let mut values = Vec::with_capacity(width);
             for cell in row {
                 if i != 0 {
                     index += 1;

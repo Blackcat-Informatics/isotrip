@@ -4,7 +4,7 @@
 //! Compression and package authority for a complete physical envelope.
 
 use crate::{
-    Cancellation, Code, Envelope, Error, FrameLimits, Mode, Record, checkpoint, decode,
+    Cancellation, Code, Envelope, Error, FrameLimits, Mode, Record, checkpoint, debit, decode,
     frame::cursor, hash,
 };
 use purrdf_zstd::decoding::{
@@ -103,11 +103,6 @@ struct Expansion<'a, 's> {
     scratch: usize,
 }
 
-fn spend(account: &mut usize, n: usize, at: usize) -> Result<(), Error> {
-    *account = account.checked_sub(n).ok_or_else(|| Code::Limit.at(at))?;
-    Ok(())
-}
-
 impl<'a> Expansion<'a, '_> {
     fn compact(&mut self, data: &'a [u8], at: usize) -> Result<Payloads<'a>, Error> {
         let mut inner = cursor(data, at, self.stop)?;
@@ -139,7 +134,7 @@ impl<'a> Expansion<'a, '_> {
             .len()
             .checked_mul(size_of::<Record<'_>>() + size_of::<Payload<'_>>())
             .ok_or_else(|| Code::Limit.at(8))?;
-        spend(&mut self.scratch, slots, 8)?;
+        debit(&mut self.scratch, slots, 8)?;
         let mut output = Vec::new();
         output
             .try_reserve_exact(records.len())
@@ -164,7 +159,7 @@ impl<'a> Expansion<'a, '_> {
         prior_allowed: bool,
     ) -> Result<Payload<'a>, Error> {
         checkpoint(self.stop, offset)?;
-        spend(&mut self.remaining, record.raw_length, offset)?;
+        debit(&mut self.remaining, record.raw_length, offset)?;
         let prior = match record.kind {
             0x20 => {
                 self.history = &[];
@@ -200,7 +195,7 @@ impl<'a> Expansion<'a, '_> {
                 if data.len() > self.limits.raw_record {
                     return Err(Code::Limit.at(at));
                 }
-                spend(&mut self.remaining, data.len(), at)?;
+                debit(&mut self.remaining, data.len(), at)?;
                 (data.as_slice(), Some(id))
             }
             _ => return Err(Code::Prior.at(at)),
@@ -241,7 +236,7 @@ impl<'a> Expansion<'a, '_> {
         history: &[u8],
         at: usize,
     ) -> Result<Vec<u8>, Error> {
-        spend(&mut self.scratch, length, at)?;
+        debit(&mut self.scratch, length, at)?;
         let info = read_frame_header_info(frame, false).map_err(|_header| Code::Codec.at(at))?;
         let window = usize::try_from(info.window_size).map_err(|_width| Code::Limit.at(at))?;
         // The pinned decoder admits windows up to 128 MiB.
@@ -249,7 +244,7 @@ impl<'a> Expansion<'a, '_> {
             return Err(Code::Limit.at(at));
         }
         let mut available = self.scratch;
-        spend(&mut available, history.len(), at)?;
+        debit(&mut available, history.len(), at)?;
         // Budget the old and doubled windows together, plus block, entropy
         // and transfer buffers. Poll and drain at every block boundary.
         let workspace = window

@@ -5,6 +5,7 @@ use super::{Preset, Result};
 use isotrip_ledger::{LossEntry, LossLedger, LossProfile, LossSite, LossSubject};
 use isotrip_wire::Hex;
 use purrdf_hash::sha2::Sha256;
+use std::{fmt::Write as _, sync::Arc};
 
 pub(super) use isotrip_ledger::conversion::{
     ASSET, DATATYPE, DIRECTION, EMPTY, IDENTITY, LANGUAGE, LIST, MISSING, NULL, SCHEMA, TERM,
@@ -29,11 +30,11 @@ pub struct Step {
     /// Potential losses, unique by machine code.
     pub contract: LossLedger,
     /// Predicted occurrences. An absent projection means unknown.
-    pub projected: Option<LossLedger>,
+    pub projected: Option<Arc<LossLedger>>,
     /// Occurrences confirmed by forward verification.
-    pub realized: LossLedger,
+    pub realized: Arc<LossLedger>,
     /// Remaining losses on the return path, after recovery evidence.
-    pub returned: LossLedger,
+    pub returned: Arc<LossLedger>,
     /// SHA-256 of the checked artifact.
     pub primary: String,
     /// SHA-256 of the recovery archive, if any.
@@ -48,8 +49,8 @@ impl Step {
             preset,
             contract: LossLedger::new(),
             projected: None,
-            realized: LossLedger::new(),
-            returned: LossLedger::new(),
+            realized: Arc::default(),
+            returned: Arc::default(),
             primary: String::new(),
             witness: None,
         }
@@ -70,7 +71,7 @@ impl Step {
                 })
                 .collect(),
         );
-        self.projected = Some(LossLedger::new());
+        self.projected = Some(Arc::default());
     }
 
     pub(super) fn record(
@@ -93,9 +94,7 @@ impl Step {
             },
             detail: Vec::new(),
         };
-        self.projected
-            .get_or_insert_with(LossLedger::new)
-            .record(entry);
+        Arc::make_mut(self.projected.get_or_insert_default()).record(entry);
     }
 
     pub(super) fn assets(&mut self, count: usize) {
@@ -108,7 +107,7 @@ impl Step {
     }
 
     pub(super) fn finish(&mut self, primary: &[u8], witness: Option<&[u8]>) -> Result<()> {
-        let projected = self.projected.get_or_insert_with(LossLedger::new);
+        let projected = self.projected.get_or_insert_default();
         if !self.contract.is_empty() {
             isotrip_ledger::check_ledger_sound(&self.contract, self.from, self.to)
                 .map_err(isotrip_ledger::LossSoundnessError::into_owned)?;
@@ -123,9 +122,9 @@ impl Step {
                 return Err(format!("unregistered loss {}", loss.code).into());
             }
         }
-        self.realized = projected.clone();
+        self.realized = Arc::clone(projected);
         if witness.is_none() {
-            self.returned = self.realized.clone();
+            self.returned = Arc::clone(&self.realized);
         }
         self.primary = digest(primary);
         self.witness = witness.map(digest);
@@ -166,17 +165,38 @@ impl Ledger {
     /// # Errors
     /// Reject occurrences outside the shared registry.
     pub fn json(&self) -> Result<String> {
-        let mut steps = Vec::new();
+        let mut out = String::from(r#"{"version":1,"steps":["#);
         let profile = LossProfile::builtin();
-        for s in &self.steps {
+        for (i, s) in self.steps.iter().enumerate() {
             isotrip_ledger::check_ledger_sound_in(&profile, &s.realized, s.from, s.to)
                 .map_err(isotrip_ledger::LossSoundnessError::into_owned)?;
-            let render = |ledger: &LossLedger| ledger.render_json_in(&profile);
-            steps.push(format!(r#"{{"from":"{}","to":"{}","preset":"{:?}","primary":"{}","witness":{},"contract":{},"projected":{},"realized":{},"returned":{}}}"#,
-                s.from,s.to,s.preset,s.primary,s.witness.as_ref().map_or_else(||"null".into(),|v|format!(r#""{v}""#)),
-                render(&s.contract),s.projected.as_ref().map_or_else(||"null".into(),render),render(&s.realized),render(&s.returned)));
+            if i > 0 {
+                out.push(',');
+            }
+            let realized = s.realized.render_json_in(&profile);
+            let render = |ledger: &Arc<LossLedger>| {
+                if Arc::ptr_eq(ledger, &s.realized) {
+                    std::borrow::Cow::Borrowed(realized.as_str())
+                } else {
+                    std::borrow::Cow::Owned(ledger.render_json_in(&profile))
+                }
+            };
+            let projected = s.projected.as_ref().map_or("null".into(), render);
+            let returned = render(&s.returned);
+            let contract = s.contract.render_json_in(&profile);
+            let witness = s
+                .witness
+                .as_ref()
+                .map_or_else(|| "null".into(), |v| format!(r#""{v}""#));
+            out.reserve(projected.len() + realized.len() + returned.len() + contract.len() + 320);
+            write!(
+                out,
+                r#"{{"from":"{}","to":"{}","preset":"{:?}","primary":"{}","witness":{witness},"contract":{contract},"projected":{projected},"realized":{realized},"returned":{returned}}}"#,
+                s.from, s.to, s.preset, s.primary
+            )?;
         }
-        Ok(format!(r#"{{"version":1,"steps":[{}]}}"#, steps.join(",")))
+        out.push_str("]}");
+        Ok(out)
     }
 }
 

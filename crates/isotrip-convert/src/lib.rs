@@ -152,7 +152,7 @@ impl<'a> Engine<'a> {
         step.assets(unit.assets().len());
         (
             Arc::clone(unit.expanded()),
-            step.projected.unwrap_or_default(),
+            step.projected.map_or_default(Arc::unwrap_or_clone),
         )
     }
 
@@ -267,6 +267,7 @@ impl<'a> Engine<'a> {
         self.stop.check()?;
         let bytes = source.decode(bytes, &mut ledger, self.stop)?;
         if source.format == Format::Bytes && target.format == Format::Bytes {
+            let bytes = bytes.into_owned();
             let witness = if preset == Preset::Archive {
                 let asset = Asset {
                     profile: 0,

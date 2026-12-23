@@ -30,6 +30,19 @@ pub struct Source<'a> {
     pub codec: Codec,
 }
 
+impl<'a> Source<'a> {
+    /// Commit to the supplied bytes when the input has no independent digest.
+    /// Use the original commitment for verification against an external source.
+    #[must_use]
+    pub fn from_bytes(codec: Codec, bytes: &'a [u8]) -> Self {
+        Self {
+            codec,
+            bytes,
+            digest: purrdf_hash::sha2::Sha256::digest(bytes),
+        }
+    }
+}
+
 /// Verified source awaiting a trusted physical decoder.
 #[derive(Debug)]
 pub struct Input<'a> {

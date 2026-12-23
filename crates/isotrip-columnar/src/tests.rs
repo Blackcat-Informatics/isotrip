@@ -41,14 +41,6 @@ fn profile(codec: Codec, limits: Amounts) -> Profile {
     .expect("event profile")
 }
 
-fn source(codec: Codec, bytes: &[u8]) -> Source<'_> {
-    Source {
-        codec,
-        bytes,
-        digest: Sha256::digest(bytes),
-    }
-}
-
 fn cases() -> Table {
     let names = vec![
         None,
@@ -80,7 +72,8 @@ fn complete_files_preserve_order_and_nested_nulls_and_reject_trailing_data() {
         let p = profile(codec, Amounts::default());
         for rows in [Vec::new(), cases()] {
             let mut bytes = write(&p, &rows, false, &stop).expect("complete file");
-            let opened = read(&p, source(codec, &bytes), false, &stop).expect("reopened");
+            let opened =
+                read(&p, Source::from_bytes(codec, &bytes), false, &stop).expect("reopened");
             assert_eq!(opened.rows(), rows);
             if codec == Codec::Parquet {
                 let (fields, inferred) =
@@ -89,7 +82,7 @@ fn complete_files_preserve_order_and_nested_nulls_and_reject_trailing_data() {
                 assert_eq!(fields[0].name, "id");
             }
             bytes.push(0);
-            assert!(read(&p, source(codec, &bytes), false, &stop).is_err());
+            assert!(read(&p, Source::from_bytes(codec, &bytes), false, &stop).is_err());
         }
     }
 }
@@ -105,7 +98,7 @@ fn semantic_validation_and_limits_precede_publication() {
         limits[Quantity::Cells] = 15;
         let small = profile(codec, limits);
         assert!(matches!(
-            read(&small, source(codec, &bytes), false, &stop),
+            read(&small, Source::from_bytes(codec, &bytes), false, &stop),
             Err(Error::Profile(e)) if e.code == Code::Limit && e.location.limit == Some(Quantity::Cells)
         ));
         for (key, ceiling) in [
@@ -207,7 +200,7 @@ fn parquet_refuses_external_chunks_and_conflicting_legacy_annotations() {
         data.extend(short(data.len() - start).expect("length").to_le_bytes());
         data.extend(b"PAR1");
         assert!(matches!(
-            read(&p, source(Codec::Parquet, &data), false, &stop),
+            read(&p, Source::from_bytes(Codec::Parquet, &data), false, &stop),
             Err(Error::Profile(e)) if e.code==code && e.location.field==Some(0)
         ));
     }

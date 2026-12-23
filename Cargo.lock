@@ -65,6 +65,7 @@ dependencies = [
  "isotrip-profile",
  "isotrip-rdf",
  "isotrip-wire",
+ "purrdf-alloc-probe",
  "purrdf-core",
  "purrdf-hash",
  "purrdf-lex",

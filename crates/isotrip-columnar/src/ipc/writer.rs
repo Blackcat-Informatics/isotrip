@@ -109,8 +109,12 @@ impl Batch {
         self.buffer(if null_count == 0 { &[] } else { &bits })
     }
 
-    fn strings(&mut self, strings: &[Option<&str>], stop: &Cancellation) -> Result<()> {
-        self.validity(strings.len(), strings.iter().map(Option::is_some))?;
+    fn strings<'a>(
+        &mut self,
+        strings: impl ExactSizeIterator<Item = Option<&'a str>> + Clone,
+        stop: &Cancellation,
+    ) -> Result<()> {
+        self.validity(strings.len(), strings.clone().map(|item| item.is_some()))?;
         let mut offsets = vec![0; 4];
         let mut bytes = Vec::new();
         for value in strings {
@@ -126,14 +130,11 @@ impl Batch {
 
     fn column(&mut self, i: usize, kind: &Kind, rows: &[Row], stop: &Cancellation) -> Result<()> {
         if matches!(kind, Kind::Text | Kind::Enum(_)) {
-            let strings = rows
-                .iter()
-                .map(|row| match &row[i] {
-                    Cell::Text(s) => Some(s.as_str()),
-                    _ => None,
-                })
-                .collect::<Vec<_>>();
-            return self.strings(&strings, stop);
+            let strings = rows.iter().map(|row| match &row[i] {
+                Cell::Text(s) => Some(s.as_str()),
+                _ => None,
+            });
+            return self.strings(strings, stop);
         }
         self.validity(
             rows.len(),
@@ -150,7 +151,7 @@ impl Batch {
                 offsets.extend(short(elements.len())?.to_le_bytes());
             }
             self.buffer(&offsets)?;
-            return self.strings(&elements, stop);
+            return self.strings(elements.iter().copied(), stop);
         }
         let mut values = Vec::new();
         for row in rows {
@@ -168,6 +169,30 @@ impl Batch {
 }
 
 pub(crate) fn write(columns: Columns<'_>, rows: &[Row], meter: &mut Meter<'_>) -> Result<Vec<u8>> {
+    write_batch(columns, rows.len(), meter, |batch, i, kind, stop| {
+        batch.column(i, kind, rows, stop)
+    })
+}
+
+pub(crate) fn write_matrix(
+    width: usize,
+    rows: &[Vec<String>],
+    meter: &mut Meter<'_>,
+) -> Result<Vec<u8>> {
+    write_batch(
+        Columns::Matrix(width),
+        rows.len(),
+        meter,
+        |batch, i, _, stop| batch.strings(rows.iter().map(|row| Some(row[i].as_str())), stop),
+    )
+}
+
+fn write_batch(
+    columns: Columns<'_>,
+    count: usize,
+    meter: &mut Meter<'_>,
+    write_column: impl Fn(&mut Batch, usize, &Kind, &Cancellation) -> Result<()>,
+) -> Result<Vec<u8>> {
     meter.charge(Quantity::Product, 8)?;
     let fields = columns
         .iter()
@@ -186,17 +211,17 @@ pub(crate) fn write(columns: Columns<'_>, rows: &[Row], meter: &mut Meter<'_>) -
         ipc::MessageHeader::Schema(Box::new(schema)),
         &[],
     )?;
-    if !rows.is_empty() {
+    if count > 0 {
         let mut batch = Batch {
             limit: meter.left[Quantity::Product],
             ..Batch::default()
         };
         for (i, col) in columns.iter().enumerate() {
             meter.at.field = Some(i);
-            batch.column(i, col.kind, rows, meter.stop)?;
+            write_column(&mut batch, i, col.kind, meter.stop)?;
         }
         let header = ipc::RecordBatch {
-            length: i64::from(short(rows.len())?),
+            length: i64::from(short(count)?),
             nodes: Some(batch.nodes),
             buffers: Some(batch.buffers),
             compression: None,

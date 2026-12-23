@@ -73,6 +73,18 @@ impl<A> DocumentAccount<A> {
     }
 }
 
+// A callback can leave live grants behind even when it unwinds.
+struct Resumed<'a, A: Admission> {
+    memory: Memory<'a, A>,
+    live: &'a mut usize,
+}
+
+impl<A: Admission> Drop for Resumed<'_, A> {
+    fn drop(&mut self) {
+        *self.live = self.memory.admitted_bytes();
+    }
+}
+
 impl<A: Admission> DocumentStorage for DocumentAccount<A> {
     type Admission = A;
 
@@ -80,10 +92,11 @@ impl<A: Admission> DocumentStorage for DocumentAccount<A> {
         &mut self,
         body: impl FnOnce(&mut Memory<'_, A>) -> Result<T, E>,
     ) -> Result<T, E> {
-        let mut memory = Memory::resume(&mut self.admission, self.live);
-        let result = body(&mut memory);
-        self.live = memory.admitted_bytes();
-        result
+        let mut grant = Resumed {
+            memory: Memory::resume(&mut self.admission, self.live),
+            live: &mut self.live,
+        };
+        body(&mut grant.memory)
     }
 }
 
@@ -487,4 +500,31 @@ impl<'de, R: ValueReader<'de> + DocumentStorage> ValueReader<'de> for ExternalEn
         }
         Ok(Some(event))
     }
+}
+
+#[test]
+fn resumed_account_retains_live_grants_after_unwind() {
+    use purrdf_lex::allocation::{Ceiling, StorageError};
+    use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+
+    let mut account = DocumentAccount::new(Ceiling(8));
+    let interrupted = catch_unwind(AssertUnwindSafe(|| {
+        account.document_memory(|memory| -> Result<(), StorageError> {
+            memory.add_bytes(8)?;
+            resume_unwind(Box::new(()))
+        })
+    }));
+    assert!(interrupted.is_err());
+    assert_eq!(account.live(), 8);
+    assert!(
+        account
+            .document_memory(|memory| memory.add_bytes(1))
+            .is_err()
+    );
+    assert!(
+        account
+            .document_memory(|memory| memory.release_bytes(8))
+            .is_ok()
+    );
+    assert_eq!(account.live(), 0);
 }

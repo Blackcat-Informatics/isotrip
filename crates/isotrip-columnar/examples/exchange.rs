@@ -10,14 +10,6 @@ use isotrip_profile::{Amounts, Cell, Codec, Pin, Profile, Source, Store};
 use purrdf_hash::sha2::Sha256;
 use std::{env, fs, path::Path};
 
-fn source(codec: Codec, bytes: &[u8]) -> Source<'_> {
-    Source {
-        codec,
-        bytes,
-        digest: Sha256::digest(bytes),
-    }
-}
-
 fn exchange(directory: &Path, name: &str, codec: Codec) -> Result<(), Box<dyn std::error::Error>> {
     let stop = Cancellation::default();
     let mut store = Store::new();
@@ -42,13 +34,13 @@ fn exchange(directory: &Path, name: &str, codec: Codec) -> Result<(), Box<dyn st
     let profile = Profile::compile(root, &store, &BINDINGS, None, Amounts::default(), &stop)?;
     let rows = include_bytes!("../../../profiles/climate/rows.json");
     let expected = profile
-        .open(source(codec, rows), &stop)?
+        .open(Source::from_bytes(codec, rows), &stop)?
         .project_json(true)?;
     let mut flagged = expected.rows().to_vec();
     flagged[1][14] = Cell::List(vec![None, Some("fog".into()), Some("fog".into())]);
     for (stem, rows) in [("native", expected.rows()), ("flagged", flagged.as_slice())] {
         let input = fs::read(directory.join(format!("{stem}.{name}")))?;
-        let data = read(&profile, source(codec, &input), true, &stop)?;
+        let data = read(&profile, Source::from_bytes(codec, &input), true, &stop)?;
         if data.rows() != rows {
             return Err("climate values changed".into());
         }
@@ -56,7 +48,7 @@ fn exchange(directory: &Path, name: &str, codec: Codec) -> Result<(), Box<dyn st
         fs::write(directory.join(format!("rust-{stem}.{name}")), output)?;
     }
     let malformed = fs::read(directory.join(format!("wrong.{name}")))?;
-    match read(&profile, source(codec, &malformed), true, &stop) {
+    match read(&profile, Source::from_bytes(codec, &malformed), true, &stop) {
         Err(Error::Profile(e))
             if e.code == isotrip_profile::Code::Type && e.location.field == Some(4) => {}
         Err(e) => return Err(e.into()),

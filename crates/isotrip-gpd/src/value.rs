@@ -58,7 +58,6 @@ impl Typed {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Form {
     Native,
-    Csv,
     Tree,
 }
 
@@ -125,11 +124,7 @@ impl Engine<'_, '_> {
             let mut slots = Vec::new();
             for (field, cell) in fields.iter().zip(row) {
                 self.budget.charge(1, cell.len())?;
-                slots.push(Some(self.atom(
-                    &field.domain,
-                    &Json::String(cell.clone()),
-                    Form::Csv,
-                )?));
+                slots.push(Some(self.text_atom(&field.domain, cell, Form::Native)?));
             }
             values.push(Value::Record(slots));
         }

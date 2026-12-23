@@ -641,9 +641,33 @@ impl<'out> JsonWriter<'out> {
         Self { out }
     }
 
-    /// One `    "name": <value>,` line of a ledger entry, the value written by `body`.
-    pub(super) fn member_line(&mut self, name: &str, body: impl FnOnce(&mut Self), last: bool) {
-        self.out.push_str("    \"");
+    pub(super) fn entry(&mut self, entry: &super::LossEntry, intentional: bool, versioned: bool) {
+        let indent = if versioned { "      " } else { "    " };
+        self.out
+            .push_str(if versioned { "    {\n" } else { "  {\n" });
+        self.member_line(indent, "code", |w| w.string(&entry.code), false);
+        self.member_line(indent, "from", |w| w.string(&entry.from), false);
+        self.member_line(indent, "to", |w| w.string(&entry.to), false);
+        self.member_line(
+            indent,
+            "intentional",
+            |w| {
+                w.out.push_str(if intentional { "true" } else { "false" });
+            },
+            false,
+        );
+        self.member_line(indent, "note", |w| w.string(&entry.note), !versioned);
+        if versioned {
+            self.member_line(indent, "site", |w| w.site(&entry.site), false);
+            self.member_line(indent, "subject", |w| w.subject(&entry.subject), false);
+            self.member_line(indent, "detail", |w| w.details(&entry.detail), true);
+        }
+        self.out.push_str(if versioned { "    }" } else { "  }" });
+    }
+
+    fn member_line(&mut self, indent: &str, name: &str, body: impl FnOnce(&mut Self), last: bool) {
+        self.out.push_str(indent);
+        self.out.push('"');
         self.out.push_str(name);
         self.out.push_str("\": ");
         body(self);
@@ -691,7 +715,7 @@ impl<'out> JsonWriter<'out> {
         self.out.push('}');
     }
 
-    pub(super) fn site(&mut self, site: &LossSite) {
+    fn site(&mut self, site: &LossSite) {
         match site {
             LossSite::Unspecified => self.open("unspecified"),
             LossSite::Document { path, line, column } => {
@@ -802,7 +826,7 @@ impl<'out> JsonWriter<'out> {
         self.close();
     }
 
-    pub(super) fn subject(&mut self, subject: &LossSubject) {
+    fn subject(&mut self, subject: &LossSubject) {
         match subject {
             LossSubject::Absent => self.open("absent"),
             LossSubject::Term(term) => {
@@ -871,7 +895,7 @@ impl<'out> JsonWriter<'out> {
         self.close();
     }
 
-    pub(super) fn details(&mut self, details: &[LossDetail]) {
+    fn details(&mut self, details: &[LossDetail]) {
         self.out.push('[');
         for (position, detail) in details.iter().enumerate() {
             if position > 0 {

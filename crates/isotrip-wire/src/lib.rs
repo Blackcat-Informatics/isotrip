@@ -218,6 +218,11 @@ pub fn hash(parts: &[&[u8]], stop: &Cancellation) -> Result<[u8; 32], Error> {
     Ok(digest.finalize())
 }
 
+fn debit(remaining: &mut usize, n: usize, at: usize) -> Result<(), Error> {
+    *remaining = remaining.checked_sub(n).ok_or_else(|| Code::Limit.at(at))?;
+    Ok(())
+}
+
 fn checkpoint(stop: &Cancellation, offset: usize) -> Result<(), Error> {
     stop.check()
         .map_err(|error| Error::interrupt(error, offset))

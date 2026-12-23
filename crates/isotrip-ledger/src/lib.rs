@@ -265,7 +265,7 @@ impl LossLedger {
     /// notes and locations are retained independently of code descriptions.
     #[must_use]
     pub fn render_json_in(&self, profile: &LossProfile) -> String {
-        let mut sorted = self.entries.clone();
+        let mut sorted: Vec<_> = self.entries.iter().collect();
         sorted.sort_by(|a, b| {
             a.from
                 .cmp(&b.from)
@@ -278,7 +278,7 @@ impl LossLedger {
                         .then_with(|| a.detail.cmp(&b.detail))
                 })
         });
-        render_versioned(&sorted, profile)
+        render_in(sorted.into_iter(), true, profile)
     }
 }
 
@@ -889,7 +889,7 @@ pub fn rdf_gts_loss_matrix_json() -> String {
     entries.extend_from_slice(rdf_to_gts_loss_ledger().entries());
     entries.extend_from_slice(gts_to_rdf_loss_ledger().entries());
     let ledger = LossLedger::contract(entries);
-    render(ledger.entries(), false)
+    render(ledger.entries())
 }
 
 /// Syntax codecs: serialization formats that carry RDF triples/quads faithfully
@@ -943,32 +943,40 @@ pub fn canonical_codec_name(name: &str) -> &'static str {
     panic!("unknown codec name: `{name}`");
 }
 
-/// `true` when the codec can carry named-graph (quad) information.
-///
-/// Panics on unknown codec name.
-#[must_use]
-pub fn supports_quads(name: &str) -> bool {
-    match canonical_codec_name(name) {
-        "nquads" | "trig" | "jsonld" | "jsonld-star" | "yaml-ld-star" | "gts" | "hextuples"
-        | "trix" | "pack" | "itp" => true,
-        "turtle" | "ntriples" | "rdfxml" | "owl-rdf12" | "owl-dl" | "owl-el" | "datalog" | "n3"
-        | "nemo" | "gufo" | "canonical-rdf12" => false,
-        _ => unreachable!(),
-    }
+struct Capabilities {
+    quads: bool,
+    stars: bool,
 }
 
-/// `true` when the codec can represent RDF-1.2 quoted triples (star syntax).
+fn capabilities(name: &str) -> Capabilities {
+    let (quads, stars) = match canonical_codec_name(name) {
+        "nquads" | "trig" | "jsonld-star" | "yaml-ld-star" | "gts" | "pack" | "itp" => (true, true),
+        "jsonld" | "hextuples" | "trix" => (true, false),
+        "turtle" | "ntriples" | "owl-rdf12" => (false, true),
+        "rdfxml" | "owl-dl" | "owl-el" | "datalog" | "n3" | "nemo" | "gufo" | "canonical-rdf12" => {
+            (false, false)
+        }
+        _ => unreachable!(),
+    };
+    Capabilities { quads, stars }
+}
+
+/// Whether the codec can carry named graphs.
 ///
-/// Panics on unknown codec name.
+/// # Panics
+/// Panics for an unknown codec.
+#[must_use]
+pub fn supports_quads(name: &str) -> bool {
+    capabilities(name).quads
+}
+
+/// Whether the codec can represent RDF 1.2 triple terms.
+///
+/// # Panics
+/// Panics for an unknown codec.
 #[must_use]
 pub fn supports_stars(name: &str) -> bool {
-    match canonical_codec_name(name) {
-        "turtle" | "ntriples" | "nquads" | "trig" | "jsonld-star" | "yaml-ld-star" | "gts"
-        | "owl-rdf12" | "pack" | "itp" => true,
-        "jsonld" | "rdfxml" | "hextuples" | "trix" | "owl-dl" | "owl-el" | "datalog" | "n3"
-        | "nemo" | "gufo" | "canonical-rdf12" => false,
-        _ => unreachable!(),
-    }
+    capabilities(name).stars
 }
 
 /// `true` when the codec is a projection (semantic subset) rather than a
@@ -2373,7 +2381,7 @@ pub fn loss_matrix_json() -> String {
             .then_with(|| a.code.cmp(&b.code))
     });
 
-    render(&entries, false)
+    render(&entries)
 }
 
 /// Every `(from, to)` pair with a registered loss profile: the RDF↔GTS
@@ -2543,91 +2551,35 @@ pub fn assert_ledger_sound(ledger: &LossLedger, from: &str, to: &str) {
     }
 }
 
-/// Render already-sorted entries to deterministic JSON: 2-space indent, fixed
-/// field order, trailing newline.
-///
-/// Hand-rolled to avoid pulling serde into the kernel rlib (the crate does not
-/// depend on it). Codes are NOT assumed unique — callers sort first; this
-/// function only renders. `emit_location` gates the `location` field: the
-/// static-contract renders ([`rdf_gts_loss_matrix_json`], [`loss_matrix_json`])
-/// pass `false` so the committed artifacts stay byte-identical (contract
-/// entries never carry a location anyway); [`LossLedger::render_json`] passes
-/// `true` so a runtime `record`-discipline location is visible.
-fn render(entries: &[LossEntry], emit_location: bool) -> String {
-    render_in(entries, emit_location, &LossProfile::builtin())
+/// Render a sorted static contract as an unversioned array.
+fn render(entries: &[LossEntry]) -> String {
+    render_in(entries.iter(), false, &LossProfile::builtin())
 }
 
-fn render_in(entries: &[LossEntry], emit_location: bool, profile: &LossProfile) -> String {
-    let mut out = String::from("[\n");
-    for (i, entry) in entries.iter().enumerate() {
-        out.push_str("  {\n");
-        push_field(&mut out, "code", entry.code.as_ref(), false);
-        push_field(&mut out, "from", entry.from.as_ref(), false);
-        push_field(&mut out, "to", entry.to.as_ref(), false);
-        // `intentional` is not stored — it is 100% derivable from soundness's own
-        // definition (see `check_ledger_sound`): a recorded code is intentional
-        // iff it is a member of the declared profile for its `(from, to)` pair.
-        // Deriving here (rather than trusting a caller-set bool) makes the two
-        // impossible to drift apart.
+// Runtime reports wrap the array in a versioned object and retain every occurrence.
+fn render_in<'a>(
+    entries: impl ExactSizeIterator<Item = &'a LossEntry>,
+    versioned: bool,
+    profile: &LossProfile,
+) -> String {
+    let count = entries.len();
+    let mut out = String::new();
+    if versioned {
+        out.push_str("{\n  \"schema_version\": 2,\n  \"losses\": ");
+    }
+    out.push_str("[\n");
+    for (i, entry) in entries.enumerate() {
         let intentional = profile
             .description(&entry.from, &entry.to, &entry.code)
             .is_some();
-        push_bool_field(&mut out, "intentional", intentional);
-        push_field(&mut out, "note", entry.note.as_ref(), !emit_location);
-        if emit_location {
-            let mut writer = occurrence::JsonWriter::new(&mut out);
-            writer.member_line("site", |w| w.site(&entry.site), false);
-            writer.member_line("subject", |w| w.subject(&entry.subject), false);
-            writer.member_line("detail", |w| w.details(&entry.detail), true);
-        }
-        out.push_str("  }");
-        if i + 1 < entries.len() {
+        occurrence::JsonWriter::new(&mut out).entry(entry, intentional, versioned);
+        if i + 1 < count {
             out.push(',');
         }
         out.push('\n');
     }
-    out.push_str("]\n");
+    out.push_str(if versioned { "  ]\n}\n" } else { "]\n" });
     out
-}
-
-/// Wrap an already-sorted runtime ledger's [`render`] output (with locations)
-/// in the versioned envelope `{ "schema_version": 2, "losses": [ ... ] }` —
-/// the schema [`LossLedger::render_json`] exposes. `schema_version` is a plain
-/// integer bumped only on a breaking shape change to this envelope.
-fn render_versioned(entries: &[LossEntry], profile: &LossProfile) -> String {
-    let array = render_in(entries, true, profile);
-    let mut out = String::from("{\n  \"schema_version\": 2,\n  \"losses\": ");
-    for (i, line) in array.lines().enumerate() {
-        if i > 0 {
-            out.push('\n');
-            out.push_str("  ");
-        }
-        out.push_str(line);
-    }
-    out.push_str("\n}\n");
-    out
-}
-
-/// Append `  "key": "value",\n` (or no trailing comma when `last`).
-fn push_field(out: &mut String, key: &str, value: &str, last: bool) {
-    out.push_str("    \"");
-    out.push_str(key);
-    out.push_str("\": \"");
-    escape_json_into(out, value);
-    out.push('"');
-    if !last {
-        out.push(',');
-    }
-    out.push('\n');
-}
-
-/// Append `  "key": true|false,\n` (booleans are never the last field here).
-fn push_bool_field(out: &mut String, key: &str, value: bool) {
-    out.push_str("    \"");
-    out.push_str(key);
-    out.push_str("\": ");
-    out.push_str(if value { "true" } else { "false" });
-    out.push_str(",\n");
 }
 
 /// Escape a string per the JSON string grammar (RFC 8259) into `out`: the
@@ -2740,7 +2692,7 @@ mod tests {
             subject: LossSubject::Absent,
             detail: Vec::new(),
         };
-        let json = render(&[entry], false);
+        let json = render(&[entry]);
         assert!(
             json.contains("\"intentional\": false"),
             "an out-of-profile code must render intentional: false: {json}"
@@ -3374,43 +3326,19 @@ mod tests {
     }
 
     #[test]
-    fn registered_pairs_includes_shacl_json_schema() {
-        assert!(
-            registered_pairs().any(|(from, to)| from == "shacl" && to == "json-schema"),
-            "registered_pairs() must include (\"shacl\", \"json-schema\")"
-        );
-    }
-
-    #[test]
-    fn registered_pairs_includes_json_schema_pydantic() {
-        assert!(
-            registered_pairs().any(|(from, to)| from == "json-schema" && to == "pydantic-v2"),
-            "registered_pairs() must include (\"json-schema\", \"pydantic-v2\")"
-        );
-    }
-
-    #[test]
-    fn registered_pairs_includes_json_schema_linkml() {
-        assert!(
-            registered_pairs().any(|(from, to)| from == "json-schema" && to == "linkml-1.11"),
-            "registered_pairs() must include (\"json-schema\", \"linkml-1.11\")"
-        );
-    }
-
-    #[test]
-    fn registered_pairs_includes_json_schema_typescript() {
-        assert!(
-            registered_pairs().any(|(from, to)| from == "json-schema" && to == "typescript-7.0"),
-            "registered_pairs() must include (\"json-schema\", \"typescript-7.0\")"
-        );
-    }
-
-    #[test]
-    fn registered_pairs_includes_json_schema_graphql() {
-        assert!(
-            registered_pairs()
-                .any(|(from, to)| { from == "json-schema" && to == "graphql-september-2025" })
-        );
+    fn registered_pairs_cover_schema_conversions() {
+        for pair in [
+            ("shacl", "json-schema"),
+            ("json-schema", "pydantic-v2"),
+            ("json-schema", "linkml-1.11"),
+            ("json-schema", "typescript-7.0"),
+            ("json-schema", "graphql-september-2025"),
+        ] {
+            assert!(
+                registered_pairs().any(|entry| entry == pair),
+                "missing {pair:?}"
+            );
+        }
     }
 
     /// `registered_pairs()` must yield the SAME ordered sequence across two

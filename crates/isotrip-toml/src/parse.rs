@@ -9,6 +9,7 @@ use crate::{
     Bounds, Float, Key, Kind, Location, Node, Scalar, Statement, TableOrigin, TomlError, cost,
 };
 use purrdf_lex::allocation::{Admission, Memory, Resident, StorageError};
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::ops::Range;
 
@@ -100,7 +101,7 @@ struct Reader<'a> {
     nodes: Vec<Node>,
     statements: Vec<Statement>,
     keys: Vec<Key>,
-    names: BTreeMap<(usize, String), usize>,
+    names: BTreeMap<(usize, Cow<'static, str>), usize>,
     retained: u64,
 }
 
@@ -451,7 +452,7 @@ impl Reader<'_> {
             if let Some(key) = &key {
                 let name = Memory::new(&mut Resident).string(&key.decoded)?;
                 let std::collections::btree_map::Entry::Vacant(entry) =
-                    self.names.entry((parent, name))
+                    self.names.entry((parent, Cow::Owned(name)))
                 else {
                     return self.fail("a key or table may only be defined once");
                 };
@@ -473,7 +474,9 @@ impl Reader<'_> {
         Ok(index)
     }
     fn child(&self, parent: usize, key: &Key) -> Option<usize> {
-        self.names.get(&(parent, key.decoded.clone())).copied()
+        self.names
+            .get(&(parent, Cow::Borrowed(key.decoded.as_str())))
+            .copied()
     }
     #[expect(
         clippy::expect_used,

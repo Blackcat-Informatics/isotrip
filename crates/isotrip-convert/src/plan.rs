@@ -144,17 +144,17 @@ fn unzip(bytes: &[u8]) -> Result<Vec<u8>> {
 }
 
 impl Endpoint {
-    pub(super) fn decode(
+    pub(super) fn decode<'a>(
         &self,
-        input: &[u8],
+        input: &'a [u8],
         ledger: &mut Ledger,
         stop: &Cancellation,
-    ) -> Result<Vec<u8>> {
+    ) -> Result<std::borrow::Cow<'a, [u8]>> {
         check_size(input)?;
-        let mut data = input.to_vec();
+        let mut data = std::borrow::Cow::Borrowed(input);
         for &Encoding::Gzip in self.encodings.iter().rev() {
             stop.check()?;
-            data = unzip(&data)?;
+            data = std::borrow::Cow::Owned(unzip(&data)?);
             ledger.exact("gzip", "bytes", &data)?;
         }
         Ok(data)

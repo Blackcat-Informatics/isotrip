@@ -9,7 +9,9 @@ mod table;
 
 pub use map::{Location, MapIndex};
 
-use crate::{Cancellation, Code, Decoder, Encoder, Error, Limits, checkpoint, frame::cursor, hash};
+use crate::{
+    Cancellation, Code, Decoder, Encoder, Error, Limits, checkpoint, debit, frame::cursor, hash,
+};
 use isotrip_model::{Asset, csv_reader};
 use purrdf_core::csv::Reader;
 
@@ -129,11 +131,6 @@ fn push<T>(items: &mut Vec<T>, item: T, at: usize) -> Result<(), Error> {
         .try_reserve(1)
         .map_err(|_reserve| Code::Limit.at(at))?;
     items.push(item);
-    Ok(())
-}
-
-fn debit(remaining: &mut usize, n: usize, at: usize) -> Result<(), Error> {
-    *remaining = remaining.checked_sub(n).ok_or_else(|| Code::Limit.at(at))?;
     Ok(())
 }
 

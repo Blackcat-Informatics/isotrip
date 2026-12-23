@@ -442,18 +442,13 @@ pub fn write_matrix(
     let mut meter = Meter::new(limits, stop)?;
     meter.columns(width)?;
     meter.rows(matrix.len(), width)?;
-    let mut table = Vec::with_capacity(matrix.len());
     for row in matrix {
         ensure(row.len() == width, "ragged matrix")?;
-        let mut cells = Vec::with_capacity(width);
         for s in row {
             meter.string(s.len())?;
-            cells.push(Cell::Text(s.clone()));
         }
-        table.push(cells);
     }
-    let bytes = ipc::write(Columns::Matrix(width), &table, &mut meter)?;
-    drop(table);
+    let bytes = ipc::write_matrix(width, matrix, &mut meter)?;
     meter.verify(&limits);
     meter.input(bytes.len())?;
     let reopened = ipc::read(&bytes, None, &mut meter)?;

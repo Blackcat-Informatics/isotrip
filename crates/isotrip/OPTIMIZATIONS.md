@@ -1,0 +1,34 @@
+<!-- SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc. -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
+
+# Optimizing `isotrip`
+
+## Automatic
+
+`transcode` parses source and target names and runs the document engine with
+its physical Parquet reader. A target without a preset selects `useful`. Every
+successful conversion returns a ledger.
+
+## Opt-in
+
+Use `engine` for direct access to the conversion intermediate. Use
+`parquet_unit` with a compiled profile when the file must contribute a
+verified semantic dataset as well as its source and CSV assets.
+
+## Maximum throughput
+
+For several targets from the same decoded source, read one unit and export it
+to each endpoint. Keep the complete `transcode` path when the report must
+include source admission and decoding steps.
+
+## Minimum memory
+
+Process each product before exporting the next one. Call `ledger.count()` for
+the number of primary losses or borrow `ledger.steps()` for detail. Rendering
+JSON or TriG builds a complete string.
+
+## Trade-offs
+
+`execute` accepts the portable command protocol and returns a complete reply.
+Direct Rust calls avoid the command envelope. The protocol also carries
+receiver permissions and evidence for operations that require them.

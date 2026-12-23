@@ -1015,7 +1015,8 @@ impl<'a> Document<'a> {
     /// [`Self::covering`] answers with both.
     #[must_use]
     pub fn unit_at(&self, byte: u64) -> Option<&Unit<'a>> {
-        self.units.iter().find(|u| u.span().contains(byte))
+        let first = self.units.partition_point(|u| u.span.end <= byte);
+        self.units.get(first).filter(|u| u.span.contains(byte))
     }
 
     /// Every unit sharing a byte with a span, in document order.
@@ -1025,7 +1026,11 @@ impl<'a> Document<'a> {
     /// what text a range touches wants it. An empty span touches
     /// nothing.
     pub fn covering(&self, span: Span) -> impl Iterator<Item = &Unit<'a>> {
-        self.units.iter().filter(move |u| u.span().intersects(span))
+        let first = self.units.partition_point(|u| u.span.end <= span.start);
+        self.units[first..]
+            .iter()
+            .take_while(move |u| u.span.start < span.end)
+            .filter(move |u| u.span.intersects(span))
     }
 
     /// Every unit whose span lies inside a section's span, in document
@@ -1185,8 +1190,11 @@ fn assemble_sections(reading: &Reading, len: usize) -> Vec<Section> {
 /// Each unit the reader stated, through the split law, with its scalar
 /// span and its content digest taken once.
 fn assemble_units<'a>(source: &'a str, reading: &Reading, profile: &Profile) -> Vec<Unit<'a>> {
-    let scalars = scalar_starts(source);
-    let scalar_at = |byte: usize| scalars.partition_point(|&s| s < byte) as u64;
+    // Raw units are disjoint and ordered. Each split advances its start.
+    // The last reachable newline or scalar boundary cannot retreat as
+    // the byte limit advances. Overlaps can repeat an end offset.
+    let mut start_at = scalar_cursor(source);
+    let mut end_at = scalar_cursor(source);
     let mut units = Vec::with_capacity(reading.units.len());
     for raw in &reading.units {
         let mut previous = None;
@@ -1195,7 +1203,7 @@ fn assemble_units<'a>(source: &'a str, reading: &Reading, profile: &Profile) -> 
             units.push(Unit {
                 source,
                 span: Span::new(start as u64, end as u64),
-                scalars: Span::new(scalar_at(start), scalar_at(end)),
+                scalars: Span::new(start_at(start), end_at(end)),
                 ordinal: index as u64,
                 verse: raw.verse,
                 section: raw.section,
@@ -1209,11 +1217,19 @@ fn assemble_units<'a>(source: &'a str, reading: &Reading, profile: &Profile) -> 
     units
 }
 
-/// The byte offset of every Unicode scalar of the text, so a byte
-/// offset becomes a scalar offset by one binary search rather than by
-/// re-walking the document.
-fn scalar_starts(source: &str) -> Vec<usize> {
-    source.char_indices().map(|(i, _)| i).collect()
+/// Count scalars at successive nondecreasing UTF-8 byte boundaries.
+#[expect(
+    clippy::string_slice,
+    reason = "Both cursors follow ordered split boundaries in the original text."
+)]
+fn scalar_cursor(source: &str) -> impl FnMut(usize) -> u64 + '_ {
+    let mut offset = 0;
+    let mut count = 0;
+    move |byte| {
+        count += source[offset..byte].chars().count() as u64;
+        offset = byte;
+        count
+    }
 }
 
 /// Every row against the verses this document carries. A row lifts onto
@@ -1322,14 +1338,48 @@ mod tests {
     }
 
     #[test]
-    fn a_scalar_offset_counts_the_scalars_before_a_byte() {
-        let text = "a\u{e9}\u{4e2d}\u{1f41a}z";
-        let starts = scalar_starts(text);
-        assert_eq!(starts, vec![0, 1, 3, 6, 10]);
-        let at = |byte: usize| starts.partition_point(|&s| s < byte);
-        assert_eq!(at(0), 0);
-        assert_eq!(at(1), 1);
-        assert_eq!(at(6), 3);
-        assert_eq!(at(text.len()), 5);
+    fn overlapping_units_keep_scalar_spans_and_document_order() {
+        let text = "# Title\n\né中🐚abcdefghij\nnext line\n\n終";
+        let source = crate::SourceDocument {
+            id: "urn:doc",
+            bytes: text.as_bytes(),
+        };
+        let mut profile = Profile::new(
+            "test",
+            1,
+            crate::Vocabulary::under("urn:test:").expect("vocabulary"),
+        );
+        profile.max_bytes = 10;
+        profile.overlap = 4;
+        let doc = crate::analyze(&source, &profile).expect("valid Markdown");
+        assert!(
+            doc.units()
+                .windows(2)
+                .any(|pair| pair[0].span.intersects(pair[1].span))
+        );
+        for unit in doc.units() {
+            assert_eq!(
+                doc.byte_to_scalar(unit.span.start),
+                Some(unit.scalar_span().start)
+            );
+            assert_eq!(
+                doc.byte_to_scalar(unit.span.end),
+                Some(unit.scalar_span().end)
+            );
+        }
+        for byte in 0..=text.len() as u64 {
+            let span = Span::new(byte, byte + 1);
+            let hits = doc.units().iter().filter(|u| u.span.intersects(span));
+            assert_eq!(
+                doc.unit_at(byte).map(|u| u.ordinal),
+                hits.clone().next().map(|u| u.ordinal)
+            );
+            assert!(
+                doc.covering(span)
+                    .map(|u| u.ordinal)
+                    .eq(hits.map(|u| u.ordinal))
+            );
+            assert_eq!(doc.covering(Span::new(byte, byte)).count(), 0);
+        }
     }
 }
