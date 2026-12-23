@@ -1,18 +1,23 @@
 // SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
-//! Bounded 0.3 binary fields and physical envelopes.
+//! Bounded 0.3 binary fields, physical envelopes, RDF and asset bodies.
 //! Framing success alone makes no claim about the logical unit.
 
+pub mod assets;
 mod fields;
 mod frame;
+mod payload;
+mod rdf;
 mod read;
 mod write;
 
 pub use fields::{Decoder, Encoder};
 pub use frame::{Envelope, FrameLimits, Mode, Record};
 pub use isotrip_core::{Cancellation, Limits};
+pub use payload::{Payload, Payloads, Prior, PriorStore, unpack};
 pub use purrdf_hash::hex::Lower as Hex;
+pub use rdf::{BodyLimits, RdfBody, RdfReader, RowLayout, decode_rows, encode_rows};
 pub use read::{decode, read};
 pub use write::encode;
 
@@ -68,6 +73,27 @@ pub enum Code {
     /// Invalid codec, selector or compression framing.
     #[error("E_CODEC")]
     Codec,
+    /// Missing, malformed or substituted prior package.
+    #[error("E_PRIOR")]
+    Prior,
+    /// Invalid tag, component, term role or IRI prefix.
+    #[error("E_TERM")]
+    Term,
+    /// Unavailable, forward or forbidden zero ID.
+    #[error("E_REF")]
+    Reference,
+    /// Invalid unsigned vector or arithmetic overflow.
+    #[error("E_VECTOR")]
+    Vector,
+    /// Invalid asset profile, media or source grammar.
+    #[error("E_PROFILE")]
+    Profile,
+    /// Invalid source manifest, partition or location.
+    #[error("E_MAP")]
+    Map,
+    /// Malformed reversible CSV columns.
+    #[error("E_TABLE")]
+    Table,
     /// Resource limit or allocation refusal.
     #[error("E_LIMIT")]
     Limit,
@@ -90,7 +116,7 @@ pub struct Error {
     pub offset: usize,
     /// Zero-based record number where known.
     pub record: Option<usize>,
-    /// Original transport failure, if present.
+    /// Original transport or underlying storage or RDF failure, if present.
     #[source]
     pub source: Option<std::io::Error>,
 }

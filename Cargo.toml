@@ -20,6 +20,7 @@ repository = "https://github.com/Blackcat-Informatics/isotrip"
 publish = false
 
 [workspace.dependencies]
+isotrip-model = { path = "crates/isotrip-model" }
 isotrip-gpd = { path = "crates/isotrip-gpd" }
 isotrip-core = { path = "crates/isotrip-core" }
 thiserror = "2"

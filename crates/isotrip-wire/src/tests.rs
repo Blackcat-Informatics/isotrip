@@ -299,3 +299,210 @@ fn transport_failure_and_cancellation_discard_prefixes() {
         Code::Cancel
     );
 }
+
+// Independent frames from libzstd 1.6.0 ZSTD_compress2, checksum enabled.
+// These test decompressed bytes before applying the RDF body grammar.
+const EXPAND: FrameLimits = FrameLimits {
+    scratch: 4 << 20,
+    ..LIMITS
+};
+const HISTORY: &[u8] = b"delta observation 145.F was measured to be 289.125";
+const PLAIN: &[u8] = b"observation 145.F was measured to be 289.300";
+const PIN: &str = "ef31155674384ca9959ab9506341a5de84a82e7dcb9ade119abb07352e37c78d";
+
+fn dependency(data: &[u8]) -> Record<'_> {
+    Record {
+        kind: 0x0f,
+        key: 0,
+        codec: 0,
+        raw_length: data.len(),
+        stored: data,
+    }
+}
+
+#[test]
+fn both_package_forms_resolve_exact_bytes_and_expose_the_prelude() {
+    let stop = Cancellation::default();
+    let package = [&[50][..], HISTORY, &[1, 7, 1, b'a']].concat();
+    let pin = purrdf_hash::hex::decode_32_canonical(PIN).expect("package pin");
+    let store = PriorStore::from([(pin, package.clone())]);
+    let frame = purrdf_hash::hex::decode_canonical("28b52ffd242c4d00001833303001001ea4800c0e9c7b")
+        .expect("compressed bytes");
+    for (external, body) in [
+        (true, [&[1][..], &pin].concat()),
+        (false, [&[0][..], &package].concat()),
+    ] {
+        let data = Record {
+            kind: 0x10,
+            key: 0,
+            codec: 2,
+            raw_length: PLAIN.len(),
+            stored: &frame,
+        };
+        let bytes = encode(
+            &Envelope::Archive(vec![dependency(&body), data]),
+            EXPAND,
+            &stop,
+        )
+        .expect("frame");
+        let Payloads::Archive(records) =
+            unpack(&bytes, Mode::Archive, None, &store, EXPAND, &stop).expect("expand")
+        else {
+            panic!("mode")
+        };
+        let prior = records[0].prior.as_ref().expect("package");
+        assert_eq!((prior.external, prior.id), (external, pin));
+        assert_eq!(prior.terms, &[1, 7, 1, b'a']);
+        assert_eq!(records[1].bytes.as_ref(), PLAIN);
+        if external {
+            for wrong in [PriorStore::new(), PriorStore::from([(pin, vec![0, 0])])] {
+                let err =
+                    unpack(&bytes, Mode::Archive, None, &wrong, EXPAND, &stop).expect_err("pin");
+                assert_eq!((err.code, err.record), (Code::Prior, Some(0)));
+            }
+            let small = FrameLimits {
+                raw_total: body.len() + PLAIN.len() + package.len() - 1,
+                ..EXPAND
+            };
+            assert_eq!(
+                unpack(&bytes, Mode::Archive, None, &store, small, &stop)
+                    .expect_err("total")
+                    .code,
+                Code::Limit
+            );
+        }
+    }
+}
+
+#[test]
+fn prior_cannot_leak_across_reset_even_for_independent_content() {
+    let stop = Cancellation::default();
+    let store = PriorStore::new();
+    let batch = Record {
+        kind: 0x21,
+        key: 0,
+        codec: 2,
+        raw_length: 3,
+        stored: &[
+            40, 181, 47, 253, 36, 3, 25, 0, 0, 97, 98, 99, 153, 9, 119, 173,
+        ],
+    };
+    let reset = |key| Record {
+        kind: 0x20,
+        key,
+        codec: 0,
+        raw_length: 0,
+        stored: &[],
+    };
+    let end = Record {
+        kind: 0x7f,
+        ..reset(0)
+    };
+    let prior = dependency(b"\0\x08abcdefgh\0");
+    for (records, code, index) in [
+        (
+            vec![reset(1), prior, batch, reset(2), batch, end],
+            Code::Prior,
+            4,
+        ),
+        (vec![reset(1), prior, prior, batch, end], Code::Order, 2),
+        (
+            vec![reset(1), dependency(&[0, 0, 0]), batch, end],
+            Code::Prior,
+            2,
+        ),
+        (
+            vec![reset(1), dependency(b"\0\x07abcdefg\0"), batch, end],
+            Code::Prior,
+            1,
+        ),
+        (
+            vec![
+                reset(1),
+                dependency(b"\0\x08\x37\xa4\x30\xecabcd\0"),
+                batch,
+                end,
+            ],
+            Code::Prior,
+            1,
+        ),
+    ] {
+        let bytes = encode(&Envelope::Stream(records), EXPAND, &stop).expect("wire");
+        let error = unpack(&bytes, Mode::Stream, None, &store, EXPAND, &stop).expect_err("refuse");
+        assert_eq!((error.code, error.record), (code, Some(index)));
+    }
+}
+
+#[test]
+fn compact_checks_content_even_with_a_recomputed_commitment() {
+    let stop = Cancellation::default();
+    let store = PriorStore::new();
+    for selector in [2, 3] {
+        let mut frame = [
+            selector, 3, 40, 181, 47, 253, 36, 3, 25, 0, 0, 97, 98, 99, 153, 9, 119, 173,
+        ];
+        let encode_body =
+            |data: &[u8]| encode(&Envelope::Compact(data), EXPAND, &stop).expect("physical");
+        let bytes = encode_body(&frame);
+        let Payloads::Compact {
+            bytes: content,
+            selector: tag,
+            ..
+        } = unpack(&bytes, Mode::Compact, None, &store, EXPAND, &stop).expect("body")
+        else {
+            panic!("mode")
+        };
+        assert_eq!(tag, Some(selector));
+        assert_eq!(content.as_ref(), b"abc");
+        assert_eq!(
+            unpack(&bytes, Mode::Compact, None, &store, LIMITS, &stop)
+                .expect_err("scratch")
+                .code,
+            Code::Limit
+        );
+        frame[17] ^= 1;
+        assert_eq!(
+            unpack(
+                &encode_body(&frame),
+                Mode::Compact,
+                None,
+                &store,
+                EXPAND,
+                &stop
+            )
+            .expect_err("checksum")
+            .code,
+            Code::Codec
+        );
+    }
+    let short = [2, 4, 40, 181, 47, 253, 32, 4, 25, 0, 0, 97, 98, 99];
+    let bytes = encode(&Envelope::Compact(&short), EXPAND, &stop).expect("framed");
+    assert_eq!(
+        unpack(&bytes, Mode::Compact, None, &store, EXPAND, &stop)
+            .expect_err("length")
+            .code,
+        Code::Length
+    );
+}
+
+#[test]
+fn malformed_inline_package_reports_the_wire_field() {
+    let stop = Cancellation::default();
+    for (body, code, at) in [
+        (&[0, 128, 0, 0][..], Code::Varint, 15),
+        (&[0, 8, 0][..], Code::Eof, 16),
+    ] {
+        let bytes =
+            encode(&Envelope::Archive(vec![dependency(body)]), EXPAND, &stop).expect("physical");
+        let err = unpack(
+            &bytes,
+            Mode::Archive,
+            None,
+            &PriorStore::new(),
+            EXPAND,
+            &stop,
+        )
+        .expect_err("package");
+        assert_eq!((err.code, err.offset, err.record), (code, at, Some(0)));
+    }
+}
