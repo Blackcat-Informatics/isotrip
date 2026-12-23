@@ -21,3 +21,16 @@ The matrix comparison still passes while the promised recovery fails.
 Publish expectations separately from [observations](../conformance/README.md).
 Changing an expectation requires a new corpus revision and a review of
 the affected claim. Keep frozen evidence reproducible.
+
+## Profile U dataset cases
+
+[Revision 1](dataset/v1.tsv) compares the `left` and `right` columns as
+separate RDF 1.2 TriG documents without a base IRI. Split each UTF-8 line
+on literal tabs. Keep escapes for the TriG parser. The first column names
+the case and `equal` gives the expected boolean under Profile U §U.2.
+
+The [Rust checks](../crates/isotrip-model/src/tests.rs) use PurRDF for
+both parsing and labelling. They allow 1,024 visits and 16,384 bytes
+across the pair. Both sides share 65,536 bytes of canonical line weight
+and 1,000,000 units of labelling credit. This is shared
+implementation evidence for dataset equality only.

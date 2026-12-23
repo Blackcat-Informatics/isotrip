@@ -1,0 +1,16 @@
+case	equal	left	right
+empty	true	{}	{}
+declaration	false	<urn:g> {}	{}
+duplicates	true	<urn:g> {} <urn:g> { <urn:s> <urn:p> "cat", "cat" . }	<urn:g> { <urn:s> <urn:p> "cat" . }
+graph-position	false	<urn:g> { <urn:s> <urn:p> "cat" . }	<urn:g> {} <urn:s> <urn:p> "cat" .
+shared	true	_:g { _:g <urn:p> <<( _:a <urn:p> <<( _:g <urn:p> _:a )>> )>> . }	_:x { _:x <urn:p> <<( _:y <urn:p> <<( _:x <urn:p> _:y )>> )>> . }
+split	false	_:g { _:g <urn:p> <<( _:a <urn:p> _:g )>> . }	_:x { _:x <urn:p> <<( _:y <urn:p> _:y )>> . }
+empty-name	false	_:a {} _:a <urn:p> _:b .	_:x {} _:y <urn:p> _:x .
+quotation	false	<urn:r> <urn:q> <<( <urn:s> <urn:p> "cat" )>> .	<urn:r> <urn:q> <<( <urn:s> <urn:p> "cat" )>> . <urn:s> <urn:p> "cat" .
+language	true	<urn:s> <urn:p> "cat"@EN-us .	<urn:s> <urn:p> "cat"@en-US .
+direction	false	<urn:s> <urn:p> "cat"@en--ltr .	<urn:s> <urn:p> "cat"@en--rtl .
+spelling	false	<urn:s> <urn:p> 01 .	<urn:s> <urn:p> 1 .
+ill-typed	true	<urn:s> <urn:p> "cat"^^<http://www.w3.org/2001/XMLSchema#integer> .	<urn:s> <urn:p> "cat"^^<http://www.w3.org/2001/XMLSchema#integer> .
+unknown	false	<urn:s> <urn:p> "a\u0000"^^<urn:t> .	<urn:s> <urn:p> "a\u0000"^^<urn:u> .
+composite	false	<urn:s> <urn:p> "[_:a]"^^<http://w3id.org/awslabs/neptune/SPARQL-CDTs/List> .	<urn:s> <urn:p> "[_:b]"^^<http://w3id.org/awslabs/neptune/SPARQL-CDTs/List> .
+iri	false	<urn:%41> <urn:p> <urn:o> .	<urn:A> <urn:p> <urn:o> .

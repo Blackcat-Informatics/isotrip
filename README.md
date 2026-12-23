@@ -18,8 +18,8 @@ its quoting and line endings. The [native conversion example](reference/isotrip-
 shows how to recover those bytes and when to refuse a conversion.
 
 **Edition 0.3 is a working draft.** This repository contains specifications
-and a reference kit for trusted test inputs. The experiments cover a subset
-of the proposed library.
+and a reference kit for trusted test inputs. The Rust library implements
+[Profile U dataset equality](integrations/README.md).
 
 ## Explore the design
 
@@ -48,6 +48,27 @@ The first two documents define the requirements. The proposal is informative.
 The [specification index](spec/README.md) distinguishes current requirements
 from design work. The [reference kit](reference/README.md) preserves the
 examples and the exact drafts used to produce them.
+
+## Build and check the Rust library
+
+Use rustup with the repository toolchain, Git, Make, Python 3.11 or later
+and cargo-deny. The local commit hook also requires the Stage commands
+`text-check` and `prose-check` on the search path.
+
+```sh
+git config core.hooksPath .githooks
+make build
+make check
+make test
+```
+
+`make build` builds the release library. The hook runs `make precommit`
+for staged prose, workspace policy, formatting, dependency sources and
+production Clippy. `make check` adds all-target Clippy and a WebAssembly
+compile check. Hosted CI runs the portable checks with `make portable`.
+`make test` runs release tests, including the [dataset cases](vectors/README.md).
+Run `cargo test --locked --release -p isotrip-model --lib` for those tests
+during development.
 
 ## Try a conversion
 
