@@ -3,7 +3,7 @@
 
 [workspace]
 resolver = "3"
-members = ["crates/isotrip-core", "crates/isotrip-model", "crates/isotrip-wire"]
+members = ["crates/isotrip-core", "crates/isotrip-model", "crates/isotrip-wire", "crates/isotrip-rdf"]
 
 [workspace.package]
 version = "0.1.0"
@@ -15,8 +15,10 @@ publish = false
 
 [workspace.dependencies]
 isotrip-core = { path = "crates/isotrip-core" }
+isotrip-model = { path = "crates/isotrip-model" }
 thiserror = "2"
 purrdf-core = { git = "https://github.com/Blackcat-Informatics/purrdf", rev = "3424b83fd3c00d3fc2e1bb1c07df619e8d4d704a" }
+purrdf-iri = { git = "https://github.com/Blackcat-Informatics/purrdf", rev = "3424b83fd3c00d3fc2e1bb1c07df619e8d4d704a" }
 purrdf-hash = { git = "https://github.com/Blackcat-Informatics/purrdf", rev = "3424b83fd3c00d3fc2e1bb1c07df619e8d4d704a" }
 purrdf-zstd = { git = "https://github.com/Blackcat-Informatics/purrdf", rev = "3424b83fd3c00d3fc2e1bb1c07df619e8d4d704a" }
 purrdf-lex = { git = "https://github.com/Blackcat-Informatics/purrdf", rev = "3424b83fd3c00d3fc2e1bb1c07df619e8d4d704a" }

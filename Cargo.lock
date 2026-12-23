@@ -38,6 +38,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "isotrip-rdf"
+version = "0.1.0"
+dependencies = [
+ "isotrip-model",
+ "purrdf-core",
+ "purrdf-iri",
+ "purrdf-lex",
+ "purrdf-rdf",
+ "thiserror",
+]
+
+[[package]]
 name = "isotrip-wire"
 version = "0.1.0"
 dependencies = [

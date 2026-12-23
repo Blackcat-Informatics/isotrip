@@ -6,3 +6,6 @@ reference/isotrip-0.3/** -text whitespace=cr-at-eol
 vectors/dataset/** -text
 # Profile import pins commit to the exact distributed bytes.
 profiles/climate/*.json -text
+
+# Cross-reader fixtures preserve exact document bytes.
+vectors/rdf/** -text
