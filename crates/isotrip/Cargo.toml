@@ -26,5 +26,5 @@ isotrip-model.workspace = true
 purrdf-core.workspace = true
 purrdf-hash.workspace = true
 purrdf-lex.workspace = true
-serde.workspace = true
-serde_json.workspace = true
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
