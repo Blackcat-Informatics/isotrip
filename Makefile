@@ -4,7 +4,7 @@
 .PHONY: build precommit check test conformance clippy clippy-all wasm policy portable documents
 
 build:
-	cargo build --locked --release -p isotrip-model
+	cargo build --locked --release -p isotrip-model -p isotrip-wire
 
 precommit: documents policy clippy
 
@@ -28,7 +28,7 @@ clippy-all:
 	cargo clippy --locked --workspace --all-targets -- -D warnings
 
 wasm:
-	cargo check --locked --release -p isotrip-model --target wasm32-unknown-unknown
+	cargo check --locked --release -p isotrip-model -p isotrip-wire --target wasm32-unknown-unknown
 
 portable: policy clippy clippy-all wasm
 

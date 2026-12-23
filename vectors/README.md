@@ -51,3 +51,30 @@ limits and optionally requests cancellation before comparison. Its
 The `ground_ntriples` list identifies documents that also parse as nonempty
 ground N-Triples without triple terms. See the [observer procedure](../conformance/README.md)
 for the limits of the independent comparison.
+
+## Physical envelope cases
+
+[Wire corpus 1.0.0](wire/1.0.0.tsv) covers standalone physical framing in
+[binary edition 0.3](../spec/protocol/isotrip-specification-0.3.md), §§3–4,
+6.1, 7 and 7.2. Each ASCII row has six tab-separated fields.
+
+| Field | Meaning |
+| --- | --- |
+| Name | Unique case identifier within the revision |
+| Mode | A for Archive, S for Stream, C for Compact |
+| Result | `ok` for exact decoding and re-encoding, otherwise a §12 code |
+| Offset | Zero-based wire byte of the failed field or first missing byte |
+| Record | Zero-based R index when applicable |
+| Data | Complete input in lowercase hexadecimal |
+
+A dash means no position applies. Use a fresh operation with no prior or
+external pin. Allow 16 records, 1,024 wire bytes, 128 raw bytes per record,
+256 raw bytes total, a 128-byte window, a 256-byte directory and 1,024
+scratch bytes. The cases test physical boundaries only.
+
+Run `python3 -B -m unittest conformance.test_wire` to reconstruct the table
+from [independent Python fixtures](../conformance/test_wire.py) using
+`struct` and `hashlib`. Run `cargo test --locked --release -p isotrip-wire`
+to check the Rust implementation against those bytes and diagnostics.
+The fixtures supply independent encodings. They do not implement a second
+reader. Preserve this table and assign a new revision to changed expectations.
