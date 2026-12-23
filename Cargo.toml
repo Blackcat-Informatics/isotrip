@@ -4,6 +4,16 @@
 [workspace]
 resolver = "3"
 members = [
+    "crates/isotrip-convert",
+    "crates/isotrip-ledger",
+    "crates/isotrip-mime",
+    "crates/isotrip-yaml",
+    "crates/isotrip-toml",
+    "crates/isotrip-json",
+    "crates/isotrip-org",
+    "crates/isotrip-markdown",
+    "crates/isotrip-value",
+    "crates/isotrip-derive",
     "crates/isotrip",
     "crates/isotrip-columnar",
     "crates/isotrip-core",
@@ -25,26 +35,39 @@ repository = "https://github.com/Blackcat-Informatics/isotrip"
 publish = ["crates-io"]
 
 [workspace.dependencies]
+isotrip-convert = { path = "crates/isotrip-convert", version = "=0.1.0" }
+isotrip-ledger = { path = "crates/isotrip-ledger", version = "=0.1.0" }
+isotrip-mime = { path = "crates/isotrip-mime", version = "=0.1.0" }
+isotrip-yaml = { path = "crates/isotrip-yaml", version = "=0.1.0" }
+isotrip-toml = { path = "crates/isotrip-toml", version = "=0.1.0" }
+isotrip-json = { path = "crates/isotrip-json", version = "=0.1.0" }
+isotrip-org = { path = "crates/isotrip-org", version = "=0.1.0" }
+isotrip-markdown = { path = "crates/isotrip-markdown", version = "=0.1.0" }
+isotrip-value = { path = "crates/isotrip-value", version = "=0.1.0" }
+isotrip-derive = { path = "crates/isotrip-derive", version = "=0.1.0" }
 isotrip-exchange = { path = "crates/isotrip-exchange", version = "=0.1.0" }
 isotrip-columnar = { path = "crates/isotrip-columnar", version = "=0.1.0" }
 isotrip-wire = { path = "crates/isotrip-wire", version = "=0.1.0" }
 isotrip-rdf = { path = "crates/isotrip-rdf", version = "=0.1.0" }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
 isotrip-profile = { path = "crates/isotrip-profile", version = "=0.1.0" }
 polars-arrow-format = { version = "0.2.1", default-features = false, features = ["ipc"] }
 parquet-format-safe = "0.2.4"
 isotrip-model = { path = "crates/isotrip-model", version = "=0.1.0" }
 isotrip-gpd = { path = "crates/isotrip-gpd", version = "=0.1.0" }
 isotrip-core = { path = "crates/isotrip-core", version = "=0.1.0" }
-thiserror = "2"
-purrdf-core = { version = "=5.1.2", git = "https://github.com/Blackcat-Informatics/purrdf", rev = "3424b83fd3c00d3fc2e1bb1c07df619e8d4d704a" }
-purrdf-xsd = { version = "=5.1.2", git = "https://github.com/Blackcat-Informatics/purrdf", rev = "3424b83fd3c00d3fc2e1bb1c07df619e8d4d704a" }
-purrdf-iri = { version = "=5.1.2", git = "https://github.com/Blackcat-Informatics/purrdf", rev = "3424b83fd3c00d3fc2e1bb1c07df619e8d4d704a" }
-purrdf-hash = { version = "=5.1.2", git = "https://github.com/Blackcat-Informatics/purrdf", rev = "3424b83fd3c00d3fc2e1bb1c07df619e8d4d704a" }
-purrdf-zstd = { version = "=5.1.2", git = "https://github.com/Blackcat-Informatics/purrdf", rev = "3424b83fd3c00d3fc2e1bb1c07df619e8d4d704a" }
-purrdf-lex = { version = "=5.1.2", git = "https://github.com/Blackcat-Informatics/purrdf", rev = "3424b83fd3c00d3fc2e1bb1c07df619e8d4d704a" }
-purrdf-rdf = { version = "=5.1.2", git = "https://github.com/Blackcat-Informatics/purrdf", rev = "3424b83fd3c00d3fc2e1bb1c07df619e8d4d704a" }
+purrdf-core = "=5.1.3"
+purrdf-entail = "=5.1.3"
+purrdf-datalog = "=5.1.3"
+purrdf-deflate = "=5.1.3"
+purrdf-events = "=5.1.3"
+purrdf-alloc-probe = "=5.1.3"
+purrdf-regex = "=5.1.3"
+purrdf-xsd = "=5.1.3"
+purrdf-iri = "=5.1.3"
+purrdf-hash = "=5.1.3"
+purrdf-zstd = "=5.1.3"
+purrdf-lex = "=5.1.3"
+purrdf-rdf = "=5.1.3"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

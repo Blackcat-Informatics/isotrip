@@ -21,7 +21,9 @@ jobs:
       - name: Select the repository toolchain
         run: rustup show active-toolchain
       - name: Install dependency checks
-        run: cargo install cargo-deny --locked --version '=0.20.2'
+        run: |
+          cargo install cargo-deny --locked --version '=0.20.2'
+          cargo install cargo-raf-census --locked --version '=0.10.1'
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'

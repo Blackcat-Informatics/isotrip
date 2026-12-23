@@ -8,7 +8,7 @@ mod levels;
 mod reader;
 mod writer;
 
-pub(super) use reader::read;
+pub(super) use reader::{infer, read};
 pub(super) use writer::write;
 
 use crate::{Column, Columns, Kind, Result, short};

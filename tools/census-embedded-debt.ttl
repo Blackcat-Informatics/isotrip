@@ -1,0 +1,7 @@
+VERSION "1.2"
+BASE <https://blackcatinformatics.ca/.well-known/genid/raf-report/004de34f523ae418886166483834dd93129b073eb3981ef580727252a1955922>
+<> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://blackcatinformatics.ca/raf/census/embedded-debt/1#EmbeddedDebt> .
+<> <https://blackcatinformatics.ca/raf/census/embedded-debt/1#debtForm> "1"^^<http://www.w3.org/2001/XMLSchema#integer> .
+<> <https://blackcatinformatics.ca/raf/census/embedded-debt/1#identifierProfile> "rust-identifier-canonical-equivalence/unicode-17" .
+<> <https://blackcatinformatics.ca/raf/census/embedded-debt/1#matchingProfile> "embedded-lexical-v1/k8-w4/lex24-info4-fixed2" .
+<> <https://blackcatinformatics.ca/raf/census/embedded-debt/1#preludeProfile> "rust-declared-prelude-values-v1" .

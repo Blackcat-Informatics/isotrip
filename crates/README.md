@@ -22,12 +22,30 @@ checks logical values. [`isotrip-exchange`](isotrip-exchange/src/lib.rs)
 combines these libraries to compare profiled tables and verify losses.
 Keep domain mappings outside the compiler.
 
+Use [`isotrip-convert`](isotrip-convert/src/lib.rs) for
+[document and dataset conversions](../integrations/README.md#document-conversion).
+It shares the [loss registry](isotrip-ledger/src/lib.rs) and the
+[Rust value model](isotrip-value/src/lib.rs) with its consumers.
+The host supplies a physical Parquet reader. The portable engine
+can operate without the columnar package.
+
 Arrows point from each workspace member to its direct dependencies within
 the workspace. The radio field codec stands alone.
 
 ```mermaid
 flowchart TD
     API[isotrip] --> Exchange[isotrip-exchange]
+    API --> Convert[isotrip-convert]
+    Convert --> Ledger[isotrip-ledger]
+    Convert --> Wire & RDF & Model & Value
+    Convert --> JSON[isotrip-json]
+    Convert --> TOML[isotrip-toml]
+    Convert --> YAML[isotrip-yaml]
+    Convert --> Markdown[isotrip-markdown]
+    Convert --> Org[isotrip-org]
+    Convert --> MIME[isotrip-mime]
+    JSON & TOML & YAML --> Value[isotrip-value]
+    Value --> Derive[isotrip-derive]
     API --> Wire[isotrip-wire]
     API --> RDF[isotrip-rdf]
     API --> Columnar[isotrip-columnar]

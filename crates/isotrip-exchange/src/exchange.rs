@@ -10,7 +10,6 @@ use super::{
     decode, digest, encode, ensure, hex, json, parse,
 };
 use isotrip_columnar::{read, write};
-use purrdf_hash::sha2::Sha256;
 use serde::Deserialize;
 
 #[derive(Deserialize, Clone, Copy, PartialEq, Eq)]
@@ -55,11 +54,7 @@ fn adapter(stop: &Cancellation) -> Adapter<'_> {
 }
 
 fn reopen(profile: &Profile, bytes: &[u8], stop: &Cancellation) -> Result<Projection> {
-    let source = Source {
-        bytes,
-        codec: profile.codec(),
-        digest: Sha256::digest(bytes),
-    };
+    let source = Source::from_bytes(profile.codec(), bytes);
     Ok(read(profile, source, false, stop)?)
 }
 

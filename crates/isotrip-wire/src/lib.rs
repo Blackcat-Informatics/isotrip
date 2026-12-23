@@ -26,116 +26,124 @@ pub use write::encode;
 
 use isotrip_core::Interrupt;
 use purrdf_hash::sha2::Sha256;
-use thiserror::Error;
 
 /// Binary §12 diagnostic category.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Code {
     /// Invalid ISOT prefix.
-    #[error("E_MAGIC")]
     Magic,
     /// Unsupported revision.
-    #[error("E_VERSION")]
     Version,
     /// Unknown or unrequested file mode.
-    #[error("E_MODE")]
     Mode,
     /// Reserved header byte set.
-    #[error("E_FLAGS")]
     Flags,
     /// Truncated field.
-    #[error("E_EOF")]
     Eof,
     /// Stream ended between records before END.
-    #[error("E_END")]
     End,
     /// Surplus input.
-    #[error("E_TRAILING")]
     Trailing,
     /// Nonminimal or overflowing unsigned integer.
-    #[error("E_VARINT")]
     Varint,
     /// Inconsistent length or overflowing range.
-    #[error("E_LENGTH")]
     Length,
     /// Malformed UTF-8.
-    #[error("E_UTF8")]
     Utf8,
     /// Invalid Archive directory, extent or trailer.
-    #[error("E_INDEX")]
     Index,
     /// Archive root mismatch.
-    #[error("E_ROOT")]
     Root,
     /// Record, chain, Compact or expected commitment mismatch.
-    #[error("E_HASH")]
     Hash,
     /// Unknown kind, misplaced record or invalid key.
-    #[error("E_ORDER")]
     Order,
     /// Invalid codec, selector or compression framing.
-    #[error("E_CODEC")]
     Codec,
     /// Missing, malformed or substituted prior package.
-    #[error("E_PRIOR")]
     Prior,
     /// Invalid tag, component, term role or IRI prefix.
-    #[error("E_TERM")]
     Term,
     /// Unavailable, forward or forbidden zero ID.
-    #[error("E_REF")]
     Reference,
     /// Invalid unsigned vector or arithmetic overflow.
-    #[error("E_VECTOR")]
     Vector,
     /// A PAGE assignment or empty graph declaration is invalid.
-    #[error("E_PAGE")]
     Page,
     /// Predicate layout or root disagreement.
-    #[error("E_LAYOUT")]
     Layout,
     /// Selected mode cannot carry the requested object.
-    #[error("E_SELECTION")]
     Selection,
     /// An explicit graph conflicts with generated graph ownership.
-    #[error("E_OWNERSHIP")]
     Ownership,
     /// Invalid type declaration.
-    #[error("E_SCHEMA")]
     Schema,
     /// Invalid schema pin, target or association.
-    #[error("E_BIND")]
     Bind,
     /// Value outside the declared domain.
-    #[error("E_TYPE")]
     Type,
     /// Output changed the requested logical unit.
-    #[error("E_EVIDENCE")]
     Evidence,
     /// Invalid asset profile, media or source grammar.
-    #[error("E_PROFILE")]
     Profile,
     /// Invalid source manifest, partition or location.
-    #[error("E_MAP")]
     Map,
     /// Malformed reversible CSV columns.
-    #[error("E_TABLE")]
     Table,
     /// Resource limit or allocation refusal.
-    #[error("E_LIMIT")]
     Limit,
     /// Operation cancelled.
-    #[error("E_CANCEL")]
     Cancel,
     /// Input transport failure.
-    #[error("E_IO")]
     Io,
 }
 
+impl std::fmt::Display for Code {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Magic => f.write_str("E_MAGIC"),
+            Self::Version => f.write_str("E_VERSION"),
+            Self::Mode => f.write_str("E_MODE"),
+            Self::Flags => f.write_str("E_FLAGS"),
+            Self::Eof => f.write_str("E_EOF"),
+            Self::End => f.write_str("E_END"),
+            Self::Trailing => f.write_str("E_TRAILING"),
+            Self::Varint => f.write_str("E_VARINT"),
+            Self::Length => f.write_str("E_LENGTH"),
+            Self::Utf8 => f.write_str("E_UTF8"),
+            Self::Index => f.write_str("E_INDEX"),
+            Self::Root => f.write_str("E_ROOT"),
+            Self::Hash => f.write_str("E_HASH"),
+            Self::Order => f.write_str("E_ORDER"),
+            Self::Codec => f.write_str("E_CODEC"),
+            Self::Prior => f.write_str("E_PRIOR"),
+            Self::Term => f.write_str("E_TERM"),
+            Self::Reference => f.write_str("E_REF"),
+            Self::Vector => f.write_str("E_VECTOR"),
+            Self::Page => f.write_str("E_PAGE"),
+            Self::Layout => f.write_str("E_LAYOUT"),
+            Self::Selection => f.write_str("E_SELECTION"),
+            Self::Ownership => f.write_str("E_OWNERSHIP"),
+            Self::Schema => f.write_str("E_SCHEMA"),
+            Self::Bind => f.write_str("E_BIND"),
+            Self::Type => f.write_str("E_TYPE"),
+            Self::Evidence => f.write_str("E_EVIDENCE"),
+            Self::Profile => f.write_str("E_PROFILE"),
+            Self::Map => f.write_str("E_MAP"),
+            Self::Table => f.write_str("E_TABLE"),
+            Self::Limit => f.write_str("E_LIMIT"),
+            Self::Cancel => f.write_str("E_CANCEL"),
+            Self::Io => f.write_str("E_IO"),
+        }
+    }
+}
+
+impl std::error::Error for Code {}
+
 /// Failure at an absolute zero-based byte position. For encoding, the
 /// position refers to the tentative output. No prefix is returned.
-#[derive(Debug, Error)]
-#[error("{code} at byte {offset}")]
+#[derive(Debug)]
+
 pub struct Error {
     /// Stable diagnostic.
     pub code: Code,
@@ -144,8 +152,21 @@ pub struct Error {
     /// Zero-based record number where known.
     pub record: Option<usize>,
     /// Original transport or underlying storage or RDF failure, if present.
-    #[source]
     pub source: Option<std::io::Error>,
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} at byte {}", self.code, self.offset)
+    }
+}
+
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        self.source
+            .as_ref()
+            .map(|e| e as &(dyn std::error::Error + 'static))
+    }
 }
 
 impl Code {
@@ -195,6 +216,11 @@ pub fn hash(parts: &[&[u8]], stop: &Cancellation) -> Result<[u8; 32], Error> {
     }
     checkpoint(stop, offset)?;
     Ok(digest.finalize())
+}
+
+fn debit(remaining: &mut usize, n: usize, at: usize) -> Result<(), Error> {
+    *remaining = remaining.checked_sub(n).ok_or_else(|| Code::Limit.at(at))?;
+    Ok(())
 }
 
 fn checkpoint(stop: &Cancellation, offset: usize) -> Result<(), Error> {

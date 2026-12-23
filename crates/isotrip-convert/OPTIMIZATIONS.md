@@ -1,0 +1,35 @@
+<!-- SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc. -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
+
+# Optimizing `isotrip-convert`
+
+## Automatic
+
+Unencoded input stays borrowed during endpoint decoding. CSV verification
+compares each reopened record with the expected row. JSON projection borrows
+field names and values for encoding. Verified steps can share the same ledger
+entries.
+
+## Opt-in
+
+Use `Engine::dataset` for an existing frozen RDF snapshot. Use
+`Engine::mapped` with a field correspondence for one row per subject and
+graph. A repeated value without an aggregation policy is refused.
+
+## Maximum throughput
+
+Reuse parsed endpoints and export a checked `Unit` to multiple targets.
+`Engine::export` validates the unit for each call. A Parquet projection
+rereads the physical source and checks the cached records before use.
+
+## Minimum memory
+
+Choose `Preset::Useful` when declared losses are acceptable and recovery
+evidence is unnecessary. Inspect `Ledger::steps` without serializing the
+report. Each gzip layer needs its own output buffer.
+
+## Trade-offs
+
+`Strict` refuses realized losses. `Sidecar` adds an archive when information
+is lost. `Archive` always carries a witness. These choices affect recovery and
+memory while preserving the ledger in each successful product.

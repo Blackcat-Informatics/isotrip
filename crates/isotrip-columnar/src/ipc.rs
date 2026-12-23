@@ -5,7 +5,7 @@
 //! explicit continuation marker with a zero length terminates the stream.
 
 mod writer;
-pub(super) use writer::write;
+pub(super) use writer::{write, write_matrix};
 
 use super::{
     Cell, Column, Columns, Error, Field, Kind, Meter, Quantity, Result, Row, Table, ensure, number,

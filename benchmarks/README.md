@@ -19,3 +19,40 @@ Start with the frozen [ontology experiments](../reference/isotrip-0.3/ontology/R
 or [stream study](../reference/isotrip-0.3/stream-study/README.md).
 Publish the input revision, trial set, measurements and exclusions. A
 smaller partial read cannot demonstrate a faster full validation.
+
+## Conversion allocations
+
+Measure a warmed, single-threaded export and its JSON loss report separately.
+Choose a new output path for each run.
+
+```sh
+export RUSTFLAGS="-D warnings -C target-cpu=native"
+cargo run --release --locked -p isotrip --example conversion_allocations -- allocations.txt
+```
+
+The [probe](../crates/isotrip/examples/conversion_allocations.rs) builds
+1,024 language-tagged assertions and 1,024 CSV records, and reads a three-row
+Parquet fixture. The useful projection includes forward verification, loss
+accounting and the primary digest. The report measures serialization of
+that ledger. Each output must equal the warm run. Compare both SHA-256
+digests across builds before comparing allocation counts.
+
+These release measurements on Linux x86-64 use rustc 1.103.0-nightly
+(`47a8f579a`), native CPU settings and the same inputs before and after
+sharing loss entries and streaming the CSV check. All eight digests agree.
+
+| Operation | Allocation calls before | Allocation calls after | Requested bytes before | Requested bytes after |
+| --- | ---: | ---: | ---: | ---: |
+| RDF to CSV | 38,999 | 15,433 | 4,773,914 | 2,742,783 |
+| RDF to JSON | 59,476 | 33,877 | 7,156,213 | 5,177,333 |
+| CSV to JSON | 62,671 | 56,522 | 7,520,798 | 7,374,824 |
+| Parquet to CSV | 396 | 306 | 39,535 | 33,579 |
+| RDF to CSV report | 27,789 | 29 | 38,240,529 | 5,533,981 |
+| RDF to JSON report | 27,789 | 29 | 38,366,593 | 5,552,420 |
+| CSV to JSON report | 75 | 15 | 20,562 | 4,217 |
+| Parquet to CSV report | 152 | 20 | 134,337 | 23,543 |
+
+The windows exclude initial parsing, warm-up, probe output and digest
+comparison. Requested bytes include repeated allocations. Use the separate
+peak and retained counts for working memory. These measurements say nothing
+about elapsed time or throughput on larger Parquet files.

@@ -4,9 +4,14 @@
 //! Portable 0.3 operation boundary. Verify using exact control bytes and
 //! independently supplied artifacts. No operation consults a global store.
 
+pub use isotrip_convert as convert;
 mod chain;
 mod command;
+mod compound;
 pub use command::execute;
+pub use compound::transcode;
+mod parquet;
+pub use parquet::{engine, parquet_unit};
 mod control;
 pub use chain::{Chain, Step};
 mod csv;
@@ -26,8 +31,8 @@ pub use isotrip_wire::{FileLimits, PriorStore};
 pub use transfer::{Artifacts, Exchange, Plan};
 
 /// Diagnostic bound to a malformed control or unsuccessful attempt.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, thiserror::Error)]
-#[error("{code}")]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+
 pub struct Failure {
     /// Stable Core or binary refusal code.
     pub code: String,
@@ -36,6 +41,14 @@ pub struct Failure {
     /// Absolute byte origin when available.
     pub offset: Option<String>,
 }
+
+impl std::fmt::Display for Failure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.code)
+    }
+}
+
+impl std::error::Error for Failure {}
 
 #[derive(Debug, Clone, Copy)]
 enum Code {

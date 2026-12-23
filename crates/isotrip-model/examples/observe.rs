@@ -14,7 +14,6 @@ use purrdf_core::{
 };
 use purrdf_lex::json::record;
 use purrdf_rdf::parse_dataset;
-use thiserror::Error;
 
 struct Request {
     id: String,
@@ -48,14 +47,43 @@ purrdf_lex::json_record!(impl ToJson for Observation {
     "id" => id, "outcome" => outcome, "detail" => detail,
 });
 
-#[derive(Debug, Error)]
+#[derive(Debug)]
 enum Failure {
-    #[error("expected request and output file paths")]
     Arguments,
-    #[error(transparent)]
-    File(#[from] std::io::Error),
-    #[error(transparent)]
-    Request(#[from] record::DecodeError),
+
+    File(std::io::Error),
+
+    Request(record::DecodeError),
+}
+
+impl std::fmt::Display for Failure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Arguments => f.write_str("expected request and output file paths"),
+            Self::File(e) => std::fmt::Display::fmt(e, f),
+            Self::Request(e) => std::fmt::Display::fmt(e, f),
+        }
+    }
+}
+
+impl std::error::Error for Failure {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::File(e) => std::error::Error::source(e),
+            Self::Request(e) => std::error::Error::source(e),
+            Self::Arguments => None,
+        }
+    }
+}
+impl From<std::io::Error> for Failure {
+    fn from(value: std::io::Error) -> Self {
+        Self::File(value)
+    }
+}
+impl From<record::DecodeError> for Failure {
+    fn from(value: record::DecodeError) -> Self {
+        Self::Request(value)
+    }
 }
 
 fn parse(source: &str) -> Result<Arc<RdfDataset>, purrdf_core::RdfDiagnostic> {

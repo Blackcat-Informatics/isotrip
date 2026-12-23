@@ -8,7 +8,17 @@ use purrdf_lex::json::Number;
 use purrdf_xsd::{canonical_base64, parse_base64};
 
 fn digits(text: &str) -> bool {
-    !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit())
+    use purrdf_lex::scan::ByteClass;
+    const NON_DIGIT: ByteClass<2> = {
+        let mut table = [1; 256];
+        let mut digit = b'0';
+        while digit <= b'9' {
+            table[digit as usize] = 0;
+            digit += 1;
+        }
+        ByteClass::from_table(table)
+    };
+    !text.is_empty() && NON_DIGIT.find_first(text.as_bytes()).is_none()
 }
 
 fn power(scale: u8) -> Integer {
@@ -111,7 +121,10 @@ impl Engine<'_, '_> {
         if tail.bytes().any(|b| b != b'0') {
             return Err(Error::Type("inexact rescaling"));
         }
-        let raw = format!("{whole}{kept}{}", "0".repeat(scale - kept.len()));
+        let mut raw = String::with_capacity(whole.len() + scale);
+        raw.push_str(whole);
+        raw.push_str(kept);
+        raw.extend(std::iter::repeat_n('0', scale - kept.len()));
         let n: Integer = raw
             .parse()
             .map_err(|_storage| Error::Limit("coefficient storage"))?;
@@ -122,22 +135,24 @@ impl Engine<'_, '_> {
     pub(super) fn atom(&self, t: &Domain, input: &Json, form: Form) -> Result<Value> {
         let fail = Error::Type("invalid atomic value");
         if matches!(t, Domain::Boolean) {
-            return match (input, form) {
-                (Json::Bool(b), Form::Native | Form::Tree) => Ok(Value::Boolean(*b)),
-                (Json::String(s), Form::Csv) if s == "true" || s == "false" => {
-                    Ok(Value::Boolean(s == "true"))
-                }
+            return match input {
+                Json::Bool(b) => Ok(Value::Boolean(*b)),
                 _ => Err(fail),
             };
         }
         let numeric = matches!(t, Domain::Integer | Domain::Range(..) | Domain::Scaled(..));
         let text = match (input, form, numeric) {
             (Json::Number(n), Form::Native, true) => n.lexeme(),
-            (Json::String(s), Form::Tree | Form::Csv, _)
-            | (Json::String(s), Form::Native, false) => s.as_str(),
+            (Json::String(s), Form::Tree, _) | (Json::String(s), Form::Native, false) => s.as_str(),
             _ => return Err(fail),
         };
+        self.text_atom(t, text, form)
+    }
+
+    // CSV cells use the native decimal spelling and spell booleans as text.
+    pub(super) fn text_atom(&self, t: &Domain, text: &str, form: Form) -> Result<Value> {
         Ok(match t {
+            Domain::Boolean if matches!(text, "true" | "false") => Value::Boolean(text == "true"),
             Domain::Integer | Domain::Range(..) | Domain::Scaled(..) => {
                 let scale = if let Domain::Scaled(f, ..) = t { *f } else { 0 };
                 let n = if matches!(t, Domain::Scaled(..)) && form != Form::Tree {
@@ -172,7 +187,7 @@ impl Engine<'_, '_> {
                 }
                 Value::Octets(bytes)
             }
-            _ => return Err(fail),
+            _ => return Err(Error::Type("invalid atomic value")),
         })
     }
 

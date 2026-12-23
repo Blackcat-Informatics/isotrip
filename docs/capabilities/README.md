@@ -18,6 +18,15 @@ live in [Core §§1–7](../../spec/fidelity/isotrip-fidelity-0.3.md) and
 | Verify | Reopen actual artifacts from a separate invocation. Check the request, input, report, products, inverse, dependencies and claimed comparisons. |
 | Project, extract or repack | Name the chosen view, the exact source asset or the complete unit respectively. Check the applicable equality and disclose exclusions. |
 
+## Document conversions
+
+The [transcode operation](../../integrations/README.md#document-conversion)
+selects a policy for a document and an ordered stack of encodings. Its
+ledger uses the shared Rust occurrence registry. Each step reports primary
+losses separately from losses remaining after recovery. Use the exact
+operation contract below for requests with explicit comparison and
+verification controls.
+
 ## Decision and commit boundaries
 
 1. Discovery lists options. The caller selects an exact route and direction.

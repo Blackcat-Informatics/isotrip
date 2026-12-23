@@ -20,6 +20,14 @@ pub enum Mode {
 }
 
 impl Mode {
+    /// Identify the exact edition and file mode before full verification.
+    #[must_use]
+    pub fn from_header(bytes: &[u8]) -> Option<Self> {
+        [Self::Archive, Self::Stream, Self::Compact]
+            .into_iter()
+            .find(|m| bytes.starts_with(&m.header()))
+    }
+
     pub(super) const fn header(self) -> [u8; 8] {
         [b'I', b'S', b'O', b'T', 0, 2, self as u8, 0]
     }

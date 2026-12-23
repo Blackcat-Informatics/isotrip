@@ -27,6 +27,12 @@ and a reference kit for trusted test inputs. The Rust libraries implement
 Use the [operation library](docs/capabilities/README.md#calling-the-engine)
 to plan a conversion, inspect losses and verify the delivered artifacts.
 
+Use [document conversion](integrations/README.md#document-conversion)
+to convert Rust values, RDF and files, choose a loss policy, or apply
+gzip. Each successful conversion returns a ledger. For example,
+`csv.gz+sidecar` requests a readable compressed CSV and a recovery
+archive when information would otherwise be lost.
+
 ## Explore the design
 
 The design extends the draft toward computable profiles. A publisher can
@@ -63,26 +69,66 @@ examples and the exact drafts used to produce them.
 
 Use rustup with the repository toolchain, Git, Make, Python 3.11 or later
 and cargo-deny. Install the [independent observer](conformance/README.md)
-in an active Python virtual environment for the test gate. The local
+in an active Python virtual environment for Census and the test gate. The local
 commit hook also requires the Stage commands `text-check` and `prose-check`
 on the search path.
 
 ```sh
 git config core.hooksPath .githooks
+cargo install cargo-raf-census --locked --version '=0.10.1'
+python3 -m pip install --only-binary=:all: -r conformance/requirements.txt
 make build
 make check
-python3 -m pip install --only-binary=:all: -r conformance/requirements.txt
 make test
 ```
 
 `make build` builds the release libraries. The hook runs `make precommit`
 for staged prose, workspace policy, formatting, dependency sources and
-production Clippy. `make check` adds all-target Clippy and a WebAssembly
+Census with production Clippy. `make check` adds all-target Clippy and a WebAssembly
 compile check. Hosted CI runs the portable checks with `make portable`.
 `make test` runs release tests, including the [dataset, datatype and wire cases](vectors/README.md).
 Use `make conformance` for the dataset observers and wire fixture checks.
 For the Rust observer without the Python dependency, run
 `python3 -B conformance/run.py --observer rust`.
+
+### Duplicate code
+
+`make census` runs RAF's detector tests, captures production Clippy evidence
+and checks the root workspace against the [helper ledger](helpers-ledger.ttl).
+The minimum is one token. Each module path must stay inside its package.
+The [local record](census-debt.ttl) tracks duplicate function bodies and
+forwarding wrappers. The separate host bindings are outside this check.
+
+The gate also checks for fragments copied into larger functions within
+and between the shipped `isotrip-core` and `isotrip-radio` libraries.
+Their [embedded debt record](tools/census-embedded-debt.ttl) allows no
+copies. RAF's embedded scanner requires proof of every lexical binding.
+Conditional modules, unexpanded macros and ambiguous imports prevent a
+complete fragment check for the remaining packages. Their whole functions,
+forwarding wrappers and shared constants stay in scope.
+
+The gate also compares every shipping package with every direct, development
+and transitive `purrdf-*` library in the root lockfile. Cargo resolves the
+features. A temporary manifest gives RAF direct access to each locked archive
+for checksum verification. Batches keep the index under RAF's memory limit.
+No audit dependency enters a shipped package.
+
+The [reference record](purrdf-copies.tsv) identifies each matching source
+file, local symbol, normalized fingerprint or shared integer, and provider
+symbol. Repeated rows count separately. Matches include small getters and
+the ledger and model implementations shared during the PurRDF cutover.
+Use the provider's API for new work. New matches fail even if another match
+disappears. After removing copies, run `make census-shrink` and review the
+removed rows. Missing records and missing providers fail the check.
+
+### Optimization guides
+
+Each library and binding keeps an `OPTIMIZATIONS.md` linked from the
+[optimization guide](docs/HOW_TO_OPTIMIZE.md). The workspace gate checks
+the index and required sections. The release gate checks that each Rust
+library ships its current guide. Use the
+[conversion allocation probe](benchmarks/README.md#conversion-allocations)
+to compare exports and reports.
 
 ## Try a conversion
 

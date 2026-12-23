@@ -4,7 +4,6 @@
 //! Cooperative cancellation and logical input accounting for isotrip operations.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use thiserror::Error;
 
 /// A latched stop request. Start a new operation with a fresh token.
 #[derive(Debug, Default)]
@@ -36,18 +35,27 @@ impl Cancellation {
 }
 
 /// A stopped operation produces no verdict.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Interrupt {
     /// The caller requested cancellation.
-    #[error("operation cancelled")]
     Cancelled,
     /// The operation would visit too many items.
-    #[error("input item limit exceeded")]
     Items,
     /// The operation would consume too many bytes.
-    #[error("input byte limit exceeded")]
     Bytes,
 }
+
+impl std::fmt::Display for Interrupt {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Cancelled => f.write_str("operation cancelled"),
+            Self::Items => f.write_str("input item limit exceeded"),
+            Self::Bytes => f.write_str("input byte limit exceeded"),
+        }
+    }
+}
+
+impl std::error::Error for Interrupt {}
 
 /// Inclusive logical limits shared across all inputs of one operation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -1,0 +1,60 @@
+# SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
+# SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
+
+"""Exercise the package optimization guide gate on a small checkout."""
+
+from pathlib import Path
+import tempfile
+import unittest
+
+import check
+
+
+class OptimizationGuides(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.summary = self.root / "docs/HOW_TO_OPTIMIZE.md"
+        self.summary.parent.mkdir()
+        self.table = "| Package | Guide |\n| --- | --- |\n"
+        self.content = "".join(
+            f"## {section}\n\nDetails.\n\n"
+            for section in ("Automatic", "Opt-in", "Maximum throughput", "Minimum memory", "Trade-offs")
+        )
+        for path in ("crates/a/Cargo.toml", "bindings/b/pyproject.toml"):
+            manifest = self.root / path
+            manifest.parent.mkdir(parents=True)
+            manifest.touch()
+            guide = manifest.with_name("OPTIMIZATIONS.md")
+            guide.write_text(self.content, encoding="utf-8")
+            self.table += f"| {manifest.parent.name} | [Guide](../{guide.relative_to(self.root)}) |\n"
+        self.guide = self.root / "bindings/b/OPTIMIZATIONS.md"
+        self.row = "| b | [Guide](../bindings/b/OPTIMIZATIONS.md) |\n"
+        self.summary.write_text(self.table, encoding="utf-8")
+
+    def test_packages_with_two_manifests_need_one_guide(self):
+        (self.root / "bindings/b/Cargo.toml").touch()
+        check.check_optimizations(self.root)
+        self.guide.unlink()
+        with self.assertRaisesRegex(SystemExit, "Missing .*bindings/b/OPTIMIZATIONS.md"):
+            check.check_optimizations(self.root)
+
+    def test_table_must_match_packages(self):
+        for row, reason in (
+            ("", "exactly one row"),
+            (self.row * 2, "exactly one row"),
+            (self.row.replace("bindings/b", "bindings/other"), "unknown package guide"),
+            ("| b | Missing |\n", "one guide link"),
+        ):
+            with self.subTest(row=row), self.assertRaisesRegex(SystemExit, reason):
+                self.summary.write_text(self.table.replace(self.row, row), encoding="utf-8")
+                check.check_optimizations(self.root)
+
+    def test_empty_missing_or_duplicate_section(self):
+        for section in ("", "## Automatic\n\n", "## Automatic\n\nDetails.\n\n" * 2):
+            with self.subTest(section=section), self.assertRaisesRegex(SystemExit, "## Automatic"):
+                self.guide.write_text(
+                    self.content.replace("## Automatic\n\nDetails.\n\n", section), encoding="utf-8"
+                )
+                check.check_optimizations(self.root)

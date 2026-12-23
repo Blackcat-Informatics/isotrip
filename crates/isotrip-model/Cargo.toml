@@ -17,7 +17,6 @@ workspace = true
 
 [dependencies]
 isotrip-gpd.workspace = true
-thiserror.workspace = true
 isotrip-core.workspace = true
 purrdf-core.workspace = true
 purrdf-lex.workspace = true

@@ -72,6 +72,11 @@ impl Decoded {
 #[serde(tag = "op", rename_all = "lowercase", deny_unknown_fields)]
 enum Command {
     Discover {},
+    Transcode {
+        from: String,
+        to: String,
+        source: String,
+    },
     Inspect {
         control: String,
         source: String,
@@ -141,9 +146,21 @@ impl Context<'_> {
         Ok(delivery)
     }
 
+    fn transcode_reply(&self, from: &str, to: &str, source: &str) -> Result<Value> {
+        let product = crate::transcode(from, to, &decode(source)?, self.stop)
+            .map_err(|_failure| Code::Route)?;
+        let ledger = product.ledger.json().map_err(|_conflict| Code::Evidence)?;
+        let ledger: Value = serde_json::from_str(&ledger).map_err(|_malformed| Code::Evidence)?;
+        Ok(
+            json!({"status":"converted","primary":hex::encode(&product.primary),
+                    "witness":product.witness.map(|bytes|hex::encode(&bytes)),"ledger":ledger}),
+        )
+    }
+
     fn dispatch(&self, command: Command) -> Result<Vec<u8>> {
         let reply = match command {
             Command::Discover {} => return self.discover(),
+            Command::Transcode { from, to, source } => self.transcode_reply(&from, &to, &source)?,
             Command::Inspect { control, source } => {
                 return self.inspect(&decode(&control)?, &decode(&source)?);
             }
@@ -245,14 +262,15 @@ fn run(command: &[u8], stop: &Cancellation) -> Result<Vec<u8>> {
     if doc["op"] == "profile" {
         return Ok(isotrip_exchange::execute(command, stop));
     }
-    let (methods, waivers): (Vec<Method>, Vec<String>) = if doc["op"] == "discover" {
-        (ORDER.to_vec(), Vec::new())
-    } else {
-        (
-            parse_field(&mut doc, "methods")?,
-            parse_field(&mut doc, "waivers")?,
-        )
-    };
+    let (methods, waivers): (Vec<Method>, Vec<String>) =
+        if doc["op"] == "discover" || doc["op"] == "transcode" {
+            (ORDER.to_vec(), Vec::new())
+        } else {
+            (
+                parse_field(&mut doc, "methods")?,
+                parse_field(&mut doc, "waivers")?,
+            )
+        };
     if doc.get("priors").is_some() {
         let priors: BTreeMap<String, String> = parse_field(&mut doc, "priors")?;
         for (pin, bytes) in priors {

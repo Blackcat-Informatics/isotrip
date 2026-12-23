@@ -42,7 +42,22 @@ pub(crate) fn archive(
         }
         writer.end_record(records, 0x11, 0)?;
     }
-    for (i, row) in quads(data).enumerate() {
+    // A reifier or annotation can also appear as an ordinary assertion.
+    // Reopening constructs the set union, so emit only the first occurrence.
+    let mut seen = purrdf_lex::allocation::OrderedTable::default();
+    let has_roles = data.rdf_row_count() != data.quad_count();
+    let mut group = 0;
+    for row in quads(data) {
+        writer.out.checkpoint()?;
+        if has_roles
+            && seen
+                .insert((row.g, row.s, row.p, row.o), (), &mut mem)
+                .map_err(super::storage(0))?
+                .is_some()
+        {
+            continue;
+        }
+        group += 1;
         let graph = row.g.map_or(Ok(0), |g| writer.number(g, Role::Name))?;
         let subject = writer.number(row.s, Role::Name)?;
         let predicate = writer.number(row.p, Role::Predicate)?;
@@ -52,7 +67,7 @@ pub(crate) fn archive(
         writer.out.u(subject)?;
         writer.out.put(&[0])?;
         writer.out.u(predicate)?;
-        writer.end_record(records, 0x12, i as u64 + 1)?;
+        writer.end_record(records, 0x12, group)?;
         writer.out.put(&[0, 0])?;
         writer.out.u(object)?;
         writer.end_record(records, 0x13, predicate)?;

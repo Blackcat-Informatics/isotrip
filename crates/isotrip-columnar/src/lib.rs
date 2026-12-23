@@ -13,7 +13,6 @@ use isotrip_profile::{
     Projection, Quantity, Row, Source, Table,
 };
 use std::borrow::Cow;
-use thiserror::Error;
 
 /// Directions offered by the uncompressed IPC V5 and Parquet V1 PLAIN
 /// adapters. Pass only authorized entries to [`Profile::compile`].
@@ -37,32 +36,77 @@ pub const BINDINGS: [Binding; 4] = [
 ];
 
 /// A failed physical or logical operation never returns partial rows or bytes.
-#[derive(Debug, Error)]
+#[derive(Debug)]
 pub enum Error {
     /// Cancelled by the caller.
-    #[error("E_CANCEL")]
-    Cancelled(#[from] Interrupt),
+    Cancelled(Interrupt),
     /// A resource ceiling or a carrier's integer range was exceeded.
-    #[error("E_LIMIT: {0:?}")]
     Limit(Quantity),
     /// Protocol structure or value violates the named requirement.
-    #[error("E_TABLE: {0}")]
     Invalid(&'static str),
     /// The requested direction or physical variant is unavailable.
-    #[error("E_CODEC: {0}")]
     Unsupported(&'static str),
     /// `FlatBuffers` message decoding failure.
-    #[error("E_TABLE: {0}")]
-    Ipc(#[from] polars_arrow_format::ipc::planus::Error),
+    Ipc(polars_arrow_format::ipc::planus::Error),
     /// Compact Thrift metadata failure.
-    #[error("E_TABLE: {0}")]
-    Parquet(#[from] parquet_format_safe::thrift::Error),
+    Parquet(parquet_format_safe::thrift::Error),
     /// Invalid string in a value buffer.
-    #[error("E_UTF8: {0}")]
-    Utf8(#[from] std::str::Utf8Error),
+    Utf8(std::str::Utf8Error),
     /// Binding, source digest or semantic refusal.
-    #[error(transparent)]
-    Profile(#[from] Box<isotrip_profile::Error>),
+    Profile(Box<isotrip_profile::Error>),
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Cancelled(_) => f.write_str("E_CANCEL"),
+            Self::Limit(value) => write!(f, "E_LIMIT: {value:?}"),
+            Self::Invalid(value) => write!(f, "E_TABLE: {value}"),
+            Self::Unsupported(value) => write!(f, "E_CODEC: {value}"),
+            Self::Ipc(value) => write!(f, "E_TABLE: {value}"),
+            Self::Parquet(value) => write!(f, "E_TABLE: {value}"),
+            Self::Utf8(value) => write!(f, "E_UTF8: {value}"),
+            Self::Profile(e) => std::fmt::Display::fmt(e, f),
+        }
+    }
+}
+
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Cancelled(e) => Some(e),
+            Self::Ipc(e) => Some(e),
+            Self::Parquet(e) => Some(e),
+            Self::Utf8(e) => Some(e),
+            Self::Profile(e) => std::error::Error::source(e.as_ref()),
+            _ => None,
+        }
+    }
+}
+impl From<Interrupt> for Error {
+    fn from(value: Interrupt) -> Self {
+        Self::Cancelled(value)
+    }
+}
+impl From<polars_arrow_format::ipc::planus::Error> for Error {
+    fn from(value: polars_arrow_format::ipc::planus::Error) -> Self {
+        Self::Ipc(value)
+    }
+}
+impl From<parquet_format_safe::thrift::Error> for Error {
+    fn from(value: parquet_format_safe::thrift::Error) -> Self {
+        Self::Parquet(value)
+    }
+}
+impl From<std::str::Utf8Error> for Error {
+    fn from(value: std::str::Utf8Error) -> Self {
+        Self::Utf8(value)
+    }
+}
+impl From<Box<isotrip_profile::Error>> for Error {
+    fn from(value: Box<isotrip_profile::Error>) -> Self {
+        Self::Profile(value)
+    }
 }
 
 impl From<isotrip_profile::Error> for Error {
@@ -398,18 +442,13 @@ pub fn write_matrix(
     let mut meter = Meter::new(limits, stop)?;
     meter.columns(width)?;
     meter.rows(matrix.len(), width)?;
-    let mut table = Vec::with_capacity(matrix.len());
     for row in matrix {
         ensure(row.len() == width, "ragged matrix")?;
-        let mut cells = Vec::with_capacity(width);
         for s in row {
             meter.string(s.len())?;
-            cells.push(Cell::Text(s.clone()));
         }
-        table.push(cells);
     }
-    let bytes = ipc::write(Columns::Matrix(width), &table, &mut meter)?;
-    drop(table);
+    let bytes = ipc::write_matrix(width, matrix, &mut meter)?;
     meter.verify(&limits);
     meter.input(bytes.len())?;
     let reopened = ipc::read(&bytes, None, &mut meter)?;
@@ -430,3 +469,20 @@ pub fn write_matrix(
 
 #[cfg(test)]
 mod tests;
+
+/// Read a self-describing Parquet file using the supported physical types.
+/// The inferred bindings carry no externally asserted semantic authority.
+/// # Errors
+/// Reject invalid schemas, unsupported types, invalid pages and exhausted budgets.
+pub fn read_parquet(
+    bytes: &[u8],
+    limits: Amounts,
+    stop: &Cancellation,
+) -> Result<(Vec<Field>, Table)> {
+    let mut meter = Meter::new(limits, stop)?;
+    meter.input(bytes.len())?;
+    let fields = parquet::infer(bytes, &mut meter)?;
+    let table = parquet::read(bytes, &fields, &mut meter)?;
+    stop.check()?;
+    Ok((fields, table))
+}

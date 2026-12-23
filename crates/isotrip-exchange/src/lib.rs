@@ -19,7 +19,6 @@ use purrdf_hash::{hex, sha2::Sha256};
 use purrdf_lex::json;
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
-use thiserror::Error;
 
 const FILE: usize = 1 << 20;
 const COMMAND: usize = 16 << 20;
@@ -41,26 +40,79 @@ const RDF: RdfLimits = RdfLimits {
     comparison: COMPARE,
 };
 
-#[derive(Debug, Error)]
+#[derive(Debug)]
 enum Error {
-    #[error("E_SCHEMA")]
     Schema,
-    #[error("E_BIND")]
+
     Bind,
-    #[error("E_EVIDENCE")]
+
     Evidence,
-    #[error("E_LIMIT")]
+
     Limit,
-    #[error(transparent)]
-    Interrupted(#[from] Interrupt),
-    #[error(transparent)]
-    Profile(#[from] Box<isotrip_profile::Error>),
-    #[error(transparent)]
-    Columnar(#[from] isotrip_columnar::Error),
-    #[error(transparent)]
-    Comparison(#[from] ComparisonError),
-    #[error(transparent)]
-    Rdf(#[from] isotrip_rdf::Error),
+
+    Interrupted(Interrupt),
+
+    Profile(Box<isotrip_profile::Error>),
+
+    Columnar(isotrip_columnar::Error),
+
+    Comparison(ComparisonError),
+
+    Rdf(isotrip_rdf::Error),
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Schema => f.write_str("E_SCHEMA"),
+            Self::Bind => f.write_str("E_BIND"),
+            Self::Evidence => f.write_str("E_EVIDENCE"),
+            Self::Limit => f.write_str("E_LIMIT"),
+            Self::Interrupted(e) => std::fmt::Display::fmt(e, f),
+            Self::Profile(e) => std::fmt::Display::fmt(e, f),
+            Self::Columnar(e) => std::fmt::Display::fmt(e, f),
+            Self::Comparison(e) => std::fmt::Display::fmt(e, f),
+            Self::Rdf(e) => std::fmt::Display::fmt(e, f),
+        }
+    }
+}
+
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Interrupted(e) => std::error::Error::source(e),
+            Self::Profile(e) => std::error::Error::source(e.as_ref()),
+            Self::Columnar(e) => std::error::Error::source(e),
+            Self::Comparison(e) => std::error::Error::source(e),
+            Self::Rdf(e) => std::error::Error::source(e),
+            _ => None,
+        }
+    }
+}
+impl From<Interrupt> for Error {
+    fn from(value: Interrupt) -> Self {
+        Self::Interrupted(value)
+    }
+}
+impl From<Box<isotrip_profile::Error>> for Error {
+    fn from(value: Box<isotrip_profile::Error>) -> Self {
+        Self::Profile(value)
+    }
+}
+impl From<isotrip_columnar::Error> for Error {
+    fn from(value: isotrip_columnar::Error) -> Self {
+        Self::Columnar(value)
+    }
+}
+impl From<ComparisonError> for Error {
+    fn from(value: ComparisonError) -> Self {
+        Self::Comparison(value)
+    }
+}
+impl From<isotrip_rdf::Error> for Error {
+    fn from(value: isotrip_rdf::Error) -> Self {
+        Self::Rdf(value)
+    }
 }
 
 impl From<isotrip_profile::Error> for Error {

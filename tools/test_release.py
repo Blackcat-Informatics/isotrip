@@ -7,6 +7,7 @@ import io
 import json
 import os
 from pathlib import Path
+import tarfile
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -15,6 +16,20 @@ import release
 
 
 class Publication(unittest.TestCase):
+    def test_release_must_ship_the_current_package_guide(self):
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            archive = directory / "isotrip-1.2.3.crate"
+            with tarfile.open(archive, "w") as output:
+                for filename in ("LICENSE-APACHE", "LICENSE-MIT", "LICENSE-MULAN"):
+                    output.add(release.ROOT / filename, f"{archive.stem}/{filename}")
+            with self.assertRaisesRegex(SystemExit, "Missing .*OPTIMIZATIONS.md"):
+                release.verify_archives(["isotrip"], "1.2.3", directory)
+            with tarfile.open(archive, "a") as output:
+                output.addfile(tarfile.TarInfo(f"{archive.stem}/OPTIMIZATIONS.md"))
+            with self.assertRaisesRegex(SystemExit, "Check OPTIMIZATIONS.md"):
+                release.verify_archives(["isotrip"], "1.2.3", directory)
+
     def test_reject_untrusted_source(self):
         event = dict(RELEASE_TARGET="all", GITHUB_REPOSITORY=release.REPOSITORY,
                      GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_REF="refs/tags/v1.2.3")

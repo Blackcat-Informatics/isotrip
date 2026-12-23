@@ -22,7 +22,6 @@ purrdf-rdf.workspace = true
 isotrip-model.workspace = true
 purrdf-core.workspace = true
 purrdf-lex.workspace = true
-thiserror.workspace = true
 isotrip-core.workspace = true
 purrdf-hash.workspace = true
 purrdf-zstd.workspace = true

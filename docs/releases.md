@@ -25,11 +25,10 @@ these exact values.
 | Workflow filename | `release.yml` |
 | Environment | `release` |
 
-- On [crates.io](https://crates.io/docs/trusted-publishing), open
-  Settings for `isotrip`, `isotrip-columnar`, `isotrip-core`,
-  `isotrip-exchange`, `isotrip-gpd`, `isotrip-model`, `isotrip-profile`,
-  `isotrip-radio`, `isotrip-rdf` and `isotrip-wire`. Each needs an
-  initial empty `0.0.0` registration before configuration.
+- On [crates.io](https://crates.io/docs/trusted-publishing), open Settings
+  for each package listed by `python3 -B tools/release.py check` in
+  the Rust workspace. Each needs an initial empty `0.0.0` registration
+  before configuration.
 - On [npm](https://docs.npmjs.com/trusted-publishers/), register
   `isotrip` separately before configuring trust.
   Initial publication requires separate authorization. Grant publish
@@ -53,12 +52,23 @@ Dispatch the rehearsal on the merged commit.
 gh workflow run release.yml --ref main -f publish=false
 ```
 
-Cargo verifies the complete set with `cargo publish --dry-run`.
-Packaging resolves Git dependencies through crates.io. The registry
-release of PurRDF must supply `LabellingCapacity::with_credit` for
-the shared comparison budget. Version 5.1.2 on crates.io lacks this
-method. Update the PurRDF version pins, revision and both Cargo locks
-together when a compatible release is available.
+Cargo verifies the complete set with `cargo publish --dry-run`. The release
+check compares each archive's licenses and optimization guide with the
+source tree. For a local rehearsal, use a clean checkout and give each
+commit a separate Cargo build directory. Cargo can otherwise reuse the
+previous temporary registry's extracted sources for an unpublished version.
+Set `CARGO_BUILD_DIR_ROOT` to a writable cache directory outside the checkout.
+
+```sh
+revision=$(git rev-parse HEAD)
+CARGO_BUILD_BUILD_DIR="${CARGO_BUILD_DIR_ROOT:?Set a Cargo cache root}/isotrip-release-$revision" \
+  python3 -B tools/release.py rust
+```
+
+The Rust workspace and bindings use the same crates.io release of
+PurRDF. Keep the workspace pins and both Cargo lockfiles in sync.
+The dataset comparator requires `LabellingCapacity::with_credit` to
+share one comparison budget across both inputs.
 
 The [binding checks](../bindings/README.md#build-and-install) exercise
 the installed wheel and npm tarball against Rust. npm and uv rehearse
@@ -74,7 +84,7 @@ Pushing a tag alone has no effect.
 | Target | Tag | Publication order |
 | --- | --- | --- |
 | `all` | `v<version>` | Rust, then npm and PyPI |
-| `bindings` | `v<version>` | npm and PyPI from the pinned Git dependencies |
+| `bindings` | `v<version>` | npm and PyPI from the locked dependencies |
 | `rust` | `v<version>-rust` | Rust only, after the registry dependencies are available |
 
 Use the split targets when the bindings qualify ahead of their Rust

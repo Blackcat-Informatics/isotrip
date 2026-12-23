@@ -12,7 +12,6 @@ use purrdf_core::{
     ir::import::{DatasetImportError, DatasetImporter},
 };
 use purrdf_lex::allocation::{Admission, Memory, Resident, StorageError};
-use thiserror::Error;
 
 use crate::{
     Cancellation, ComparisonError, ComparisonLimits, Interrupt, Limits, datasets_equal, profiles,
@@ -39,13 +38,11 @@ impl Asset {
 }
 
 /// Refusal to publish a logical unit or combined view.
-#[derive(Debug, Error)]
+#[derive(Debug)]
 pub enum UnitError {
     /// An input or generated statement exceeded a limit or was cancelled.
-    #[error(transparent)]
-    Interrupted(#[from] Interrupt),
+    Interrupted(Interrupt),
     /// Unknown profile or invalid media or source grammar.
-    #[error("E_PROFILE at asset {key}: {reason}")]
     Profile {
         /// One-based asset position.
         key: usize,
@@ -53,7 +50,6 @@ pub enum UnitError {
         reason: &'static str,
     },
     /// A textual source contains invalid UTF-8.
-    #[error("E_UTF8 at asset {key}: {source}")]
     Utf8 {
         /// One-based asset position.
         key: usize,
@@ -61,7 +57,6 @@ pub enum UnitError {
         source: std::str::Utf8Error,
     },
     /// Ordered JSON failed lexical or structural validation.
-    #[error("E_PROFILE at JSON asset {key}: {source}")]
     Json {
         /// One-based asset position.
         key: usize,
@@ -69,7 +64,6 @@ pub enum UnitError {
         source: purrdf_lex::json::Error,
     },
     /// A CSV record failed grammar or width checks.
-    #[error("E_PROFILE at CSV asset {key}: {source}")]
     Csv {
         /// One-based asset position.
         key: usize,
@@ -77,23 +71,77 @@ pub enum UnitError {
         source: purrdf_core::csv::CsvError,
     },
     /// A typed source or binding could not be verified.
-    #[error("typed interchange: {0}")]
-    Typed(#[from] isotrip_gpd::Error),
+    Typed(isotrip_gpd::Error),
     /// A protected graph is missing, different or claimed by an overlay.
-    #[error("E_OWNERSHIP: generated graph conflict")]
     Ownership,
     /// A temporary collection could not grow.
-    #[error("unit allocation refused: {0}")]
-    Allocation(#[from] std::collections::TryReserveError),
+    Allocation(std::collections::TryReserveError),
     /// The RDF builder refused storage.
-    #[error("RDF storage refused: {0}")]
-    Storage(#[from] StorageError),
+    Storage(StorageError),
     /// The input could not be imported completely.
-    #[error("RDF import refused: {0}")]
-    Import(#[from] DatasetImportError<Infallible>),
+    Import(DatasetImportError<Infallible>),
     /// Validation of a constructed dataset failed.
-    #[error("invalid RDF dataset: {0}")]
-    Invalid(#[source] Box<purrdf_core::RdfDiagnostic>),
+    Invalid(Box<purrdf_core::RdfDiagnostic>),
+}
+
+impl std::fmt::Display for UnitError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Interrupted(e) => std::fmt::Display::fmt(e, f),
+            Self::Profile { key, reason, .. } => write!(f, "E_PROFILE at asset {key}: {reason}"),
+            Self::Utf8 { key, source, .. } => write!(f, "E_UTF8 at asset {key}: {source}"),
+            Self::Json { key, source, .. } => write!(f, "E_PROFILE at JSON asset {key}: {source}"),
+            Self::Csv { key, source, .. } => write!(f, "E_PROFILE at CSV asset {key}: {source}"),
+            Self::Typed(value) => write!(f, "typed interchange: {value}"),
+            Self::Ownership => f.write_str("E_OWNERSHIP: generated graph conflict"),
+            Self::Allocation(value) => write!(f, "unit allocation refused: {value}"),
+            Self::Storage(value) => write!(f, "RDF storage refused: {value}"),
+            Self::Import(value) => write!(f, "RDF import refused: {value}"),
+            Self::Invalid(value) => write!(f, "invalid RDF dataset: {value}"),
+        }
+    }
+}
+
+impl std::error::Error for UnitError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Interrupted(e) => std::error::Error::source(e),
+            Self::Utf8 { source, .. } => Some(source),
+            Self::Json { source, .. } => Some(source),
+            Self::Csv { source, .. } => Some(source),
+            Self::Typed(e) => Some(e),
+            Self::Allocation(e) => Some(e),
+            Self::Storage(e) => Some(e),
+            Self::Import(e) => Some(e),
+            Self::Invalid(e) => Some(e.as_ref()),
+            _ => None,
+        }
+    }
+}
+impl From<Interrupt> for UnitError {
+    fn from(value: Interrupt) -> Self {
+        Self::Interrupted(value)
+    }
+}
+impl From<isotrip_gpd::Error> for UnitError {
+    fn from(value: isotrip_gpd::Error) -> Self {
+        Self::Typed(value)
+    }
+}
+impl From<std::collections::TryReserveError> for UnitError {
+    fn from(value: std::collections::TryReserveError) -> Self {
+        Self::Allocation(value)
+    }
+}
+impl From<StorageError> for UnitError {
+    fn from(value: StorageError) -> Self {
+        Self::Storage(value)
+    }
+}
+impl From<DatasetImportError<Infallible>> for UnitError {
+    fn from(value: DatasetImportError<Infallible>) -> Self {
+        Self::Import(value)
+    }
 }
 
 /// Intern a positive blank key in a builder dedicated to one unit.
@@ -190,8 +238,12 @@ impl Unit {
         stop: &Cancellation,
     ) -> Result<Self, UnitError> {
         let (mut builder, generated) = prepare(&explicit, &assets, limits.into(), stop)?;
-        DatasetImporter::new(&mut builder, explicit.as_ref())?.append()?;
-        let expanded = freeze(builder)?;
+        let expanded = if generated.names.is_empty() {
+            Arc::clone(&explicit)
+        } else {
+            DatasetImporter::new(&mut builder, explicit.as_ref())?.append()?;
+            freeze(builder)?
+        };
         stop.check()?;
         Ok(Self {
             explicit,

@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
+# SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
+
+[package]
+name = "isotrip-ledger"
+description = "Shared directional loss profiles and typed conversion evidence"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+exclude = ["/examples", "/tests"]
+
+[lints]
+workspace = true
+
+[dependencies]
+purrdf-events.workspace = true
+purrdf-hash.workspace = true
+purrdf-iri.workspace = true
+purrdf-lex.workspace = true

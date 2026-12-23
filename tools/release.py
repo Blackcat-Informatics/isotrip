@@ -85,16 +85,21 @@ def digest(path):
 
 
 def verify_archives(names, version, directory):
-    """Check the exact crate set and terms in the Cargo release artifacts."""
+    """Check the crate set, license terms and package guides in the Cargo archives."""
     expected = {f"{name}-{version}.crate" for name in names}
     require({p.name for p in directory.glob("*.crate")} == expected,
             f"Expected exactly the release crates under {directory}")
-    for filename in sorted(expected):
+    for name in sorted(names):
+        filename = f"{name}-{version}.crate"
         with tarfile.open(directory / filename) as archive:
-            for license_file in ("LICENSE-APACHE", "LICENSE-MIT", "LICENSE-MULAN"):
-                entry = archive.extractfile(f"{Path(filename).stem}/{license_file}")
-                require(entry and entry.read() == (ROOT / license_file).read_bytes(),
-                        f"Check {license_file} in {filename}")
+            files = [ROOT / filename_part for filename_part in ("LICENSE-APACHE", "LICENSE-MIT", "LICENSE-MULAN")]
+            files.append(ROOT / "crates" / name / "OPTIMIZATIONS.md")
+            for source in files:
+                path = f"{Path(filename).stem}/{source.name}"
+                require(path in archive.getnames(), f"Missing {path} in {filename}")
+                entry = archive.extractfile(path)
+                require(entry and entry.read() == source.read_bytes(),
+                        f"Check {source.name} in {filename}")
 
 
 def pending(names, version, directory):
@@ -145,7 +150,10 @@ def main():
                 require(not missing, f"Check registry propagation for {missing}")
         else:
             cargo(names, True)
-            verify_archives(names, version, ROOT / "target/package/tmp-crate")
+            metadata = json.loads(subprocess.check_output([
+                "cargo", "metadata", "--locked", "--no-deps", "--format-version", "1",
+            ]))
+            verify_archives(names, version, Path(metadata["build_directory"]) / "package/tmp-crate")
 
 
 if __name__ == "__main__":

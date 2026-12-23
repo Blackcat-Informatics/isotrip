@@ -4,7 +4,9 @@
 """Check the Rust workspace and staged prose from the repository root."""
 
 import argparse
+from collections import Counter, defaultdict
 from pathlib import Path
+import re
 import subprocess
 import tomllib
 
@@ -24,9 +26,56 @@ def documents() -> None:
         subprocess.run(["text-check", "--", *markdown], check=True)
 
 
+def check_optimizations(root: Path) -> None:
+    """Require one complete, indexed guide per library or binding package."""
+    guides = {
+        manifest.parent / "OPTIMIZATIONS.md"
+        for directory in ("crates", "bindings")
+        for name in ("Cargo.toml", "pyproject.toml")
+        for manifest in (root / directory).glob(f"*/{name}")
+        if manifest.is_file()
+    }
+    summary = root / "docs/HOW_TO_OPTIMIZE.md"
+    if not summary.is_file():
+        raise SystemExit(f"Missing {summary}")
+    rows = Counter()
+    for line in summary.read_text(encoding="utf-8").splitlines():
+        row = line.strip()
+        if not row.startswith("|") or row.startswith("| Package |") or not row.strip("| -:"):
+            continue
+        links = re.findall(r"\[[^]]+\]\(([^)]+)\)", row)
+        if len(links) != 1:
+            raise SystemExit(f"{summary} needs one guide link per package row: {row}")
+        rows[links[0]] += 1
+
+    problems = []
+    for guide in sorted(guides):
+        target = f"../{guide.relative_to(root).as_posix()}"
+        if rows.pop(target, 0) != 1:
+            problems.append(f"{summary} needs exactly one row linking {target}")
+        if not guide.is_file():
+            problems.append(f"Missing {guide}")
+            continue
+        sections = defaultdict(list)
+        text = guide.read_text(encoding="utf-8")
+        for section in re.split(r"^## ", text, flags=re.MULTILINE)[1:]:
+            heading, _, body = section.partition("\n")
+            sections[heading.strip()].append(body.strip())
+        for name in ("Automatic", "Opt-in", "Maximum throughput", "Minimum memory", "Trade-offs"):
+            if len(sections[name]) != 1 or not sections[name][0]:
+                problems.append(f"{guide} needs one nonempty '## {name}' section")
+    for target in sorted(rows):
+        problems.append(f"{summary} links an unknown package guide: {target}")
+    if problems:
+        raise SystemExit("\n".join(problems))
+
+
 def workspace() -> None:
-    """Require explicit members to inherit the lint table."""
+    """Check package guides, workspace lint inheritance and source size."""
+    check_optimizations(Path("."))
     root = tomllib.loads(Path("Cargo.toml").read_text(encoding="utf-8"))
+    if root["workspace"]["lints"]["rust"].get("unsafe_code") != "forbid":
+        raise SystemExit("Library packages must forbid unsafe_code")
     for member in root["workspace"]["members"]:
         manifest = Path(member) / "Cargo.toml"
         package = tomllib.loads(manifest.read_text(encoding="utf-8"))

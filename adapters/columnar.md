@@ -14,7 +14,7 @@ conclusions. Physical identity requires separate evidence.
 | Selection | Read | Write |
 | --- | --- | --- |
 | `arrow-ipc-1` | One little-endian IPC V5 stream with one schema, uncompressed batches, continuation markers, contiguous buffers padded to eight bytes and an explicit end | Same format, one batch for nonempty input |
-| `parquet-1` | One unencrypted file with contiguous column chunks in physical row group order, uncompressed V1 data pages, PLAIN values and hybrid RLE and packed levels | Same format, one data page per column and one group for nonempty input |
+| `parquet-1` | One unencrypted file with contiguous column chunks in physical row group order, uncompressed V1 or V2 data pages, PLAIN values and hybrid RLE and packed levels | V1, one data page per column and one group for nonempty input |
 | `arrow-matrix-1` | The IPC subset above with the [matrix schema](../spec/fidelity/isotrip-fidelity-0.3.md#n2-other-matrix-and-typed-operations) | One batch or an empty schema with no batches |
 
 IPC buffers can retain unused capacity after slicing. Charge all declared

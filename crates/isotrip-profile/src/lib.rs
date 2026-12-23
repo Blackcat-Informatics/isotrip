@@ -22,7 +22,6 @@ pub use value::{Cell, Field, Kind, Row, Table};
 
 use limits::Meter;
 use purrdf_lex::json::Value as Json;
-use thiserror::Error;
 
 /// Exact SHA-256 commitment to one byte sequence.
 pub type Digest = [u8; 32];
@@ -204,36 +203,45 @@ pub enum Phase {
 }
 
 /// Language 1 diagnostics.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Code {
     /// Invalid syntax or static reference.
-    #[error("E_SCHEMA")]
     Schema,
     /// Missing, malformed or inconsistent pin or source.
-    #[error("E_BIND")]
     Bind,
     /// Incompatible assignments or restrictions.
-    #[error("E_CONFLICT")]
     Conflict,
     /// Unavailable carrier or operation.
-    #[error("E_CAPABILITY")]
     Capability,
     /// Invalid cell or storage shape.
-    #[error("E_TYPE")]
     Type,
     /// Failed validation or required support.
-    #[error("E_CONSTRAINT")]
     Constraint,
     /// Resource limit.
-    #[error("E_LIMIT")]
     Limit,
     /// Interrupted by the caller.
-    #[error("E_CANCEL")]
     Cancel,
     /// Failed reconstruction or comparison.
-    #[error("E_EVIDENCE")]
     Evidence,
 }
+
+impl std::fmt::Display for Code {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Schema => f.write_str("E_SCHEMA"),
+            Self::Bind => f.write_str("E_BIND"),
+            Self::Conflict => f.write_str("E_CONFLICT"),
+            Self::Capability => f.write_str("E_CAPABILITY"),
+            Self::Type => f.write_str("E_TYPE"),
+            Self::Constraint => f.write_str("E_CONSTRAINT"),
+            Self::Limit => f.write_str("E_LIMIT"),
+            Self::Cancel => f.write_str("E_CANCEL"),
+            Self::Evidence => f.write_str("E_EVIDENCE"),
+        }
+    }
+}
+
+impl std::error::Error for Code {}
 
 /// Address within one declaration or operation.
 #[derive(Debug, Clone, Default)]
@@ -251,8 +259,8 @@ pub struct Location {
 }
 
 /// A refused operation. No tentative plan or dataset accompanies a failure.
-#[derive(Debug, Error)]
-#[error("{code} in {phase:?} at {pin:?} {location:?}: {reason}")]
+#[derive(Debug)]
+
 pub struct Error {
     /// Machine-readable failure.
     pub code: Code,
@@ -265,8 +273,25 @@ pub struct Error {
     /// Violated invariant.
     pub reason: &'static str,
     /// Underlying parser, builder or comparison error.
-    #[source]
     pub source: Option<Box<dyn std::error::Error + Send + Sync>>,
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{} in {:?} at {:?} {:?}: {}",
+            self.code, self.phase, self.pin, self.location, self.reason
+        )
+    }
+}
+
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        self.source
+            .as_deref()
+            .map(|e| e as &(dyn std::error::Error + 'static))
+    }
 }
 
 impl Error {

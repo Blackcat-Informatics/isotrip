@@ -16,6 +16,7 @@ exclude = ["/examples", "/tests"]
 workspace = true
 
 [dependencies]
+isotrip-convert.workspace = true
 isotrip-exchange.workspace = true
 isotrip-columnar.workspace = true
 isotrip-profile.workspace = true
@@ -25,6 +26,8 @@ isotrip-model.workspace = true
 purrdf-core.workspace = true
 purrdf-hash.workspace = true
 purrdf-lex.workspace = true
-serde.workspace = true
-serde_json.workspace = true
-thiserror.workspace = true
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+purrdf-alloc-probe.workspace = true
