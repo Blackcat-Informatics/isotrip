@@ -222,7 +222,7 @@ fn physical(arrow_first: bool) -> Value {
     let input = write(source, data.rows(), true, &stop).expect("physical");
     let context = profiles
         .iter()
-        .flat_map(|p| p.closure())
+        .flat_map(Profile::closure)
         .map(|d| json!([d.pin.id, d.pin.revision, hex::encode(&d.pin.digest)]))
         .collect::<Vec<_>>();
     let mapping = if arrow_first {
