@@ -44,7 +44,7 @@ spending the remaining allowance on dataset comparison.
 ## Dataset comparison
 
 The Rust comparator uses PurRDF's
-[dataset types and view interface](https://github.com/Blackcat-Informatics/purrdf/blob/3424b83fd3c00d3fc2e1bb1c07df619e8d4d704a/crates/rdf-core/README.md).
+[dataset types and view interface](https://github.com/Blackcat-Informatics/purrdf/blob/3eecdb7b8ef53205e08354b0dac9ddb4c23539df/crates/rdf-core/README.md).
 Pass two stable, complete views to [`datasets_equal`](../crates/isotrip-model/src/lib.rs)
 for [Profile U §U.2](../spec/fidelity/isotrip-fidelity-0.3.md). Give independent
 imports fresh blank scopes before combining them in a view.
@@ -72,7 +72,7 @@ and distinct lexical spellings. Verify generated graph ownership against
 the complete source projection. Numeric joins over a validated archive
 must agree with term-based joins under the same graph selection.
 
-[PurRDF state identity](https://github.com/Blackcat-Informatics/purrdf/blob/3424b83fd3c00d3fc2e1bb1c07df619e8d4d704a/docs/DATASET-STATE-DIGEST.md)
+[PurRDF state identity](https://github.com/Blackcat-Informatics/purrdf/blob/3eecdb7b8ef53205e08354b0dac9ddb4c23539df/docs/DATASET-STATE-DIGEST.md)
 can distinguish internal roles beyond the dataset equality of Profile U.
 Require a separate mapping and checks before promising that stronger return.
 

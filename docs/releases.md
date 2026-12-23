@@ -53,11 +53,10 @@ gh workflow run release.yml --ref main -f publish=false
 ```
 
 Cargo verifies the complete set with `cargo publish --dry-run`.
-Packaging resolves Git dependencies through crates.io. The registry
-release of PurRDF must supply `LabellingCapacity::with_credit` for
-the shared comparison budget. Version 5.1.2 on crates.io lacks this
-method. Update the PurRDF version pins, revision and both Cargo locks
-together when a compatible release is available.
+The Rust workspace and bindings use the same crates.io release of
+PurRDF. Keep the workspace pins and both Cargo lockfiles in sync.
+The dataset comparator requires `LabellingCapacity::with_credit` to
+share one comparison budget across both inputs.
 
 The [binding checks](../bindings/README.md#build-and-install) exercise
 the installed wheel and npm tarball against Rust. npm and uv rehearse
@@ -73,7 +72,7 @@ Pushing a tag alone has no effect.
 | Target | Tag | Publication order |
 | --- | --- | --- |
 | `all` | `v<version>` | Rust, then npm and PyPI |
-| `bindings` | `v<version>` | npm and PyPI from the pinned Git dependencies |
+| `bindings` | `v<version>` | npm and PyPI from the locked dependencies |
 | `rust` | `v<version>-rust` | Rust only, after the registry dependencies are available |
 
 Use the split targets when the bindings qualify ahead of their Rust

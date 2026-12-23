@@ -79,7 +79,7 @@ read each input and bind the actual output to those target bytes. The
 byte match identifies the tested artifacts only. Both checks reject
 malformed directions and distinguish a changed direction in each syntax.
 
-Rust parsing and writing share [PurRDF](https://github.com/Blackcat-Informatics/purrdf/blob/3424b83fd3c00d3fc2e1bb1c07df619e8d4d704a/crates/rdf/README.md).
+Rust parsing and writing share [PurRDF](https://github.com/Blackcat-Informatics/purrdf/blob/3eecdb7b8ef53205e08354b0dac9ddb4c23539df/crates/rdf/README.md).
 The Python observer shares the fixtures only. Empty graphs, cross-graph
 blanks, nested terms, view selection, capture and resource refusals have
 Rust evidence. These checks cover individual adapters. They supply no

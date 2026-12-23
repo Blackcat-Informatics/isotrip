@@ -55,19 +55,19 @@ parquet-format-safe = "0.2.4"
 isotrip-model = { path = "crates/isotrip-model", version = "=0.1.0" }
 isotrip-gpd = { path = "crates/isotrip-gpd", version = "=0.1.0" }
 isotrip-core = { path = "crates/isotrip-core", version = "=0.1.0" }
-purrdf-core = { version = "=5.1.2", git = "https://github.com/Blackcat-Informatics/purrdf", rev = "3424b83fd3c00d3fc2e1bb1c07df619e8d4d704a" }
-purrdf-entail = { version = "=5.1.2", git = "https://github.com/Blackcat-Informatics/purrdf", rev = "3424b83fd3c00d3fc2e1bb1c07df619e8d4d704a" }
-purrdf-datalog = { version = "=5.1.2", git = "https://github.com/Blackcat-Informatics/purrdf", rev = "3424b83fd3c00d3fc2e1bb1c07df619e8d4d704a" }
-purrdf-deflate = { version = "=5.1.2", git = "https://github.com/Blackcat-Informatics/purrdf", rev = "3424b83fd3c00d3fc2e1bb1c07df619e8d4d704a" }
-purrdf-events = { version = "=5.1.2", git = "https://github.com/Blackcat-Informatics/purrdf", rev = "3424b83fd3c00d3fc2e1bb1c07df619e8d4d704a" }
-purrdf-alloc-probe = { version = "=5.1.2", git = "https://github.com/Blackcat-Informatics/purrdf", rev = "3424b83fd3c00d3fc2e1bb1c07df619e8d4d704a" }
-purrdf-regex = { version = "=5.1.2", git = "https://github.com/Blackcat-Informatics/purrdf", rev = "3424b83fd3c00d3fc2e1bb1c07df619e8d4d704a" }
-purrdf-xsd = { version = "=5.1.2", git = "https://github.com/Blackcat-Informatics/purrdf", rev = "3424b83fd3c00d3fc2e1bb1c07df619e8d4d704a" }
-purrdf-iri = { version = "=5.1.2", git = "https://github.com/Blackcat-Informatics/purrdf", rev = "3424b83fd3c00d3fc2e1bb1c07df619e8d4d704a" }
-purrdf-hash = { version = "=5.1.2", git = "https://github.com/Blackcat-Informatics/purrdf", rev = "3424b83fd3c00d3fc2e1bb1c07df619e8d4d704a" }
-purrdf-zstd = { version = "=5.1.2", git = "https://github.com/Blackcat-Informatics/purrdf", rev = "3424b83fd3c00d3fc2e1bb1c07df619e8d4d704a" }
-purrdf-lex = { version = "=5.1.2", git = "https://github.com/Blackcat-Informatics/purrdf", rev = "3424b83fd3c00d3fc2e1bb1c07df619e8d4d704a" }
-purrdf-rdf = { version = "=5.1.2", git = "https://github.com/Blackcat-Informatics/purrdf", rev = "3424b83fd3c00d3fc2e1bb1c07df619e8d4d704a" }
+purrdf-core = "=5.1.3"
+purrdf-entail = "=5.1.3"
+purrdf-datalog = "=5.1.3"
+purrdf-deflate = "=5.1.3"
+purrdf-events = "=5.1.3"
+purrdf-alloc-probe = "=5.1.3"
+purrdf-regex = "=5.1.3"
+purrdf-xsd = "=5.1.3"
+purrdf-iri = "=5.1.3"
+purrdf-hash = "=5.1.3"
+purrdf-zstd = "=5.1.3"
+purrdf-lex = "=5.1.3"
+purrdf-rdf = "=5.1.3"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
