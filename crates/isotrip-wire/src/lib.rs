@@ -6,12 +6,14 @@
 
 mod fields;
 mod frame;
+mod payload;
 mod read;
 mod write;
 
 pub use fields::{Decoder, Encoder};
 pub use frame::{Envelope, FrameLimits, Mode, Record};
 pub use isotrip_core::{Cancellation, Limits};
+pub use payload::{Payload, Payloads, Prior, PriorStore, unpack};
 pub use purrdf_hash::hex::Lower as Hex;
 pub use read::{decode, read};
 pub use write::encode;
@@ -68,6 +70,9 @@ pub enum Code {
     /// Invalid codec, selector or compression framing.
     #[error("E_CODEC")]
     Codec,
+    /// Missing, malformed or substituted prior package.
+    #[error("E_PRIOR")]
+    Prior,
     /// Resource limit or allocation refusal.
     #[error("E_LIMIT")]
     Limit,

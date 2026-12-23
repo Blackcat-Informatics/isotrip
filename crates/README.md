@@ -84,11 +84,29 @@ buffered transport bytes and record descriptors on read, or the temporary
 directory on write. Borrowed input, fixed stack buffers, allocator overhead
 and spare capacity are outside that count.
 
-Framing covers stored bytes, including single Zstandard frame extents and
-declared content sizes. A body processor must still resolve priors, decompress,
-check decoded lengths and content checksums, validate record sequences and
-interpret payloads before committing a unit. No full Binary Reader or Writer
-claim follows from these [cases](../vectors/README.md#physical-envelope-cases).
+### Compression and priors
+
+[`unpack`](isotrip-wire/src/payload.rs) checks the same physical envelope,
+then decompresses each record or Compact body. Supply an empty
+`PriorStore` for self-contained processing. For dependent input, authorize
+each package by its complete identifier. The reader verifies the exact
+bytes, exposes the identifier and term prelude and clears the active
+history at RESET. Pass every prelude to the restricted dictionary reader,
+including when the compression dictionary is empty.
+
+The per-record limit also applies to each external package. Each use
+charges its size to the raw total in addition to the reference record.
+Scratch covers both record tables, all retained decompressed bytes and
+one active decoder. Budget the raw dictionary copy, three windows
+and 2 MiB for block and entropy buffers. The decoder checks its reported
+workspace per block. Its window ceiling is 128 MiB or the caller's
+smaller limit. Caller-owned packages and wire input remain borrowed.
+
+The [payload cases](isotrip-wire/src/tests.rs) include two frames
+produced by libzstd 1.6.0 with content checksums, one using raw history.
+They check decompression and dependency handling. Validate record
+sequences, term and asset bodies and the logical unit separately before
+commit. These checks alone do not qualify a full binary role.
 
 ## Deployment
 
