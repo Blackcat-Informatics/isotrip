@@ -3,9 +3,13 @@
 
 # Publishing a profile
 
-This area is for versioned profile instances. The [profile design](../spec/profiles/README.md)
+This area is for versioned profile instances. The [profile language](../spec/profiles/README.md)
 defines what a declaration means. The [climate walkthrough](../examples/climate.md)
-shows how to combine independently published pieces.
+shows how to combine independently published pieces. Its
+[offline catalog](climate/catalog.json) pairs each local file with a
+language 1 pin. Verify the expected root independently before resolving
+imports. The [rows](climate/rows.json) and [expected RDF](climate/expected.trig)
+are synthetic examples under CC-BY-4.0.
 
 ## Publication checklist
 
