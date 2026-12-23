@@ -6,6 +6,8 @@
 [`isotrip-core`](isotrip-core/src/lib.rs) supplies cancellation and shared
 input limits. [`isotrip-model`](isotrip-model/src/lib.rs) uses them to
 compare RDF datasets and [verify logical units](../integrations/README.md#logical-units).
+[`isotrip-gpd`](isotrip-gpd/src/lib.rs) checks the
+[typed mapping](../spec/datatypes/README.md) for JSON and CSV.
 [`isotrip-wire`](isotrip-wire/src/lib.rs) verifies physical envelopes.
 [`isotrip-radio`](isotrip-radio/README.md) packs and validates field datagrams.
 See the [build instructions](../README.md#build-and-check-the-rust-library).

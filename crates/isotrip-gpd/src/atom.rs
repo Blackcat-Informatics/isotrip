@@ -1,0 +1,263 @@
+// SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
+// SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
+
+//! Exact lexical and mathematical admission, with no floating-point path.
+
+use super::{Domain, Engine, Error, Integer, Json, Rational, Result, Value, value::Form};
+use purrdf_lex::json::Number;
+use purrdf_xsd::{canonical_base64, parse_base64};
+
+fn digits(text: &str) -> bool {
+    !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit())
+}
+
+fn power(scale: u8) -> Integer {
+    Integer::from(10).pow(u32::from(scale))
+}
+
+fn utc(text: &str) -> bool {
+    let b = text.as_bytes();
+    if b.len() != 20
+        || b[4] != b'-'
+        || b[7] != b'-'
+        || b[10] != b'T'
+        || b[13] != b':'
+        || b[16] != b':'
+        || b[19] != b'Z'
+    {
+        return false;
+    }
+    let [
+        Some(year),
+        Some(month),
+        Some(day),
+        Some(hour),
+        Some(minute),
+        Some(second),
+    ] = [0..4, 5..7, 8..10, 11..13, 14..16, 17..19]
+        .map(|range| text.get(range).filter(|s| digits(s))?.parse::<u32>().ok())
+    else {
+        return false;
+    };
+    let days = match month {
+        2 if year.is_multiple_of(400) || (year.is_multiple_of(4) && !year.is_multiple_of(100)) => {
+            29
+        }
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        1..=12 => 31,
+        _ => return false,
+    };
+    year > 0 && (1..=days).contains(&day) && hour < 24 && minute < 60 && second < 60
+}
+
+impl Engine<'_, '_> {
+    fn check_digits(&self, count: usize) -> Result<()> {
+        if count > self.bounds.digits {
+            Err(Error::Limit("numeric digits"))
+        } else {
+            Ok(())
+        }
+    }
+
+    pub(super) fn check_integer(&self, n: &Integer) -> Result<usize> {
+        // Every complete lower limb contributes at least 19 decimal
+        // digits. Reject oversized external values before base conversion.
+        if n.limb_len() > (self.bounds.digits as u64).div_ceil(19) {
+            return Err(Error::Limit("numeric digits"));
+        }
+        let count =
+            usize::try_from(n.decimal_digits()).map_err(|_e| Error::Limit("numeric digits"))?;
+        self.check_digits(count)?;
+        Ok(count)
+    }
+
+    fn integer(&self, text: &str) -> Result<Integer> {
+        let magnitude = text.strip_prefix(['+', '-']).unwrap_or(text);
+        if !digits(magnitude) {
+            return Err(Error::Type("invalid integer"));
+        }
+        self.check_digits(magnitude.len())?;
+        text.parse()
+            .map_err(|_storage| Error::Limit("integer storage"))
+    }
+
+    pub(super) fn bound(&self, text: &str) -> Result<Integer> {
+        let n = self.integer(text).map_err(|e| match e {
+            Error::Type(_) => Error::Schema("expected decimal bound"),
+            other => other,
+        })?;
+        if text != n.to_string() {
+            return Err(Error::Schema("noncanonical bound"));
+        }
+        Ok(n)
+    }
+
+    fn coefficient(&self, text: &str, scale: u8) -> Result<Integer> {
+        let (whole, frac) = match text.split_once('.') {
+            Some((a, b)) if digits(b) => (a, b),
+            Some(_) => return Err(Error::Type("invalid fraction")),
+            None => (text, ""),
+        };
+        let whole_digits = whole.strip_prefix(['+', '-']).unwrap_or(whole);
+        if !digits(whole_digits) {
+            return Err(Error::Type("invalid decimal"));
+        }
+        self.check_digits(whole_digits.len() + frac.len())?;
+        let scale = usize::from(scale);
+        let (kept, tail) = frac.split_at(frac.len().min(scale));
+        if tail.bytes().any(|b| b != b'0') {
+            return Err(Error::Type("inexact rescaling"));
+        }
+        let raw = format!("{whole}{kept}{}", "0".repeat(scale - kept.len()));
+        let n: Integer = raw
+            .parse()
+            .map_err(|_storage| Error::Limit("coefficient storage"))?;
+        self.check_integer(&n)?;
+        Ok(n)
+    }
+
+    pub(super) fn atom(&self, t: &Domain, input: &Json, form: Form) -> Result<Value> {
+        let fail = Error::Type("invalid atomic value");
+        if matches!(t, Domain::Boolean) {
+            return match (input, form) {
+                (Json::Bool(b), Form::Native | Form::Tree) => Ok(Value::Boolean(*b)),
+                (Json::String(s), Form::Csv) if s == "true" || s == "false" => {
+                    Ok(Value::Boolean(s == "true"))
+                }
+                _ => Err(fail),
+            };
+        }
+        let numeric = matches!(t, Domain::Integer | Domain::Range(..) | Domain::Scaled(..));
+        let text = match (input, form, numeric) {
+            (Json::Number(n), Form::Native, true) => n.lexeme(),
+            (Json::String(s), Form::Tree | Form::Csv, _)
+            | (Json::String(s), Form::Native, false) => s.as_str(),
+            _ => return Err(fail),
+        };
+        Ok(match t {
+            Domain::Integer | Domain::Range(..) | Domain::Scaled(..) => {
+                let scale = if let Domain::Scaled(f, ..) = t { *f } else { 0 };
+                let n = if matches!(t, Domain::Scaled(..)) && form != Form::Tree {
+                    self.coefficient(text, scale)?
+                } else {
+                    self.integer(text)?
+                };
+                t.check_range(&n)?;
+                Value::Number(
+                    Rational::new(n, power(scale)).map_err(|_e| Error::Type("invalid scale"))?,
+                )
+            }
+            Domain::Rational => {
+                let (num, den) = text
+                    .split_once('/')
+                    .filter(|(_, den)| digits(den))
+                    .ok_or(Error::Type("expected fraction"))?;
+                Value::Number(
+                    Rational::new(self.integer(num)?, self.integer(den)?)
+                        .map_err(|_e| Error::Type("zero denominator"))?,
+                )
+            }
+            Domain::Text => Value::Text(text.to_owned()),
+            Domain::Enum(labels) if labels.iter().any(|s| s == text) => {
+                Value::State(text.to_owned())
+            }
+            Domain::Utc if utc(text) => Value::Utc(text.to_owned()),
+            Domain::Octets => {
+                let bytes = parse_base64(text).map_err(|_base64| Error::Type("invalid Base64"))?;
+                if canonical_base64(&bytes) != text {
+                    return Err(Error::Type("noncanonical Base64"));
+                }
+                Value::Octets(bytes)
+            }
+            _ => return Err(fail),
+        })
+    }
+
+    pub(super) fn render_atom(&mut self, t: &Domain, value: &Value, tree: bool) -> Result<Json> {
+        let s = match (t, value) {
+            (Domain::Boolean, Value::Boolean(b)) => return Ok(Json::Bool(*b)),
+            (Domain::Text, Value::Text(text))
+            | (Domain::Utc, Value::Utc(text))
+            | (Domain::Enum(_), Value::State(text)) => {
+                self.budget.charge(0, text.len())?;
+                if let Domain::Enum(labels) = t
+                    && !labels.contains(text)
+                {
+                    return Err(Error::Type("unknown state"));
+                }
+                if matches!(t, Domain::Utc) && !utc(text) {
+                    return Err(Error::Type("invalid UTC second"));
+                }
+                text.clone()
+            }
+            (Domain::Octets, Value::Octets(bytes)) => {
+                let width = bytes
+                    .len()
+                    .div_ceil(3)
+                    .checked_mul(4)
+                    .ok_or(Error::Limit("Base64 width"))?;
+                self.budget.charge(0, width)?;
+                canonical_base64(bytes)
+            }
+            (Domain::Rational, Value::Number(q)) => {
+                let top = self.check_integer(q.numerator())?;
+                let bottom = self.check_integer(q.denominator())?;
+                self.budget
+                    .charge(0, top + usize::from(q.numerator().is_negative()))?;
+                self.budget.charge(0, bottom + 1)?;
+                q.to_string()
+            }
+            (Domain::Integer | Domain::Range(..) | Domain::Scaled(..), Value::Number(q)) => {
+                let scale = if let Domain::Scaled(f, ..) = t { *f } else { 0 };
+                self.check_integer(q.numerator())?;
+                let factor = power(scale);
+                if q.denominator() > &factor {
+                    return Err(Error::Type("inexact rescaling"));
+                }
+                let scaled = q * &Rational::from_integer(factor);
+                if !scaled.is_integer() {
+                    return Err(Error::Type("inexact rescaling"));
+                }
+                let n = scaled.numerator();
+                let count = self.check_integer(n)?;
+                t.check_range(n)?;
+                let f = usize::from(scale);
+                let width = if tree { count } else { count.max(f + 1) };
+                self.check_digits(width)?;
+                self.budget.charge(
+                    0,
+                    width + usize::from(n.is_negative()) + usize::from(!tree && f != 0),
+                )?;
+                if tree {
+                    return Ok(Json::String(n.to_string()));
+                }
+                let mut digits = n.abs().to_string();
+                digits = format!("{digits:0>width$}");
+                if f != 0 {
+                    digits.insert(width - f, '.');
+                }
+                if n.is_negative() {
+                    digits.insert(0, '-');
+                }
+                return Ok(Json::Number(
+                    Number::from_lexeme(digits)
+                        .map_err(|_invalid| Error::Type("invalid representative"))?,
+                ));
+            }
+            _ => return Err(Error::Type("atom and declaration disagree")),
+        };
+        Ok(Json::String(s))
+    }
+}
+
+impl Domain {
+    fn check_range(&self, n: &Integer) -> Result<()> {
+        match self {
+            Self::Scaled(_, lo, hi) | Self::Range(lo, hi) if n < lo || n > hi => {
+                Err(Error::Type("out of range"))
+            }
+            _ => Ok(()),
+        }
+    }
+}

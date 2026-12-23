@@ -1,0 +1,17 @@
+{
+  "language": "isotrip-profile-1",
+  "id": "https://example.org/climate/conflict",
+  "revision": "1",
+  "imports": [
+    [
+      "https://example.org/climate/parquet",
+      "1",
+      "94dbad2757ee9ef715b8365f43ef87ebb07559ed6e16da4bc846312b880efaeb"
+    ],
+    [
+      "https://example.org/climate/celsius",
+      "1",
+      "72092d36b6e72b68020b974533572655909fe492c419e0a24f69f8028059c6d8"
+    ]
+  ]
+}

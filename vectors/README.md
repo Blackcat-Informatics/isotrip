@@ -78,3 +78,20 @@ from [independent Python fixtures](../conformance/test_wire.py) using
 to check the Rust implementation against those bytes and diagnostics.
 The fixtures supply independent encodings. They do not implement a second
 reader. Preserve this table and assign a new revision to changed expectations.
+
+## Typed interchange cases
+
+[Datatype corpus 1.0.0](gpd/1.0.0.tsv) exercises
+[Profile U §U.6](../spec/fidelity/isotrip-fidelity-0.3.md). Split each
+UTF-8 line on literal tabs into six fields. Read the case name,
+mathematics term suffix, exact schema text, native JSON, expected tree
+or error code, and JSON representative. A dash marks an inapplicable
+term or representative. Keep number tokens and schema whitespace intact.
+
+For each positive case check both mathematical maps, the pinned
+`gpd-values` document and reapplication of the representative. For each
+negative case require the indicated refusal. Use fresh allowances of
+10,000 item visits and 100,000 bytes per case with the
+[default type limits](../spec/datatypes/README.md#rust-mapping).
+Run `cargo test --locked --release -p isotrip-gpd -p isotrip-model`
+for these cases and the CSV, binding and graph checks.

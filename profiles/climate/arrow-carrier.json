@@ -1,0 +1,7 @@
+{
+  "language": "isotrip-profile-1",
+  "id": "https://example.org/climate/arrow-carrier",
+  "revision": "1",
+  "imports": [],
+  "codec": "arrow-ipc-1"
+}

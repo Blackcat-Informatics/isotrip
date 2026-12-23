@@ -1,0 +1,19 @@
+{
+  "language": "isotrip-profile-1",
+  "id": "https://example.org/climate/disjoint",
+  "revision": "1",
+  "imports": [
+    [
+      "https://example.org/climate/parquet",
+      "1",
+      "94dbad2757ee9ef715b8365f43ef87ebb07559ed6e16da4bc846312b880efaeb"
+    ]
+  ],
+  "bounds": [
+    [
+      "temperature",
+      "180000",
+      "270000"
+    ]
+  ]
+}
