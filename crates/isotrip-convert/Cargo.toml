@@ -15,12 +15,7 @@ exclude = ["/examples", "/tests"]
 [lints]
 workspace = true
 
-[features]
-parquet = ["dep:isotrip-columnar", "dep:isotrip-profile"]
-
 [dependencies]
-isotrip-columnar = { workspace = true, optional = true }
-isotrip-profile = { workspace = true, optional = true }
 isotrip-json.workspace = true
 isotrip-ledger.workspace = true
 isotrip-markdown.workspace = true

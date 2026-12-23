@@ -175,14 +175,12 @@ dependencies = [
 name = "isotrip-convert"
 version = "0.1.0"
 dependencies = [
- "isotrip-columnar",
  "isotrip-json",
  "isotrip-ledger",
  "isotrip-markdown",
  "isotrip-mime",
  "isotrip-model",
  "isotrip-org",
- "isotrip-profile",
  "isotrip-rdf",
  "isotrip-toml",
  "isotrip-value",

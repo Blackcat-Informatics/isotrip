@@ -8,7 +8,7 @@ use isotrip_value::Model;
 #[test]
 fn losses_survive_stack_and_recovery() -> Result<()> {
     let stop = Cancellation::default();
-    let engine = Engine { stop: &stop };
+    let engine = Engine::new(&stop);
     let from = Format::Rdf(Syntax::TriG).into();
     let to = "csv.gz.gz".parse()?;
     let bytes = br#"<urn:empty> {} <urn:g> { _:a <urn:p> "one, two"@en . _:a <urn:q> 1 . }"#;
@@ -43,7 +43,7 @@ struct Item {
 #[test]
 fn documents_reopen_after_wire_transfer() -> Result<()> {
     let stop = Cancellation::default();
-    let engine = Engine { stop: &stop };
+    let engine = Engine::new(&stop);
     for (format, source) in [
         (Format::Json, "{\"x\":2,\"x\":1}"),
         (Format::Toml, "key = 1\n"),
@@ -74,7 +74,7 @@ fn documents_reopen_after_wire_transfer() -> Result<()> {
 #[test]
 fn mapped_names_follow_transitive_property_declarations() -> Result<()> {
     let stop = Cancellation::default();
-    let engine = Engine { stop: &stop };
+    let engine = Engine::new(&stop);
     let syntax = Format::Rdf(Syntax::Turtle);
     let schema=engine.read(syntax,br#"@prefix r: <http://www.w3.org/2000/01/rdf-schema#> . <urn:p> r:subPropertyOf <urn:q> . <urn:q> r:subPropertyOf <urn:label> ."#)?;
     let unit = engine.read(syntax, br#"<urn:s> <urn:p> "Title" ."#)?;
@@ -97,7 +97,7 @@ fn mapped_names_follow_transitive_property_declarations() -> Result<()> {
 #[test]
 fn rust_values_retain_fields_through_json_and_itp() -> Result<()> {
     let stop = Cancellation::default();
-    let engine = Engine { stop: &stop };
+    let engine = Engine::new(&stop);
     let unit = engine.value(
         Format::Json,
         &vec![Item {
@@ -121,53 +121,5 @@ fn rust_values_retain_fields_through_json_and_itp() -> Result<()> {
     assert_eq!(direct.primary, output.primary);
     assert_eq!(output.primary, b"title\r\n\"a,b\"\r\n");
     assert!(output.ledger.count() > 0);
-    Ok(())
-}
-
-/// The independent PyArrow file uses uncompressed PLAIN V2 pages with no
-/// dictionary. Rows distinguish a null from empty text and retain list nulls.
-#[cfg(feature = "parquet")]
-#[test]
-fn parquet_rechecks_the_cached_projection_before_export() -> Result<()> {
-    let stop = Cancellation::default();
-    let engine = Engine { stop: &stop };
-    let data = include_bytes!("../tests/list-v2.parquet");
-    let unit = engine.read(Format::Parquet, data)?;
-    let target = Format::Csv.into();
-    let product = engine.export(&unit, &target, Preset::Sidecar)?;
-    assert_eq!(
-        product.primary,
-        b"region,comment\r\nAB,\"a, b\"\r\n\"\",\"\"\r\n\"\",\"y, \"\r\n"
-    );
-    for (loss, count) in [(report::NULL, 1), (report::LIST, 3)] {
-        assert_eq!(
-            product.ledger.steps()[0]
-                .realized
-                .entries()
-                .iter()
-                .filter(|entry| entry.code == loss.0)
-                .count(),
-            count
-        );
-    }
-    let restored = engine.recover(&product, &target)?;
-    assert_eq!(
-        engine
-            .export(&restored, &Format::Parquet.into(), Preset::Strict)?
-            .primary,
-        data
-    );
-    let mut assets = unit.assets().to_vec();
-    assets[1].source = b"region,comment\r\nAB,forged\r\n".to_vec();
-    let forged = Unit::attach(
-        Arc::clone(unit.explicit()),
-        assets,
-        portable_limits().2.unit,
-        &stop,
-    )?;
-    let error = engine
-        .export(&forged, &target, Preset::Useful)
-        .expect_err("forged cached cells");
-    assert!(error.to_string().contains("does not match"));
     Ok(())
 }

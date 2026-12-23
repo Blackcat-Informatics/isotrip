@@ -3,10 +3,6 @@
 
 //! Conversion through shared RDF 1.2 datasets and checked isotrip units.
 mod documents;
-#[cfg(feature = "parquet")]
-mod parquet;
-#[cfg(feature = "parquet")]
-pub use parquet::parquet_unit;
 mod limits;
 mod plan;
 mod records;
@@ -41,14 +37,47 @@ pub struct Product {
     policy: Preset,
 }
 
+/// A physical cell whose readable projection can lose type information.
+#[derive(Debug)]
+pub enum ParquetCell {
+    /// A scalar in its checked lexical representation.
+    Scalar(String),
+    /// An absent cell.
+    Null,
+    /// A list rendered for display.
+    List(String),
+}
+
+/// A checked columnar adapter. The first row contains the column names.
+pub type ParquetReader =
+    fn(&[u8], &Cancellation) -> std::result::Result<Vec<Vec<ParquetCell>>, Error>;
+
 /// Portable conversions use a shared cancellation signal.
 #[derive(Debug)]
 pub struct Engine<'a> {
     /// Cancellation is sticky across stages.
     pub stop: &'a Cancellation,
+    parquet: Option<ParquetReader>,
 }
 
-impl Engine<'_> {
+impl<'a> Engine<'a> {
+    /// Use the portable document codecs and no physical columnar reader.
+    #[must_use]
+    pub const fn new(stop: &'a Cancellation) -> Self {
+        Self {
+            stop,
+            parquet: None,
+        }
+    }
+
+    /// Supply a trusted physical reader. It must verify the input and return
+    /// the column names followed by rectangular rows in source order.
+    #[must_use]
+    pub const fn with_parquet_reader(mut self, reader: ParquetReader) -> Self {
+        self.parquet = Some(reader);
+        self
+    }
+
     fn adapter(&self) -> Adapter<'_> {
         Adapter {
             limits: portable_limits().1,
@@ -76,8 +105,11 @@ impl Engine<'_> {
         check_size(bytes)?;
         let limits = portable_limits().2;
         match format {
-            #[cfg(feature = "parquet")]
-            Format::Parquet => parquet_unit(bytes, None, self.stop),
+            Format::Parquet => self.parquet_records(
+                bytes,
+                &self.parquet_rows(bytes, None)?,
+                purrdf_core::RdfDatasetBuilder::new().freeze()?,
+            ),
             Format::Itp => Ok(Reader {
                 mode: Mode::from_header(bytes).ok_or("invalid isotrip header")?,
                 expected: None,
@@ -146,7 +178,6 @@ impl Engine<'_> {
         let mut step = Step::new("unit", target.format.name(), preset);
         let primary = match target.format {
             Format::Itp => self.archive(unit)?,
-            #[cfg(feature = "parquet")]
             Format::Parquet => {
                 let [original, _] = unit.assets() else {
                     return Err("missing Parquet source cover".into());
@@ -154,7 +185,7 @@ impl Engine<'_> {
                 if original.media != Format::Parquet.media()
                     || !units_equal(
                         unit,
-                        &parquet_unit(&original.source, None, self.stop)?,
+                        &self.read(Format::Parquet, &original.source)?,
                         limits.comparison,
                         self.stop,
                     )?

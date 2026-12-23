@@ -16,7 +16,7 @@ exclude = ["/examples", "/tests"]
 workspace = true
 
 [dependencies]
-isotrip-convert = { workspace = true, features = ["parquet"] }
+isotrip-convert.workspace = true
 isotrip-exchange.workspace = true
 isotrip-columnar.workspace = true
 isotrip-profile.workspace = true

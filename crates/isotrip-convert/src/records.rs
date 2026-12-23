@@ -252,14 +252,11 @@ impl Engine<'_> {
             for index in 1..=empty.len() {
                 step.record(report::EMPTY, "empty graph", index);
             }
-            #[cfg(feature = "parquet")]
-            {
-                super::parquet::verify(&original.source, &records.source, step, self.stop)?
+            let checked = self.parquet_rows(&original.source, Some(step))?;
+            if csv(&checked)? != records.source {
+                return Err("Parquet record projection does not match the source file".into());
             }
-            #[cfg(not(feature = "parquet"))]
-            {
-                return Err("Parquet record export requires the parquet feature".into());
-            }
+            checked
         } else if let [asset] = unit.assets()
             && asset.profile == 2
             && unit.explicit().quad_count() == 0
@@ -376,12 +373,59 @@ impl Engine<'_> {
 }
 
 impl Engine<'_> {
+    pub(super) fn parquet_rows(
+        &self,
+        bytes: &[u8],
+        mut evidence: Option<&mut Step>,
+    ) -> Result<Rows> {
+        let reader = self
+            .parquet
+            .ok_or("Parquet conversion requires a physical reader")?;
+        let table = reader(bytes, self.stop)?;
+        let width = table.first().ok_or("missing Parquet header")?.len();
+        if width == 0 {
+            return Err("empty Parquet schema".into());
+        }
+        if let Some(step) = evidence.as_mut() {
+            step.record(report::SCHEMA, "schema", 1);
+        }
+        let mut result = Vec::new();
+        let mut index = 0;
+        for (i, row) in table.into_iter().enumerate() {
+            self.stop.check()?;
+            if row.len() != width {
+                return Err("Parquet row width mismatch".into());
+            }
+            let mut values = Vec::new();
+            for cell in row {
+                if i != 0 {
+                    index += 1;
+                }
+                let (text, loss) = match cell {
+                    super::ParquetCell::Scalar(value) => (value, None),
+                    super::ParquetCell::Null => (String::new(), Some(report::NULL)),
+                    super::ParquetCell::List(value) => (value, Some(report::LIST)),
+                };
+                if let Some(definition) = loss {
+                    if i == 0 {
+                        return Err("invalid Parquet header".into());
+                    }
+                    if let Some(step) = evidence.as_mut() {
+                        step.record(definition, "cell", index);
+                    }
+                }
+                values.push(text);
+            }
+            result.push(values);
+        }
+        Ok(result)
+    }
+
     /// Carry the verified Parquet bytes and their readable row view in one unit.
     /// The supplied dataset contains any independently checked semantic projection.
     /// # Errors
     /// Reject ragged records, unrepresentable CSV, invalid datasets and exhausted limits.
-    #[cfg(feature = "parquet")]
-    pub(super) fn parquet_records(
+    pub fn parquet_records(
         &self,
         source: &[u8],
         rows: &[Vec<String>],

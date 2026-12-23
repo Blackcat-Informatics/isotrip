@@ -15,7 +15,6 @@ pub enum Format {
     /// One RDF 1.2 grammar.
     Rdf(Syntax),
     /// Parquet records with verified physical data.
-    #[cfg(feature = "parquet")]
     Parquet,
     /// CSV records.
     Csv,
@@ -41,7 +40,6 @@ impl Format {
             Self::Rdf(s) => s.token(),
             Self::Bytes => "bytes",
             Self::Itp => "itp",
-            #[cfg(feature = "parquet")]
             Self::Parquet => "parquet",
             Self::Csv => "csv",
             Self::Json => "json",
@@ -54,7 +52,6 @@ impl Format {
     }
     pub(super) const fn media(self) -> &'static str {
         match self {
-            #[cfg(feature = "parquet")]
             Self::Parquet => "application/vnd.apache.parquet",
             Self::Csv => "text/csv",
             Self::Json => "application/json",
@@ -114,7 +111,6 @@ impl std::str::FromStr for Endpoint {
         let format = match parts.next() {
             Some("itp") => Format::Itp,
             Some("bytes") => Format::Bytes,
-            #[cfg(feature = "parquet")]
             Some("parquet") => Format::Parquet,
             Some("csv") => Format::Csv,
             Some("json") => Format::Json,

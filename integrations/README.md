@@ -138,8 +138,9 @@ JSON, YAML, TOML, Markdown, Org and MIME use checked source covers.
 The `itp` route carries the source and its projection together. Matching
 document exports verify the cover and recover the original bytes.
 `parquet_unit` accepts a pinned profile or infers names and types from
-the physical schema. Enable the `parquet` feature on `isotrip-convert` for physical Parquet
-support. The `isotrip` facade enables it. The reader accepts self-contained uncompressed
+the physical schema. Use `isotrip::engine` for physical Parquet support.
+`Engine::new` has no physical reader. Supply one with `with_parquet_reader`
+when embedding the standalone engine. The reader accepts self-contained uncompressed
 PLAIN V1 and V2 data pages with the columnar binding's text, decimal, UTC and
 nullable text list types. The readable view uses empty fields for
 nulls and joins list values with a comma and space. The original file
