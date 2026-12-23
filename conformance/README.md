@@ -13,7 +13,8 @@ python3 -m pip install --only-binary=:all: -r conformance/requirements.txt
 make conformance
 ```
 
-The gate checks the grader and runs both observers. To capture only the
+The gate checks the grader, runs both dataset observers and reconstructs
+the [wire cases](../vectors/README.md#physical-envelope-cases). To capture the dataset
 JSON report, run the script directly. Use trusted local fixtures. The
 manifest controls comparison work after parsing. It imposes no parser
 memory or time limit.

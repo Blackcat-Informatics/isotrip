@@ -6,6 +6,7 @@
 [`isotrip-core`](isotrip-core/src/lib.rs) supplies cancellation and shared
 input limits. [`isotrip-model`](isotrip-model/src/lib.rs) uses them to
 compare RDF datasets and [verify logical units](../integrations/README.md#logical-units).
+[`isotrip-wire`](isotrip-wire/src/lib.rs) verifies physical envelopes.
 See the [build instructions](../README.md#build-and-check-the-rust-library).
 
 The diagram shows the intended library. Arrows point from each consumer
@@ -56,6 +57,38 @@ Keep the [RDF integration](../integrations/README.md) free of a dependency
 back from the dataset interface to the assembled library. Share validation
 logic while keeping verifier inputs explicit. Report any shared code when
 claiming independent evidence.
+
+## Binary framing
+
+Use [`Decoder` and `Encoder`](isotrip-wire/src/fields.rs) for
+[§3](../spec/protocol/isotrip-specification-0.3.md) octets, shortest
+unsigned integers, little-endian words and length-prefixed bytes or text.
+Pass the absolute offset of each borrowed range. Finish it to reject surplus
+bytes. Discard the decoder on error. A failed encoder withholds staged bytes.
+Use `hash` on ordered slices, `Hex` for lowercase bytes and unsigned integer
+display for decimal identifiers.
+
+Use [`decode`](isotrip-wire/src/read.rs) on a complete slice or `read` on
+a finite transport that signals EOF. Select the mode explicitly. Supply a
+trusted root, final chain or Compact commitment when available. Both paths
+verify the physical integrity fields before returning. [`encode`](isotrip-wire/src/write.rs)
+takes stored bodies and builds the directory, chain or commitment.
+A Stream includes its final END record.
+
+Set [`FrameLimits`](isotrip-wire/src/frame.rs) per operation. Count every
+record including RESET and END. Charge the complete wire length on input
+or output. Bound each raw length and their sum across resets. Limit the
+Archive directory and declared Zstandard window separately. Compact also
+enforces its fixed payload and raw limits. Charge logical scratch for
+buffered transport bytes and record descriptors on read, or the temporary
+directory on write. Borrowed input, fixed stack buffers, allocator overhead
+and spare capacity are outside that count.
+
+Framing covers stored bytes, including single Zstandard frame extents and
+declared content sizes. A body processor must still resolve priors, decompress,
+check decoded lengths and content checksums, validate record sequences and
+interpret payloads before committing a unit. No full Binary Reader or Writer
+claim follows from these [cases](../vectors/README.md#physical-envelope-cases).
 
 ## Deployment
 
