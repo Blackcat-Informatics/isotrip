@@ -13,14 +13,19 @@ Start with the role and follow only the clauses it invokes.
 | What do the profiles define? | [Fidelity contract](fidelity/isotrip-fidelity-0.3.md), U for logical units and types, T for the interchange table and N for native mappings |
 | Why these choices? | [Informative proposal](isotrip-proposal-0.3.md) and [frozen experiments](../reference/README.md) |
 
+## Independent companions
+
+[Computable semantic profiles](profiles/README.md) specifies the
+independently versioned language `isotrip-profile-1`. Its compiler exposes
+preservation obligations to the [loss ledger](loss-ledger/README.md).
+These contracts add no edition 0.3 wire or report fields.
+
 ## Design work
 
 The following documents guide implementation and future standardization.
 They introduce no new edition 0.3 syntax, identifiers or conformance roles.
 
 - [Datatypes](datatypes/README.md) describes the authority of a type declaration.
-- [Profiles](profiles/README.md) defines the design for composing interpretations.
-- [Loss ledgers](loss-ledger/README.md) connects planning to verification.
 - [Registries](registries/README.md) separates versions and compatibility claims.
 - [Conformance](conformance/README.md) maps claims to required evidence.
 
