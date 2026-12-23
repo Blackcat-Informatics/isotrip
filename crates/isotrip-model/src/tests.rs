@@ -28,24 +28,6 @@ fn trig(text: &str) -> Arc<RdfDataset> {
 }
 
 #[test]
-fn portable_profile_u_cases() {
-    let cases = include_str!("../../../vectors/dataset/v1.tsv");
-    let mut rows = cases.lines();
-    assert_eq!(rows.next(), Some("case\tequal\tleft\tright"));
-    assert!(rows.clone().next().is_some());
-    for row in rows {
-        let fields: Vec<_> = row.split('\t').collect();
-        let [name, verdict, a, b] = fields.as_slice() else {
-            panic!("bad fixture {row}")
-        };
-        let expected = verdict.parse::<bool>().expect("boolean verdict");
-        let actual = datasets_equal(&trig(a), &trig(b), LIMITS, &Cancellation::default())
-            .unwrap_or_else(|e| panic!("{name}: {e:?}"));
-        assert_eq!(actual, expected, "{name}");
-    }
-}
-
-#[test]
 fn empty_graph_and_nested_blank_survive_a_pack_view() {
     let input = trig("_:a {} _:a <urn:p> <<( _:b <urn:q> _:a )>> .");
     let mut control = CanonicalizationControl::new(SearchPolicy::Finite(10_000), None);

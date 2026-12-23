@@ -52,13 +52,16 @@ examples and the exact drafts used to produce them.
 ## Build and check the Rust library
 
 Use rustup with the repository toolchain, Git, Make, Python 3.11 or later
-and cargo-deny. The local commit hook also requires the Stage commands
-`text-check` and `prose-check` on the search path.
+and cargo-deny. Install the [independent observer](conformance/README.md)
+in an active Python virtual environment for the test gate. The local
+commit hook also requires the Stage commands `text-check` and `prose-check`
+on the search path.
 
 ```sh
 git config core.hooksPath .githooks
 make build
 make check
+python3 -m pip install --only-binary=:all: -r conformance/requirements.txt
 make test
 ```
 
@@ -67,8 +70,8 @@ for staged prose, workspace policy, formatting, dependency sources and
 production Clippy. `make check` adds all-target Clippy and a WebAssembly
 compile check. Hosted CI runs the portable checks with `make portable`.
 `make test` runs release tests, including the [dataset cases](vectors/README.md).
-Run `cargo test --locked --release -p isotrip-model --lib` for those tests
-during development.
+Use `make conformance` for the corpus alone. For the Rust observer without
+the Python dependency, run `python3 -B conformance/run.py --observer rust`.
 
 ## Try a conversion
 
