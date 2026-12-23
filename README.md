@@ -31,6 +31,7 @@ reader must preserve. Language bindings are planned.
 
 | Question | Start here |
 | --- | --- |
+| Which native RDF documents can I exchange? | [RDF adapters](adapters/README.md#native-rdf-12) |
 | How do logical values relate to physical storage? | [Architecture](docs/architecture/README.md) |
 | What can a format publisher specify? | [Profile design](spec/profiles/README.md) and [publication](profiles/README.md) |
 | How can a reader tell a measurement from an estimate? | [Climate example](examples/climate.md) |
