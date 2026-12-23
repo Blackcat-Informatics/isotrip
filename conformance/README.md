@@ -3,6 +3,17 @@
 
 # Running a comparison
 
+## Select a claim
+
+| Role | Procedure and scope |
+| --- | --- |
+| Binary Reader, Writer and predicate access | [File qualification](../crates/README.md#binary-qualification) |
+| Radio Field Codec | [Field comparisons](../crates/isotrip-radio/README.md) |
+| Native RDF | [Syntax pairs](../adapters/README.md#native-rdf-12) |
+| Arrow IPC and Parquet | [Columnar readers and writers](../adapters/columnar.md#reproduce-the-checks) |
+| Converter and verifier | [Operations and counts](../docs/capabilities/README.md#measured-exchange-coverage) |
+| Semantic preservation | [Profiled exchange and climate evidence](../examples/profile-exchange.md) |
+
 ## Run the dataset subset
 
 From the repository root, install the [pinned dependency](requirements.txt)

@@ -3,8 +3,8 @@
 
 # Operation contracts
 
-This is the planned public behavior across the Rust library, CLI and
-[host bindings](../../bindings/README.md). The normative operation rules
+The [Rust library](../../crates/isotrip/src/lib.rs) supplies the shared
+operations for the [host bindings](../../bindings/README.md). The normative operation rules
 live in [Core §§1–7](../../spec/fidelity/isotrip-fidelity-0.3.md) and
 [binary §§1, 6–8 and 12](../../spec/protocol/isotrip-specification-0.3.md).
 
@@ -45,3 +45,115 @@ For a composed operation, verify the joins, step order, outer permissions,
 delivered witnesses and both endpoint comparisons. A step that only copies
 the intermediate bytes cannot undo an earlier loss. See the
 [CSV exchange](../../examples/csv.md) for a concrete refusal.
+
+## Calling the engine
+
+Use `Context::portable` with a fresh cancellation token, a local prior
+store, permitted methods and loss waivers. Narrow the public limits
+before use. Calls return owned results. Keep each document byte for byte.
+Stage the whole result before publishing it to another process. A caller
+must discard an unsuccessful write.
+
+The [byte interface](../../crates/isotrip/src/command.rs) takes one UTF-8
+JSON object. Begin with `{"op":"discover"}`. Each route entry lists the
+route, source and target tokens in that order. Use the exact edition 0.3
+request as `control`. Encode it, the source and each separate artifact as
+lowercase hexadecimal. An empty file is `""`. An absent product is null.
+
+The `profile` member of discovery describes the separate
+[profile exchange commands](../../examples/profile-exchange.md). Use
+`op` equal to `profile` with their own contract, pins and permissions.
+
+For the operations in the table below, set `methods` and `waivers` in
+the command from local policy. For example, allow `["residual"]` and
+`[]` for the [CSV case](../../examples/csv.md). Commands are trusted
+host inputs. Never let a remote request set receiver permissions.
+Optional `priors` maps approved package digests to hex bytes. Supply
+the corresponding identifiers in the control. No digest triggers a fetch.
+
+| Operation | Required documents | Result |
+| --- | --- | --- |
+| `inspect` | `control`, file `source` | Complete file admission, commitment, counts, assets, dependencies and type checks |
+| `plan` | `control`, `source` | `contract`, `projection`, selected method or refusal |
+| `convert` | `control`, `source` | `contract`, `projection`, `realization`, `report`, `primary`, `witness` |
+| `recover` | `control`, `report`, `primary`, `witness` | Selected return value in `source` |
+| `verify` | `control`, `source` and all six conversion results | Verified commitment or verified refusal |
+| `compose` | Outer `control`, initial `source`, ordered `steps` | Conversion results and bound `triples` |
+| `verifychain` | Initial `source`, `outer`, `steps`, `triples` | Verified composition |
+
+Each step and `outer` contains `control` and the six conversion results.
+Use `parameters.via` on the outer control. Supply either consecutive unit
+repacks or alternating CSV and JSON matrix operations ending in JSON.
+Only the first matrix conversion may require a witness or waive spelling.
+Later steps require intrinsic return. Check the outer comparisons again
+with a direct inverse. Recovery alone cannot establish the step history.
+
+## Direction and evidence
+
+Use the [binary file routes](../../spec/protocol/isotrip-specification-0.3.md)
+and [native mappings](../../spec/fidelity/isotrip-fidelity-0.3.md).
+A copy preserves the entire encoding. New binary products are self-contained.
+Extraction returns just the selected asset. Typed export returns a checked
+tree and recovers a new JSON representative with its binding. Native RDF
+export returns the selected dataset in the target syntax. Import captures
+source bytes only when requested. Never infer a base or an alternate mode.
+
+Use `matrix-arrow` between `json-matrix` and `arrow-matrix-1` in either
+direction. Request `document` scope, `view` for both comparisons and
+intrinsic return. The [string matrix](../../adapters/columnar.md) retains
+the sequence of cells across batch boundaries, including empty strings.
+
+For `csv-matrix-1`, account for each cell and spelling gap under
+[ledger §4](../../spec/loss-ledger/README.md). For the other operations
+the single required feature has the comparator's name. It covers the
+complete selection, including declared types for typed equality. Refuse
+any in-scope gap. The control fixes the direction. Only CSV spelling
+admits a waiver. Recompute the ledger from reopened products. Bind hashes
+to the supplied serialization even when the JSON values compare equal.
+
+The portable preset limits each document to 8 MiB, each JSON value count
+to 250,000 and nesting to 64. The host command and reply each have a
+64 MiB ceiling. Use the [preset](../../crates/isotrip/src/operations.rs)
+for stage-specific limits. A precommit refusal retains evidence without
+products. Unbound errors have status `error`, code, record and offset.
+
+Run `cargo test --locked --release -p isotrip` for exact reports, composition,
+recovery and negative controls. Run the cross-read exercise from the root
+with Node 24 or later and Python assertions enabled.
+
+```sh
+cargo build --locked --release -p isotrip --example operation
+uv run --no-project --with zstandard==0.25.0 --with pyarrow==27.0.0 --with-requirements conformance/requirements.txt python -B conformance/exchange.py target/release/examples/operation
+```
+
+The [observer](../../conformance/exchange.py) runs the release example
+and uses a fresh process for each operation. The producer and verifier
+share Rust implementations. PyArrow checks both matrix directions,
+Python checks CSV and JSON values, PyOxigraph
+checks native RDF and the frozen Node reader checks the file products.
+The frozen Python writer frames the typed CSV and binding as a Stream.
+The runner requires each advertised pair, a successful return for
+reversible commits and refusal of a changed primary. Negative cases
+exercise wrong scope, malformed syntax, graph loss and mode constraints.
+
+## Measured exchange coverage
+
+The release build of `isotrip` 0.1.0 ran on x86_64 Linux with rustc
+1.103.0-nightly, Python 3.13.12 and Node 27.0.0-alpha.0.4.0. The
+edition 0.3 cases use the portable preset above. The
+[profile cases](../../examples/profile-exchange.md) use the separate
+profile ceilings, PyArrow 27.0.0 and RDFLib 7.2.1.
+
+| Conversion cases | Discovered, applicable and attempted | Committed | Expected refusal |
+| --- | ---: | ---: | ---: |
+| Core and native routes, including binary B18 | 98 | 83 | 15 |
+| Profiled Arrow IPC and Parquet | 2 | 2 | 0 |
+| Climate CSV projection | 3 | 2 | 1 |
+
+All 78 directed Core and native pairs had a successful exchange. Cases
+include different return methods for the same pair. Each verified commit
+also had a separate negative verification with a changed primary. Both
+climate returns rejected a missing witness. The climate refusal required
+the observation method in the primary. No cases failed, exhausted their
+budget or were skipped. The counts exclude negative verification calls,
+unit tests and host parity checks.

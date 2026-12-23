@@ -21,8 +21,11 @@ shows how to recover those bytes and when to refuse a conversion.
 and a reference kit for trusted test inputs. The Rust libraries implement
 [Profile U logical units and dataset equality](integrations/README.md),
 [typed interchange](spec/datatypes/README.md),
-[semantic profile compilation and RDF recovery](profiles/README.md#run-the-compiler) and
-[bounded binary framing](crates/README.md#binary-framing).
+[semantic profile compilation and RDF recovery](profiles/README.md#run-the-compiler),
+[Arrow IPC and Parquet](adapters/columnar.md) and
+[complete binary files](crates/README.md#complete-binary-files).
+Use the [operation library](docs/capabilities/README.md#calling-the-engine)
+to plan a conversion, inspect losses and verify the delivered artifacts.
 
 ## Explore the design
 
@@ -35,7 +38,7 @@ reader must preserve. Language bindings are planned.
 | Which native RDF documents can I exchange? | [RDF adapters](adapters/README.md#native-rdf-12) |
 | How do logical values relate to physical storage? | [Architecture](docs/architecture/README.md) |
 | What can a format publisher specify? | [Profile design](spec/profiles/README.md) and [publication](profiles/README.md) |
-| How can a reader tell a measurement from an estimate? | [Climate example](examples/climate.md) |
+| How can a reader tell a measurement from an estimate? | [Climate example](examples/climate.md) and [carrier exchange](examples/profile-exchange.md) |
 | What could be lost, and what was actually lost? | [Loss ledgers](spec/loss-ledger/README.md) and [CSV example](examples/csv.md) |
 | What evidence supports an implementation claim? | [Conformance](spec/conformance/README.md) |
 | Where does a change belong? | [Repository map](docs/architecture/README.md#repository-map) |
