@@ -25,11 +25,10 @@ these exact values.
 | Workflow filename | `release.yml` |
 | Environment | `release` |
 
-- On [crates.io](https://crates.io/docs/trusted-publishing), open
-  Settings for `isotrip`, `isotrip-columnar`, `isotrip-core`,
-  `isotrip-exchange`, `isotrip-gpd`, `isotrip-model`, `isotrip-profile`,
-  `isotrip-radio`, `isotrip-rdf` and `isotrip-wire`. Each needs an
-  initial empty `0.0.0` registration before configuration.
+- On [crates.io](https://crates.io/docs/trusted-publishing), open Settings
+  for each package listed by `python3 -B tools/release.py check` in
+  the Rust workspace. Each needs an initial empty `0.0.0` registration
+  before configuration.
 - On [npm](https://docs.npmjs.com/trusted-publishers/), register
   `isotrip` separately before configuring trust.
   Initial publication requires separate authorization. Grant publish
