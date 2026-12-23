@@ -77,6 +77,12 @@ pub struct Budget<'a> {
 }
 
 impl Budget<'_> {
+    /// Return the unspent allowance for the next stage of this operation.
+    #[must_use]
+    pub const fn remaining(&self) -> Limits {
+        self.remaining
+    }
+
     /// Admit a portion of work before processing it. A refusal spends nothing.
     ///
     /// # Errors

@@ -5,7 +5,8 @@
 
 [`isotrip-core`](isotrip-core/src/lib.rs) supplies cancellation and shared
 input limits. [`isotrip-model`](isotrip-model/src/lib.rs) uses them to
-compare RDF datasets. See the [build instructions](../README.md#build-and-check-the-rust-library).
+compare RDF datasets and [verify logical units](../integrations/README.md#logical-units).
+See the [build instructions](../README.md#build-and-check-the-rust-library).
 
 The diagram shows the intended library. Arrows point from each consumer
 to the component it uses. The remaining components describe planned work.

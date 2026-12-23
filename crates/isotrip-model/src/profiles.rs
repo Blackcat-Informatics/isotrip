@@ -1,0 +1,250 @@
+// SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
+// SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
+
+//! Profile U §U.4 ground statements, emitted only after source admission.
+
+use std::borrow::Cow;
+
+use isotrip_core::{Budget, Interrupt};
+use purrdf_core::{
+    ContentDigest, RdfDatasetBuilder, RdfLiteral, TermId,
+    csv::{Dialect, Reader},
+    datatype::XSD_INTEGER,
+};
+use purrdf_lex::json::{self, Event};
+
+use crate::{Asset, UnitError};
+
+fn media_part(value: &str) -> bool {
+    let alnum = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit();
+    value.bytes().next().is_some_and(alnum)
+        && value.bytes().all(|b| alnum(b) || b".+_-".contains(&b))
+}
+
+pub(super) fn generate(
+    assets: &[Asset],
+    builder: &mut RdfDatasetBuilder,
+    budget: &mut Budget<'_>,
+) -> Result<Vec<String>, UnitError> {
+    let mut names = Vec::new();
+    for (key, asset) in (1..).zip(assets) {
+        asset.charge(budget)?;
+        let profile_error = |reason| UnitError::Profile { key, reason };
+        if !asset
+            .media
+            .split_once('/')
+            .is_some_and(|(a, b)| media_part(a) && media_part(b))
+        {
+            return Err(profile_error("invalid media string"));
+        }
+        match (asset.profile, asset.media.as_str()) {
+            (0, _)
+            | (1, "application/json")
+            | (2, "text/csv")
+            | (3, "text/plain" | "text/markdown") => {}
+            (4, "application/json") => return Err(UnitError::UnsupportedBinding(key)),
+            (1..=4, _) => return Err(profile_error("media incompatible with profile")),
+            _ => return Err(profile_error("unknown profile")),
+        }
+        let digest = ContentDigest::of(&asset.source).to_hex();
+        let iri = format!("https://isotrip.dev/0.2/a/{key}/{digest}");
+        let name = format!("{iri}/view");
+        let root = builder.intern_iri(&iri)?;
+        let graph = builder.intern_iri(&name)?;
+        let mut out = Emitter {
+            builder,
+            budget,
+            graph,
+            iri: &iri,
+            root,
+            key,
+        };
+        out.integer(root, "profile", usize::from(asset.profile))?;
+        out.string(root, "media", &asset.media)?;
+        out.string(root, "sha256", &digest)?;
+        out.integer(root, "bytes", asset.source.len())?;
+        if asset.profile != 0 {
+            let text =
+                str::from_utf8(&asset.source).map_err(|source| UnitError::Utf8 { key, source })?;
+            if asset.profile != 3 && text.starts_with('\u{feff}') {
+                return Err(profile_error("initial byte order mark"));
+            }
+            match asset.profile {
+                1 => out.json(text)?,
+                2 => out.csv(text)?,
+                3 => out.lines(text)?,
+                _ => return Err(profile_error("unknown profile")),
+            }
+        }
+        names.try_reserve(1)?;
+        names.push(name);
+    }
+    Ok(names)
+}
+
+struct Emitter<'a, 'stop> {
+    builder: &'a mut RdfDatasetBuilder,
+    budget: &'a mut Budget<'stop>,
+    graph: TermId,
+    iri: &'a str,
+    root: TermId,
+    key: usize,
+}
+
+impl Emitter<'_, '_> {
+    fn emit(&mut self, subject: TermId, predicate: &str, object: TermId) -> Result<(), UnitError> {
+        self.budget.charge(1, 0)?;
+        let p = self
+            .builder
+            .intern_iri(&format!("https://isotrip.dev/0.2/v#{predicate}"))?;
+        self.builder
+            .push_quad(subject, p, object, Some(self.graph))?;
+        Ok(())
+    }
+
+    fn integer(&mut self, subject: TermId, predicate: &str, value: usize) -> Result<(), UnitError> {
+        let id = self
+            .builder
+            .intern_literal(RdfLiteral::typed(value.to_string(), XSD_INTEGER))?;
+        self.emit(subject, predicate, id)
+    }
+
+    fn string(&mut self, subject: TermId, predicate: &str, value: &str) -> Result<(), UnitError> {
+        let id = self.builder.intern_literal(RdfLiteral::simple(value))?;
+        self.emit(subject, predicate, id)
+    }
+
+    fn lines(&mut self, text: &str) -> Result<(), UnitError> {
+        let mut start = 0usize;
+        let mut count = 0;
+        for (index, line) in text.split_inclusive('\n').enumerate() {
+            let end = start.checked_add(line.len()).ok_or(Interrupt::Bytes)?;
+            let id = self
+                .builder
+                .intern_iri(&format!("{}/l/{index}", self.iri))?;
+            self.integer(id, "index", index)?;
+            self.integer(id, "start", start)?;
+            self.integer(id, "end", end)?;
+            self.string(id, "value", line)?;
+            start = end;
+            count = index.checked_add(1).ok_or(Interrupt::Items)?;
+        }
+        self.integer(self.root, "lines", count)
+    }
+
+    fn csv(&mut self, text: &str) -> Result<(), UnitError> {
+        check_csv_delimiters(text, self.key)?;
+        let mut rows = 0;
+        let mut columns = 0;
+        let mut reader = Reader::new(Dialect::RFC4180, text.as_bytes());
+        for (i, record) in reader.records().enumerate() {
+            let record = record.map_err(|source| UnitError::Csv {
+                key: self.key,
+                source,
+            })?;
+            rows = i.checked_add(1).ok_or(Interrupt::Items)?;
+            columns = record.len();
+            let row = format!("{}/r/{i}", self.iri);
+            let parent = self.builder.intern_iri(&row)?;
+            self.integer(parent, "index", i)?;
+            for (j, value) in record.iter().enumerate() {
+                let cell = self.builder.intern_iri(&format!("{row}/c/{j}"))?;
+                self.emit(cell, "parent", parent)?;
+                self.integer(cell, "index", j)?;
+                self.string(cell, "value", value)?;
+            }
+        }
+        self.integer(self.root, "rows", rows)?;
+        self.integer(self.root, "columns", columns)
+    }
+
+    fn json(&mut self, text: &str) -> Result<(), UnitError> {
+        let mut reader = json::Reader::new(text, json::Limits::with_depth(text.len()));
+        let mut stack: Vec<(TermId, usize)> = Vec::new();
+        let mut key = None;
+        let slot = self.key;
+        let invalid = |source: json::Error| match source.kind() {
+            json::ErrorKind::Storage(error)
+            | json::ErrorKind::Escape(purrdf_lex::json_escape::JsonEscapeErrorKind::Storage(
+                error,
+            )) => UnitError::Storage(error),
+            _ => UnitError::Json { key: slot, source },
+        };
+        let mut next = 0usize;
+        loop {
+            self.budget.charge(0, 0)?;
+            let event = reader.next_event().map_err(invalid)?;
+            let (kind, value) = match event {
+                Event::End => return Ok(()),
+                Event::EndArray { .. } | Event::EndObject { .. } => {
+                    stack.pop();
+                    continue;
+                }
+                Event::Key(k) => {
+                    key = Some(k.decode().map_err(invalid)?);
+                    continue;
+                }
+                Event::BeginObject { .. } => ("object", None),
+                Event::BeginArray { .. } => ("array", None),
+                Event::String(s) => ("string", Some(s.decode().map_err(invalid)?)),
+                Event::Number { lexeme, .. } => ("number", Some(Cow::Borrowed(lexeme))),
+                Event::Bool { value, .. } => (
+                    "boolean",
+                    Some(Cow::Borrowed(if value { "true" } else { "false" })),
+                ),
+                Event::Null { .. } => ("null", None),
+            };
+            let node = self.builder.intern_iri(&format!("{}/j/{next}", self.iri))?;
+            next = next.checked_add(1).ok_or(Interrupt::Items)?;
+            if let Some((parent, index)) = stack.last_mut() {
+                self.emit(node, "parent", *parent)?;
+                self.integer(node, "index", *index)?;
+                *index = index.checked_add(1).ok_or(Interrupt::Items)?;
+                if let Some(label) = key.take() {
+                    self.string(node, "key", &label)?;
+                }
+            } else {
+                self.emit(self.root, "root", node)?;
+            }
+            self.string(node, "kind", kind)?;
+            if let Some(value) = value {
+                self.string(node, "value", &value)?;
+            }
+            if matches!(event, Event::BeginArray { .. } | Event::BeginObject { .. }) {
+                stack.try_reserve(1)?;
+                stack.push((node, 0));
+            }
+        }
+    }
+}
+
+// The CSVW reader accepts bare CR and doubled quotes in raw fields.
+// Check these two stricter §U.4.4 rules before decoding the records.
+fn check_csv_delimiters(text: &str, key: usize) -> Result<(), UnitError> {
+    let mut quoted = false;
+    let mut start = true;
+    let mut bytes = text.bytes().peekable();
+    while let Some(byte) = bytes.next() {
+        match byte {
+            b'"' if quoted && bytes.peek() == Some(&b'"') => {
+                bytes.next();
+            }
+            b'"' if quoted || start => quoted = !quoted,
+            b'"' => {
+                return Err(UnitError::Profile {
+                    key,
+                    reason: "quote in raw field",
+                });
+            }
+            b'\r' if !quoted && bytes.peek() != Some(&b'\n') => {
+                return Err(UnitError::Profile {
+                    key,
+                    reason: "bare CR outside quoted field",
+                });
+            }
+            _ => {}
+        }
+        start = !quoted && matches!(byte, b',' | b'\n');
+    }
+    Ok(())
+}

@@ -3,6 +3,36 @@
 
 # RDF and ontology integration
 
+## Logical units
+
+Use [`Unit`](../crates/isotrip-model/src/unit.rs) for the explicit and
+expanded views in [Profile U](../spec/fidelity/isotrip-fidelity-0.3.md).
+An asset carries an exact media string, a profile octet and the original
+bytes. Profiles 00 through 03 cover opaque bytes, ordered JSON, rectangular
+CSV and UTF-8 lines. Profile 04 returns `UnsupportedBinding`. A full Unit
+Reader also requires the typed processor in §U.6.
+
+- Use `Unit::validate` to check the sources and graph names without
+  assembling a combined view. Use `Unit::attach` to build both views.
+  A protected name conflicts even if its graph is empty.
+- Use `Unit::lift` for an asserted expansion. It regenerates the exact
+  graph names and assertions and removes only verified graphs. An overlay
+  can quote generated triples and use their identifiers in other graphs.
+- Keep one builder per imported unit. Call `intern_unit_blank` with the
+  same positive key across dictionary resets. Use `merge_expanded` to
+  give each import a fresh scope and reject incompatible witnesses
+  at the same path.
+- Use `asset(1)` for the first witness. Compare `source` for byte equality,
+  the whole asset to include profile and media, or `units_equal` to check
+  every slot in order and compare the explicit datasets.
+
+Admission charges each asset, generated assertion, input term, declaration
+and RDF row against the item limit. The byte limit covers media, source
+and the input RDF payload. Unit comparison charges both asset lists before
+spending the remaining allowance on dataset comparison.
+
+## Dataset comparison
+
 The Rust comparator uses PurRDF's
 [dataset types and view interface](https://github.com/Blackcat-Informatics/purrdf/blob/3424b83fd3c00d3fc2e1bb1c07df619e8d4d704a/crates/rdf-core/README.md).
 Pass two stable, complete views to [`datasets_equal`](../crates/isotrip-model/src/lib.rs)

@@ -19,13 +19,13 @@ shows how to recover those bytes and when to refuse a conversion.
 
 **Edition 0.3 is a working draft.** This repository contains specifications
 and a reference kit for trusted test inputs. The Rust library implements
-[Profile U dataset equality](integrations/README.md).
+[Profile U logical units and dataset equality](integrations/README.md).
 
 ## Explore the design
 
 The design extends the draft toward computable profiles. A publisher can
 describe what a field means, how to interpret it and which distinctions a
-reader must preserve. The library and language bindings are planned.
+reader must preserve. Language bindings are planned.
 
 | Question | Start here |
 | --- | --- |
