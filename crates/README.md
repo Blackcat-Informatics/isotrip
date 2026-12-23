@@ -9,6 +9,7 @@ compare RDF datasets and [verify logical units](../integrations/README.md#logica
 [`isotrip-gpd`](isotrip-gpd/src/lib.rs) checks the
 [typed mapping](../spec/datatypes/README.md) for JSON and CSV.
 [`isotrip-wire`](isotrip-wire/src/lib.rs) verifies physical envelopes.
+[`isotrip-radio`](isotrip-radio/README.md) packs and validates field datagrams.
 See the [build instructions](../README.md#build-and-check-the-rust-library).
 
 The diagram shows the intended library. Arrows point from each consumer
@@ -36,7 +37,6 @@ flowchart TD
     Model --> Core
     Model --> RDF[PurRDF dataset interface]
     GPD --> Core
-    Radio --> Core
     Adapters --> Core
 ```
 
