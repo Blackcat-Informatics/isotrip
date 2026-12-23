@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
 # SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
-.PHONY: build precommit check test clippy clippy-all wasm policy portable documents
+.PHONY: build precommit check test conformance clippy clippy-all wasm policy portable documents
 
 build:
 	cargo build --locked --release -p isotrip-model
@@ -34,5 +34,10 @@ portable: policy clippy clippy-all wasm
 
 check: precommit portable
 
-test:
-	RUSTFLAGS="-D warnings" cargo test --locked --workspace --release
+test: export RUSTFLAGS = -D warnings
+test: conformance
+	cargo test --locked --workspace --release
+
+conformance:
+	@python3 -B -m unittest discover -s conformance
+	@python3 -B conformance/run.py

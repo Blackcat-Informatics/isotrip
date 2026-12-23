@@ -24,13 +24,30 @@ the affected claim. Keep frozen evidence reproducible.
 
 ## Profile U dataset cases
 
-[Revision 1](dataset/v1.tsv) compares the `left` and `right` columns as
-separate RDF 1.2 TriG documents without a base IRI. Split each UTF-8 line
-on literal tabs. Keep escapes for the TriG parser. The first column names
-the case and `equal` gives the expected boolean under Profile U §U.2.
+The [dataset manifest](dataset/1.0.0.toml) versions the corpus separately
+from the library. Its `schema` selects the reader. Its `revision` identifies
+one set of inputs, limits, probes and expectations. Retain old versions
+and publish a new revision for a changed contract. Record the SHA-256 of
+the manifest bytes alongside the revision when citing a run.
 
-The [Rust checks](../crates/isotrip-model/src/tests.rs) use PurRDF for
-both parsing and labelling. They allow 1,024 visits and 16,384 bytes
-across the pair. Both sides share 65,536 bytes of canonical line weight
-and 1,000,000 units of labelling credit. This is shared
-implementation evidence for dataset equality only.
+Read the sibling [case table](dataset/v1.tsv) only after verifying its
+SHA-256 and row count against `inputs`. Split UTF-8 lines on literal tabs
+without interpreting escapes. Each row names a case and supplies its
+`equal` expectation (`true` or `false`) and two independent RDF 1.2 TriG
+documents. Parse each without a base IRI or network resolution. Compare
+the resulting datasets under [Profile U §U.2](../spec/fidelity/isotrip-fidelity-0.3.md).
+The direction is symmetric. Each pair gets fresh [comparison limits](../integrations/README.md).
+
+Each `probe` reuses a row named by `input`, replaces only the listed
+limits and optionally requests cancellation before comparison. Its
+`expect` selects exactly one outcome.
+
+| Outcome | Observation |
+| --- | --- |
+| `equal`, `unequal` | A completed comparison returns the corresponding boolean. |
+| `refusal:E_LIMIT` | A configured resource bound prevents comparison. |
+| `error:E_CANCEL` | Cancellation ends the operation without a verdict. |
+
+The `ground_ntriples` list identifies documents that also parse as nonempty
+ground N-Triples without triple terms. See the [observer procedure](../conformance/README.md)
+for the limits of the independent comparison.

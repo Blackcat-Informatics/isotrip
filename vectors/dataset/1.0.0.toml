@@ -1,0 +1,38 @@
+# SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
+# SPDX-License-Identifier: CC-BY-4.0
+
+schema = "isotrip.dataset/1"
+revision = "1.0.0"
+edition = "0.3"
+clause = "U.2"
+role = "dataset-comparator"
+direction = "symmetric"
+operation = "datasets_equal"
+dependencies = ["RDF 1.2", "application/trig"]
+network = false
+
+[inputs]
+file = "v1.tsv"
+sha256 = "3c31bf8c8d1e792fbc3a247e988bcd2b54b9b53f133f7ad2129af281f4657144"
+rows = 15
+ground_ntriples = ["language", "direction", "ill-typed", "unknown", "composite", "iri"]
+
+[limits]
+items = 1024
+bytes = 16384
+label_bytes = 65536
+credit = 1000000
+
+[[probe]]
+id = "visit-limit"
+input = "iri"
+limits = { items = 0 }
+cancel = false
+expect = "refusal:E_LIMIT"
+
+[[probe]]
+id = "cancel-before-read"
+input = "empty"
+limits = {}
+cancel = true
+expect = "error:E_CANCEL"

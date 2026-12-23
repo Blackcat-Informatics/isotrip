@@ -3,10 +3,46 @@
 
 # Running a comparison
 
-The planned corpus is independently versioned. Start with a
-[claim](../spec/conformance/README.md), a pinned [case manifest](../vectors/README.md)
-and an implementation configuration. The [kit](../reference/README.md)
-can reproduce selected examples today.
+## Run the dataset subset
+
+From the repository root, install the [pinned dependency](requirements.txt)
+in a Python 3.11 or later virtual environment and use the [Rust toolchain](../README.md#build-and-check-the-rust-library).
+
+```sh
+python3 -m pip install --only-binary=:all: -r conformance/requirements.txt
+make conformance
+```
+
+The gate checks the grader and runs both observers. To capture only the
+JSON report, run the script directly. Use trusted local fixtures. The
+manifest controls comparison work after parsing. It imposes no parser
+memory or time limit.
+
+```sh
+python3 -B conformance/run.py --manifest vectors/dataset/1.0.0.toml > report.json
+```
+
+Select `--observer rust` or `--observer independent` to run one observer.
+The Rust path requires Git, Cargo and the Python standard library. The
+independent path runs without Rust. Both read the same
+[manifest and table](../vectors/README.md#profile-u-dataset-cases).
+
+| Observer | Evidence |
+| --- | --- |
+| Rust | The [file adapter](../crates/isotrip-model/examples/observe.rs) receives documents and controls without expected outcomes. It uses PurRDF for parsing and calls the public `datasets_equal` operation. |
+| Independent | PyOxigraph parses the listed ground N-Triples pairs. Compare sets of quads directly. This excludes empty graph declarations, blank nodes, triple terms and Rust resource controls. |
+
+The observers share the inputs, manifest reader and grader. They share
+no RDF parser, decoder or generated comparison logic. Exit status 0 means
+all selected expectations matched. Status 1 preserves disagreements in
+the report. Status 2 indicates a runner or input failure such as a missing
+fixture, digest mismatch, unknown expectation or incomplete result batch.
+
+Each coverage group identifies the clause, role, direction and observer.
+`passed` counts matching boolean verdicts only. Expected refusals, expected
+errors and failures complete the attempted count. Resource refusals overlap
+expected refusals or failures. Skipped cases fall outside the selected
+observer's scope. These results cover a subset of one [claim](../spec/conformance/README.md).
 
 ## Record observations
 
