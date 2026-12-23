@@ -1,0 +1,96 @@
+<!-- SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc. -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
+
+# Exchange a profiled table
+
+A profile exchange binds both carrier contracts and compares the complete
+[logical view](../spec/profiles/README.md). A different encoding can
+preserve this view. The two roots still confer different type identities.
+The [climate specialization](climate.md) uses the same physical exchange
+as any other compatible pair of profiles.
+
+## Portable command
+
+Send one UTF-8 JSON object to
+[`isotrip_exchange::execute`](../crates/isotrip-exchange/src/lib.rs).
+Use lowercase hexadecimal for each exact file. Preserve the returned files
+and the exact request. The host supplies authority separately from the
+contract. Never accept the sender's choice of trusted pins as local policy.
+
+| Member | Meaning |
+| --- | --- |
+| `op`, `action` | `profile` and one of `plan`, `convert`, `verify`, `recover` |
+| `roots` | Independently selected pin tuples in direction order |
+| `store` | Authorized offline entries `[pin,hex]` with no duplicate pin |
+| `methods` | Receiver permissions intersected with the request |
+| `contract` | Exact [stageContract](../spec/loss-ledger/README.md) bytes |
+| `source` | Exact source bytes for every action except `recover` |
+
+Use `scope` equal to `rows`, empty `allowLoss`, null `control` and
+`exclusions` equal to `["Physical","Lexical"]`. Bind `input` to the source
+SHA-256 digest. Put each complete pin closure in `context` in postorder.
+Concatenate the closures in direction order, repeating shared pins.
+
+| Mapping | Input and output | Forward requirement | Return comparison and methods |
+| --- | --- | --- | --- |
+| `parquet-arrow-1` | Parquet to Arrow IPC | `["isotrip-profile-1"]` | `isotrip-profile-1`, intrinsic |
+| `arrow-parquet-1` | Arrow IPC to Parquet | `["isotrip-profile-1"]` | `isotrip-profile-1`, intrinsic |
+| `climate-flat-1` | Logical JSON rows to CSV | `["start","temperature"]` | `climate-rows-1`, residual then archival |
+
+The physical directions admit the [registered uncompressed bindings](../crates/isotrip-columnar/src/lib.rs).
+Use both roots. Their compiled declarations must agree apart from the
+codec. Comparison covers ordered cells, nulls, associated facts and every
+assessment, including links to applicable premises. Ledger keys are
+`field:<name>` in declaration order, `fact:<IRI>` in UTF-8 order, then
+`rule:<IRI>` when present. No gap is permitted.
+
+The flat direction uses only the [Parquet root](../profiles/climate/parquet.json)
+and its logical row evidence. It excludes the original file layout.
+The [flat contract](../spec/loss-ledger/README.md#4-worked-directional-contracts)
+defines its keys and gaps. Require an additional feature in the primary
+to exercise refusal even when a full archive is available.
+
+## Inspect delivery
+
+1. Run `plan` for a projected ledger. Physical forecasts inspect the
+   instance. Climate forecasts use shape after validating the input. They
+   leave the assessment count unknown until realization.
+2. Run `convert`. A commit returns `contract`, `projection`, `realization`,
+   `primary`, optional `witness` and the SHA-256 `commitment` of the
+   realization. A physical exchange also returns `rows` as logical JSON
+   and `rdf` as TriG. Use `rows` directly as the flat source and recompute
+   its exact input digest. A refused delivery has no primary or witness.
+3. Run `verify` with the original invocation and returned files, including
+   both physical side outputs when present. Verification compares the
+   primary independently, then the inverse and both ledgers. Pin the
+   verified realization commitment through a trusted channel.
+4. Run `recover` with the same authority and contract, that commitment,
+   `projection`, `realization`, `primary` and any required `witness`. Omit
+   `source`, `rows` and `rdf`. The result is `source` in the original
+   carrier. An archival return restores the original evidence bytes.
+   Intrinsic and residual returns promise the selected logical view.
+
+Call `discover()` for the operation ceilings. Commands and replies each
+allow 16 MiB. Each file allows 1 MiB. Limits and cancellation withhold
+all products. An error reply includes a refusal code and detail.
+
+## Reproduce the climate evidence
+
+Run the following from the repository root with Cargo and uv installed.
+The [observer](../conformance/profile_exchange.py) uses fresh temporary
+files. It creates independent Arrow batches and Parquet row groups with
+PyArrow, compares both returned tables and checks all 49 quads against
+the [expected TriG](../profiles/climate/expected.trig) with RDFLib.
+It compares both climate ledgers, exercises both recovery methods and
+rejects truncated products and absent witnesses.
+
+```sh
+cargo test --locked --release -p isotrip-exchange
+cargo build --locked --release -p isotrip --example operation
+uv run --script conformance/profile_exchange.py target/release/examples/operation
+```
+
+The tests also reject reordered context ordinals and rounded temperatures
+with recomputed file digests. The result qualifies these checked instances
+and the stated mapping controls. Other declarations require their own
+authority and evidence.

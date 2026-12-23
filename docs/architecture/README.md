@@ -9,9 +9,10 @@ A reader with the required codec and reasoning capabilities should then be
 able to identify the values, interpret their meaning, explain which claims
 follow and predict what would change in another representation.
 
-This is a design target. The [working drafts](../../spec/README.md) and
-[reference kit](../../reference/README.md) provide the current baseline.
-The kit implements selected cases. It supplies no general profile compiler.
+The [working drafts](../../spec/README.md) define the contract. The
+[reference kit](../../reference/README.md) supplies fixed examples.
+Follow the [Rust workspace](../../crates/README.md) from the profile
+compiler through [exchange and verification](../capabilities/README.md).
 
 ## From a declaration to an exchange
 

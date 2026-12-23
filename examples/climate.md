@@ -4,8 +4,9 @@
 # What does this temperature mean?
 
 This synthetic case illustrates [profile language 1](../spec/profiles/README.md).
-**Model 145.F is fictional.** The examples specify expected results.
-They make no scientific claim or implementation claim.
+**Model 145.F is fictional.** The example makes no scientific claim.
+[Run both physical directions and the flat export](profile-exchange.md)
+to verify the expected results independently.
 
 ## Assemble the interpretation
 

@@ -2,3 +2,5 @@
 /.worktrees/
 
 /target/
+
+/conformance/__pycache__/

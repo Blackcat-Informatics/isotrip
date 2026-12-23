@@ -4,8 +4,10 @@
 [workspace]
 resolver = "3"
 members = [
+    "crates/isotrip",
     "crates/isotrip-columnar",
     "crates/isotrip-core",
+    "crates/isotrip-exchange",
     "crates/isotrip-gpd",
     "crates/isotrip-model",
     "crates/isotrip-profile",
@@ -23,6 +25,12 @@ repository = "https://github.com/Blackcat-Informatics/isotrip"
 publish = false
 
 [workspace.dependencies]
+isotrip-exchange = { path = "crates/isotrip-exchange" }
+isotrip-columnar = { path = "crates/isotrip-columnar" }
+isotrip-wire = { path = "crates/isotrip-wire" }
+isotrip-rdf = { path = "crates/isotrip-rdf" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 isotrip-profile = { path = "crates/isotrip-profile" }
 polars-arrow-format = { version = "0.2.1", default-features = false, features = ["ipc"] }
 parquet-format-safe = "0.2.4"

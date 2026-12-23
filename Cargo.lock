@@ -55,6 +55,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "isotrip"
+version = "0.1.0"
+dependencies = [
+ "isotrip-columnar",
+ "isotrip-exchange",
+ "isotrip-model",
+ "isotrip-profile",
+ "isotrip-rdf",
+ "isotrip-wire",
+ "purrdf-core",
+ "purrdf-hash",
+ "purrdf-lex",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "isotrip-columnar"
 version = "0.1.0"
 dependencies = [
@@ -71,6 +89,23 @@ dependencies = [
 name = "isotrip-core"
 version = "0.1.0"
 dependencies = [
+ "thiserror",
+]
+
+[[package]]
+name = "isotrip-exchange"
+version = "0.1.0"
+dependencies = [
+ "isotrip-columnar",
+ "isotrip-core",
+ "isotrip-model",
+ "isotrip-profile",
+ "isotrip-rdf",
+ "purrdf-hash",
+ "purrdf-lex",
+ "purrdf-xsd",
+ "serde",
+ "serde_json",
  "thiserror",
 ]
 
@@ -144,10 +179,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "itoa"
+version = "1.0.19"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
+
+[[package]]
 name = "libc"
 version = "0.2.192"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
+
+[[package]]
+name = "memchr"
+version = "2.8.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 
 [[package]]
 name = "parquet-format-safe"
@@ -469,6 +516,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "serde_json"
+version = "1.0.157"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
+dependencies = [
+ "itoa",
+ "memchr",
+ "serde",
+ "serde_core",
+ "zmij",
+]
+
+[[package]]
 name = "syn"
 version = "3.0.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -519,3 +579,9 @@ checksum = "ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc"
 dependencies = [
  "windows-link",
 ]
+
+[[package]]
+name = "zmij"
+version = "1.0.23"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"

@@ -13,32 +13,35 @@ resolves priors and processes [RDF](#rdf-bodies) and [asset](#asset-bodies) reco
 [`isotrip-radio`](isotrip-radio/README.md) packs and validates field datagrams.
 See the [build instructions](../README.md#build-and-check-the-rust-library).
 
-The diagram shows the intended library. Arrows point from each consumer
-to the component it uses. The remaining components describe planned work.
+[`isotrip`](isotrip/src/lib.rs) exposes the
+[operation API](../docs/capabilities/README.md). Use
+[`isotrip-rdf`](isotrip-rdf/src/lib.rs) for native RDF and
+[`isotrip-columnar`](isotrip-columnar/src/lib.rs) for Arrow IPC and Parquet.
+[`isotrip-profile`](isotrip-profile/src/lib.rs) compiles declarations and
+checks logical values. [`isotrip-exchange`](isotrip-exchange/src/lib.rs)
+combines these libraries to compare profiled tables and verify losses.
+Keep domain mappings outside the compiler.
+
+Arrows point from each workspace member to its direct dependencies within
+the workspace. The radio field codec stands alone.
 
 ```mermaid
 flowchart TD
-    CLI[CLI and host bindings] --> API[isotrip]
-    API --> Planner
-    API --> Verifier
-    API --> Mapping
-    API --> Wire
-    API --> Radio
-    Planner --> Mapping
-    Verifier --> Mapping
-    Verifier --> Wire
-    Mapping --> Profiles
-    Mapping --> Ledger
-    Mapping --> Adapters
-    Wire --> Profiles
-    Profiles --> Model
-    Profiles --> GPD
-    Ledger --> Fidelity
-    Fidelity --> Core
-    Model --> Core
-    Model --> RDF[PurRDF dataset interface]
+    API[isotrip] --> Exchange[isotrip-exchange]
+    API --> Wire[isotrip-wire]
+    API --> RDF[isotrip-rdf]
+    API --> Columnar[isotrip-columnar]
+    API --> Profile[isotrip-profile]
+    API --> Model[isotrip-model]
+    Exchange --> Columnar & Profile & RDF & Model & Core
+    Columnar --> Profile & Core
+    RDF --> Model
+    Wire --> Model & Core
+    Profile --> Model & GPD & Core
+    Model --> GPD[isotrip-gpd]
+    Model --> Core[isotrip-core]
     GPD --> Core
-    Adapters --> Core
+    Radio[isotrip-radio]
 ```
 
 ## Boundaries
