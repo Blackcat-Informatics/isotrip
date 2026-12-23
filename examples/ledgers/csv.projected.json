@@ -1,0 +1,12 @@
+{
+  "language": "isotrip-ledger-1",
+  "stage": "stageProjected",
+  "request": "8e532413f746c176e9aafbef235a943917f780b20307cb500aaa6528cb47a78a",
+  "coverage": "instance",
+  "method": "residual",
+  "witness": "csv-shape-1",
+  "entries": [
+    ["cells","0","observed",[],[]],
+    ["csv-syntax","0","observed",[["0","1"],["1","0"],["1","ending"]],[]]
+  ]
+}

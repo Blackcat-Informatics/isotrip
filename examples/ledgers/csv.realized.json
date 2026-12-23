@@ -1,0 +1,17 @@
+{
+  "language": "isotrip-ledger-1",
+  "stage": "stageRealized",
+  "request": "8e532413f746c176e9aafbef235a943917f780b20307cb500aaa6528cb47a78a",
+  "projection": "3c38685cc6f962dfdbe2cc70e5bef1d4ab968392191a9793e4a5662f04c5e03d",
+  "coverage": "instance",
+  "status": "committed",
+  "error": null,
+  "method": "residual",
+  "primary": "067237269993c9e6e66f617509243b069f41d5cd1f0b6ca14235d109f1cb868c",
+  "witness": ["csv-shape-1", "2cdf812dd9fc447252b9991a18f8a455f13580f2a78342a867a9f2f73f36bae2"],
+  "report": "87e800295c0a9ce1e016aaf5e96ae8c472da8359902553e7c6b11e025706e541",
+  "entries": [
+    ["cells","0","verified",[],[]],
+    ["csv-syntax","0","verified",[["0","1"],["1","0"],["1","ending"]],[]]
+  ]
+}
