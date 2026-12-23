@@ -88,9 +88,12 @@ jobs:
           echo "$PWD/generators" >> "$GITHUB_PATH"
       - run: sh bindings/build.sh
       - run: sh bindings/check.sh
-      - run: npm publish --dry-run --ignore-scripts --access public ./target/hosts/*.tgz
-      - run: uv publish --dry-run --trusted-publishing never target/hosts/wheels/*.whl
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - if: inputs.target != 'rust'
+        run: npm publish --dry-run --ignore-scripts --access public ./target/hosts/*.tgz
+      - if: inputs.target != 'rust'
+        run: uv publish --dry-run --trusted-publishing never target/hosts/wheels/*.whl
+      - if: inputs.target != 'rust'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bindings
           path: |
