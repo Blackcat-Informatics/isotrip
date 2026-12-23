@@ -49,8 +49,8 @@
 typedef struct IsotripV1 IsotripV1;
 
 /**
- * Accept a complete reply before returning ISOTRIP_OK. The byte span is
- * valid only during this call. Return ISOTRIP_ALLOC or ISOTRIP_OUTPUT on
+ * Accept a complete reply before returning `ISOTRIP_OK`. The byte span is
+ * valid only during this call. Return `ISOTRIP_ALLOC` or `ISOTRIP_OUTPUT` on
  * failure. Never unwind or jump across the boundary.
  */
 typedef uint32_t (*IsotripReceiver)(void*, const uint8_t*, size_t);
@@ -81,7 +81,7 @@ uint32_t isotrip_v1_cancel(const IsotripV1 *handle);
  * Release the handle. NULL is a no-op.
  *
  * # Safety
- * Pass NULL or the pointer returned by isotrip_v1_new exactly once,
+ * Pass NULL or the pointer returned by `isotrip_v1_new` exactly once,
  * after all calls and callbacks using that handle have returned.
  */
 uint32_t isotrip_v1_release(IsotripV1 *handle);
@@ -90,7 +90,7 @@ uint32_t isotrip_v1_release(IsotripV1 *handle);
  * Deliver the engine's runtime capabilities through the receiver.
  *
  * # Safety
- * Follow the handle and receiver lifetime rules of isotrip_v1_execute.
+ * Follow the handle and receiver lifetime rules of `isotrip_v1_execute`.
  */
 uint32_t isotrip_v1_discover(const IsotripV1 *handle, IsotripReceiver receive, void *context);
 

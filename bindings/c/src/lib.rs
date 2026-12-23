@@ -31,8 +31,8 @@ pub struct IsotripV1 {
     stop: isotrip::Cancellation,
 }
 
-/// Accept a complete reply before returning ISOTRIP_OK. The byte span is
-/// valid only during this call. Return ISOTRIP_ALLOC or ISOTRIP_OUTPUT on
+/// Accept a complete reply before returning `ISOTRIP_OK`. The byte span is
+/// valid only during this call. Return `ISOTRIP_ALLOC` or `ISOTRIP_OUTPUT` on
 /// failure. Never unwind or jump across the boundary.
 pub type IsotripReceiver = Option<extern "C" fn(*mut c_void, *const u8, usize) -> u32>;
 
@@ -81,7 +81,7 @@ pub unsafe extern "C" fn isotrip_v1_cancel(handle: *const IsotripV1) -> u32 {
 /// Release the handle. NULL is a no-op.
 ///
 /// # Safety
-/// Pass NULL or the pointer returned by isotrip_v1_new exactly once,
+/// Pass NULL or the pointer returned by `isotrip_v1_new` exactly once,
 /// after all calls and callbacks using that handle have returned.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn isotrip_v1_release(handle: *mut IsotripV1) -> u32 {
@@ -112,7 +112,7 @@ fn deliver(
 /// Deliver the engine's runtime capabilities through the receiver.
 ///
 /// # Safety
-/// Follow the handle and receiver lifetime rules of isotrip_v1_execute.
+/// Follow the handle and receiver lifetime rules of `isotrip_v1_execute`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn isotrip_v1_discover(
     handle: *const IsotripV1,
