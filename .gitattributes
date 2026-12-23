@@ -1,3 +1,5 @@
+# Ledger commitments cover the exact distributed bytes.
+examples/ledgers/** -text
 # The kit manifest covers exact bytes, including mixed CSV record endings.
 reference/isotrip-0.3/** -text whitespace=cr-at-eol
 # Preserve the manifest and case bytes on every platform.

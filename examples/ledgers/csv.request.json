@@ -1,0 +1,14 @@
+{
+  "language": "isotrip-ledger-1",
+  "stage": "stageContract",
+  "mapping": "csv-matrix-1",
+  "context": [],
+  "input": "b51cf2740016e3c6a11c6bc1e72f2807c9a5c2df4c864bab5a43c92cc1c507ea",
+  "scope": "document",
+  "forward": ["cells"],
+  "recover": "source",
+  "methods": ["residual"],
+  "allowLoss": [],
+  "control": "6b4e737ef45523c567ff0cfa2f80e355b2b4d7167291b097c71f31046f3c5454",
+  "exclusions": []
+}
