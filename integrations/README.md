@@ -9,8 +9,18 @@ Use [`Unit`](../crates/isotrip-model/src/unit.rs) for the explicit and
 expanded views in [Profile U](../spec/fidelity/isotrip-fidelity-0.3.md).
 An asset carries an exact media string, a profile octet and the original
 bytes. Profiles 00 through 03 cover opaque bytes, ordered JSON, rectangular
-CSV and UTF-8 lines. Profile 04 returns `UnsupportedBinding`. A full Unit
-Reader also requires the typed processor in §U.6.
+CSV and UTF-8 lines. Profile 04 binds an earlier JSON or CSV source to
+an [exact declaration](../spec/datatypes/README.md). Each binding adds
+five statements to its own graph. Validation checks all bindings even
+when the caller only requests the explicit view.
+
+Use `UnitOptions` to require independent schema pins by source key and
+set numeric and depth limits. Passing `Limits` alone selects default
+type limits without an external pin. Keep the source commitment separate.
+After admission, `Unit::typed(1)` selects the checked value for the first
+source if bound. Use `gpd::Engine::write_view` to serialize it and
+`Unit::from_typed` to construct a new JSON source and binding. Recover
+exact original bytes from the original assets or a verified complement.
 
 - Use `Unit::validate` to check the sources and graph names without
   assembling a combined view. Use `Unit::attach` to build both views.
