@@ -1,0 +1,22 @@
+{
+  "name": "@blackcat-informatics/isotrip",
+  "version": "0.1.0",
+  "license": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+  "type": "module",
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "generated/"
+  ],
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    },
+    "./isotrip.wasm": "./generated/isotrip_bg.wasm"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3",
+    "@types/node": "24.10.1"
+  }
+}

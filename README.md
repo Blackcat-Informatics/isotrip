@@ -31,10 +31,12 @@ to plan a conversion, inspect losses and verify the delivered artifacts.
 
 The design extends the draft toward computable profiles. A publisher can
 describe what a field means, how to interpret it and which distinctions a
-reader must preserve. Language bindings are planned.
+reader must preserve. The [CLI, Python, JavaScript and C packages](bindings/README.md)
+expose the same Rust operations.
 
 | Question | Start here |
 | --- | --- |
+| How do I build and compare the host packages? | [Binding installation and parity checks](bindings/README.md#build-and-install) |
 | Which native RDF documents can I exchange? | [RDF adapters](adapters/README.md#native-rdf-12) |
 | How do logical values relate to physical storage? | [Architecture](docs/architecture/README.md) |
 | What can a format publisher specify? | [Profile design](spec/profiles/README.md) and [publication](profiles/README.md) |
@@ -82,6 +84,11 @@ For the Rust observer without the Python dependency, run
 `python3 -B conformance/run.py --observer rust`.
 
 ## Try a conversion
+
+Start with [CLI discovery](bindings/README.md#command-and-reply), then
+use the [operation contract](docs/capabilities/README.md#calling-the-engine)
+to plan and verify a conversion. For a self-contained CSV example, use
+the reference kit.
 
 Use Python 3.11 or later with assertions enabled. The native example uses
 only the standard library.
