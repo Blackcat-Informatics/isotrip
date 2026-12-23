@@ -8,8 +8,11 @@
 mod tests;
 
 mod dictionary;
+mod group;
+pub(crate) mod index;
+pub(crate) mod prefix;
 mod vector;
-mod write;
+pub(crate) mod write;
 
 use std::sync::Arc;
 
@@ -170,6 +173,7 @@ pub struct RdfReader<'a> {
     live: usize,
     end: usize,
     started: bool,
+    pages: Option<prefix::Pages>,
 }
 
 impl<'a> RdfReader<'a> {
@@ -183,6 +187,7 @@ impl<'a> RdfReader<'a> {
             live: 0,
             end: 0,
             started: false,
+            pages: None,
         }
     }
 
@@ -272,6 +277,9 @@ impl<'a> RdfReader<'a> {
         for _ in 0..n {
             let r = Located::read(input)?;
             let id = self.resolve(r, Role::Name)?;
+            if let Some(pages) = &mut self.pages {
+                pages.declare(id, r.at);
+            }
             self.builder
                 .declare_named_graph_with_memory(id, mem)
                 .map_err(storage(r.at))?;
@@ -285,7 +293,11 @@ impl<'a> RdfReader<'a> {
         } else {
             Some(self.resolve(g, Role::Name)?)
         };
-        let s = self.resolve(s, Role::Name)?;
+        let subject = self.resolve(s, Role::Name)?;
+        if let Some(pages) = &mut self.pages {
+            pages.check(self.builder.resolve(subject), graph, s.at, self.stop)?;
+        }
+        let s = subject;
         let p = self.resolve(p, Role::Predicate)?;
         let object = self.resolve(o, Role::Object)?;
         self.builder

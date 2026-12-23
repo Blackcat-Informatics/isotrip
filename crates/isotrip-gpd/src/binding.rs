@@ -49,7 +49,7 @@ impl Engine<'_, '_> {
             .parse::<usize>()
             .ok()
             .filter(|&n| n > 0 && n < slot && n.to_string() == *key)
-            .ok_or(Error::Bind("expected earlier key"))?;
+            .ok_or(Error::Schema("expected earlier key"))?;
         let profile = match profile.as_str() {
             "1" => 1,
             "2" => 2,
