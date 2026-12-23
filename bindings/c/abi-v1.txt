@@ -1,0 +1,17 @@
+// SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
+// SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
+
+#define ISOTRIP_ABI 1
+#define ISOTRIP_OK 0
+#define ISOTRIP_INVALID 1
+#define ISOTRIP_ALLOC 2
+#define ISOTRIP_OUTPUT 3
+#define ISOTRIP_PANIC 4
+typedef struct IsotripV1 IsotripV1;
+typedef uint32_t (*IsotripReceiver)(void*, const uint8_t*, size_t);
+uint32_t isotrip_v1_abi_version(void);
+IsotripV1 *isotrip_v1_new(void);
+uint32_t isotrip_v1_cancel(const IsotripV1 *handle);
+uint32_t isotrip_v1_release(IsotripV1 *handle);
+uint32_t isotrip_v1_discover(const IsotripV1 *handle, IsotripReceiver receive, void *context);
+uint32_t isotrip_v1_execute(const IsotripV1 *handle, const uint8_t *command, size_t length, IsotripReceiver receive, void *context);

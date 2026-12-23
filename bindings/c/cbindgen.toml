@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
+# SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
+
+language = "C"
+include_guard = "ISOTRIP_V1_H"
+usize_is_size_t = true
+cpp_compat = true
+style = "type"
+header = """
+// SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
+// SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
+"""
+autogen_warning = "/* Generated from src/lib.rs with cbindgen. */"
+[fn]
+args = "Horizontal"

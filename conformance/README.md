@@ -12,6 +12,7 @@
 | Native RDF | [Syntax pairs](../adapters/README.md#native-rdf-12) |
 | Arrow IPC and Parquet | [Columnar readers and writers](../adapters/columnar.md#reproduce-the-checks) |
 | Converter and verifier | [Operations and counts](../docs/capabilities/README.md#measured-exchange-coverage) |
+| Host parity and the C ABI | [Package checks](../bindings/README.md) |
 | Semantic preservation | [Profiled exchange and climate evidence](../examples/profile-exchange.md) |
 
 ## Run the dataset subset
