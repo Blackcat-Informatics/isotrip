@@ -38,6 +38,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "isotrip-radio"
+version = "0.1.0"
+
+[[package]]
 name = "isotrip-wire"
 version = "0.1.0"
 dependencies = [

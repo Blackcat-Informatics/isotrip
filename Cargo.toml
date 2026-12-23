@@ -3,7 +3,7 @@
 
 [workspace]
 resolver = "3"
-members = ["crates/isotrip-core", "crates/isotrip-model", "crates/isotrip-wire"]
+members = ["crates/isotrip-core", "crates/isotrip-model", "crates/isotrip-wire", "crates/isotrip-radio"]
 
 [workspace.package]
 version = "0.1.0"
