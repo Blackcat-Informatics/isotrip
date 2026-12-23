@@ -1,9 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
-//! Profile U dataset equality over stable `PurRDF` snapshots.
+//! Profile U logical units and dataset equality over stable `PurRDF` snapshots.
 
+mod profiles;
 mod projection;
+mod unit;
+
+pub use unit::{Asset, Unit, UnitError, intern_unit_blank, units_equal};
 
 pub use isotrip_core::{Cancellation, Interrupt, Limits};
 use purrdf_core::{
