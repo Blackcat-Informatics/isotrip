@@ -1,0 +1,63 @@
+{
+  "language": "isotrip-profile-1",
+  "id": "https://example.org/climate/domain",
+  "revision": "1",
+  "imports": [],
+  "base": "https://example.org/climate/",
+  "key": "id",
+  "fields": [
+    ["id", ["text"], "https://example.org/climate/id", "Semantic"],
+    ["role", ["enum","retrieval","estimate"], "https://example.org/climate/role", "Epistemic"],
+    ["start", ["utc"], "https://example.org/climate/start", "Semantic"],
+    ["end", ["utc"], "https://example.org/climate/end", "Observational"],
+    ["temperature", ["scaled","3","-99999999","99999999"], "https://example.org/climate/temperature", "Datatype"],
+    ["uncertainty", ["scaled","3","0","99999999"], "https://example.org/climate/uncertainty", "Observational"],
+    ["instrument", ["nullable",["text"]], "https://example.org/climate/instrument", "Observational"],
+    ["calibration", ["nullable",["text"]], "https://example.org/climate/calibration", "Observational"],
+    ["packet", ["nullable",["text"]], "https://example.org/climate/packet", "Provenance"],
+    ["model", ["nullable",["text"]], "https://example.org/climate/model", "Provenance"],
+    ["run", ["nullable",["text"]], "https://example.org/climate/run", "Provenance"],
+    ["input", ["nullable",["text"]], "https://example.org/climate/input", "Provenance"],
+    ["assumption", ["nullable",["text"]], "https://example.org/climate/assumption", "Inferential"],
+    ["adjustment", ["nullable",["scaled","3","-99999999","99999999"]], "https://example.org/climate/adjustment", "Inferential"],
+    ["flags", ["nullable",["sequence",["nullable",["text"]]]], "https://example.org/climate/flags", "Structural"]
+  ],
+  "definitions": [
+    ["https://example.org/climate/temperature","Sea surface temperature over the footprint and half-open UTC interval [start,end), in the temperature unit."],
+    ["https://example.org/climate/footprint","Closed rectangle from 10 to 11 degrees north and 40 to 39 degrees west in WGS 84."],
+    ["https://example.org/climate/uncertainty","Absolute bound in the temperature unit."],
+    ["https://example.org/climate/flags","Ordered quality flags. Null means unavailable, empty means no flags, a null item means no result for that assessment slot."],
+    ["https://example.org/climate/assumption","C-applies means calibration C applies over the full footprint and interval."],
+    ["https://example.org/climate/adjustment","Signed temperature increment in the temperature unit, added to the referenced retrieval."],
+    ["https://example.org/climate/model","145.F-r1 denotes revision 1 of the fictional model 145.F."],
+    ["https://example.org/climate/modelRule","Assess the model estimate under its declared input, run and calibration assumption."]
+  ],
+  "facts": [
+    [null,"http://www.w3.org/1999/02/22-rdf-syntax-ns#type","https://blackcatinformatics.ca/gmeow/Observation"],
+    [null,"https://example.org/climate/temperatureUnit","http://qudt.org/vocab/unit/K"],
+    [null,"https://blackcatinformatics.ca/gmeow/observedFeature","https://example.org/climate/footprint"],
+    [["role","retrieval"],"https://blackcatinformatics.ca/gmeow/observationType","https://blackcatinformatics.ca/gmeow/observationTypeMeasurement"],
+    [["role","retrieval"],"https://blackcatinformatics.ca/gmeow/observationMethod","https://blackcatinformatics.ca/gmeow/methodRemoteSensing"],
+    [["role","estimate"],"https://blackcatinformatics.ca/gmeow/observationType","https://blackcatinformatics.ca/gmeow/observationTypeSimulation"],
+    [["role","estimate"],"https://blackcatinformatics.ca/gmeow/observationMethod","https://blackcatinformatics.ca/gmeow/methodComputationalModel"]
+  ],
+  "checks": [
+    ["before","start","end"],
+    ["eq",["role","retrieval"],"uncertainty","50"],
+    ["eq",["role","retrieval"],"instrument","A"],
+    ["eq",["role","retrieval"],"packet","O"],
+    ["eq",["role","retrieval"],"model",null],
+    ["eq",["role","retrieval"],"run",null],
+    ["eq",["role","retrieval"],"input",null],
+    ["eq",["role","retrieval"],"assumption",null],
+    ["eq",["role","retrieval"],"adjustment",null],
+    ["eq",["role","estimate"],"uncertainty","100"],
+    ["eq",["role","estimate"],"instrument",null],
+    ["eq",["role","estimate"],"calibration",null],
+    ["eq",["role","estimate"],"packet",null],
+    ["eq",["role","estimate"],"model","145.F-r1"],
+    ["eq",["role","estimate"],"run","R"],
+    ["eq",["role","estimate"],"adjustment","175"]
+  ],
+  "rule": ["sum","https://example.org/climate/modelRule",["role","estimate"],"input",["role","retrieval"],"temperature","adjustment","temperature",["start","end"],[["calibration","C"]],[["assumption","C-applies"]]]
+}

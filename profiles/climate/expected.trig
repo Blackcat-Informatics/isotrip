@@ -1,0 +1,66 @@
+# SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
+# SPDX-License-Identifier: CC-BY-4.0
+
+@base <https://example.org/climate/> .
+@prefix c: <https://example.org/climate/> .
+@prefix gmeow: <https://blackcatinformatics.ca/gmeow/> .
+@prefix logic: <https://blackcatinformatics.ca/logic/> .
+@prefix p: <https://isotrip.dev/profile/1/> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+c:data {
+  <row/M> a gmeow:Observation ;
+    p:index 0 ;
+    c:id "M" ;
+    c:role "retrieval" ;
+    c:start "2026-06-01T12:00:00Z"^^xsd:dateTime ;
+    c:end "2026-06-01T12:05:00Z"^^xsd:dateTime ;
+    c:temperature 289.125 ;
+    c:uncertainty 0.050 ;
+    c:instrument "A" ;
+    c:calibration "C" ;
+    c:packet "O" ;
+    c:model p:null ;
+    c:run p:null ;
+    c:input p:null ;
+    c:assumption p:null ;
+    c:adjustment p:null ;
+    c:flags p:null ;
+    c:temperatureUnit <http://qudt.org/vocab/unit/K> ;
+    gmeow:observedFeature c:footprint ;
+    gmeow:observationType gmeow:observationTypeMeasurement ;
+    gmeow:observationMethod gmeow:methodRemoteSensing .
+
+  <row/E> a gmeow:Observation ;
+    p:index 1 ;
+    c:id "E" ;
+    c:role "estimate" ;
+    c:start "2026-06-01T12:00:00Z"^^xsd:dateTime ;
+    c:end "2026-06-01T12:05:00Z"^^xsd:dateTime ;
+    c:temperature 289.300 ;
+    c:uncertainty 0.100 ;
+    c:instrument p:null ;
+    c:calibration p:null ;
+    c:packet p:null ;
+    c:model "145.F-r1" ;
+    c:run "R" ;
+    c:input "M" ;
+    c:assumption "C-applies" ;
+    c:adjustment 0.175 ;
+    c:flags <row/E/list/flags> ;
+    c:temperatureUnit <http://qudt.org/vocab/unit/K> ;
+    gmeow:observedFeature c:footprint ;
+    gmeow:observationType gmeow:observationTypeSimulation ;
+    gmeow:observationMethod gmeow:methodComputationalModel .
+
+  <row/E/list/flags> p:length 0 .
+}
+
+c:assessment {
+  <row/E> gmeow:requiresPremise <row/M> .
+  <assessment/E> a gmeow:ConclusionAssessment ;
+    gmeow:assessedConclusion <row/E> ;
+    gmeow:assessedOver c:data ;
+    gmeow:assessedInformation logic:InfoSupported ;
+    p:rule c:modelRule .
+}

@@ -4,3 +4,5 @@ examples/ledgers/** -text
 reference/isotrip-0.3/** -text whitespace=cr-at-eol
 # Preserve the manifest and case bytes on every platform.
 vectors/dataset/** -text
+# Profile import pins commit to the exact distributed bytes.
+profiles/climate/*.json -text
