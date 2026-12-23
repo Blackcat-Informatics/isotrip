@@ -3,7 +3,11 @@
 
 //! Profile U §U.4 ground statements, emitted only after source admission.
 
-use std::borrow::Cow;
+use isotrip_gpd::{Engine, Error as GpdError, MAPPING, Typed};
+use std::{
+    borrow::Cow,
+    collections::{BTreeMap, BTreeSet},
+};
 
 use isotrip_core::{Budget, Interrupt};
 use purrdf_core::{
@@ -13,7 +17,12 @@ use purrdf_core::{
 };
 use purrdf_lex::json::{self, Event};
 
-use crate::{Asset, UnitError};
+use crate::{Asset, UnitError, UnitOptions};
+
+pub(super) struct Generated {
+    pub(super) names: Vec<String>,
+    pub(super) typed: BTreeMap<usize, Typed>,
+}
 
 fn media_part(value: &str) -> bool {
     let alnum = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit();
@@ -25,7 +34,9 @@ pub(super) fn generate(
     assets: &[Asset],
     builder: &mut RdfDatasetBuilder,
     budget: &mut Budget<'_>,
-) -> Result<Vec<String>, UnitError> {
+    options: UnitOptions<'_>,
+) -> Result<Generated, UnitError> {
+    let mut typed = BTreeMap::new();
     let mut names = Vec::new();
     for (key, asset) in (1..).zip(assets) {
         asset.charge(budget)?;
@@ -39,10 +50,9 @@ pub(super) fn generate(
         }
         match (asset.profile, asset.media.as_str()) {
             (0, _)
-            | (1, "application/json")
+            | (1 | 4, "application/json")
             | (2, "text/csv")
             | (3, "text/plain" | "text/markdown") => {}
-            (4, "application/json") => return Err(UnitError::UnsupportedBinding(key)),
             (1..=4, _) => return Err(profile_error("media incompatible with profile")),
             _ => return Err(profile_error("unknown profile")),
         }
@@ -73,13 +83,26 @@ pub(super) fn generate(
                 1 => out.json(text)?,
                 2 => out.csv(text)?,
                 3 => out.lines(text)?,
+                4 => out.bind(asset, assets, &mut typed, options)?,
+
                 _ => return Err(profile_error("unknown profile")),
             }
         }
         names.try_reserve(1)?;
         names.push(name);
     }
-    Ok(names)
+    let mut seen = BTreeSet::new();
+    for &(target, pin) in options.expected {
+        budget.charge(1, pin.len())?;
+        if !seen.insert(target)
+            || typed
+                .get(&target)
+                .is_none_or(|value| value.declaration().pin() != pin)
+        {
+            return Err(GpdError::Bind("missing, repeated or mismatched pin").into());
+        }
+    }
+    Ok(Generated { names, typed })
 }
 
 struct Emitter<'a, 'stop> {
@@ -92,6 +115,54 @@ struct Emitter<'a, 'stop> {
 }
 
 impl Emitter<'_, '_> {
+    fn bind(
+        &mut self,
+        asset: &Asset,
+        assets: &[Asset],
+        typed: &mut BTreeMap<usize, Typed>,
+        options: UnitOptions<'_>,
+    ) -> Result<(), UnitError> {
+        let binding =
+            Engine::new(self.budget, options.bounds).read_binding(&asset.source, self.key)?;
+        let target = &assets[binding.key - 1];
+        if target.profile != binding.profile || typed.contains_key(&binding.key) {
+            return Err(GpdError::Bind("duplicate binding or wrong source profile").into());
+        }
+        self.budget.charge(1, target.source.len())?;
+        if ContentDigest::of(&target.source).to_hex() != binding.source_hash {
+            return Err(GpdError::Bind("source digest mismatch").into());
+        }
+        let value = if binding.profile == 1 {
+            Engine::new(self.budget, options.bounds).from_json(&binding.schema, &target.source)?
+        } else {
+            // The earlier asset has already passed the strict CSV grammar.
+            let mut rows = Vec::new();
+            let mut reader = Reader::new(Dialect::RFC4180, &target.source);
+            for record in reader.records() {
+                let record = record.map_err(|source| UnitError::Csv {
+                    key: binding.key,
+                    source,
+                })?;
+                self.budget.charge(record.len(), 0)?;
+                rows.push(record.iter().map(str::to_owned).collect());
+            }
+            Engine::new(self.budget, options.bounds).from_cells(&binding.schema, &rows)?
+        };
+        let iri = format!(
+            "https://isotrip.dev/0.2/a/{}/{}",
+            binding.key, binding.source_hash
+        );
+        let source = self.builder.intern_iri(&iri)?;
+        let mapping = self.builder.intern_iri(MAPPING)?;
+        self.emit(self.root, "binds", source)?;
+        self.emit(self.root, "mapping", mapping)?;
+        self.integer(self.root, "sourceProfile", usize::from(binding.profile))?;
+        self.string(self.root, "schemaHash", &binding.schema_hash)?;
+        self.string(self.root, "schema", &binding.schema)?;
+        typed.insert(binding.key, value);
+        Ok(())
+    }
+
     fn emit(&mut self, subject: TermId, predicate: &str, object: TermId) -> Result<(), UnitError> {
         self.budget.charge(1, 0)?;
         let p = self

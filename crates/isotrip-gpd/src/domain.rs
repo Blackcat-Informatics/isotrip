@@ -1,0 +1,326 @@
+// SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
+// SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
+
+//! The exact schema text plus a structural path identifies each domain.
+
+use super::{Engine, Error, Integer, Json, Result, digest};
+use std::collections::BTreeSet;
+
+/// A validated declaration, including whitespace and escape choices in S.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Declaration {
+    pub(super) text: String,
+    pub(super) root: Domain,
+}
+
+/// A field in declaration order. Optional membership is independent of nullability.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Field {
+    /// Exact decoded name.
+    pub name: String,
+    /// Whether a slot must be present.
+    pub required: bool,
+    /// Type of a present value.
+    pub domain: Domain,
+}
+
+/// An admitted domain or constructor under the fixed mapping.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Domain {
+    /// Two truth values.
+    Boolean,
+    /// All mathematical integers within operational budgets.
+    Integer,
+    /// Inclusive integer endpoints.
+    Range(Integer, Integer),
+    /// Fractional decimal digits and inclusive coefficient endpoints.
+    Scaled(u8, Integer, Integer),
+    /// Fractions with a positive denominator.
+    Rational,
+    /// Unicode scalar sequences.
+    Text,
+    /// Distinct unordered state labels.
+    Enum(Vec<String>),
+    /// Finite byte sequences.
+    Octets,
+    /// Gregorian UTC seconds, years 0001 through 9999.
+    Utc,
+    /// Ordered finite lists, including the empty list.
+    Sequence(Box<Self>),
+    /// Named slots in schema order.
+    Record(Vec<Field>),
+    /// One selected labelled alternative.
+    Choice(Vec<(String, Self)>),
+    /// Null or a non-nullable payload.
+    Nullable(Box<Self>),
+}
+
+/// Domain size, independent of the operational limits on an instance.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Cardinality {
+    /// Exact finite size.
+    Finite(Integer),
+    /// Countably infinite.
+    Countable,
+}
+
+/// Mathematics vocabulary for the domain and its two directed maps.
+/// Retain the declaration and path for parameters and type identity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Mapping {
+    /// Domain or constructor IRI.
+    pub domain: &'static str,
+    /// Typed tree to mathematical value.
+    pub outward: &'static str,
+    /// Mathematical value to typed tree.
+    pub inward: &'static str,
+}
+
+impl Declaration {
+    /// Return the exact schema text.
+    #[must_use]
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// Return the lowercase SHA-256 pin of S.
+    #[must_use]
+    pub fn pin(&self) -> String {
+        digest(self.text.as_bytes())
+    }
+
+    /// Select a nested declaration by zero-based child ordinals.
+    /// Use zero for unary constructors and an empty path for the root.
+    #[must_use]
+    pub fn at(&self, path: &[usize]) -> Option<&Domain> {
+        let mut current = &self.root;
+        for &index in path {
+            current = match current {
+                Domain::Sequence(child) | Domain::Nullable(child) if index == 0 => child,
+                Domain::Record(fields) => &fields.get(index)?.domain,
+                Domain::Choice(cases) => &cases.get(index)?.1,
+                _ => return None,
+            };
+        }
+        Some(current)
+    }
+}
+
+impl Domain {
+    // Every admitted component has at least one possible value.
+    fn infinite(&self) -> bool {
+        match self {
+            Self::Integer | Self::Rational | Self::Text | Self::Octets | Self::Sequence(_) => true,
+            Self::Record(fields) => fields.iter().any(|field| field.domain.infinite()),
+            Self::Choice(cases) => cases.iter().any(|(_, domain)| domain.infinite()),
+            Self::Nullable(t) => t.infinite(),
+            _ => false,
+        }
+    }
+
+    /// Return the corresponding GMEOW mathematics terms.
+    #[must_use]
+    pub const fn mapping(&self) -> Mapping {
+        macro_rules! terms {
+            ($stem:literal,$suffix:literal) => {
+                Mapping {
+                    domain: concat!("https://blackcatinformatics.ca/math/", $stem, $suffix),
+                    outward: concat!("https://blackcatinformatics.ca/math/", $stem, "OutwardMap"),
+                    inward: concat!("https://blackcatinformatics.ca/math/", $stem, "InwardMap"),
+                }
+            };
+        }
+        match self {
+            Self::Boolean => terms!("boolean", "Domain"),
+            Self::Integer => terms!("unboundedInteger", "Domain"),
+            Self::Range(..) => terms!("integerRange", "Domain"),
+            Self::Scaled(..) => terms!("scaledDecimal", "Domain"),
+            Self::Rational => terms!("reducedRational", "Domain"),
+            Self::Text => terms!("scalarText", "Domain"),
+            Self::Enum(_) => terms!("state", "Domain"),
+            Self::Octets => terms!("octetString", "Domain"),
+            Self::Utc => terms!("utcSecond", "Domain"),
+            Self::Sequence(_) => terms!("sequence", "Constructor"),
+            Self::Record(_) => terms!("record", "Constructor"),
+            Self::Choice(_) => terms!("choice", "Constructor"),
+            Self::Nullable(_) => terms!("nullable", "Constructor"),
+        }
+    }
+}
+
+fn array(value: &Json) -> Result<&[Json]> {
+    value
+        .as_array()
+        .map(Vec::as_slice)
+        .ok_or(Error::Schema("expected array"))
+}
+
+fn name(value: &Json) -> Result<&str> {
+    value
+        .as_str()
+        .filter(|v| !v.is_empty())
+        .ok_or(Error::Schema("nonempty string required"))
+}
+
+impl Engine<'_, '_> {
+    /// Admit the exact JSON declaration S, retaining its original bytes.
+    ///
+    /// # Errors
+    /// Rejects unknown types, bad arities, duplicate names, invalid parameters,
+    /// exhausted limits and cancellation.
+    pub fn declare(&mut self, text: &str) -> Result<Declaration> {
+        let raw = self.parse(text.as_bytes(), Some(Error::Schema("invalid schema JSON")))?;
+        let root = self.domain(&raw, 1)?;
+        Ok(Declaration {
+            text: text.to_owned(),
+            root,
+        })
+    }
+
+    fn range(&self, lo: &Json, hi: &Json) -> Result<(Integer, Integer)> {
+        let lower = self.bound(name(lo)?)?;
+        let upper = self.bound(name(hi)?)?;
+        if lower > upper {
+            return Err(Error::Schema("reversed bounds"));
+        }
+        Ok((lower, upper))
+    }
+
+    fn domain(&mut self, value: &Json, depth: usize) -> Result<Domain> {
+        self.visit()?;
+        if depth > self.bounds.depth {
+            return Err(Error::Limit("declaration depth"));
+        }
+        let (tag, args) = array(value)?
+            .split_first()
+            .ok_or(Error::Schema("empty declaration"))?;
+        Ok(match (name(tag)?, args) {
+            ("boolean", []) => Domain::Boolean,
+            ("integer", []) => Domain::Integer,
+            ("range", [lo, hi]) => {
+                let (a, b) = self.range(lo, hi)?;
+                Domain::Range(a, b)
+            }
+            ("scaled", [factor, lo, hi]) => {
+                let text = name(factor)?;
+                let scale = text
+                    .parse::<u8>()
+                    .ok()
+                    .filter(|f| *f <= 38 && f.to_string() == text)
+                    .ok_or(Error::Schema("invalid scale"))?;
+                let (a, b) = self.range(lo, hi)?;
+                Domain::Scaled(scale, a, b)
+            }
+            ("rational", []) => Domain::Rational,
+            ("text", []) => Domain::Text,
+            ("utc", []) => Domain::Utc,
+            ("octets", []) => Domain::Octets,
+            ("sequence", [t]) => Domain::Sequence(Box::new(self.domain(t, depth + 1)?)),
+            ("nullable", [t]) => {
+                let t = self.domain(t, depth + 1)?;
+                if matches!(t, Domain::Nullable(_)) {
+                    return Err(Error::Schema("nested nullable"));
+                }
+                Domain::Nullable(Box::new(t))
+            }
+            (kind @ ("record" | "choice" | "enum"), [_, ..]) => self.named(kind, args, depth)?,
+            _ => return Err(Error::Schema("unknown type or wrong arity")),
+        })
+    }
+
+    fn named(&mut self, kind: &str, args: &[Json], depth: usize) -> Result<Domain> {
+        let mut names = BTreeSet::new();
+        let mut labels = Vec::new();
+        let mut fields = Vec::new();
+        let mut choices = Vec::new();
+        for arg in args {
+            self.visit()?;
+            let (key, rest) = if kind == "enum" {
+                (arg, &[][..])
+            } else {
+                array(arg)?
+                    .split_first()
+                    .ok_or(Error::Schema("empty component"))?
+            };
+            let key = name(key)?;
+            if !names.insert(key) {
+                return Err(Error::Schema("duplicate label or name"));
+            }
+            match (kind, rest) {
+                ("enum", []) => labels.push(key.to_owned()),
+                ("record", [mode, t]) => {
+                    let required = match name(mode)? {
+                        "!" => true,
+                        "?" => false,
+                        _ => return Err(Error::Schema("invalid presence mode")),
+                    };
+                    fields.push(Field {
+                        name: key.to_owned(),
+                        required,
+                        domain: self.domain(t, depth + 1)?,
+                    });
+                }
+                ("choice", [t]) => choices.push((key.to_owned(), self.domain(t, depth + 1)?)),
+                _ => return Err(Error::Schema("invalid component")),
+            }
+        }
+        Ok(match kind {
+            "enum" => Domain::Enum(labels),
+            "record" => Domain::Record(fields),
+            _ => Domain::Choice(choices),
+        })
+    }
+
+    /// Compute the exact size of a declared domain at a structural path.
+    ///
+    /// # Errors
+    /// Rejects a declaration outside the active limits, a missing path,
+    /// a finite result exceeding the digit ceiling,
+    /// exhaustion of the operation budget or cancellation.
+    pub fn cardinality(&mut self, schema: &Declaration, path: &[usize]) -> Result<Cardinality> {
+        let schema = self.declare(schema.text())?;
+        let domain = schema.at(path).ok_or(Error::Schema("unknown path"))?;
+        if domain.infinite() {
+            self.visit()?;
+            return Ok(Cardinality::Countable);
+        }
+        self.finite_size(domain).map(Cardinality::Finite)
+    }
+
+    fn finite_size(&mut self, domain: &Domain) -> Result<Integer> {
+        self.visit()?;
+        let result = match domain {
+            Domain::Boolean => Integer::from(2),
+            Domain::Enum(labels) => Integer::from(labels.len() as u64),
+            Domain::Utc => Integer::from(3_652_059_u64 * 86_400),
+            Domain::Range(lo, hi) | Domain::Scaled(_, lo, hi) => &(hi - lo) + &Integer::ONE,
+            Domain::Record(fields) => {
+                let mut product = Integer::ONE;
+                for field in fields {
+                    let mut n = self.finite_size(&field.domain)?;
+                    if !field.required {
+                        n = &n + &Integer::ONE;
+                    }
+                    product = &product * &n;
+                    self.check_integer(&product)?;
+                }
+                product
+            }
+            Domain::Choice(cases) => {
+                let mut sum = Integer::ZERO;
+                for (_, item) in cases {
+                    let n = self.finite_size(item)?;
+                    sum = &sum + &n;
+                }
+                sum
+            }
+            Domain::Nullable(t) => {
+                let n = self.finite_size(t)?;
+                &n + &Integer::ONE
+            }
+            _ => return Err(Error::Schema("expected finite domain")),
+        };
+        self.check_integer(&result)?;
+        Ok(result)
+    }
+}
