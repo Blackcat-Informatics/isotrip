@@ -66,14 +66,23 @@ uploads. A rehearsal never tests live publisher credentials.
 
 ## Publish and recover
 
-After all checks pass and all publishers are configured, obtain
-release authorization. Tag the reviewed commit on `main` as
-`v<version>`. Dispatch **Release** on that tag with `publish` enabled.
+After the selected checks pass and the corresponding publishers are
+configured, obtain release authorization. Tag the reviewed commit on
+`main`. Dispatch **Release** on that tag with `publish` enabled.
 Pushing a tag alone has no effect.
 
-Cargo publishes in dependency order. The workflow checks registry
-checksums against the verified crates before npm and PyPI can upload
-the tested binding artifacts. If interrupted, wait for registry
+| Target | Tag | Publication order |
+| --- | --- | --- |
+| `all` | `v<version>` | Rust, then npm and PyPI |
+| `bindings` | `v<version>` | npm and PyPI from the pinned Git dependencies |
+| `rust` | `v<version>-rust` | Rust only, after the registry dependencies are available |
+
+Use the split targets when the bindings qualify ahead of their Rust
+registry dependencies. The Rust follow-up also runs binding parity
+checks on its own commit. It never republishes the bindings.
+
+Cargo publishes in dependency order and checks registry checksums
+against the verified crates. npm and PyPI upload the tested archives. If interrupted, wait for registry
 index updates, then rerun failed jobs on the same run. Cargo skips
 only identical, available versions. Investigate any checksum mismatch
 or yanked version. For an ambiguous host upload, check the registry

@@ -68,10 +68,13 @@ def check_source(version, publish):
     if not publish:
         return
     env = os.environ
+    target = env.get("RELEASE_TARGET", "all")
+    require(target in {"all", "rust", "bindings"}, "Unknown release target")
+    tag = f"v{version}-rust" if target == "rust" else f"v{version}"
     require(env.get("GITHUB_REPOSITORY") == REPOSITORY
             and env.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
-            and env.get("GITHUB_REF") == f"refs/tags/v{version}",
-            f"Dispatch publication from the v{version} tag in {REPOSITORY}")
+            and env.get("GITHUB_REF") == f"refs/tags/{tag}",
+            f"Dispatch publication from the {tag} tag in {REPOSITORY}")
     sha = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
     require(sha == env["GITHUB_SHA"], "Checkout differs from the dispatched commit")
     subprocess.run(["git", "merge-base", "--is-ancestor", sha, "origin/main"], check=True)
@@ -131,6 +134,8 @@ def main():
     print(f"v{version} for {NPM}, PyPI isotrip and {', '.join(names)}", flush=True)
     if args.operation == "rust":
         if args.publish:
+            require(os.environ.get("RELEASE_TARGET") in {"rust", "all"},
+                    "Rust publication requires the rust or all target")
             verified = ROOT / "target/verified"
             verify_archives(names, version, verified)
             remaining = list(pending(names, version, verified))

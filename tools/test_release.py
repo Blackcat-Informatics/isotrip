@@ -16,9 +16,10 @@ import release
 
 class Publication(unittest.TestCase):
     def test_reject_untrusted_source(self):
-        event = dict(GITHUB_REPOSITORY=release.REPOSITORY,
+        event = dict(RELEASE_TARGET="all", GITHUB_REPOSITORY=release.REPOSITORY,
                      GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_REF="refs/tags/v1.2.3")
         for key, value in [
+            ("RELEASE_TARGET", "rust"),
             ("GITHUB_EVENT_NAME", "push"),
             ("GITHUB_REPOSITORY", "fork/isotrip"),
             ("GITHUB_REF", "refs/heads/main"),

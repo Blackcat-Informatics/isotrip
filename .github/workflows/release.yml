@@ -6,8 +6,13 @@ name: Release
 on:
   workflow_dispatch:
     inputs:
+      target:
+        description: Registries to qualify and optionally publish
+        type: choice
+        options: [all, bindings, rust]
+        default: all
       publish:
-        description: Publish this release tag after configuring all trusted publishers
+        description: Publish this release tag to the selected registries
         type: boolean
         default: false
 
@@ -20,6 +25,8 @@ concurrency:
 
 jobs:
   source:
+    env:
+      RELEASE_TARGET: ${{ inputs.target }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -33,6 +40,7 @@ jobs:
         run: python3 -B tools/release.py check --publish
 
   rust:
+    if: inputs.target != 'bindings'
     needs: source
     runs-on: ubuntu-24.04
     steps:
@@ -91,7 +99,7 @@ jobs:
           if-no-files-found: error
 
   crates-io:
-    if: inputs.publish
+    if: inputs.publish && inputs.target != 'bindings'
     needs: [rust, hosts]
     environment: release
     permissions:
@@ -112,11 +120,15 @@ jobs:
         id: auth
       - run: python3 -B tools/release.py rust --publish
         env:
+          RELEASE_TARGET: ${{ inputs.target }}
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
 
   npm:
-    if: inputs.publish
-    needs: crates-io
+    needs: [hosts, crates-io]
+    if: >-
+      !cancelled() && inputs.publish && needs.hosts.result == 'success' &&
+      (inputs.target == 'bindings' ||
+       (inputs.target == 'all' && needs.crates-io.result == 'success'))
     environment: release
     permissions:
       contents: read
@@ -133,8 +145,11 @@ jobs:
       - run: npm publish --ignore-scripts --access public --provenance ./*.tgz
 
   pypi:
-    if: inputs.publish
-    needs: crates-io
+    needs: [hosts, crates-io]
+    if: >-
+      !cancelled() && inputs.publish && needs.hosts.result == 'success' &&
+      (inputs.target == 'bindings' ||
+       (inputs.target == 'all' && needs.crates-io.result == 'success'))
     environment: release
     permissions:
       id-token: write
