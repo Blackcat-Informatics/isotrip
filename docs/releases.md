@@ -52,7 +52,19 @@ Dispatch the rehearsal on the merged commit.
 gh workflow run release.yml --ref main -f publish=false
 ```
 
-Cargo verifies the complete set with `cargo publish --dry-run`.
+Cargo verifies the complete set with `cargo publish --dry-run`. The release
+check compares each archive's licenses and optimization guide with the
+source tree. For a local rehearsal, use a clean checkout and give each
+commit a separate Cargo build directory. Cargo can otherwise reuse the
+previous temporary registry's extracted sources for an unpublished version.
+Set `CARGO_BUILD_DIR_ROOT` to a writable cache directory outside the checkout.
+
+```sh
+revision=$(git rev-parse HEAD)
+CARGO_BUILD_BUILD_DIR="${CARGO_BUILD_DIR_ROOT:?Set a Cargo cache root}/isotrip-release-$revision" \
+  python3 -B tools/release.py rust
+```
+
 The Rust workspace and bindings use the same crates.io release of
 PurRDF. Keep the workspace pins and both Cargo lockfiles in sync.
 The dataset comparator requires `LabellingCapacity::with_credit` to

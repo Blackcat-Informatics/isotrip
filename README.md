@@ -75,7 +75,7 @@ on the search path.
 
 ```sh
 git config core.hooksPath .githooks
-cargo install cargo-raf-census --locked --version '=0.10.0'
+cargo install cargo-raf-census --locked --version '=0.10.1'
 python3 -m pip install --only-binary=:all: -r conformance/requirements.txt
 make build
 make check
@@ -98,6 +98,14 @@ and checks the root workspace against the [helper ledger](helpers-ledger.ttl).
 The minimum is one token. Each module path must stay inside its package.
 The [local record](census-debt.ttl) tracks duplicate function bodies and
 forwarding wrappers. The separate host bindings are outside this check.
+
+The gate also checks for fragments copied into larger functions within
+and between the shipped `isotrip-core` and `isotrip-radio` libraries.
+Their [embedded debt record](tools/census-embedded-debt.ttl) allows no
+copies. RAF's embedded scanner requires proof of every lexical binding.
+Conditional modules, unexpanded macros and ambiguous imports prevent a
+complete fragment check for the remaining packages. Their whole functions,
+forwarding wrappers and shared constants stay in scope.
 
 The gate also compares every shipping package with every direct, development
 and transitive `purrdf-*` library in the root lockfile. Cargo resolves the

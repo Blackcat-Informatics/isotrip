@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
 # SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
-"""Enforce whole-function and shim ownership in the Rust libraries."""
+"""Enforce duplication checks in the Rust libraries."""
 
 import argparse
 from collections import Counter
@@ -16,9 +16,11 @@ import tomllib
 from pyoxigraph import RdfFormat, Store
 
 CENSUS = "cargo-raf-census"
-VERSION = "0.10.0"
+VERSION = "0.10.1"
 PREFIX = "PREFIX r: <https://blackcatinformatics.ca/raf/report/1#> "
 DEBT = Path("purrdf-copies.tsv")
+EMBEDDED = ("crates/isotrip-core", "crates/isotrip-radio")
+REGION_DEBT = Path("tools/census-embedded-debt.ttl")
 
 # Each invocation has a 512 MiB index budget. New dependencies automatically
 # enter the final batch. The exact same policy applies to every batch.
@@ -30,6 +32,22 @@ BATCHES = (
     {"purrdf-datalog", "purrdf-regex"},
     {"purrdf-geo-kernel", "purrdf-xsd"},
 )
+
+
+def embedded_workspace(dest):
+    """Keep each supported library's original source and workspace edition."""
+    dest.mkdir()
+    manifest = re.sub(
+        r"(?ms)^members = \[.*?\]", "members = " + json.dumps(EMBEDDED),
+        Path("Cargo.toml").read_text(), count=1,
+    )
+    if tomllib.loads(manifest)["workspace"]["members"] != list(EMBEDDED):
+        raise SystemExit("Check embedded Census workspace membership")
+    (dest / "Cargo.toml").write_text(manifest)
+    for member in EMBEDDED:
+        root = Path(member)
+        shutil.copytree(root / "src", dest / root / "src")
+        shutil.copyfile(root / "Cargo.toml", dest / root / "Cargo.toml")
 
 
 def packages():
@@ -172,6 +190,10 @@ def main():
                 raise SystemExit("Restore census-debt.ttl before shrinking")
             subprocess.run([CENSUS, "debt", "--write", strict], check=True)
         subprocess.run([CENSUS, "check", strict, "--lint-evidence", evidence], check=True)
+        embedded = dest / "embedded"
+        embedded_workspace(embedded)
+        shutil.copyfile(REGION_DEBT, embedded / REGION_DEBT.name)
+        subprocess.run([CENSUS, "--workspace", embedded, "embedded", "check"], check=True)
         check_copies(Counter(registry(dest / "registry", packages())), args.shrink)
 
 
