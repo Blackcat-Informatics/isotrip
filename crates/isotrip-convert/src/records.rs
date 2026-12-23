@@ -4,6 +4,7 @@
 use super::{Engine, Format, Result, Step, Unit, check_size, portable_limits, report};
 use isotrip_value::{InputLimits, ModelPath, OrderedMap, json::Json};
 use purrdf_core::csv::{Dialect, FieldWriter, StringRecord};
+use purrdf_core::sink::TextOut;
 use purrdf_core::{RdfDataset, TermId, TermRef, datatype::XSD_STRING};
 use std::collections::{HashMap, HashSet};
 
@@ -33,11 +34,12 @@ fn parse_csv(bytes: &[u8]) -> Result<Rows> {
     Ok(rows)
 }
 
-pub(super) fn csv(rows: &[Vec<String>]) -> Result<Vec<u8>> {
+pub(super) fn csv(rows: &[Vec<impl AsRef<str>>]) -> Result<Vec<u8>> {
     const FIELDS: FieldWriter = FieldWriter::new(Dialect::RFC4180);
-    let mut out = String::new();
-    for row in rows {
+    let mut out = super::limits::Output::new(portable_limits().0.bytes);
+    'rows: for row in rows {
         for (index, cell) in row.iter().enumerate() {
+            let cell = cell.as_ref();
             if index > 0 {
                 FIELDS.write_delimiter(&mut out);
             }
@@ -46,14 +48,17 @@ pub(super) fn csv(rows: &[Vec<String>]) -> Result<Vec<u8>> {
             } else {
                 FIELDS.write_field(cell, &mut out);
             }
+            if out.failed() {
+                break 'rows;
+            }
         }
         out.push_str("\r\n");
-        check_size(out.as_bytes())?;
     }
+    let out = out.result?;
     let mut expected = rows.iter();
-    visit_csv(&out, |record| {
+    visit_csv(std::str::from_utf8(&out)?, |record| {
         let row = expected.next().ok_or("extra CSV row")?;
-        if record.iter().ne(row.iter().map(String::as_str)) {
+        if record.iter().ne(row.iter().map(AsRef::as_ref)) {
             return Err("CSV forward check failed".into());
         }
         Ok(())
@@ -61,11 +66,19 @@ pub(super) fn csv(rows: &[Vec<String>]) -> Result<Vec<u8>> {
     if expected.next().is_some() {
         return Err("missing CSV row".into());
     }
-    Ok(out.into_bytes())
+    Ok(out)
 }
 
-fn json(rows: &Rows) -> Result<Vec<u8>> {
+fn json(rows: &[Vec<impl AsRef<str>>], limit: usize) -> Result<Vec<u8>> {
     let (fields, body) = rows.split_first().ok_or("expected a header")?;
+    // Bound repeated key comparisons before constructing the record maps.
+    let mut remaining = limit;
+    for field in fields {
+        let repeated = field.as_ref().len().saturating_mul(body.len());
+        remaining = remaining
+            .checked_sub(repeated)
+            .ok_or("JSON header byte limit")?;
+    }
     let records = body
         .iter()
         .map(|row| {
@@ -73,28 +86,24 @@ fn json(rows: &Rows) -> Result<Vec<u8>> {
                 &ModelPath::root(),
                 fields
                     .iter()
-                    .map(String::as_str)
-                    .zip(row.iter().map(String::as_str)),
+                    .map(AsRef::as_ref)
+                    .zip(row.iter().map(AsRef::as_ref)),
             )
         })
         .collect::<std::result::Result<Vec<_>, _>>()?;
     let codec = Json::default();
-    let mut bytes = Vec::new();
-    isotrip_value::encode(&codec, &records, &mut bytes)?;
-    let checked: Vec<OrderedMap<String, String>> = isotrip_value::decode(
-        &codec,
-        &bytes,
-        InputLimits {
-            max_bytes: portable_limits().0.bytes,
-        },
-    )?;
+    let mut output = super::limits::Output::new(limit);
+    isotrip_value::encode(&codec, &records, &mut output)?;
+    let bytes = output.result?;
+    let checked: Vec<OrderedMap<String, String>> =
+        isotrip_value::decode(&codec, &bytes, InputLimits { max_bytes: limit })?;
     if checked.len() != body.len()
         || checked.iter().zip(body).any(|(record, row)| {
             record.len() != fields.len()
                 || fields
                     .iter()
                     .zip(row)
-                    .any(|(k, v)| record.get(k) != Some(v))
+                    .any(|(k, v)| record.get(k.as_ref()).map(String::as_str) != Some(v.as_ref()))
         })
     {
         return Err("JSON forward check failed".into());
@@ -172,6 +181,7 @@ fn object_losses(
 }
 
 fn overlay_losses(overlay: &RdfDataset, step: &mut Step) {
+    let mut seen = HashSet::new();
     let mut empty = overlay
         .named_graphs()
         .collect::<std::collections::BTreeSet<_>>();
@@ -179,6 +189,7 @@ fn overlay_losses(overlay: &RdfDataset, step: &mut Step) {
         .quads()
         .chain(overlay.reifier_quads())
         .chain(overlay.annotation_quads())
+        .filter(|q| seen.insert(*q))
         .enumerate()
     {
         if let Some(graph) = q.g {
@@ -283,7 +294,7 @@ impl Engine<'_> {
             checked
         } else if let [asset] = unit.assets()
             && asset.profile == 2
-            && unit.explicit().quad_count() == 0
+            && unit.explicit().rdf_row_count() == 0
             && unit.explicit().named_graphs().next().is_none()
         {
             step.permit(&[report::ASSET]);
@@ -304,7 +315,7 @@ impl Engine<'_> {
         if format == Format::Csv {
             csv(&rows)
         } else {
-            json(&rows)
+            json(&rows, portable_limits().0.bytes)
         }
     }
 }
@@ -366,7 +377,7 @@ impl Engine<'_> {
                 let values = groups
                     .entry((&row[0], &row[1]))
                     .or_insert_with(|| vec![None; fields.len()]);
-                if values[column].replace(row[3].clone()).is_some() {
+                if values[column].replace(row[3].as_str()).is_some() {
                     return Err("multiple values for one mapped field".into());
                 }
             }
@@ -381,7 +392,7 @@ impl Engine<'_> {
                 }
             }
         }
-        let mut rows = vec![fields.iter().map(|f| f.name.clone()).collect()];
+        let mut rows: Vec<Vec<&str>> = vec![fields.iter().map(|f| f.name.as_str()).collect()];
         rows.extend(
             groups
                 .into_values()
@@ -389,7 +400,7 @@ impl Engine<'_> {
         );
         let primary = match target.format {
             Format::Csv => csv(&rows)?,
-            Format::Json => json(&rows)?,
+            Format::Json => json(&rows, portable_limits().0.bytes)?,
             _ => return Err("expected a CSV or JSON target".into()),
         };
         self.publish(unit, target, preset, step, primary)
@@ -561,4 +572,33 @@ fn json_records(bytes: &[u8]) -> Result<Option<Rows>> {
     }
     rows.insert(0, names);
     Ok(Some(rows))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn csv_refuses_a_truncated_record_even_after_more_writes() {
+        let mut out = crate::limits::Output::new(4);
+        let writer = FieldWriter::new(Dialect::RFC4180);
+        writer.write_record(["a", "b"], &mut out);
+        writer.write_field("c", &mut out);
+        assert!(out.result.is_err());
+    }
+
+    #[test]
+    fn json_limits_cover_repeated_keys_and_escapes() -> Result<()> {
+        let rows = [vec!["name"], vec!["a"], vec!["\""]];
+        let expected = br#"[{"name":"a"},{"name":"\""}]"#;
+        assert_eq!(json(&rows, expected.len())?, expected);
+        assert!(json(&rows, expected.len() - 1).is_err());
+        assert!(
+            json(&rows, 7)
+                .expect_err("repeated name")
+                .to_string()
+                .contains("header byte limit")
+        );
+        Ok(())
+    }
 }

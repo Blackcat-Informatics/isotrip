@@ -30,7 +30,7 @@ impl Engine<'_> {
     /// Reject unsupported codecs or values and invalid document covers.
     pub fn value(&self, format: Format, value: &(impl Encode + ?Sized)) -> Result<Unit> {
         self.stop.check()?;
-        let mut bytes = Vec::new();
+        let mut bytes = super::limits::Output::new(super::portable_limits().0.bytes);
         match format {
             Format::Json => isotrip_value::encode(&Json::default(), value, &mut bytes)?,
             Format::Toml => isotrip_value::encode(
@@ -43,7 +43,7 @@ impl Engine<'_> {
             }
             _ => return Err("Rust value codec must be json, toml or yaml".into()),
         }
-        self.read(format, &bytes)
+        self.read(format, &bytes.result?)
     }
 
     pub(super) fn document(&self, format: Format, bytes: &[u8]) -> Result<Arc<RdfDataset>> {

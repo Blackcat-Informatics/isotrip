@@ -47,6 +47,46 @@ struct Item {
 }
 
 #[test]
+fn csv_overlay_preserves_reifier_evidence_and_replays_the_assertion_union() -> Result<()> {
+    use purrdf_core::{RdfDatasetBuilder, vocab::rdf};
+    let stop = Cancellation::default();
+    let engine = Engine::new(&stop);
+    let csv = engine.read(Format::Csv, b"a,b\r\n1,2\r\n")?;
+    let target = Format::Json.into();
+    for duplicate in [false, true] {
+        let mut builder = RdfDatasetBuilder::new();
+        let subject = builder.intern_iri("urn:row")?;
+        let predicate = builder.intern_iri("urn:predicate")?;
+        let triple = builder.intern_triple(subject, predicate, subject)?;
+        let reifier = builder.intern_iri("urn:reifier")?;
+        builder.push_reifier_in_graph(reifier, triple, None)?;
+        if duplicate {
+            let role = builder.intern_iri(rdf::REIFIES)?;
+            builder.push_quad(reifier, role, triple, None)?;
+        }
+        let unit = Unit::attach(
+            builder.freeze()?,
+            csv.assets().to_vec(),
+            portable_limits().2.unit,
+            &stop,
+        )?;
+        let product = engine.export(&unit, &target, Preset::Sidecar)?;
+        assert_eq!(
+            product.ledger.steps()[0]
+                .realized
+                .entries()
+                .iter()
+                .filter(|e| e.code == report::TRIPLE.0)
+                .count(),
+            1
+        );
+        let recovered = engine.recover(&product, &target)?;
+        assert_eq!(recovered.explicit().rdf_row_count(), 1);
+    }
+    Ok(())
+}
+
+#[test]
 fn documents_reopen_after_wire_transfer() -> Result<()> {
     let stop = Cancellation::default();
     let engine = Engine::new(&stop);

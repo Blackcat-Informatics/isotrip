@@ -22,7 +22,7 @@ DEBT = Path("purrdf-copies.tsv")
 EMBEDDED = ("crates/isotrip-core", "crates/isotrip-radio")
 REGION_DEBT = Path("tools/census-embedded-debt.ttl")
 
-# Each invocation has a 512 MiB index budget. New dependencies automatically
+# Each invocation has a 256 MiB index budget. New dependencies automatically
 # enter the final batch. The exact same policy applies to every batch.
 BATCHES = (
     {"purrdf-core", "purrdf-model", "purrdf-model-derive"},
