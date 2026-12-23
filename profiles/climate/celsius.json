@@ -1,0 +1,13 @@
+{
+  "language": "isotrip-profile-1",
+  "id": "https://example.org/climate/celsius",
+  "revision": "1",
+  "imports": [],
+  "facts": [
+    [
+      null,
+      "https://example.org/climate/temperatureUnit",
+      "http://qudt.org/vocab/unit/DEG_C"
+    ]
+  ]
+}

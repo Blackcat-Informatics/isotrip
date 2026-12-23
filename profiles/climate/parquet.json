@@ -1,0 +1,24 @@
+{
+  "language": "isotrip-profile-1",
+  "id": "https://example.org/climate/parquet",
+  "revision": "1",
+  "imports": [
+    [
+      "https://example.org/climate/domain",
+      "1",
+      "1679d449fd6018e653ad17b04e8ad8e765ad9188848c02d3e364409fbe1198fe"
+    ],
+    [
+      "https://example.org/climate/parquet-carrier",
+      "1",
+      "9c740e46454542a29716a9e72111cc51633f27f8bb8418b935b79ef0c8d9ba54"
+    ]
+  ],
+  "bounds": [
+    [
+      "temperature",
+      "271000",
+      "313000"
+    ]
+  ]
+}
