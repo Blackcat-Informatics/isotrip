@@ -187,7 +187,7 @@ fn validation_checks_every_slot_without_requesting_an_expansion() {
     ));
     assert!(matches!(
         validate(asset(4, "application/json", b"[]")),
-        Err(UnitError::UnsupportedBinding(2))
+        Err(UnitError::Typed(crate::gpd::Error::Schema(_)))
     ));
     validate(asset(2, "text/csv", b"\n\r\n")).expect("two blank records");
     validate(asset(1, "application/json", b"1e999999")).expect("lexical number");
@@ -248,4 +248,99 @@ fn repeated_keys_survive_dictionary_resets_but_imports_stay_apart() {
         "_:a { _:x <urn:p> <<( _:x <urn:p> _:a )>> . } _:b { _:y <urn:p> <<( _:y <urn:p> _:b )>> . }",
     );
     assert!(datasets_equal(&merged, &separate, LIMITS, &stop).expect("scopes"));
+}
+
+#[test]
+fn binding_graph_checks_both_pins_and_owns_exactly_five_additional_facts() {
+    use crate::gpd::{Engine, Error};
+    let stop = Cancellation::default();
+    let mut budget = LIMITS.input.start(&stop);
+    let mut engine = Engine::new(&mut budget, crate::gpd::Bounds::default());
+    let schema = r#"[ "integer" ]"#;
+    let binding = engine.write_binding(1, 1, b"-0", schema).expect("binding");
+    let j = "ed79f26d03f412bde3db206601a698e0bb451bea9e3cc25289636ac17ea74b0a";
+    let b = "e17c0cfe4151744434ced92ca782093147cbfcdceff616d2e8b9263fecdc252f";
+    let pin = "26aa35c3a773fe0cea9cf4c848502a46b4959151b7972abb8c3389802708328e";
+    let base = "https://isotrip.dev/0.2/a";
+    let expected = trig(&format!(
+        r#"@prefix v: <https://isotrip.dev/0.2/v#> .
+        <{base}/1/{j}/view> {{
+          <{base}/1/{j}> v:profile 1 ; v:media "application/json" ; v:bytes 2 ; v:sha256 "{j}" ; v:root <{base}/1/{j}/j/0> .
+          <{base}/1/{j}/j/0> v:kind "number" ; v:value "-0" .
+        }}
+        <{base}/2/{b}/view> {{
+          <{base}/2/{b}> v:profile 4 ; v:media "application/json" ; v:bytes 175 ; v:sha256 "{b}" ;
+           v:binds <{base}/1/{j}> ; v:mapping <https://isotrip.dev/0.2/gpd-2007-v1> ;
+           v:sourceProfile 1 ; v:schemaHash "{pin}" ; v:schema '[ "integer" ]' .
+        }}"#
+    ));
+    let json = |s: &[u8]| asset(1, "application/json", s);
+    let bind = |s: &str| asset(4, "application/json", s.as_bytes());
+    let assets = vec![json(b"-0"), bind(&binding)];
+    let options = crate::UnitOptions {
+        expected: &[(1, pin)],
+        ..LIMITS.input.into()
+    };
+    let unit = Unit::lift(expected, assets.clone(), options, &stop).expect("exact graph");
+    assert!(unit.typed(2).is_none());
+    assert_eq!(unit.typed(1).expect("bound").declaration().text(), schema);
+    let empty = trig("{}");
+    for bad in [
+        vec![bind(&binding)],
+        vec![json(b"0"), bind(&binding)],
+        vec![json(b"-0"), bind(&binding), bind(&binding)],
+        vec![json(b"-0"), bind(&binding.replace(pin, j))],
+        vec![asset(2, "text/csv", b"-0"), bind(&binding)],
+    ] {
+        assert!(matches!(
+            Unit::validate(&empty, &bad, LIMITS.input, &stop),
+            Err(UnitError::Typed(Error::Bind(_)))
+        ));
+    }
+    for expected in [&[(1, pin), (1, pin)][..], &[(2, pin)], &[(1, j)]] {
+        assert!(matches!(
+            Unit::validate(
+                &empty,
+                &assets,
+                crate::UnitOptions {
+                    expected,
+                    ..options
+                },
+                &stop
+            ),
+            Err(UnitError::Typed(Error::Bind(_)))
+        ));
+    }
+}
+
+#[test]
+fn csv_to_typed_to_json_recovers_the_declared_value() {
+    let schema =
+        r#"["sequence",["record",["n","!",["scaled","2","-120","120"]],["s","!",["text"]]]]"#;
+    let csv = b"\"+01.200\",\n-0,zero";
+    let stop = Cancellation::default();
+    let mut budget = LIMITS.input.start(&stop);
+    let mut engine = crate::gpd::Engine::new(&mut budget, crate::gpd::Bounds::default());
+    let binding = engine.write_binding(1, 2, csv, schema).expect("binding");
+    let unit = attach(
+        "{}",
+        vec![
+            asset(2, "text/csv", csv),
+            asset(4, "application/json", binding.as_bytes()),
+        ],
+    );
+    let view = engine
+        .write_view(unit.typed(1).expect("value"))
+        .expect("view");
+    let inverse = Unit::from_typed(view.as_bytes(), LIMITS.input, &stop).expect("inverse");
+    assert_eq!(inverse.typed(1), unit.typed(1));
+    assert_eq!(
+        inverse.assets()[0],
+        asset(
+            1,
+            "application/json",
+            br#"[{"n":1.20,"s":""},{"n":0.00,"s":"zero"}]"#
+        )
+    );
+    assert_eq!(inverse.assets()[1].profile, 4);
 }

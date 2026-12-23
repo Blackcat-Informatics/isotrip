@@ -6,6 +6,7 @@
 use std::{collections::HashSet, convert::Infallible, num::NonZeroU64, sync::Arc};
 
 use isotrip_core::Budget;
+use isotrip_gpd::{Bounds, Engine, Typed};
 use purrdf_core::{
     BlankScope, QuadIds, RdfDataset, RdfDatasetBuilder, TermId,
     ir::import::{DatasetImportError, DatasetImporter},
@@ -75,9 +76,9 @@ pub enum UnitError {
         /// Table reader failure.
         source: purrdf_core::csv::CsvError,
     },
-    /// Profile 04 requires the §U.6 processor.
-    #[error("E_BIND at asset {0}: typed bindings are unsupported")]
-    UnsupportedBinding(usize),
+    /// A typed source or binding could not be verified.
+    #[error("typed interchange: {0}")]
+    Typed(#[from] isotrip_gpd::Error),
     /// A protected graph is missing, different or claimed by an overlay.
     #[error("E_OWNERSHIP: generated graph conflict")]
     Ownership,
@@ -122,6 +123,28 @@ pub fn intern_unit_blank_with_memory<S: Admission + ?Sized>(
     builder.intern_blank_with_memory(&key.to_string(), BlankScope::DEFAULT, memory)
 }
 
+/// Input and type limits with optional independently negotiated schema pins.
+/// Supply distinct one-based target keys and lowercase hexadecimal digests.
+#[derive(Debug, Clone, Copy)]
+pub struct UnitOptions<'a> {
+    /// Cumulative allowance, including typed validation.
+    pub input: Limits,
+    /// Per-component numeric and structural bounds.
+    pub bounds: Bounds,
+    /// Required pins. Empty means no external schema commitment.
+    pub expected: &'a [(usize, &'a str)],
+}
+
+impl From<Limits> for UnitOptions<'_> {
+    fn from(input: Limits) -> Self {
+        Self {
+            input,
+            bounds: Bounds::default(),
+            expected: &[],
+        }
+    }
+}
+
 /// Immutable §U.1 views and their admitted assets. Each asset owns one
 /// graph in the expanded view. No owned graph occurs in the explicit view.
 #[derive(Debug)]
@@ -130,6 +153,7 @@ pub struct Unit {
     expanded: Arc<RdfDataset>,
     assets: Vec<Asset>,
     names: Vec<String>,
+    typed: std::collections::BTreeMap<usize, Typed>,
 }
 
 impl Unit {
@@ -139,13 +163,13 @@ impl Unit {
     /// # Errors
     /// Returns [`UnitError`] for source, ownership, limit, cancellation or
     /// storage failures. Supply a valid independently scoped RDF dataset.
-    pub fn validate(
+    pub fn validate<'a>(
         explicit: &RdfDataset,
         assets: &[Asset],
-        limits: Limits,
+        limits: impl Into<UnitOptions<'a>>,
         stop: &Cancellation,
     ) -> Result<(), UnitError> {
-        prepare(explicit, assets, limits, stop)?;
+        prepare(explicit, assets, limits.into(), stop)?;
         stop.check()?;
         Ok(())
     }
@@ -159,13 +183,13 @@ impl Unit {
     /// # Errors
     /// Returns [`UnitError`] on invalid or unsupported input, an existing
     /// owned graph (even empty), exhausted limits, cancellation or RDF failure.
-    pub fn attach(
+    pub fn attach<'a>(
         explicit: Arc<RdfDataset>,
         assets: Vec<Asset>,
-        limits: Limits,
+        limits: impl Into<UnitOptions<'a>>,
         stop: &Cancellation,
     ) -> Result<Self, UnitError> {
-        let (mut builder, names) = prepare(&explicit, &assets, limits, stop)?;
+        let (mut builder, generated) = prepare(&explicit, &assets, limits.into(), stop)?;
         DatasetImporter::new(&mut builder, explicit.as_ref())?.append()?;
         let expanded = freeze(builder)?;
         stop.check()?;
@@ -173,7 +197,8 @@ impl Unit {
             explicit,
             expanded,
             assets,
-            names,
+            names: generated.names,
+            typed: generated.typed,
         })
     }
 
@@ -183,25 +208,71 @@ impl Unit {
     /// # Errors
     /// Returns [`UnitError::Ownership`] for any missing, changed or extra
     /// owned fact. Other refusals follow [`Self::attach`].
-    pub fn lift(
+    pub fn lift<'a>(
         expanded: Arc<RdfDataset>,
         assets: Vec<Asset>,
-        limits: Limits,
+        limits: impl Into<UnitOptions<'a>>,
         stop: &Cancellation,
     ) -> Result<Self, UnitError> {
-        let mut budget = limits.start(stop);
+        let options = limits.into();
+        let mut budget = options.input.start(stop);
         charge_dataset(&expanded, &mut budget)?;
         let mut builder = RdfDatasetBuilder::new();
-        let names = profiles::generate(&assets, &mut builder, &mut budget)?;
+        let generated = profiles::generate(&assets, &mut builder, &mut budget, options)?;
         let expected = freeze(builder)?;
-        let explicit = verified_overlay(&expanded, &expected, &names, stop)?;
+        let explicit = verified_overlay(&expanded, &expected, &generated.names, stop)?;
         stop.check()?;
         Ok(Self {
             explicit,
             expanded,
             assets,
-            names,
+            names: generated.names,
+            typed: generated.typed,
         })
+    }
+
+    /// Return the checked typed value for the one-based source key, if bound.
+    #[must_use]
+    pub fn typed(&self, key: usize) -> Option<&Typed> {
+        self.typed.get(&key)
+    }
+
+    /// Invert a gpd-values document into a new JSON asset and its binding.
+    /// Reapply the mapping before returning the verified unit. A supplied
+    /// schema pin refers to the new source at key one.
+    ///
+    /// # Errors
+    /// Rejects bad declarations, pins, trees, lossy representations or any
+    /// admission failure of [`Self::attach`].
+    pub fn from_typed<'a>(
+        view: &[u8],
+        options: impl Into<UnitOptions<'a>>,
+        stop: &Cancellation,
+    ) -> Result<Self, UnitError> {
+        let mut options = options.into();
+        let mut budget = options.input.start(stop);
+        let mut engine = Engine::new(&mut budget, options.bounds);
+        let value = engine.read_view(view, options.expected.first().map(|(_, pin)| *pin))?;
+        let json = engine.representative(&value)?;
+        let binding = engine.write_binding(1, 1, json.as_bytes(), value.declaration().text())?;
+        let asset = |profile, source: String| Asset {
+            profile,
+            media: "application/json".to_owned(),
+            source: source.into_bytes(),
+        };
+        options.input = budget.remaining();
+        let empty = freeze(RdfDatasetBuilder::new())?;
+        let unit = Self::attach(
+            empty,
+            vec![asset(1, json), asset(4, binding)],
+            options,
+            stop,
+        )?;
+        if unit.typed(1) != Some(&value) {
+            return Err(isotrip_gpd::Error::Type("inverse mismatch").into());
+        }
+        stop.check()?;
+        Ok(unit)
     }
 
     /// Return the overlay, including empty graph declarations.
@@ -306,15 +377,15 @@ pub fn units_equal(
 fn prepare(
     explicit: &RdfDataset,
     assets: &[Asset],
-    limits: Limits,
+    options: UnitOptions<'_>,
     stop: &Cancellation,
-) -> Result<(RdfDatasetBuilder, Vec<String>), UnitError> {
-    let mut budget = limits.start(stop);
+) -> Result<(RdfDatasetBuilder, profiles::Generated), UnitError> {
+    let mut budget = options.input.start(stop);
     charge_dataset(explicit, &mut budget)?;
     let mut builder = RdfDatasetBuilder::new();
-    let names = profiles::generate(assets, &mut builder, &mut budget)?;
-    reject_conflicts(explicit, &names)?;
-    Ok((builder, names))
+    let generated = profiles::generate(assets, &mut builder, &mut budget, options)?;
+    reject_conflicts(explicit, &generated.names)?;
+    Ok((builder, generated))
 }
 
 fn charge_dataset(dataset: &RdfDataset, budget: &mut Budget<'_>) -> Result<(), Interrupt> {

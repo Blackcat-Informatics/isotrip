@@ -31,7 +31,11 @@ receiver can perform this inverse before consulting the original for comparison.
 
 ## Ledger walkthrough
 
-These three columns interpret the case using the [ledger design](../spec/loss-ledger/README.md).
+The [request](ledgers/csv.request.json) binds the residual kit control.
+The [projection](ledgers/csv.projected.json) identifies three departures
+from canonical spelling. The [realization](ledgers/csv.realized.json)
+binds the report, matrix and exact formatted shape file. The compact
+JSON above depicts the same value with different bytes.
 
 | Feature | Contract | Projected after inspection | Realized in the kit |
 | --- | --- | --- | --- |
@@ -55,5 +59,9 @@ python3 -B exercise.py --native
 ```
 
 Compare the residual and refusal request/report pairs in the examples
-directory. The kit checks native products. The projected ledger above is
-an explanation of the decision, outside the 0.3 report.
+directory. From the repository root run
+`python3 -B -m unittest discover -s conformance -p test_ledgers.py`.
+The [ledger checks](../conformance/test_ledgers.py) reopen the files,
+verify commitments, compare the matrix and rebuild the exact source.
+Withhold the witness or change the last ending. Even a new matching
+witness digest cannot make the changed spelling pass the return test.
