@@ -11,7 +11,8 @@ use super::{
 use isotrip_profile::{Cell, Row};
 use std::collections::BTreeSet;
 
-const ROOT: &[u8] = include_bytes!("../../../profiles/climate/parquet.json");
+// The mapping is defined against this exact revision of the Parquet profile.
+const ROOT_SHA256: &str = "94dbad2757ee9ef715b8365f43ef87ebb07559ed6e16da4bc846312b880efaeb";
 const START: usize = 2;
 const TEMPERATURE: usize = 4;
 const FORMAT: &str = "climate-context-1";
@@ -26,7 +27,7 @@ pub(super) fn validate(
     if profile
         .closure()
         .last()
-        .is_none_or(|d| d.pin.digest != Sha256::digest(ROOT))
+        .is_none_or(|d| super::hex::encode(&d.pin.digest) != ROOT_SHA256)
     {
         return Err(Error::Bind);
     }

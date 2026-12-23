@@ -17,7 +17,7 @@ cc -std=c99 -Wall -Wextra -Werror -pedantic c/consumer.c -L"$native" \
 uv venv "$work/venv"
 uv pip install --python "$work/venv/bin/python" --no-deps "$out"/wheels/isotrip-*.whl
 npm --prefix "$work" install --ignore-scripts --offline --no-audit --no-fund \
-    "$out"/blackcat-informatics-isotrip-*.tgz
+    "$out"/isotrip-*.tgz
 cp js/consumer.mts "$work/"
 js/node_modules/.bin/tsc --module nodenext --target es2024 --strict \
     --typeRoots "$PWD/js/node_modules/@types" "$work/consumer.mts"

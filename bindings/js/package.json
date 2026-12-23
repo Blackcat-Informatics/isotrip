@@ -1,7 +1,14 @@
 {
-  "name": "@blackcat-informatics/isotrip",
+  "name": "isotrip",
   "version": "0.1.0",
   "license": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+  "description": "Verify preservation and recover data across formats with the isotrip WebAssembly engine",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Blackcat-Informatics/isotrip.git",
+    "directory": "bindings/js"
+  },
+  "publishConfig": { "access": "public" },
   "type": "module",
   "files": [
     "index.js",

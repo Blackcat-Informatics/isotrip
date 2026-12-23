@@ -1,0 +1,166 @@
+# SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
+# SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
+
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Registries to qualify and optionally publish
+        type: choice
+        options: [all, bindings, rust]
+        default: all
+      publish:
+        description: Publish this release tag to the selected registries
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: package-release
+  cancel-in-progress: false
+
+jobs:
+  source:
+    env:
+      RELEASE_TARGET: ${{ inputs.target }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: python3 -B -m unittest discover -s tools -p test_release.py
+      - if: ${{ !inputs.publish }}
+        run: python3 -B tools/release.py check
+      - if: inputs.publish
+        run: python3 -B tools/release.py check --publish
+
+  rust:
+    if: inputs.target != 'bindings'
+    needs: source
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup show active-toolchain
+      - run: python3 -B tools/release.py rust
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: crates
+          path: target/package/tmp-crate/*.crate
+          if-no-files-found: error
+
+  hosts:
+    needs: source
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          version: '0.11.28'
+          enable-cache: false
+      - run: rustup show active-toolchain
+      - name: Install the binding generators
+        working-directory: ${{ runner.temp }}
+        run: |
+          mkdir generators
+          curl -fsSL https://github.com/mozilla/cbindgen/releases/download/0.29.4/cbindgen-ubuntu22.04 -o generators/cbindgen
+          echo '27ac237e2ad3ffaffc8ecce0c03e3caa1d1b09e691906c3cb0967367ff6d783d  generators/cbindgen' | sha256sum -c -
+          chmod +x generators/cbindgen
+          archive=wasm-bindgen-0.2.130-x86_64-unknown-linux-musl
+          curl -fsSL "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.130/$archive.tar.gz" -o wasm.tar.gz
+          echo '9687f3bb551b9f66f37ed32a40d7913a00f7962db653054e56857bc306c3227f  wasm.tar.gz' | sha256sum -c -
+          tar -xzf wasm.tar.gz -C generators --strip-components=1 "$archive/wasm-bindgen"
+          echo "$PWD/generators" >> "$GITHUB_PATH"
+      - run: sh bindings/build.sh
+      - run: sh bindings/check.sh
+      - if: inputs.target != 'rust'
+        run: npm publish --dry-run --ignore-scripts --access public ./target/hosts/*.tgz
+      - if: inputs.target != 'rust'
+        run: uv publish --dry-run --trusted-publishing never target/hosts/wheels/*.whl
+      - if: inputs.target != 'rust'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bindings
+          path: |
+            target/hosts/*.tgz
+            target/hosts/wheels/*.whl
+          if-no-files-found: error
+
+  crates-io:
+    if: inputs.publish && inputs.target != 'bindings'
+    needs: [rust, hosts]
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: crates
+          path: target/verified
+      - run: rustup show active-toolchain
+      - uses: rust-lang/crates-io-auth-action@c6f97d42243bad5fab37ca0427f495c86d5b1a18 # v1.0.5
+        id: auth
+      - run: python3 -B tools/release.py rust --publish
+        env:
+          RELEASE_TARGET: ${{ inputs.target }}
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+
+  npm:
+    needs: [hosts, crates-io]
+    if: >-
+      !cancelled() && inputs.publish && needs.hosts.result == 'success' &&
+      (inputs.target == 'bindings' ||
+       (inputs.target == 'all' && needs.crates-io.result == 'success'))
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bindings
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm publish --ignore-scripts --access public --provenance ./*.tgz
+
+  pypi:
+    needs: [hosts, crates-io]
+    if: >-
+      !cancelled() && inputs.publish && needs.hosts.result == 'success' &&
+      (inputs.target == 'bindings' ||
+       (inputs.target == 'all' && needs.crates-io.result == 'success'))
+    environment: release
+    permissions:
+      id-token: write
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bindings
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
+        with:
+          packages-dir: wheels/

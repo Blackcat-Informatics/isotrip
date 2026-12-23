@@ -3,9 +3,9 @@
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import init, { Cancellation, execute, executeTo } from "@blackcat-informatics/isotrip";
+import init, { Cancellation, execute, executeTo } from "isotrip";
 
-const binary = new URL(import.meta.resolve("@blackcat-informatics/isotrip/isotrip.wasm"));
+const binary = new URL(import.meta.resolve("isotrip/isotrip.wasm"));
 await init({ module_or_path: Uint8Array.from(readFileSync(binary)) });
 const input = readFileSync(0);
 const stop = new Cancellation();
