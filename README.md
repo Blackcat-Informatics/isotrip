@@ -20,7 +20,8 @@ shows how to recover those bytes and when to refuse a conversion.
 **Edition 0.3 is a working draft.** This repository contains specifications
 and a reference kit for trusted test inputs. The Rust libraries implement
 [Profile U logical units and dataset equality](integrations/README.md),
-[typed interchange](spec/datatypes/README.md) and
+[typed interchange](spec/datatypes/README.md),
+[semantic profile compilation and RDF recovery](profiles/README.md#run-the-compiler) and
 [bounded binary framing](crates/README.md#binary-framing).
 
 ## Explore the design

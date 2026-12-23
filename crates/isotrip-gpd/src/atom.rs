@@ -15,7 +15,9 @@ fn power(scale: u8) -> Integer {
     Integer::from(10).pow(u32::from(scale))
 }
 
-fn utc(text: &str) -> bool {
+/// Whether the exact spelling denotes an admitted UTC second in §U.6.
+#[must_use]
+pub fn utc(text: &str) -> bool {
     let b = text.as_bytes();
     if b.len() != 20
         || b[4] != b'-'

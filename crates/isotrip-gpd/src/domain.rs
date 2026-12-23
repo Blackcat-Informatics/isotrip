@@ -170,11 +170,21 @@ impl Engine<'_, '_> {
     /// exhausted limits and cancellation.
     pub fn declare(&mut self, text: &str) -> Result<Declaration> {
         let raw = self.parse(text.as_bytes(), Some(Error::Schema("invalid schema JSON")))?;
-        let root = self.domain(&raw, 1)?;
+        let root = self.domain_from_json(&raw)?;
         Ok(Declaration {
             text: text.to_owned(),
             root,
         })
+    }
+
+    /// Check a type expression embedded in an already parsed JSON document.
+    /// The enclosing reader must bound input bytes and reject duplicate names.
+    /// Charge each domain visit and apply this engine's numeric and depth limits.
+    ///
+    /// # Errors
+    /// Refuses invalid schemas, excessive work, allocation failure and cancellation.
+    pub fn domain_from_json(&mut self, value: &Json) -> Result<Domain> {
+        self.domain(value, 1)
     }
 
     fn range(&self, lo: &Json, hi: &Json) -> Result<(Integer, Integer)> {

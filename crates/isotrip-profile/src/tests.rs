@@ -1,0 +1,498 @@
+// SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
+// SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
+
+//! Independent closure, logical row and `TriG` evidence for language 1.
+
+use super::*;
+use isotrip_model::{ComparisonLimits, Limits, datasets_equal};
+use purrdf_hash::{hex, sha2::Sha256};
+use purrdf_lex::json;
+
+const ROWS: &str = include_str!("../../../profiles/climate/rows.json");
+const EXPECTED: &str = include_str!("../../../profiles/climate/expected.trig");
+const COMPARE: ComparisonLimits = ComparisonLimits {
+    input: Limits {
+        items: 100_000,
+        bytes: 1 << 20,
+    },
+    label_bytes: 1 << 20,
+    credit: 1 << 20,
+};
+
+fn catalog() -> Store {
+    let catalog =
+        json::read(include_str!("../../../profiles/climate/catalog.json")).expect("catalog");
+    let mut store = Store::new();
+    for item in catalog.as_array().expect("entries") {
+        let pair = item.as_array().expect("filename and pin");
+        let file = pair[0].as_str().expect("filename");
+        let pin = pair[1].as_array().expect("pin");
+        let bytes = std::fs::read(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../profiles/climate")
+                .join(file),
+        )
+        .expect("authorized fixture");
+        let pin = Pin {
+            id: pin[0].as_str().expect("id").into(),
+            revision: pin[1].as_str().expect("revision").into(),
+            digest: hex::decode_32_canonical(pin[2].as_str().expect("digest"))
+                .expect("lowercase hex"),
+        };
+        store.insert(pin, bytes);
+    }
+    store
+}
+
+fn root(store: &Store, name: &str) -> Pin {
+    store
+        .keys()
+        .find(|p| p.id == format!("https://example.org/climate/{name}"))
+        .expect("root")
+        .clone()
+}
+
+fn bindings(codec: Codec) -> [Binding; 2] {
+    [Direction::Read, Direction::Write].map(|direction| Binding { codec, direction })
+}
+
+fn compile(name: &str, limits: Amounts, stop: &Cancellation) -> Result<Profile> {
+    let store = catalog();
+    let codec = if name == "arrow" {
+        Codec::ArrowIpc
+    } else {
+        Codec::Parquet
+    };
+    Profile::compile(
+        &root(&store, name),
+        &store,
+        &bindings(codec),
+        None,
+        limits,
+        stop,
+    )
+}
+
+fn source(text: &str, codec: Codec) -> Source<'_> {
+    Source {
+        bytes: text.as_bytes(),
+        digest: Sha256::digest(text.as_bytes()),
+        codec,
+    }
+}
+
+fn project(
+    profile: &Profile,
+    text: &str,
+    require: bool,
+    stop: &Cancellation,
+) -> Result<Projection> {
+    profile
+        .open(source(text, profile.codec()), stop)?
+        .project_json(require)
+}
+
+fn trig(text: &str) -> Arc<purrdf_core::RdfDataset> {
+    purrdf_rdf::parse_dataset(text.as_bytes(), "application/trig", None).expect("independent TriG")
+}
+
+#[test]
+fn carriers_preserve_the_semantic_view_but_have_separate_authority() {
+    let stop = Cancellation::default();
+    let parquet = compile("parquet", Amounts::default(), &stop).expect("Parquet");
+    let arrow = compile("arrow", Amounts::default(), &stop).expect("Arrow");
+    assert_eq!(
+        arrow.closure()[0].pin.id,
+        "https://example.org/climate/arrow-carrier"
+    );
+    assert_eq!(arrow.closure()[2].imports, [0, 1]);
+    let left = project(&parquet, ROWS, true, &stop).expect("all premises");
+    let right = project(&arrow, ROWS, true, &stop).expect("same domain");
+    assert!(!left.same_authority(&right));
+    assert!(left.view_equal(&right, COMPARE, &stop).expect("comparison"));
+    assert_eq!(left.charges()[Quantity::Quads], 49);
+    assert_eq!(left.charges()[Quantity::Cells], 30);
+    assert_eq!(left.facts().len(), 10);
+    assert_eq!(left.assessments()[0].state, State::Supported);
+    assert_eq!(left.assessments()[0].premise, Some(0));
+    assert_eq!(left.rows()[0][2], Cell::Utc(1_780_315_200_000));
+    assert_eq!(left.rows()[0][14], Cell::Null);
+    assert_eq!(left.rows()[1][14], Cell::List(vec![]));
+    let expected = trig(EXPECTED);
+    assert!(
+        datasets_equal(left.dataset().as_ref(), expected.as_ref(), COMPARE, &stop)
+            .expect("expected view")
+    );
+    let returned = arrow.recover(&expected, true, &stop).expect("regenerate");
+    assert_eq!(returned.rows(), left.rows());
+    assert!(returned.same_authority(&right));
+}
+
+#[test]
+fn inverse_requires_exact_evidence_in_both_graphs() {
+    let stop = Cancellation::default();
+    let profile = compile("parquet", Amounts::default(), &stop).expect("profile");
+    for change in [
+        EXPECTED.replace("gmeow:assessedOver c:data ;", ""),
+        EXPECTED.replace("289.300", "289.30"),
+        EXPECTED.replace("p:index 1", "p:index 3"),
+        EXPECTED.replace("logic:InfoSupported", "logic:InfoNeither"),
+        format!("{EXPECTED}\n<urn:extra> {{ }}"),
+        format!("{EXPECTED}\nc:data {{ c:x c:y c:z . }}"),
+    ] {
+        assert_eq!(
+            profile
+                .recover(&trig(&change), false, &stop)
+                .expect_err("damaged RDF")
+                .code,
+            Code::Evidence
+        );
+    }
+}
+
+#[test]
+fn missing_premises_do_not_contradict_claims() {
+    let stop = Cancellation::default();
+    let profile = compile("parquet", Amounts::default(), &stop).expect("profile");
+    for (sample, state, link) in [
+        (ROWS.replace("\"C\"", "null"), State::Neither, Some(0)),
+        (
+            ROWS.replace("\"M\",\"C-applies\"", "\"missing\",\"C-applies\""),
+            State::Neither,
+            None,
+        ),
+        (ROWS.replace("289300", "289500"), State::Opposed, Some(0)),
+    ] {
+        let projected = project(&profile, &sample, false, &stop).expect("assessment");
+        let assessment = &projected.assessments()[0];
+        assert_eq!((assessment.state, assessment.premise), (state, link));
+        assert_eq!(projected.charges()[Quantity::Lookups], 1);
+        let e = project(&profile, &sample, true, &stop).expect_err("support required");
+        assert_eq!(
+            (e.code, e.phase, e.location.row),
+            (Code::Constraint, Phase::Inference, Some(1))
+        );
+    }
+}
+
+#[test]
+fn all_cells_and_constraints_are_checked_before_inference() {
+    let stop = Cancellation::default();
+    let profile = compile("arrow", Amounts::default(), &stop).expect("profile");
+    for (sample, code) in [
+        (ROWS.replace("289125", "270999"), Code::Type),
+        (ROWS.replace("289300", "0289300"), Code::Type),
+        (ROWS.replace("retrieval", "missing"), Code::Type),
+        (ROWS.replace("12:05", "12:00"), Code::Constraint),
+        (ROWS.replace("\"E\"", "\"M\""), Code::Constraint),
+        (ROWS.replace("\"A\"", "\"B\""), Code::Constraint),
+    ] {
+        assert_eq!(
+            project(&profile, &sample, false, &stop)
+                .expect_err("violation")
+                .code,
+            code
+        );
+    }
+    let mut rows = project(&profile, ROWS, true, &stop)
+        .expect("logical table")
+        .rows()
+        .to_vec();
+    rows[0][2] = Cell::Utc(1_780_315_200_001);
+    let e = profile
+        .validate_output(rows, 0, false, &stop)
+        .expect_err("fractional second");
+    assert_eq!(
+        (e.code, e.location.row, e.location.field),
+        (Code::Type, Some(0), Some(2))
+    );
+}
+
+#[test]
+fn pin_authority_and_direction_precede_source_interpretation() {
+    let stop = Cancellation::default();
+    let mut store = catalog();
+    let pin = root(&store, "parquet");
+    let write = [Binding {
+        codec: Codec::Parquet,
+        direction: Direction::Write,
+    }];
+    let profile = Profile::compile(&pin, &store, &write, None, Amounts::default(), &stop)
+        .expect("write only");
+    let mut input = source("invalid", Codec::Parquet);
+    input.digest = [0; 32];
+    assert_eq!(
+        profile
+            .open(input, &stop)
+            .expect_err("unavailable read")
+            .code,
+        Code::Capability
+    );
+    let profile = compile("parquet", Amounts::default(), &stop).expect("read");
+    assert_eq!(
+        profile
+            .open(input, &stop)
+            .expect_err("substituted source")
+            .code,
+        Code::Bind
+    );
+    let domain = root(&store, "domain");
+    store.get_mut(&domain).expect("domain").push(b' ');
+    let e = Profile::compile(&pin, &store, &write, None, Amounts::default(), &stop)
+        .expect_err("substituted parent");
+    assert_eq!((e.code, &*e.pin), (Code::Bind, &domain));
+    store.remove(&domain);
+    assert_eq!(
+        Profile::compile(&pin, &store, &write, None, Amounts::default(), &stop)
+            .expect_err("missing")
+            .code,
+        Code::Bind
+    );
+    for name in ["conflict", "disjoint"] {
+        assert_eq!(
+            compile(name, Amounts::default(), &stop)
+                .expect_err("incompatible parents")
+                .code,
+            Code::Conflict
+        );
+    }
+}
+
+const OTHER: &str = r#"{
+    "language":"isotrip-profile-1","revision":"1","id":"urn:stock","imports":[],
+    "base":"https://example.org/stock/","codec":"arrow-ipc-1","key":"sku",
+    "fields":[["sku",["text"],"urn:sku","Semantic"],
+              ["change",["scaled","0","-50","60"],"urn:change","Datatype"],
+              ["tags",["nullable",["sequence",["nullable",["text"]]]],"urn:tags","Structural"],
+              ["when",["utc"],"urn:when","Contextual"]]
+}"#;
+
+fn insert(store: &mut Store, id: &str, body: &str) -> Pin {
+    let pin = Pin {
+        id: id.into(),
+        revision: "1".into(),
+        digest: Sha256::digest(body.as_bytes()),
+    };
+    store.insert(pin.clone(), body.as_bytes().to_vec());
+    pin
+}
+
+fn other(text: &str, stop: &Cancellation) -> Result<Profile> {
+    let mut store = Store::new();
+    let root = insert(&mut store, "urn:stock", text);
+    Profile::compile(
+        &root,
+        &store,
+        &bindings(Codec::ArrowIpc),
+        None,
+        Amounts::default(),
+        stop,
+    )
+}
+
+#[test]
+fn unrelated_profile_preserves_negative_seconds_ordered_lists_and_empty_graphs() {
+    let stop = Cancellation::default();
+    let profile = other(OTHER, &stop).expect("different declaration");
+    let text = r#"[["x","-4",["é",null,"é"],"1969-12-31T23:59:59Z"]]"#;
+    let view = project(&profile, text, false, &stop).expect("stock change");
+    assert_eq!(view.charges()[Quantity::Cells], 7);
+    assert_eq!(view.rows()[0][3], Cell::Utc(-1000));
+    let inverse = profile
+        .recover(view.dataset(), false, &stop)
+        .expect("invert");
+    assert_eq!(inverse.rows(), view.rows());
+    let empty = project(&profile, "[]", false, &stop).expect("empty");
+    assert_eq!(empty.dataset().named_graphs().count(), 2);
+    assert_eq!(empty.dataset().rdf_row_count(), 0);
+    profile
+        .recover(empty.dataset(), false, &stop)
+        .expect("two empty graphs");
+    assert_eq!(
+        profile
+            .recover(&trig("<https://example.org/stock/data> {}"), false, &stop)
+            .expect_err("missing graph")
+            .code,
+        Code::Evidence
+    );
+}
+
+#[test]
+fn closed_grammar_and_static_contradictions_fail_at_compilation() {
+    let stop = Cancellation::default();
+    let cycle = OTHER.replace(
+        "\"imports\":[]",
+        r#""imports":[],"checks":[["before","when","when"],["eq",null,"change","3"]]"#,
+    );
+    let error = other(&cycle, &stop).expect_err("chronological cycle");
+    assert_eq!(
+        (error.code, error.location.pointer.as_deref()),
+        (Code::Conflict, Some("/checks/0"))
+    );
+    for (text, code) in [
+        (
+            OTHER.replace("\"imports\":[]", r#""imports":[],"\u0069mports":[]"#),
+            Code::Schema,
+        ),
+        (
+            OTHER.replace("urn:sku", "https://isotrip.dev/profile/1/index"),
+            Code::Schema,
+        ),
+        (
+            OTHER.replace("urn:tags", "https://example.org/stock/row/x"),
+            Code::Schema,
+        ),
+        (OTHER.replace("urn:when", "relative"), Code::Schema),
+        (
+            OTHER.replace("arrow-ipc-1", "unsupported"),
+            Code::Capability,
+        ),
+        (
+            OTHER.replace(
+                "\"imports\":[]",
+                r#""imports":[],"checks":[["eq",null,"change","3"],["eq",null,"change","4"]]"#,
+            ),
+            Code::Conflict,
+        ),
+        (
+            OTHER.replace(
+                "\"imports\":[]",
+                r#""imports":[],"checks":[["eq",null,"change","3","extra"]]"#,
+            ),
+            Code::Schema,
+        ),
+    ] {
+        assert_eq!(other(&text, &stop).expect_err("invalid root").code, code);
+    }
+}
+
+#[test]
+fn duplicate_imports_count_edges_and_preserve_single_ancestor_contributions() {
+    let stop = Cancellation::default();
+    let mut store = Store::new();
+    let base = insert(&mut store, "urn:stock", OTHER);
+    let edge = format!(r#"["urn:stock","1","{}"]"#, hex::encode(&base.digest));
+    let child = format!(
+        r#"{{"language":"isotrip-profile-1","revision":"1","id":"urn:child","imports":[{edge},{edge}],"bounds":[["change","0","9"]]}}"#
+    );
+    let parent = insert(&mut store, "urn:child", &child);
+    let edge2 = format!(r#"["urn:child","1","{}"]"#, hex::encode(&parent.digest));
+    let body = format!(
+        r#"{{"language":"isotrip-profile-1","revision":"1","id":"urn:root","imports":[{edge},{edge2}],"bounds":[["change","0","9"]]}}"#
+    );
+    let pin = insert(&mut store, "urn:root", &body);
+    let run = |pin: &Pin, store: &Store, limits| {
+        Profile::compile(pin, store, &bindings(Codec::ArrowIpc), None, limits, &stop)
+    };
+    let compiled = run(&pin, &store, Amounts::default()).expect("shared ancestor");
+    let duplicate =
+        r#"[["A","1",null,"1970-01-01T00:00:00Z"],["A","2",[],"1970-01-01T00:00:00Z"]]"#;
+    let err = project(&compiled, duplicate, false, &stop).expect_err("duplicate inherited key");
+    assert_eq!(
+        (&*err.pin, err.location.pointer.as_deref()),
+        (&base, Some("/key"))
+    );
+    assert_eq!(compiled.charges()[Quantity::Fields], 4);
+    assert_eq!(compiled.charges()[Quantity::Edges], 4);
+    assert_eq!(compiled.charges()[Quantity::Path], 2);
+    assert_eq!(
+        compiled
+            .contributions()
+            .iter()
+            .find(|e| e.member == "bounds")
+            .expect("bound")
+            .origins
+            .len(),
+        2
+    );
+    let bad = insert(&mut store, "urn:root", &body.replace("\"9\"", "\"10\""));
+    assert_eq!(
+        run(&bad, &store, Amounts::default())
+            .expect_err("wider child")
+            .code,
+        Code::Conflict
+    );
+    let mut limits = Amounts::default();
+    limits[Quantity::Edges] = 3;
+    assert_eq!(
+        run(&pin, &store, limits)
+            .expect_err("edge budget")
+            .location
+            .limit,
+        Some(Quantity::Edges)
+    );
+}
+
+#[test]
+fn projection_limits_and_cancellation_withhold_even_empty_products() {
+    let stop = Cancellation::default();
+    let mut limits = Amounts::default();
+    limits[Quantity::Digits] = 8;
+    let narrow = compile("parquet", limits, &stop).expect("all declaration integers fit");
+    let e = project(&narrow, ROWS, false, &stop).expect_err("UTC millisecond count");
+    assert_eq!(
+        (e.location.limit, e.location.field),
+        (Some(Quantity::Digits), Some(2))
+    );
+    limits = Amounts::default();
+    limits[Quantity::Quads] = 48;
+    let profile = compile("parquet", limits, &stop).expect("root");
+    let error = project(&profile, ROWS, false, &stop).expect_err("last assertion");
+    assert_eq!(
+        (error.code, error.location.limit),
+        (Code::Limit, Some(Quantity::Quads))
+    );
+    let input = profile
+        .open(source("[]", Codec::Parquet), &stop)
+        .expect("verified");
+    stop.cancel();
+    assert_eq!(
+        input.project_json(false).expect_err("cancelled").code,
+        Code::Cancel
+    );
+}
+
+#[test]
+fn inverse_charges_include_both_ground_statement_sets() {
+    let stop = Cancellation::default();
+    let mut store = Store::new();
+    let root = insert(&mut store, "urn:stock", OTHER);
+    let compile = |limits| {
+        Profile::compile(
+            &root,
+            &store,
+            &bindings(Codec::ArrowIpc),
+            None,
+            limits,
+            &stop,
+        )
+    };
+    let profile = compile(Amounts::default()).expect("stock profile");
+    let view = project(
+        &profile,
+        r#"[["red","-2",["x",null],"2020-01-01T00:00:00Z"]]"#,
+        false,
+        &stop,
+    )
+    .expect("input");
+    let recovered = profile
+        .recover(view.dataset(), false, &stop)
+        .expect("verified");
+    let mut exact = Amounts::default();
+    for key in [Quantity::Work, Quantity::Scratch] {
+        exact[key] = recovered.charges()[key].max(profile.charges()[key]);
+    }
+    compile(exact)
+        .expect("same declaration")
+        .recover(view.dataset(), false, &stop)
+        .expect("same budget");
+    exact[Quantity::Work] -= 1;
+    let e = compile(exact)
+        .expect("declaration still fits")
+        .recover(view.dataset(), false, &stop)
+        .expect_err("comparison credit");
+    assert_eq!(
+        (e.phase, e.location.limit),
+        (Phase::Inverse, Some(Quantity::Work))
+    );
+}

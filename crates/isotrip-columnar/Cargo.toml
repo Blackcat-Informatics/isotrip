@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
+# SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
+
+[package]
+name = "isotrip-columnar"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+isotrip-core.workspace = true
+isotrip-profile.workspace = true
+polars-arrow-format.workspace = true
+parquet-format-safe.workspace = true
+purrdf-xsd.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+purrdf-hash.workspace = true
