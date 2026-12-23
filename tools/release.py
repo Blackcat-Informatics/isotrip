@@ -145,7 +145,10 @@ def main():
                 require(not missing, f"Check registry propagation for {missing}")
         else:
             cargo(names, True)
-            verify_archives(names, version, ROOT / "target/package/tmp-crate")
+            metadata = json.loads(subprocess.check_output([
+                "cargo", "metadata", "--locked", "--no-deps", "--format-version", "1",
+            ]))
+            verify_archives(names, version, Path(metadata["build_directory"]) / "package/tmp-crate")
 
 
 if __name__ == "__main__":
