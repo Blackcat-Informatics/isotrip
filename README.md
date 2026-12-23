@@ -27,6 +27,12 @@ and a reference kit for trusted test inputs. The Rust libraries implement
 Use the [operation library](docs/capabilities/README.md#calling-the-engine)
 to plan a conversion, inspect losses and verify the delivered artifacts.
 
+Use [document conversion](integrations/README.md#document-conversion)
+to convert Rust values, RDF and files, choose a loss policy, or apply
+gzip. Each successful conversion returns a ledger. For example,
+`csv.gz+sidecar` requests a readable compressed CSV and a recovery
+archive when information would otherwise be lost.
+
 ## Explore the design
 
 The design extends the draft toward computable profiles. A publisher can

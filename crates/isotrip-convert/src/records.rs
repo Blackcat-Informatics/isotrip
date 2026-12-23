@@ -1,0 +1,496 @@
+// SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
+// SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
+
+use super::{Engine, Format, Result, Step, Unit, check_size, portable_limits, report};
+use isotrip_value::{InputLimits, ModelPath, OrderedMap, json::Json};
+use purrdf_core::{RdfDataset, TermId, TermRef, datatype::XSD_STRING};
+use std::collections::{HashMap, HashSet};
+
+type Rows = Vec<Vec<String>>;
+
+fn parse_csv(bytes: &[u8]) -> Result<Rows> {
+    let mut reader = isotrip_model::csv_reader(std::str::from_utf8(bytes)?, 1)?;
+    let mut rows = Vec::new();
+    let mut remaining = portable_limits().0.items;
+    for record in reader.records() {
+        let record = record?;
+        remaining = remaining.checked_sub(record.len()).ok_or("cell limit")?;
+        if record.is_empty()
+            || rows
+                .first()
+                .is_some_and(|r: &Vec<String>| r.len() != record.len())
+        {
+            return Err("expected rectangular CSV".into());
+        }
+        rows.push(record.iter().map(str::to_owned).collect());
+    }
+    Ok(rows)
+}
+
+pub(super) fn csv(rows: &[Vec<String>]) -> Result<Vec<u8>> {
+    let mut out = String::new();
+    for row in rows {
+        for (index, cell) in row.iter().enumerate() {
+            if index > 0 {
+                out.push(',');
+            }
+            if cell.is_empty() || cell.contains([',', '"', '\r', '\n']) {
+                out.push('"');
+                out.push_str(&cell.replace('"', "\"\""));
+                out.push('"');
+            } else {
+                out.push_str(cell);
+            }
+        }
+        out.push_str("\r\n");
+        check_size(out.as_bytes())?;
+    }
+    if parse_csv(out.as_bytes())? != rows {
+        return Err("CSV forward check failed".into());
+    }
+    Ok(out.into_bytes())
+}
+
+fn json(rows: &Rows) -> Result<Vec<u8>> {
+    let (fields, body) = rows.split_first().ok_or("expected a header")?;
+    let records = body
+        .iter()
+        .map(|row| {
+            OrderedMap::from_entries(
+                &ModelPath::root(),
+                fields.iter().cloned().zip(row.iter().cloned()),
+            )
+        })
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    let codec = Json::default();
+    let mut bytes = Vec::new();
+    isotrip_value::encode(&codec, &records, &mut bytes)?;
+    let checked: Vec<OrderedMap<String, String>> = isotrip_value::decode(
+        &codec,
+        &bytes,
+        InputLimits {
+            max_bytes: portable_limits().0.bytes,
+        },
+    )?;
+    if checked.len() != body.len()
+        || checked.iter().zip(body).any(|(record, row)| {
+            record.len() != fields.len()
+                || fields
+                    .iter()
+                    .zip(row)
+                    .any(|(k, v)| record.get(k) != Some(v))
+        })
+    {
+        return Err("JSON forward check failed".into());
+    }
+    Ok(bytes)
+}
+
+struct DisplayTerms<'a> {
+    data: &'a RdfDataset,
+    blanks: HashMap<TermId, usize>,
+    remaining: usize,
+}
+
+impl DisplayTerms<'_> {
+    fn cell(&mut self, id: TermId, depth: usize) -> Result<String> {
+        if depth > 64 {
+            return Err("nested triple term limit".into());
+        }
+        let text = match self.data.resolve(id) {
+            TermRef::Iri(iri) => iri.to_owned(),
+            TermRef::Blank { .. } => {
+                let next = self.blanks.len();
+                format!("_:b{}", self.blanks.entry(id).or_insert(next))
+            }
+            TermRef::Literal { lexical, .. } => lexical.to_owned(),
+            TermRef::Triple { s, p, o } => format!(
+                "<<( {} {} {} )>>",
+                self.cell(s, depth + 1)?,
+                self.cell(p, depth + 1)?,
+                self.cell(o, depth + 1)?
+            ),
+        };
+        self.remaining = self
+            .remaining
+            .checked_sub(text.len())
+            .ok_or("display byte limit")?;
+        Ok(text)
+    }
+}
+
+fn object_losses(
+    data: &RdfDataset,
+    id: TermId,
+    index: usize,
+    step: &mut Step,
+    depth: usize,
+) -> Result<()> {
+    if depth > 64 {
+        return Err("nested triple term limit".into());
+    }
+    match data.resolve(id) {
+        TermRef::Literal {
+            datatype,
+            language,
+            direction,
+            ..
+        } => {
+            if !matches!(data.resolve(datatype), TermRef::Iri(XSD_STRING)) {
+                step.record(report::DATATYPE, "assertion", index);
+            }
+            if language.is_some() {
+                step.record(report::LANGUAGE, "assertion", index);
+            }
+            if direction.is_some() {
+                step.record(report::DIRECTION, "assertion", index);
+            }
+        }
+        TermRef::Triple { o, .. } => {
+            step.record(report::TRIPLE, "assertion", index);
+            object_losses(data, o, index, step, depth + 1)?;
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+impl Engine<'_> {
+    fn assertions(&self, data: &RdfDataset, step: &mut Step) -> Result<Rows> {
+        let mut terms = DisplayTerms {
+            data,
+            blanks: HashMap::new(),
+            remaining: portable_limits().0.bytes,
+        };
+        let mut seen = HashSet::new();
+        let mut empty = data
+            .named_graphs()
+            .collect::<std::collections::BTreeSet<_>>();
+        let mut rows = vec![
+            ["graph", "subject", "predicate", "object"]
+                .map(String::from)
+                .to_vec(),
+        ];
+        for q in data
+            .quads()
+            .chain(data.reifier_quads())
+            .chain(data.annotation_quads())
+        {
+            self.stop.check()?;
+            if !seen.insert((q.g, q.s, q.p, q.o)) {
+                continue;
+            }
+            let index = rows.len();
+            if index > portable_limits().0.items / 4 {
+                return Err("assertion cell limit".into());
+            }
+            if let Some(g) = q.g {
+                empty.remove(&g);
+            }
+            step.record(report::TERM, "assertion", index);
+            object_losses(data, q.o, index, step, 0)?;
+            rows.push(vec![
+                q.g.map(|g| terms.cell(g, 0))
+                    .transpose()?
+                    .unwrap_or_default(),
+                terms.cell(q.s, 0)?,
+                terms.cell(q.p, 0)?,
+                terms.cell(q.o, 0)?,
+            ]);
+        }
+        for index in 1..=empty.len() {
+            step.record(report::EMPTY, "empty graph", index);
+        }
+        Ok(rows)
+    }
+
+    pub(super) fn project(&self, unit: &Unit, format: Format, step: &mut Step) -> Result<Vec<u8>> {
+        if format == Format::Csv
+            && let [document] = unit.assets()
+            && document.media == Format::Json.media()
+            && isotrip_model::units_equal(
+                unit,
+                &self.read(Format::Json, &document.source)?,
+                portable_limits().2.comparison,
+                self.stop,
+            )?
+            && let Some(rows) = json_records(&document.source)?
+        {
+            step.permit(&[report::SCHEMA, report::ASSET]);
+            step.record(report::SCHEMA, "schema", 1);
+            step.assets(1);
+            return csv(&rows);
+        }
+        let rows = if let [original, records] = unit.assets()
+            && original.profile == 0
+            && original.media == "application/vnd.apache.parquet"
+            && records.profile == 2
+        {
+            step.permit(&[
+                report::ASSET,
+                report::SCHEMA,
+                report::UNMAPPED,
+                report::EMPTY,
+                report::NULL,
+                report::LIST,
+            ]);
+            let overlay = unit.explicit();
+            let mut empty = overlay
+                .named_graphs()
+                .collect::<std::collections::BTreeSet<_>>();
+            for (index, q) in overlay
+                .quads()
+                .chain(overlay.reifier_quads())
+                .chain(overlay.annotation_quads())
+                .enumerate()
+            {
+                if let Some(graph) = q.g {
+                    empty.remove(&graph);
+                }
+                step.record(report::UNMAPPED, "overlay assertion", index + 1);
+            }
+            for index in 1..=empty.len() {
+                step.record(report::EMPTY, "empty graph", index);
+            }
+            #[cfg(feature = "parquet")]
+            {
+                super::parquet::verify(&original.source, &records.source, step, self.stop)?
+            }
+            #[cfg(not(feature = "parquet"))]
+            {
+                return Err("Parquet record export requires the parquet feature".into());
+            }
+        } else if let [asset] = unit.assets()
+            && asset.profile == 2
+            && unit.explicit().quad_count() == 0
+            && unit.explicit().named_graphs().next().is_none()
+        {
+            step.permit(&[report::ASSET]);
+            parse_csv(&asset.source)?
+        } else {
+            step.permit(&[
+                report::ASSET,
+                report::TERM,
+                report::DATATYPE,
+                report::LANGUAGE,
+                report::DIRECTION,
+                report::TRIPLE,
+                report::EMPTY,
+            ]);
+            self.assertions(unit.expanded(), step)?
+        };
+        step.assets(unit.assets().len());
+        if format == Format::Csv {
+            csv(&rows)
+        } else {
+            json(&rows)
+        }
+    }
+}
+
+impl Engine<'_> {
+    /// Project one row per subject and graph through a declared field correspondence.
+    /// Repeated values require a separate aggregation policy and are refused.
+    /// # Errors
+    /// Reject ambiguous values, invalid declarations, incompatible targets and strict losses.
+    pub fn mapped(
+        &self,
+        unit: &Unit,
+        schema: &RdfDataset,
+        fields: &[super::Field],
+        target: &super::Endpoint,
+        preset: super::Preset,
+    ) -> Result<super::Product> {
+        self.stop.check()?;
+        Unit::validate(
+            unit.explicit(),
+            unit.assets(),
+            portable_limits().2.unit,
+            self.stop,
+        )?;
+        let data = unit.expanded();
+        let predicates = properties(data);
+        let mapping = super::correspond(schema, &predicates, fields)?;
+        let mut step = Step::new("unit", target.format.name(), preset);
+        step.permit(&[
+            report::ASSET,
+            report::TERM,
+            report::DATATYPE,
+            report::LANGUAGE,
+            report::DIRECTION,
+            report::TRIPLE,
+            report::EMPTY,
+            report::SCHEMA,
+            report::UNMAPPED,
+            report::MISSING,
+            report::IDENTITY,
+        ]);
+        step.record(report::SCHEMA, "schema", 1);
+        step.assets(unit.assets().len());
+        let assertions = self.assertions(data, &mut step)?;
+        let mut groups = std::collections::BTreeMap::new();
+        let mut cells = portable_limits().0.items;
+        for (index, row) in assertions.iter().enumerate().skip(1) {
+            let mut selected = false;
+            self.stop.check()?;
+            for (column, &predicate) in mapping.iter().enumerate() {
+                if row[2] != predicates[predicate] {
+                    continue;
+                }
+                selected = true;
+                if !groups.contains_key(&(&row[0], &row[1])) {
+                    cells = cells.checked_sub(fields.len()).ok_or("mapped cell limit")?;
+                    step.record(report::IDENTITY, "record", groups.len() + 1);
+                }
+                let values = groups
+                    .entry((&row[0], &row[1]))
+                    .or_insert_with(|| vec![None; fields.len()]);
+                if values[column].replace(row[3].clone()).is_some() {
+                    return Err("multiple values for one mapped field".into());
+                }
+            }
+            if !selected {
+                step.record(report::UNMAPPED, "assertion", index);
+            }
+        }
+        for (i, values) in groups.values().enumerate() {
+            for (j, cell) in values.iter().enumerate() {
+                if cell.is_none() {
+                    step.record(report::MISSING, "cell", i * fields.len() + j + 1);
+                }
+            }
+        }
+        let mut rows = vec![fields.iter().map(|f| f.name.clone()).collect()];
+        rows.extend(
+            groups
+                .into_values()
+                .map(|v| v.into_iter().map(Option::unwrap_or_default).collect()),
+        );
+        let primary = match target.format {
+            Format::Csv => csv(&rows)?,
+            Format::Json => json(&rows)?,
+            _ => return Err("expected a CSV or JSON target".into()),
+        };
+        self.publish(unit, target, preset, step, primary)
+    }
+}
+
+impl Engine<'_> {
+    /// Carry the verified Parquet bytes and their readable row view in one unit.
+    /// The supplied dataset contains any independently checked semantic projection.
+    /// # Errors
+    /// Reject ragged records, unrepresentable CSV, invalid datasets and exhausted limits.
+    #[cfg(feature = "parquet")]
+    pub(super) fn parquet_records(
+        &self,
+        source: &[u8],
+        rows: &[Vec<String>],
+        data: std::sync::Arc<RdfDataset>,
+    ) -> Result<Unit> {
+        use isotrip_model::Asset;
+        check_size(source)?;
+        let assets = vec![
+            Asset {
+                profile: 0,
+                media: "application/vnd.apache.parquet".into(),
+                source: source.to_vec(),
+            },
+            Asset {
+                profile: 2,
+                media: "text/csv".into(),
+                source: csv(rows)?,
+            },
+        ];
+        Ok(Unit::attach(
+            data,
+            assets,
+            portable_limits().2.unit,
+            self.stop,
+        )?)
+    }
+}
+
+fn properties(data: &RdfDataset) -> Vec<String> {
+    data.quads()
+        .chain(data.reifier_quads())
+        .chain(data.annotation_quads())
+        .filter_map(|q| match data.resolve(q.p) {
+            TermRef::Iri(p) => Some(p),
+            _ => None,
+        })
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .map(str::to_owned)
+        .collect::<Vec<_>>()
+}
+
+// Only select records when the source declares unambiguous object fields.
+// Other JSON documents retain the complete assertion export.
+fn json_records(bytes: &[u8]) -> Result<Option<Rows>> {
+    use isotrip_json::{Kind, Profile, SourceDocument, analyze};
+    let doc = analyze(
+        SourceDocument {
+            id: "urn:isotrip:source",
+            bytes,
+        },
+        &Profile::standard()?,
+    )?;
+    let mut names = Vec::new();
+    let mut rows = Vec::new();
+    let mut record = None;
+    let mut fields = std::collections::BTreeSet::new();
+    for (index, value) in doc.values().iter().enumerate() {
+        match value.kind() {
+            Kind::Array if index == 0 => continue,
+            Kind::Object
+                if index == 0
+                    || value.parent() == Some(0) && doc.values()[0].kind() == Kind::Array =>
+            {
+                if record.is_some() && fields.len() != names.len() {
+                    return Ok(None);
+                }
+                record = Some(index);
+                fields.clear();
+                rows.push(Vec::new());
+                continue;
+            }
+            kind if kind.is_scalar() && record.is_some() && value.parent() == record => {}
+            _ => return Ok(None),
+        }
+        let key = value
+            .path()
+            .rsplit('/')
+            .next()
+            .ok_or("missing JSON key")?
+            .replace("~1", "/")
+            .replace("~0", "~");
+        if key.is_empty() || !fields.insert(key.clone()) {
+            return Ok(None);
+        }
+        if rows.len() == 1 {
+            names.push(key);
+        } else if names.get(value.ordinal()) != Some(&key) {
+            return Ok(None);
+        }
+        let span = value.span();
+        let text = if value.kind() == Kind::String {
+            let start = span.start.checked_sub(1).ok_or("string start")?;
+            let input = bytes.get(start..=span.end).ok_or("string end")?;
+            isotrip_value::decode(
+                &Json::default(),
+                input,
+                InputLimits {
+                    max_bytes: portable_limits().0.bytes,
+                },
+            )?
+        } else {
+            doc.text().get(span).ok_or("invalid JSON span")?.to_owned()
+        };
+        rows.last_mut().ok_or("missing record")?.push(text);
+    }
+    if names.is_empty() || fields.len() != names.len() {
+        return Ok(None);
+    }
+    rows.insert(0, names);
+    Ok(Some(rows))
+}

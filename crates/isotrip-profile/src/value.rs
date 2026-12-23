@@ -221,3 +221,27 @@ impl Field {
         }
     }
 }
+
+impl Field {
+    /// Spell a cell for human-readable records. Nulls become empty strings.
+    /// # Errors
+    /// Reject incompatible physical types, precision over eight digits or invalid timestamps.
+    pub fn display_cell(&self, cell: &Cell) -> std::result::Result<String, &'static str> {
+        match (&self.kind, cell) {
+            (_, Cell::Null) if self.nullable => Ok(String::new()),
+            (Kind::Text | Kind::Enum(_), Cell::Text(s)) => Ok(s.clone()),
+            (Kind::Utc, Cell::Utc(ms)) => timestamp(*ms).ok_or("invalid UTC timestamp"),
+            (Kind::Scaled { scale, low, high }, Cell::Scaled(n))
+                if *scale <= 8 && (low..=high).contains(&n) =>
+            {
+                Ok(decimal(*n, *scale))
+            }
+            (Kind::List, Cell::List(items)) => Ok(items
+                .iter()
+                .map(|s| s.as_deref().unwrap_or_default())
+                .collect::<Vec<_>>()
+                .join(", ")),
+            _ => Err("incompatible cell"),
+        }
+    }
+}

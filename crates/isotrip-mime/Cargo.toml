@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
+# SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
+
+[package]
+name = "isotrip-mime"
+description = "Lossless original-byte MIME-to-RDF codec with ordered occurrences and shared cover verification"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+exclude = ["/examples", "/tests"]
+
+[lints]
+workspace = true
+
+[dependencies]
+purrdf-core.workspace = true
+purrdf-hash.workspace = true
+purrdf-lex.workspace = true
+purrdf-xsd.workspace = true
+
+[dev-dependencies]
+purrdf-alloc-probe.workspace = true

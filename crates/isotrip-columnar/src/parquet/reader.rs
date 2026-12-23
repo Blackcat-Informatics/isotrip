@@ -35,9 +35,8 @@ fn metadata(values: &[KeyValue], columns: Columns<'_>, meter: &mut Meter<'_>) ->
     Ok(())
 }
 
-fn footer<'a>(
+fn metadata_and_pages<'a>(
     bytes: &'a [u8],
-    columns: Columns<'_>,
     meter: &mut Meter<'_>,
 ) -> Result<(FileMetaData, &'a [u8])> {
     let inner = bytes
@@ -66,6 +65,15 @@ fn footer<'a>(
         return Err(Error::Unsupported("encrypted or signed footer"));
     }
     meter.charge(Quantity::Scratch, len)?;
+    Ok((meta, pages))
+}
+
+fn footer<'a>(
+    bytes: &'a [u8],
+    columns: Columns<'_>,
+    meter: &mut Meter<'_>,
+) -> Result<(FileMetaData, &'a [u8])> {
+    let (meta, pages) = metadata_and_pages(bytes, meter)?;
     metadata(
         meta.key_value_metadata.as_deref().unwrap_or_default(),
         columns,
@@ -176,39 +184,73 @@ impl Sink<'_> {
             &mut *bytes,
             meter.left[Quantity::Scratch] / 128,
         ))?;
-        if header.type_ != PageType::DATA_PAGE
-            || header.crc.is_some()
+        if header.crc.is_some()
             || header.index_page_header.is_some()
-            || header.data_page_header_v2.is_some()
             || header.dictionary_page_header.is_some()
         {
-            return Err(Error::Unsupported("expected unchecked V1 data page"));
+            return Err(Error::Unsupported(
+                "expected a data page without a checksum",
+            ));
         }
-        let data = header
-            .data_page_header
-            .ok_or(Error::Invalid("missing data page header"))?;
         ensure(
             header.compressed_page_size == header.uncompressed_page_size,
             "uncompressed page size",
         )?;
         let mut body = take(bytes, size(header.compressed_page_size)?)?;
-        if data.encoding != Encoding::PLAIN
-            || data.definition_level_encoding != Encoding::RLE
-            || data.repetition_level_encoding != Encoding::RLE
-        {
-            return Err(Error::Unsupported("Parquet value or level encoding"));
+        let v2 = header.data_page_header_v2.as_ref();
+        let (n, encoding) = match (header.type_, header.data_page_header, v2) {
+            (PageType::DATA_PAGE, Some(data), None) => {
+                if data.definition_level_encoding != Encoding::RLE
+                    || data.repetition_level_encoding != Encoding::RLE
+                {
+                    return Err(Error::Unsupported("Parquet level encoding"));
+                }
+                (size(data.num_values)?, data.encoding)
+            }
+            (PageType::DATA_PAGE_V2, None, Some(data)) => (size(data.num_values)?, data.encoding),
+            _ => return Err(Error::Invalid("inconsistent data page header")),
+        };
+        if encoding != Encoding::PLAIN {
+            return Err(Error::Unsupported("Parquet value encoding"));
         }
-        let n = size(data.num_values)?;
         if n > meter.left[Quantity::Cells].saturating_add(self.rows.len() - self.next) {
             return Err(Error::Limit(Quantity::Cells));
         }
         let levels_size = n.saturating_mul(2);
         meter.charge(Quantity::Scratch, levels_size)?;
         let list = u8::from(matches!(self.col.kind, Kind::List));
-        let repetition = levels::read(&mut body, list, n, meter)?;
-        let definitions = levels::read(&mut body, maximum(self.col), n, meter)?;
+        let repetition = levels::read(
+            &mut body,
+            list,
+            n,
+            v2.map(|h| size(h.repetition_levels_byte_length))
+                .transpose()?,
+            meter,
+        )?;
+        let max = maximum(self.col);
+        let definitions = levels::read(
+            &mut body,
+            max,
+            n,
+            v2.map(|h| size(h.definition_levels_byte_length))
+                .transpose()?,
+            meter,
+        )?;
+        if v2.is_some() {
+            ensure(
+                repetition.first().is_none_or(|&r| r == 0),
+                "V2 page splits a row",
+            )?;
+        }
+        let start = self.next;
+        let mut nulls = 0;
         for (repeat, level) in repetition.into_iter().zip(definitions) {
             self.append(repeat, level, &mut body, meter)?;
+            nulls += usize::from(level < max);
+        }
+        if let Some(data) = v2 {
+            ensure(self.next - start == size(data.num_rows)?, "V2 row count")?;
+            ensure(nulls == size(data.num_nulls)?, "V2 null count")?;
         }
         meter.left[Quantity::Scratch] += levels_size;
         ensure(body.is_empty(), "trailing Parquet page bytes")?;
@@ -347,4 +389,56 @@ pub(crate) fn read(bytes: &[u8], fields: &[Field], meter: &mut Meter<'_>) -> Res
         "file row count or trailing pages",
     )?;
     Ok(table)
+}
+
+pub(crate) fn infer(bytes: &[u8], meter: &mut Meter<'_>) -> Result<Vec<Field>> {
+    use super::{Logical, Repetition};
+    let (meta, _) = metadata_and_pages(bytes, meter)?;
+    let (root, mut remaining) = meta
+        .schema
+        .split_first()
+        .ok_or(Error::Invalid("missing root"))?;
+    let width = size(
+        root.num_children
+            .ok_or(Error::Invalid("missing children"))?,
+    )?;
+    ensure(
+        width > 0 && width <= remaining.len(),
+        "invalid Parquet width",
+    )?;
+    let mut fields = Vec::new();
+    let mut names = std::collections::BTreeSet::new();
+    while let Some((element, rest)) = remaining.split_first() {
+        meter.stop.check()?;
+        ensure(
+            !element.name.is_empty() && names.insert(&element.name),
+            "invalid field name",
+        )?;
+        remaining = rest;
+        let kind = match &element.logical_type {
+            Some(Logical::STRING(_)) => Kind::Text,
+            Some(Logical::DECIMAL(decimal)) if (0..=8).contains(&decimal.scale) => Kind::Scaled {
+                scale: u8::try_from(decimal.scale).map_err(|_overflow| Error::Invalid("scale"))?,
+                low: -99_999_999,
+                high: 99_999_999,
+            },
+            Some(Logical::TIMESTAMP(_)) => Kind::Utc,
+            Some(Logical::LIST(_)) => {
+                remaining = rest
+                    .get(2..)
+                    .ok_or(Error::Invalid("incomplete list schema"))?;
+                Kind::List
+            }
+            _ => return Err(Error::Unsupported("Parquet field type")),
+        };
+        fields.push(Field {
+            name: element.name.clone(),
+            predicate: format!("urn:isotrip:field:{}", fields.len()),
+            distinction: "Datatype".into(),
+            nullable: element.repetition_type == Some(Repetition::OPTIONAL),
+            kind,
+        });
+    }
+    ensure(fields.len() == width, "Parquet width mismatch")?;
+    Ok(fields)
 }

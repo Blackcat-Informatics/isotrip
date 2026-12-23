@@ -82,6 +82,12 @@ fn complete_files_preserve_order_and_nested_nulls_and_reject_trailing_data() {
             let mut bytes = write(&p, &rows, false, &stop).expect("complete file");
             let opened = read(&p, source(codec, &bytes), false, &stop).expect("reopened");
             assert_eq!(opened.rows(), rows);
+            if codec == Codec::Parquet {
+                let (fields, inferred) =
+                    read_parquet(&bytes, Amounts::default(), &stop).expect("physical schema");
+                assert_eq!(inferred, rows);
+                assert_eq!(fields[0].name, "id");
+            }
             bytes.push(0);
             assert!(read(&p, source(codec, &bytes), false, &stop).is_err());
         }

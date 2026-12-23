@@ -17,7 +17,6 @@ use purrdf_core::{
 };
 use purrdf_lex::allocation::StorageError;
 use purrdf_rdf::{BorrowedReadError, NativeRdfFormat};
-use thiserror::Error;
 
 /// Exact grammar selected by the route, independent of file name and bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -121,25 +120,19 @@ pub struct Adapter<'a> {
 }
 
 /// No adapter failure publishes bytes or a partial unit.
-#[derive(Debug, Error)]
+#[derive(Debug)]
 pub enum Error {
     /// Byte, item or cancellation limit.
-    #[error(transparent)]
-    Interrupted(#[from] Interrupt),
+    Interrupted(Interrupt),
     /// Invalid bytes, with the valid prefix length.
-    #[error("E_UTF8: {0}")]
-    Utf8(#[from] std::str::Utf8Error),
+    Utf8(std::str::Utf8Error),
     /// Invalid external base.
-    #[error("E_CONTEXT: {0}")]
-    Base(#[from] purrdf_iri::IriError),
+    Base(purrdf_iri::IriError),
     /// Native lexical or structural failure, with position when available.
-    #[error("E_PROFILE: {0}")]
-    Syntax(#[source] Box<RdfDiagnostic>),
+    Syntax(Box<RdfDiagnostic>),
     /// Invalid term under the interchange grammar.
-    #[error("E_TERM: {0}")]
     Term(&'static str),
     /// Requested target cannot represent these named graphs.
-    #[error("E_LOSS: cannot represent {count} {feature} declarations")]
     Graphs {
         /// Either named-graph or empty-named-graph.
         feature: &'static str,
@@ -147,23 +140,95 @@ pub enum Error {
         count: usize,
     },
     /// The emitted document differs under dataset comparison.
-    #[error("E_EVIDENCE: native RDF round trip changed the dataset")]
     Mismatch,
     /// Physical storage or parser memory refusal.
-    #[error("E_LIMIT: {0}")]
-    Storage(#[from] StorageError),
+    Storage(StorageError),
     /// Buffer reservation failed.
-    #[error("E_LIMIT: {0}")]
-    Allocation(#[from] std::collections::TryReserveError),
+    Allocation(std::collections::TryReserveError),
     /// Failed to acquire a complete resident dataset.
-    #[error("native dataset acquisition failed: {0}")]
-    Import(#[from] DatasetImportError<BorrowedReadError>),
+    Import(DatasetImportError<BorrowedReadError>),
     /// A binding, ownership or admission check failed.
-    #[error(transparent)]
-    Unit(#[from] UnitError),
+    Unit(UnitError),
     /// Verification could not finish.
-    #[error(transparent)]
-    Comparison(#[from] ComparisonError),
+    Comparison(ComparisonError),
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Interrupted(e) => std::fmt::Display::fmt(e, f),
+            Self::Utf8(value) => write!(f, "E_UTF8: {value}"),
+            Self::Base(value) => write!(f, "E_CONTEXT: {value}"),
+            Self::Syntax(value) => write!(f, "E_PROFILE: {value}"),
+            Self::Term(value) => write!(f, "E_TERM: {value}"),
+            Self::Graphs { count, feature, .. } => {
+                write!(f, "E_LOSS: cannot represent {count} {feature} declarations")
+            }
+            Self::Mismatch => f.write_str("E_EVIDENCE: native RDF round trip changed the dataset"),
+            Self::Storage(value) => write!(f, "E_LIMIT: {value}"),
+            Self::Allocation(value) => write!(f, "E_LIMIT: {value}"),
+            Self::Import(value) => write!(f, "native dataset acquisition failed: {value}"),
+            Self::Unit(e) => std::fmt::Display::fmt(e, f),
+            Self::Comparison(e) => std::fmt::Display::fmt(e, f),
+        }
+    }
+}
+
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Interrupted(e) => std::error::Error::source(e),
+            Self::Utf8(e) => Some(e),
+            Self::Base(e) => Some(e),
+            Self::Syntax(e) => Some(e.as_ref()),
+            Self::Storage(e) => Some(e),
+            Self::Allocation(e) => Some(e),
+            Self::Import(e) => Some(e),
+            Self::Unit(e) => std::error::Error::source(e),
+            Self::Comparison(e) => std::error::Error::source(e),
+            _ => None,
+        }
+    }
+}
+impl From<Interrupt> for Error {
+    fn from(value: Interrupt) -> Self {
+        Self::Interrupted(value)
+    }
+}
+impl From<std::str::Utf8Error> for Error {
+    fn from(value: std::str::Utf8Error) -> Self {
+        Self::Utf8(value)
+    }
+}
+impl From<purrdf_iri::IriError> for Error {
+    fn from(value: purrdf_iri::IriError) -> Self {
+        Self::Base(value)
+    }
+}
+impl From<StorageError> for Error {
+    fn from(value: StorageError) -> Self {
+        Self::Storage(value)
+    }
+}
+impl From<std::collections::TryReserveError> for Error {
+    fn from(value: std::collections::TryReserveError) -> Self {
+        Self::Allocation(value)
+    }
+}
+impl From<DatasetImportError<BorrowedReadError>> for Error {
+    fn from(value: DatasetImportError<BorrowedReadError>) -> Self {
+        Self::Import(value)
+    }
+}
+impl From<UnitError> for Error {
+    fn from(value: UnitError) -> Self {
+        Self::Unit(value)
+    }
+}
+impl From<ComparisonError> for Error {
+    fn from(value: ComparisonError) -> Self {
+        Self::Comparison(value)
+    }
 }
 
 impl Error {

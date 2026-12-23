@@ -21,36 +21,63 @@ use purrdf_lex::{
     json::{self, Value as Json},
     json_escape::JsonEscapeErrorKind,
 };
-use thiserror::Error;
 
 /// Stable §U.6 identifier shared with generated binding graphs.
 pub const MAPPING: &str = "https://isotrip.dev/0.2/gpd-2007-v1";
 const TOKEN: &str = "gpd-2007-v1";
 
 /// A refused operation yields no typed result.
-#[derive(Debug, Error)]
+#[derive(Debug)]
 pub enum Error {
     /// Invalid declaration, edition or wrapper.
-    #[error("E_SCHEMA: {0}")]
     Schema(&'static str),
     /// Wrong source, association or digest.
-    #[error("E_BIND: {0}")]
     Bind(&'static str),
     /// Invalid lexical form, domain member or constructor.
-    #[error("E_TYPE: {0}")]
     Type(&'static str),
     /// Invalid source JSON.
-    #[error("E_PROFILE: {0}")]
-    Profile(#[source] json::Error),
+    Profile(json::Error),
     /// Invalid source encoding.
-    #[error("E_UTF8: {0}")]
-    Utf8(#[from] std::str::Utf8Error),
+    Utf8(std::str::Utf8Error),
     /// A parser, numeric, depth or allocation ceiling was reached.
-    #[error("E_LIMIT: {0}")]
     Limit(&'static str),
     /// The shared budget refused progress.
-    #[error(transparent)]
-    Interrupted(#[from] Interrupt),
+    Interrupted(Interrupt),
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Schema(value) => write!(f, "E_SCHEMA: {value}"),
+            Self::Bind(value) => write!(f, "E_BIND: {value}"),
+            Self::Type(value) => write!(f, "E_TYPE: {value}"),
+            Self::Profile(value) => write!(f, "E_PROFILE: {value}"),
+            Self::Utf8(value) => write!(f, "E_UTF8: {value}"),
+            Self::Limit(value) => write!(f, "E_LIMIT: {value}"),
+            Self::Interrupted(e) => std::fmt::Display::fmt(e, f),
+        }
+    }
+}
+
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Profile(e) => Some(e),
+            Self::Utf8(e) => Some(e),
+            Self::Interrupted(e) => std::error::Error::source(e),
+            _ => None,
+        }
+    }
+}
+impl From<std::str::Utf8Error> for Error {
+    fn from(value: std::str::Utf8Error) -> Self {
+        Self::Utf8(value)
+    }
+}
+impl From<Interrupt> for Error {
+    fn from(value: Interrupt) -> Self {
+        Self::Interrupted(value)
+    }
 }
 
 type Result<T> = std::result::Result<T, Error>;

@@ -22,12 +22,24 @@ fn header(input: &mut &[u8]) -> Result<usize> {
     Err(Error::Invalid("invalid level run"))
 }
 
-pub(super) fn read(input: &mut &[u8], max: u8, n: usize, meter: &mut Meter<'_>) -> Result<Vec<u8>> {
+pub(super) fn read(
+    input: &mut &[u8],
+    max: u8,
+    n: usize,
+    length: Option<usize>,
+    meter: &mut Meter<'_>,
+) -> Result<Vec<u8>> {
     meter.charge(Quantity::Work, n)?;
     if max == 0 {
+        ensure(length.unwrap_or_default() == 0, "unexpected level data")?;
         return Ok(vec![0; n]);
     }
-    let len = number(input)?;
+    // V1 prefixes each level stream with its size. V2 carries both sizes
+    // in the page header and starts directly with the hybrid runs.
+    let len = match length {
+        Some(size) => size,
+        None => number(input)?,
+    };
     let mut bytes = take(input, len)?;
     let mut result = Vec::with_capacity(n);
     let width = if max == 1 { 1 } else { 2 };

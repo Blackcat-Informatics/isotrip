@@ -3,13 +3,8 @@
 
 //! Receiver-selected presets and bounded inspection.
 
-use super::{
-    Cancellation, Code, ComparisonLimits, Context, FileLimits, Limits, Method, Observations,
-    PriorStore, Result,
-};
+use super::{Cancellation, Code, Context, Method, Observations, PriorStore, Result};
 use crate::routes::{ASSETS, FILES, NATIVE};
-use isotrip_rdf::RdfLimits;
-use isotrip_wire::{BodyLimits, FrameLimits, assets::AssetLimits};
 use serde_json::{Value, json};
 
 impl<'a> Context<'a> {
@@ -22,57 +17,7 @@ impl<'a> Context<'a> {
         methods: &'a [Method],
         waivers: &'a [&'a str],
     ) -> Self {
-        let limits = Limits {
-            items: 250_000,
-            bytes: 8 << 20,
-        };
-        let model = Limits {
-            items: 1_000_000,
-            bytes: 32 << 20,
-        };
-        let comparison = ComparisonLimits {
-            input: model,
-            label_bytes: 32 << 20,
-            credit: 50_000_000,
-        };
-        let rdf = RdfLimits {
-            input: limits.bytes,
-            output: limits.bytes,
-            parser_memory: 64 << 20,
-            parser_work: 50_000_000,
-            model,
-            comparison,
-        };
-        let file = FileLimits {
-            workspace: 1 << 30,
-            frame: FrameLimits {
-                wire: limits,
-                raw_record: 8 << 20,
-                raw_total: 16 << 20,
-                scratch: 32 << 20,
-                directory: 4 << 20,
-                window: 8 << 20,
-            },
-            rdf: BodyLimits {
-                fields: model,
-                expanded: model,
-                terms: 100_000,
-                depth: 64,
-                vector: 100_000,
-                rows: 100_000,
-                graphs: 10_000,
-                memory: 64 << 20,
-            },
-            assets: AssetLimits {
-                bodies: model,
-                assets: limits,
-                parts: 10_000,
-                cells: 100_000,
-                scratch: 32 << 20,
-            },
-            unit: model.into(),
-            comparison,
-        };
+        let (limits, rdf, file) = isotrip_convert::portable_limits();
         Self {
             limits,
             file,

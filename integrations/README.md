@@ -86,3 +86,63 @@ can travel separately from its execution engine.
 When packaging a unit through another transport, verify the outer delivery
 and the inner unit independently. See the [proposal](../spec/isotrip-proposal-0.3.md)
 for the GTS example.
+
+## Document conversion
+
+`isotrip::convert::Engine` accepts a frozen RDF dataset, an existing
+`Unit`, or document bytes. The standalone `isotrip-convert` package
+exposes the same API. `Engine::value` admits Rust values implementing
+`isotrip_value::Encode`. Derive `isotrip_value::Model` for records and
+choose JSON, TOML or YAML as the initial document codec.
+Use `Engine::convert_value` to select the initial codec from the target
+and return a product with its loss ledger. Other targets use a JSON cover.
+Flat JSON objects and arrays of objects with the same ordered, unique
+keys map to CSV columns. Other JSON inputs use the RDF assertion view.
+
+The `transcode` host operation accepts `from`, `to` and a lowercase
+hexadecimal `source`. The file CLI uses the same operation on raw bytes.
+Run these examples from the repository root with fresh output paths.
+
+```sh
+cargo run --manifest-path bindings/Cargo.toml -p isotrip-cli -- convert trig csv+sidecar data.trig data.csv losses.json
+cargo run --manifest-path bindings/Cargo.toml -p isotrip-cli -- convert parquet csv.gz data.parquet data.csv.gz losses.trig
+cargo run --manifest-path bindings/Cargo.toml -p isotrip-cli -- convert bytes bytes.gz input.bin output.bin.gz
+```
+
+| Target suffix | Primary and recovery |
+| --- | --- |
+| `+useful` or absent | Return a checked projection and report its losses. |
+| `+strict` | Refuse a projection with any realized loss. |
+| `+sidecar` | Include a checked source archive when the projection loses information. |
+| `+archive` | Include the archive even for exact projections. |
+
+Append `.gz` once per gzip layer before the tradeoff suffix. A witness
+uses the output path with `.itp` appended. The CLI prints a summary on
+stderr. The optional last argument names a JSON ledger or a TriG graph
+containing the same evidence as an RDF JSON literal. Every successful
+operation returns a ledger, including exact conversions. Each step
+records the permitted losses, the projection, the realized occurrences
+and the losses remaining after recovery. An absent projection means
+unknown. An empty projection predicts zero occurrences.
+
+For RDF 1.2 use `ttl`, `trig`, `nt` or `nq`. The ordinary CSV and JSON
+exports produce one record per distinct assertion, including reifier and
+annotation assertions. Each record names the graph, subject, predicate
+and readable object. Empty graphs have no record. `Engine::mapped`
+instead takes an ordered target field declaration and an RDFS schema.
+It prefers exact predicate matches and uses bounded entailment for
+superproperties. Ambiguous matches and repeated field values fail.
+Use `recover_mapped` with the same declarations to verify recovery.
+
+JSON, YAML, TOML, Markdown, Org and MIME use checked source covers.
+The `itp` route carries the source and its projection together. Matching
+document exports verify the cover and recover the original bytes.
+`parquet_unit` accepts a pinned profile or infers names and types from
+the physical schema. Enable the `parquet` feature on `isotrip-convert` for physical Parquet
+support. The `isotrip` facade enables it. The reader accepts self-contained uncompressed
+PLAIN V1 and V2 data pages with the columnar binding's text, decimal, UTC and
+nullable text list types. The readable view uses empty fields for
+nulls and joins list values with a comma and space. The original file
+remains available as the first asset. Record export verifies the cached
+CSV against that file. Loss locations for nulls and lists use one-based
+cell numbers in row order, excluding the header.

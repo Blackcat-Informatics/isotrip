@@ -12,7 +12,7 @@ use std::{
 use {
     isotrip_columnar as _, isotrip_exchange as _, isotrip_model as _, isotrip_profile as _,
     isotrip_rdf as _, isotrip_wire as _, purrdf_core as _, purrdf_hash as _, purrdf_lex as _,
-    serde as _, serde_json as _, thiserror as _,
+    serde as _, serde_json as _,
 };
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

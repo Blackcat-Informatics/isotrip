@@ -131,6 +131,7 @@ name = "isotrip"
 version = "0.1.0"
 dependencies = [
  "isotrip-columnar",
+ "isotrip-convert",
  "isotrip-exchange",
  "isotrip-model",
  "isotrip-profile",
@@ -141,7 +142,6 @@ dependencies = [
  "purrdf-lex",
  "serde",
  "serde_json",
- "thiserror",
 ]
 
 [[package]]
@@ -169,14 +169,41 @@ dependencies = [
  "parquet-format-safe",
  "polars-arrow-format",
  "purrdf-xsd",
- "thiserror",
+]
+
+[[package]]
+name = "isotrip-convert"
+version = "0.1.0"
+dependencies = [
+ "isotrip-columnar",
+ "isotrip-json",
+ "isotrip-ledger",
+ "isotrip-markdown",
+ "isotrip-mime",
+ "isotrip-model",
+ "isotrip-org",
+ "isotrip-profile",
+ "isotrip-rdf",
+ "isotrip-toml",
+ "isotrip-value",
+ "isotrip-wire",
+ "isotrip-yaml",
+ "purrdf-core",
+ "purrdf-datalog",
+ "purrdf-deflate",
+ "purrdf-entail",
+ "purrdf-hash",
 ]
 
 [[package]]
 name = "isotrip-core"
 version = "0.1.0"
+
+[[package]]
+name = "isotrip-derive"
+version = "0.1.0"
 dependencies = [
- "thiserror",
+ "purrdf-hash",
 ]
 
 [[package]]
@@ -193,7 +220,6 @@ dependencies = [
  "purrdf-xsd",
  "serde",
  "serde_json",
- "thiserror",
 ]
 
 [[package]]
@@ -204,7 +230,45 @@ dependencies = [
  "purrdf-hash",
  "purrdf-lex",
  "purrdf-xsd",
- "thiserror",
+]
+
+[[package]]
+name = "isotrip-json"
+version = "0.1.0"
+dependencies = [
+ "isotrip-value",
+ "purrdf-core",
+ "purrdf-hash",
+ "purrdf-lex",
+]
+
+[[package]]
+name = "isotrip-ledger"
+version = "0.1.0"
+dependencies = [
+ "purrdf-events",
+ "purrdf-hash",
+ "purrdf-iri",
+ "purrdf-lex",
+]
+
+[[package]]
+name = "isotrip-markdown"
+version = "0.1.0"
+dependencies = [
+ "purrdf-core",
+ "purrdf-hash",
+ "purrdf-lex",
+]
+
+[[package]]
+name = "isotrip-mime"
+version = "0.1.0"
+dependencies = [
+ "purrdf-core",
+ "purrdf-hash",
+ "purrdf-lex",
+ "purrdf-xsd",
 ]
 
 [[package]]
@@ -215,7 +279,17 @@ dependencies = [
  "isotrip-gpd",
  "purrdf-core",
  "purrdf-lex",
- "thiserror",
+]
+
+[[package]]
+name = "isotrip-org"
+version = "0.1.0"
+dependencies = [
+ "purrdf-core",
+ "purrdf-hash",
+ "purrdf-lex",
+ "purrdf-regex",
+ "purrdf-xsd",
 ]
 
 [[package]]
@@ -230,7 +304,6 @@ dependencies = [
  "purrdf-iri",
  "purrdf-lex",
  "purrdf-xsd",
- "thiserror",
 ]
 
 [[package]]
@@ -250,7 +323,27 @@ dependencies = [
  "purrdf-iri",
  "purrdf-lex",
  "purrdf-rdf",
- "thiserror",
+]
+
+[[package]]
+name = "isotrip-toml"
+version = "0.1.0"
+dependencies = [
+ "isotrip-value",
+ "purrdf-core",
+ "purrdf-hash",
+ "purrdf-lex",
+ "purrdf-xsd",
+]
+
+[[package]]
+name = "isotrip-value"
+version = "0.1.0"
+dependencies = [
+ "isotrip-derive",
+ "purrdf-hash",
+ "purrdf-lex",
+ "purrdf-xsd",
 ]
 
 [[package]]
@@ -271,7 +364,16 @@ dependencies = [
  "purrdf-hash",
  "purrdf-lex",
  "purrdf-zstd",
- "thiserror",
+]
+
+[[package]]
+name = "isotrip-yaml"
+version = "0.1.0"
+dependencies = [
+ "isotrip-value",
+ "purrdf-core",
+ "purrdf-hash",
+ "purrdf-lex",
 ]
 
 [[package]]
@@ -410,6 +512,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "purrdf-datalog"
+version = "5.1.2"
+source = "git+https://github.com/Blackcat-Informatics/purrdf?rev=3424b83fd3c00d3fc2e1bb1c07df619e8d4d704a#3424b83fd3c00d3fc2e1bb1c07df619e8d4d704a"
+dependencies = [
+ "purrdf-core",
+ "purrdf-hash",
+ "purrdf-lex",
+ "purrdf-par",
+]
+
+[[package]]
 name = "purrdf-deflate"
 version = "5.1.2"
 source = "git+https://github.com/Blackcat-Informatics/purrdf?rev=3424b83fd3c00d3fc2e1bb1c07df619e8d4d704a#3424b83fd3c00d3fc2e1bb1c07df619e8d4d704a"
@@ -423,6 +536,19 @@ version = "5.1.2"
 source = "git+https://github.com/Blackcat-Informatics/purrdf?rev=3424b83fd3c00d3fc2e1bb1c07df619e8d4d704a#3424b83fd3c00d3fc2e1bb1c07df619e8d4d704a"
 dependencies = [
  "purrdf-hash",
+]
+
+[[package]]
+name = "purrdf-entail"
+version = "5.1.2"
+source = "git+https://github.com/Blackcat-Informatics/purrdf?rev=3424b83fd3c00d3fc2e1bb1c07df619e8d4d704a#3424b83fd3c00d3fc2e1bb1c07df619e8d4d704a"
+dependencies = [
+ "purrdf-core",
+ "purrdf-datalog",
+ "purrdf-hash",
+ "purrdf-iri",
+ "purrdf-lex",
+ "purrdf-xsd",
 ]
 
 [[package]]
@@ -773,26 +899,6 @@ dependencies = [
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "thiserror"
-version = "2.0.21"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "09e52cb86a36cede5cb101bf8908837b3e4c6e5e59fe7fd85c23fb56200d189e"
-dependencies = [
- "thiserror-impl",
-]
-
-[[package]]
-name = "thiserror-impl"
-version = "2.0.21"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fe5197923287db20a58125f0bc85c062f7f2c892de97b18c356f9efb14b28524"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn",
 ]
 
 [[package]]

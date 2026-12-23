@@ -21,7 +21,6 @@ isotrip-profile.workspace = true
 polars-arrow-format.workspace = true
 parquet-format-safe.workspace = true
 purrdf-xsd.workspace = true
-thiserror.workspace = true
 
 [dev-dependencies]
 purrdf-hash.workspace = true

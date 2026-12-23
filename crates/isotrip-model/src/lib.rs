@@ -19,7 +19,6 @@ use purrdf_core::{
     FallibleDatasetView, StopSignal,
     canonical_labelling::{LabellingCapacity, Limit, Scope, ViewError, label_view_with_capacity},
 };
-use thiserror::Error;
 
 /// Inclusive limits for one dataset comparison.
 #[derive(Debug, Clone, Copy)]
@@ -43,42 +42,76 @@ pub enum Side {
 }
 
 /// Failures that preclude either equality verdict.
-#[derive(Debug, Error)]
+#[derive(Debug)]
 pub enum ComparisonError {
     /// An input or cancellation checkpoint refused the operation.
-    #[error(transparent)]
-    Interrupted(#[from] Interrupt),
+    Interrupted(Interrupt),
     /// The source failed, including an iterator ending after a failed read.
-    #[error("cannot read the {side:?} dataset")]
     Read {
         /// Snapshot being projected.
         side: Side,
         /// Original provider error.
-        #[source]
         source: Box<dyn std::error::Error + Send + Sync>,
     },
     /// The view cannot enumerate graph declarations.
-    #[error("named graph support required on the {0:?} dataset")]
     GraphsUnavailable(Side),
     /// A literal's datatype did not resolve to an IRI.
-    #[error("invalid datatype reference on the {0:?} dataset")]
     InvalidDatatype(Side),
     /// A projected dataset failed structural validation.
-    #[error("invalid RDF projection of the {side:?} dataset")]
     InvalidProjection {
         /// Snapshot being projected.
         side: Side,
         /// Original validation failure.
-        #[source]
         source: Box<purrdf_core::RdfDiagnostic>,
     },
     /// The private comparison dataset could not be built.
-    #[error("comparison storage refused")]
-    Storage(#[from] purrdf_lex::allocation::StorageError),
+    Storage(purrdf_lex::allocation::StorageError),
     /// The canonical labelling engine refused the comparison, including
     /// [`ViewError::Exhausted`] on exhausted work credit.
-    #[error("dataset comparison refused")]
-    Canonical(#[source] Box<ViewError<std::convert::Infallible>>),
+    Canonical(Box<ViewError<std::convert::Infallible>>),
+}
+
+impl std::fmt::Display for ComparisonError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Interrupted(e) => std::fmt::Display::fmt(e, f),
+            Self::Read { side, .. } => write!(f, "cannot read the {side:?} dataset"),
+            Self::GraphsUnavailable(value) => {
+                write!(f, "named graph support required on the {value:?} dataset")
+            }
+            Self::InvalidDatatype(value) => {
+                write!(f, "invalid datatype reference on the {value:?} dataset")
+            }
+            Self::InvalidProjection { side, .. } => {
+                write!(f, "invalid RDF projection of the {side:?} dataset")
+            }
+            Self::Storage(_) => f.write_str("comparison storage refused"),
+            Self::Canonical(_) => f.write_str("dataset comparison refused"),
+        }
+    }
+}
+
+impl std::error::Error for ComparisonError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Interrupted(e) => std::error::Error::source(e),
+            Self::Read { source, .. } => Some(source.as_ref()),
+            Self::InvalidProjection { source, .. } => Some(source.as_ref()),
+            Self::Storage(e) => Some(e),
+            Self::Canonical(e) => Some(e.as_ref()),
+            _ => None,
+        }
+    }
+}
+impl From<Interrupt> for ComparisonError {
+    fn from(value: Interrupt) -> Self {
+        Self::Interrupted(value)
+    }
+}
+impl From<purrdf_lex::allocation::StorageError> for ComparisonError {
+    fn from(value: purrdf_lex::allocation::StorageError) -> Self {
+        Self::Storage(value)
+    }
 }
 
 #[derive(Debug)]

@@ -1,0 +1,39 @@
+# SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
+# SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
+
+[package]
+name = "isotrip-convert"
+description = "Verified document, dataset and encoding conversions with typed loss ledgers"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+exclude = ["/examples", "/tests"]
+
+[lints]
+workspace = true
+
+[features]
+parquet = ["dep:isotrip-columnar", "dep:isotrip-profile"]
+
+[dependencies]
+isotrip-columnar = { workspace = true, optional = true }
+isotrip-profile = { workspace = true, optional = true }
+isotrip-json.workspace = true
+isotrip-ledger.workspace = true
+isotrip-markdown.workspace = true
+isotrip-mime.workspace = true
+isotrip-model.workspace = true
+isotrip-org.workspace = true
+isotrip-rdf.workspace = true
+isotrip-toml.workspace = true
+isotrip-value.workspace = true
+isotrip-wire.workspace = true
+isotrip-yaml.workspace = true
+purrdf-core.workspace = true
+purrdf-datalog.workspace = true
+purrdf-deflate.workspace = true
+purrdf-entail.workspace = true
+purrdf-hash.workspace = true
