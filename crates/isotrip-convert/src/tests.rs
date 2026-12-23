@@ -13,10 +13,16 @@ fn losses_survive_stack_and_recovery() -> Result<()> {
     let to = "csv.gz.gz".parse()?;
     let bytes = br#"<urn:empty> {} <urn:g> { _:a <urn:p> "one, two"@en . _:a <urn:q> 1 . }"#;
     let mut result = engine.convert(&from, bytes, &to, Preset::Sidecar)?;
-    let step = &result.ledger.steps[1];
-    assert!(step.returned.is_empty());
+    let projection = &result.ledger.steps[1];
+    assert!(projection.returned.is_empty());
     for code in [report::LANGUAGE, report::DATATYPE, report::EMPTY] {
-        assert!(step.realized.entries().iter().any(|e| e.code == code.0));
+        assert!(
+            projection
+                .realized
+                .entries()
+                .iter()
+                .any(|e| e.code == code.0)
+        );
     }
     assert_eq!(result.ledger.steps.len(), 4);
     assert!(result.ledger.json()?.contains("\"intentional\": true"));
@@ -76,7 +82,12 @@ fn mapped_names_follow_transitive_property_declarations() -> Result<()> {
     let stop = Cancellation::default();
     let engine = Engine::new(&stop);
     let syntax = Format::Rdf(Syntax::Turtle);
-    let schema=engine.read(syntax,br#"@prefix r: <http://www.w3.org/2000/01/rdf-schema#> . <urn:p> r:subPropertyOf <urn:q> . <urn:q> r:subPropertyOf <urn:label> ."#)?;
+    let schema = engine.read(
+        syntax,
+        b"@prefix r: <http://www.w3.org/2000/01/rdf-schema#> .
+          <urn:p> r:subPropertyOf <urn:q> .
+          <urn:q> r:subPropertyOf <urn:label> .",
+    )?;
     let unit = engine.read(syntax, br#"<urn:s> <urn:p> "Title" ."#)?;
     let fields = [Field {
         name: "label".into(),

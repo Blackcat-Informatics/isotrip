@@ -71,7 +71,7 @@ impl std::error::Error for Failure {
         match self {
             Self::File(e) => std::error::Error::source(e),
             Self::Request(e) => std::error::Error::source(e),
-            _ => None,
+            Self::Arguments => None,
         }
     }
 }

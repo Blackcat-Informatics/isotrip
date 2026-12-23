@@ -87,7 +87,7 @@ mod tests {
     use super::*;
     use crate::convert::{Preset, loss::conversion as report};
     use std::sync::Arc;
-    /// The independent PyArrow file uses uncompressed PLAIN V2 pages with no
+    /// The independent `PyArrow` file uses uncompressed PLAIN V2 pages with no
     /// dictionary. Rows distinguish a null from empty text and retain list nulls.
     #[test]
     fn parquet_rechecks_the_cached_projection_before_export() -> Result<(), Error> {

@@ -690,15 +690,15 @@ mod tests {
                 Ok(bytes.len())
             }
         }
-        let mut sink = Interrupting(true);
-        sink.write_all_bytes(b"ok").unwrap();
-
         struct Broken;
         impl Sink for Broken {
             fn write_some(&mut self, _: &[u8]) -> std::io::Result<usize> {
                 Err(std::io::Error::other("broken"))
             }
         }
+
+        let mut sink = Interrupting(true);
+        sink.write_all_bytes(b"ok").unwrap();
         assert!(Broken.write_all_bytes(b"x").is_err());
     }
 

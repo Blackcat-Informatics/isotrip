@@ -3170,12 +3170,13 @@ mod tests {
         );
     }
 
-    /// The runtime ledger's JSON shape is a public contract: every site, subject,
-    /// term, graph and detail variant renders as a `kind`-tagged object, byte for
-    /// byte. A change to any member name or nesting fails here.
-    #[test]
-    fn runtime_ledger_json_shape_is_pinned_for_every_occurrence_variant() {
-        let entry = |code: &str, site, subject, detail| LossEntry {
+    fn entry(
+        code: &str,
+        site: LossSite,
+        subject: LossSubject,
+        detail: Vec<LossDetail>,
+    ) -> LossEntry {
+        LossEntry {
             code: Cow::Owned(code.to_owned()),
             from: Cow::Borrowed("f"),
             to: Cow::Borrowed("t"),
@@ -3183,7 +3184,10 @@ mod tests {
             site,
             subject,
             detail,
-        };
+        }
+    }
+
+    fn located_occurrences() -> LossLedger {
         let mut ledger = LossLedger::new();
         ledger.record(entry(
             "a",
@@ -3233,6 +3237,15 @@ mod tests {
                 },
             )],
         ));
+        ledger
+    }
+
+    /// The runtime ledger's JSON shape is a public contract: every site, subject,
+    /// term, graph and detail variant renders as a `kind`-tagged object, byte for
+    /// byte. A change to any member name or nesting fails here.
+    #[test]
+    fn runtime_ledger_json_shape_is_pinned_for_every_occurrence_variant() {
+        let mut ledger = located_occurrences();
         ledger.record(entry(
             "d",
             LossSite::Unspecified,

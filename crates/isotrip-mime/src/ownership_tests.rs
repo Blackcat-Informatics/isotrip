@@ -27,15 +27,19 @@ fn take_work() -> (usize, usize) {
     ANALYSIS_WORK.with(|work| work.replace((0, 0)))
 }
 
-#[test]
-fn repeated_part_access_and_projection_reuse_analyzed_source() {
-    const ATTACHMENTS: usize = 32;
-    let profile = Profile::new(
+fn profile() -> Profile {
+    Profile::new(
         "original",
         Vocabulary::under("https://example.org/mime#").unwrap(),
         Limits::unbounded(),
     )
-    .unwrap();
+    .unwrap()
+}
+
+#[test]
+fn repeated_part_access_and_projection_reuse_analyzed_source() {
+    const ATTACHMENTS: usize = 32;
+    let profile = profile();
     let mut bytes = b"Content-Type: multipart/mixed; boundary=x\r\n\r\n".to_vec();
     for _ in 0..ATTACHMENTS {
         bytes.extend_from_slice(
@@ -71,7 +75,7 @@ fn repeated_part_access_and_projection_reuse_analyzed_source() {
     assert_eq!(
         take_work(),
         (0, 0),
-        "part access reanalyzed the whole message"
+        "part access reanalyzed the whole message, {construction:?}, {extraction:?}"
     );
 
     let window = CurrentThreadWindow::open();
@@ -81,24 +85,13 @@ fn repeated_part_access_and_projection_reuse_analyzed_source() {
     assert_eq!(
         take_work(),
         (0, 0),
-        "projection reanalyzed the whole message"
-    );
-    eprintln!(
-        "MIME source bytes={}, attachments={ATTACHMENTS}, analysis calls=1; \
-         extraction/projection source bytes reanalyzed=0; \
-         construction={construction:?}; extraction={extraction:?}; projection={projection:?}",
-        bytes.len()
+        "projection reanalyzed the whole message, {projection:?}"
     );
 }
 
 #[test]
 fn transfer_allocation_tracks_outputs_rather_than_escape_density() {
-    let profile = Profile::new(
-        "original",
-        Vocabulary::under("https://example.org/mime#").unwrap(),
-        Limits::unbounded(),
-    )
-    .unwrap();
+    let profile = profile();
     for count in [32, 8192] {
         for (name, encoding, unit, decoded) in [
             (
@@ -156,7 +149,7 @@ fn transfer_allocation_tracks_outputs_rather_than_escape_density() {
             assert_eq!(attachment.bytes, expected);
             assert!(
                 extraction.allocations <= 2,
-                "escape density added allocations"
+                "{name} added allocations, {analysis:?}, {extraction:?}"
             );
             assert!(extraction.requested_bytes <= 2 * u64::try_from(expected.len()).unwrap());
             let window = CurrentThreadWindow::open();
@@ -168,11 +161,6 @@ fn transfer_allocation_tracks_outputs_rather_than_escape_density() {
                 Measurement::default(),
                 "digest retained decoded output"
             );
-            eprintln!(
-                "MIME transfer={name}, input={}, decoded={}, analysis={analysis:?}, validation={validation:?}, extraction={extraction:?}, digest={digest_work:?}",
-                unit.len() * count,
-                expected.len()
-            );
         }
     }
 }
@@ -180,12 +168,7 @@ fn transfer_allocation_tracks_outputs_rather_than_escape_density() {
 #[test]
 fn transfer_failures_discard_partial_payloads_and_digests_at_original_offsets() {
     use crate::{MimeError, TransferEncoding as Encoding};
-    let profile = Profile::new(
-        "original",
-        Vocabulary::under("https://example.org/mime#").unwrap(),
-        Limits::unbounded(),
-    )
-    .unwrap();
+    let profile = profile();
     for (encoding, body, at, reason) in [
         (
             Encoding::QuotedPrintable,
