@@ -27,15 +27,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "isotrip-gpd"
+version = "0.1.0"
+dependencies = [
+ "isotrip-core",
+ "purrdf-hash",
+ "purrdf-lex",
+ "purrdf-xsd",
+ "thiserror",
+]
+
+[[package]]
 name = "isotrip-model"
 version = "0.1.0"
 dependencies = [
  "isotrip-core",
+ "isotrip-gpd",
  "purrdf-core",
  "purrdf-lex",
  "purrdf-rdf",
  "thiserror",
 ]
+
+[[package]]
+name = "isotrip-radio"
+version = "0.1.0"
 
 [[package]]
 name = "isotrip-rdf"
@@ -54,7 +70,11 @@ name = "isotrip-wire"
 version = "0.1.0"
 dependencies = [
  "isotrip-core",
+ "isotrip-model",
+ "purrdf-core",
  "purrdf-hash",
+ "purrdf-lex",
+ "purrdf-rdf",
  "purrdf-zstd",
  "thiserror",
 ]

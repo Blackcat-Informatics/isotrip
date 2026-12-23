@@ -67,7 +67,10 @@ pub struct FrameLimits {
     /// Maximum Archive directory length.
     pub directory: usize,
     /// Logical scratch bytes for record descriptors, buffered transport
-    /// input and temporary directory data. Output is charged to `wire`.
+    /// input and temporary directory data. Wire output is charged to `wire`.
+    /// [`crate::unpack`] also counts the payload descriptors, retained
+    /// decompressed bytes, active history copy and three windows plus
+    /// 2 MiB for the decoder (maximum window 128 MiB).
     pub scratch: usize,
 }
 

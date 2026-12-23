@@ -3,7 +3,11 @@
 
 //! Profile U §U.4 ground statements, emitted only after source admission.
 
-use std::borrow::Cow;
+use isotrip_gpd::{Engine, Error as GpdError, MAPPING, Typed};
+use std::{
+    borrow::Cow,
+    collections::{BTreeMap, BTreeSet},
+};
 
 use isotrip_core::{Budget, Interrupt};
 use purrdf_core::{
@@ -13,7 +17,12 @@ use purrdf_core::{
 };
 use purrdf_lex::json::{self, Event};
 
-use crate::{Asset, UnitError};
+use crate::{Asset, UnitError, UnitOptions};
+
+pub(super) struct Generated {
+    pub(super) names: Vec<String>,
+    pub(super) typed: BTreeMap<usize, Typed>,
+}
 
 fn media_part(value: &str) -> bool {
     let alnum = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit();
@@ -21,30 +30,36 @@ fn media_part(value: &str) -> bool {
         && value.bytes().all(|b| alnum(b) || b".+_-".contains(&b))
 }
 
+impl Asset {
+    /// Check the profile octet and exact media spelling in isolation.
+    /// Unit admission still checks the source and any associated binding.
+    #[must_use]
+    pub fn accepts_media(profile: u8, media: &str) -> bool {
+        match (profile, media) {
+            (0, name) => name
+                .split_once('/')
+                .is_some_and(|(a, b)| media_part(a) && media_part(b)),
+            (1 | 4, "application/json") | (2, "text/csv") | (3, "text/plain" | "text/markdown") => {
+                true
+            }
+            _ => false,
+        }
+    }
+}
+
 pub(super) fn generate(
     assets: &[Asset],
     builder: &mut RdfDatasetBuilder,
     budget: &mut Budget<'_>,
-) -> Result<Vec<String>, UnitError> {
+    options: UnitOptions<'_>,
+) -> Result<Generated, UnitError> {
+    let mut typed = BTreeMap::new();
     let mut names = Vec::new();
     for (key, asset) in (1..).zip(assets) {
         asset.charge(budget)?;
         let profile_error = |reason| UnitError::Profile { key, reason };
-        if !asset
-            .media
-            .split_once('/')
-            .is_some_and(|(a, b)| media_part(a) && media_part(b))
-        {
-            return Err(profile_error("invalid media string"));
-        }
-        match (asset.profile, asset.media.as_str()) {
-            (0, _)
-            | (1, "application/json")
-            | (2, "text/csv")
-            | (3, "text/plain" | "text/markdown") => {}
-            (4, "application/json") => return Err(UnitError::UnsupportedBinding(key)),
-            (1..=4, _) => return Err(profile_error("media incompatible with profile")),
-            _ => return Err(profile_error("unknown profile")),
+        if !Asset::accepts_media(asset.profile, &asset.media) {
+            return Err(profile_error("unknown profile or incompatible media"));
         }
         let digest = ContentDigest::of(&asset.source).to_hex();
         let iri = format!("https://isotrip.dev/0.2/a/{key}/{digest}");
@@ -73,13 +88,26 @@ pub(super) fn generate(
                 1 => out.json(text)?,
                 2 => out.csv(text)?,
                 3 => out.lines(text)?,
+                4 => out.bind(asset, assets, &mut typed, options)?,
+
                 _ => return Err(profile_error("unknown profile")),
             }
         }
         names.try_reserve(1)?;
         names.push(name);
     }
-    Ok(names)
+    let mut seen = BTreeSet::new();
+    for &(target, pin) in options.expected {
+        budget.charge(1, pin.len())?;
+        if !seen.insert(target)
+            || typed
+                .get(&target)
+                .is_none_or(|value| value.declaration().pin() != pin)
+        {
+            return Err(GpdError::Bind("missing, repeated or mismatched pin").into());
+        }
+    }
+    Ok(Generated { names, typed })
 }
 
 struct Emitter<'a, 'stop> {
@@ -92,6 +120,54 @@ struct Emitter<'a, 'stop> {
 }
 
 impl Emitter<'_, '_> {
+    fn bind(
+        &mut self,
+        asset: &Asset,
+        assets: &[Asset],
+        typed: &mut BTreeMap<usize, Typed>,
+        options: UnitOptions<'_>,
+    ) -> Result<(), UnitError> {
+        let binding =
+            Engine::new(self.budget, options.bounds).read_binding(&asset.source, self.key)?;
+        let target = &assets[binding.key - 1];
+        if target.profile != binding.profile || typed.contains_key(&binding.key) {
+            return Err(GpdError::Bind("duplicate binding or wrong source profile").into());
+        }
+        self.budget.charge(1, target.source.len())?;
+        if ContentDigest::of(&target.source).to_hex() != binding.source_hash {
+            return Err(GpdError::Bind("source digest mismatch").into());
+        }
+        let value = if binding.profile == 1 {
+            Engine::new(self.budget, options.bounds).from_json(&binding.schema, &target.source)?
+        } else {
+            // The earlier asset has already passed the strict CSV grammar.
+            let mut rows = Vec::new();
+            let mut reader = Reader::new(Dialect::RFC4180, &target.source);
+            for record in reader.records() {
+                let record = record.map_err(|source| UnitError::Csv {
+                    key: binding.key,
+                    source,
+                })?;
+                self.budget.charge(record.len(), 0)?;
+                rows.push(record.iter().map(str::to_owned).collect());
+            }
+            Engine::new(self.budget, options.bounds).from_cells(&binding.schema, &rows)?
+        };
+        let iri = format!(
+            "https://isotrip.dev/0.2/a/{}/{}",
+            binding.key, binding.source_hash
+        );
+        let source = self.builder.intern_iri(&iri)?;
+        let mapping = self.builder.intern_iri(MAPPING)?;
+        self.emit(self.root, "binds", source)?;
+        self.emit(self.root, "mapping", mapping)?;
+        self.integer(self.root, "sourceProfile", usize::from(binding.profile))?;
+        self.string(self.root, "schemaHash", &binding.schema_hash)?;
+        self.string(self.root, "schema", &binding.schema)?;
+        typed.insert(binding.key, value);
+        Ok(())
+    }
+
     fn emit(&mut self, subject: TermId, predicate: &str, object: TermId) -> Result<(), UnitError> {
         self.budget.charge(1, 0)?;
         let p = self
@@ -133,10 +209,9 @@ impl Emitter<'_, '_> {
     }
 
     fn csv(&mut self, text: &str) -> Result<(), UnitError> {
-        check_csv_delimiters(text, self.key)?;
+        let mut reader = csv_reader(text, self.key)?;
         let mut rows = 0;
         let mut columns = 0;
-        let mut reader = Reader::new(Dialect::RFC4180, text.as_bytes());
         for (i, record) in reader.records().enumerate() {
             let record = record.map_err(|source| UnitError::Csv {
                 key: self.key,
@@ -220,7 +295,19 @@ impl Emitter<'_, '_> {
 
 // The CSVW reader accepts bare CR and doubled quotes in raw fields.
 // Check these two stricter §U.4.4 rules before decoding the records.
-fn check_csv_delimiters(text: &str, key: usize) -> Result<(), UnitError> {
+/// Open a complete Profile 02 source at its one-based asset key.
+/// Consume every record to validate the quoted fields and row widths.
+///
+/// # Errors
+/// Rejects an initial BOM, bare CR outside quotes or a quote in a raw field.
+/// The returned reader reports remaining CSV errors during iteration.
+pub fn csv_reader(text: &str, key: usize) -> Result<Reader<'_>, UnitError> {
+    if text.starts_with('\u{feff}') {
+        return Err(UnitError::Profile {
+            key,
+            reason: "initial byte order mark",
+        });
+    }
     let mut quoted = false;
     let mut start = true;
     let mut bytes = text.bytes().peekable();
@@ -246,5 +333,5 @@ fn check_csv_delimiters(text: &str, key: usize) -> Result<(), UnitError> {
         }
         start = !quoted && matches!(byte, b',' | b'\n');
     }
-    Ok(())
+    Ok(Reader::new(Dialect::RFC4180, text.as_bytes()))
 }

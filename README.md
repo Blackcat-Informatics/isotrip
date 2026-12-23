@@ -19,7 +19,8 @@ shows how to recover those bytes and when to refuse a conversion.
 
 **Edition 0.3 is a working draft.** This repository contains specifications
 and a reference kit for trusted test inputs. The Rust libraries implement
-[Profile U logical units and dataset equality](integrations/README.md) and
+[Profile U logical units and dataset equality](integrations/README.md),
+[typed interchange](spec/datatypes/README.md) and
 [bounded binary framing](crates/README.md#binary-framing).
 
 ## Explore the design
@@ -71,7 +72,7 @@ make test
 for staged prose, workspace policy, formatting, dependency sources and
 production Clippy. `make check` adds all-target Clippy and a WebAssembly
 compile check. Hosted CI runs the portable checks with `make portable`.
-`make test` runs release tests, including the [dataset and wire cases](vectors/README.md).
+`make test` runs release tests, including the [dataset, datatype and wire cases](vectors/README.md).
 Use `make conformance` for the dataset observers and wire fixture checks.
 For the Rust observer without the Python dependency, run
 `python3 -B conformance/run.py --observer rust`.

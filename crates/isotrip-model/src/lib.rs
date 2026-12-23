@@ -7,7 +7,12 @@ mod profiles;
 mod projection;
 mod unit;
 
-pub use unit::{Asset, Unit, UnitError, intern_unit_blank, units_equal};
+pub use isotrip_gpd as gpd;
+pub use profiles::csv_reader;
+pub use unit::{
+    Asset, Unit, UnitError, UnitOptions, intern_unit_blank, intern_unit_blank_with_memory,
+    units_equal,
+};
 
 pub use isotrip_core::{Cancellation, Interrupt, Limits};
 use purrdf_core::{

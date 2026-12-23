@@ -69,6 +69,16 @@ impl<'data, 'stop> Decoder<'data, 'stop> {
         Ok(value)
     }
 
+    pub(super) fn charge(&mut self, items: usize) -> Result<(), Error> {
+        self.budget
+            .charge(items, 0)
+            .map_err(|e| Error::interrupt(e, self.offset))
+    }
+
+    pub(super) const fn unspent(&self) -> Limits {
+        self.budget.remaining()
+    }
+
     /// Read an octet.
     ///
     /// # Errors
@@ -170,6 +180,12 @@ impl<'stop> Encoder<'stop> {
             budget: limits.start(stop),
             failed: None,
         }
+    }
+
+    pub(super) fn checkpoint(&mut self) -> Result<(), Error> {
+        self.budget
+            .charge(0, 0)
+            .map_err(|e| Error::interrupt(e, self.bytes.len()))
     }
 
     /// Append an exact slice, including a single octet as a one-byte slice.
