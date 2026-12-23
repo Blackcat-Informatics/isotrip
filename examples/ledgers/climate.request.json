@@ -1,0 +1,18 @@
+{
+  "language": "isotrip-ledger-1",
+  "stage": "stageContract",
+  "mapping": "climate-flat-1",
+  "context": [
+    ["https://example.org/climate/domain","1","1679d449fd6018e653ad17b04e8ad8e765ad9188848c02d3e364409fbe1198fe"],
+    ["https://example.org/climate/parquet-carrier","1","9c740e46454542a29716a9e72111cc51633f27f8bb8418b935b79ef0c8d9ba54"],
+    ["https://example.org/climate/parquet","1","94dbad2757ee9ef715b8365f43ef87ebb07559ed6e16da4bc846312b880efaeb"]
+  ],
+  "input": "aba372e6c65cf7894c42da3737b9ce1efd882fdc20a3654e3dca08b9feb74794",
+  "scope": "rows",
+  "forward": ["start", "temperature"],
+  "recover": "climate-rows-1",
+  "methods": ["residual"],
+  "allowLoss": [],
+  "control": null,
+  "exclusions": ["Physical", "Lexical"]
+}

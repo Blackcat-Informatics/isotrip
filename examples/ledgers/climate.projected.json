@@ -1,0 +1,31 @@
+{
+  "language": "isotrip-ledger-1",
+  "stage": "stageProjected",
+  "request": "024382fa24584ea93cb9ea2526762095c816a82ec443700c59eee74168a778a7",
+  "coverage": "shape",
+  "method": "residual",
+  "witness": "climate-context-1",
+  "entries": [
+    ["id","0","conditional",["0","1"],[]],
+    ["role","0","conditional",["0","1"],[]],
+    ["start","0","conditional",[],[]],
+    ["end","0","conditional",["0","1"],[]],
+    ["temperature","0","conditional",[],[]],
+    ["uncertainty","0","conditional",["0","1"],[]],
+    ["instrument","0","conditional",["0","1"],[]],
+    ["calibration","0","conditional",["0","1"],[]],
+    ["packet","0","conditional",["0","1"],[]],
+    ["model","0","conditional",["0","1"],[]],
+    ["run","0","conditional",["0","1"],[]],
+    ["input","0","conditional",["0","1"],[]],
+    ["assumption","0","conditional",["0","1"],[]],
+    ["adjustment","0","conditional",["0","1"],[]],
+    ["flags","0","conditional",["0","1"],[]],
+    ["http://www.w3.org/1999/02/22-rdf-syntax-ns#type","0","conditional",["0","1"],[]],
+    ["https://blackcatinformatics.ca/gmeow/observationMethod","0","conditional",["0","1"],[]],
+    ["https://blackcatinformatics.ca/gmeow/observationType","0","conditional",["0","1"],[]],
+    ["https://blackcatinformatics.ca/gmeow/observedFeature","0","conditional",["0","1"],[]],
+    ["https://example.org/climate/temperatureUnit","0","conditional",["0","1"],[]],
+    ["https://example.org/climate/modelRule","0","unknown",null,null]
+  ]
+}

@@ -47,24 +47,35 @@ an empty list means no flags were raised, and a list containing one null
 means one assessment slot has no result. These meanings come from the
 profile. A Parquet type alone cannot assign them.
 
-## Predict a restricted export
+## Verify a restricted export
 
-Consider a flat export carrying only interval start and temperature.
-The following are expected outcomes for that hypothetical operation.
+The [request](ledgers/climate.request.json) selects ordered starts and
+temperatures in a [flat CSV](ledgers/climate.csv). The
+[projection](ledgers/climate.projected.json) uses the schema and row
+count. The [realization](ledgers/climate.realized.json) binds the actual
+files and accounts for each occurrence under the
+[ledger contract](../spec/loss-ledger/README.md).
 
-| Distinction | Contract | Projected | Expected realized outcome |
+| Distinction | Prediction | Reopened primary | After recovery |
 | --- | --- | --- | --- |
-| Numeric value | Three fractional digits allowed | Both coefficients fit | Both values recover exactly under the agreed scale |
-| Method and lineage | No target fields | Both records lose method in the primary | A separate keyed witness is required to recover roles and evidence |
-| Frame and interval | Only the start travels | Extent and end time omitted | No spatial or duration claim from the primary alone |
-| Quality flags | No list representation | Count unknown until inspection | A null list, an empty list and a null element collapse if omitted |
+| Numeric value | Scale three suffices | Both coefficients match | Both match |
+| Method and lineage | Two roles omitted | Neither row identifies its method | M and E have distinct roles and evidence |
+| Frame and interval | Only starts travel | No row identity or end time | Both intervals and footprint associations match |
+| Quality flags | Two slots omitted | Neither list is present | M has null and E has an empty list |
+| Model assessment | Target count unknown | One assessment omitted | E's premises support 289.300 K |
 
-A recovery witness must identify each original occurrence and bind it to
-the corresponding output row. Time alone cannot distinguish M from E.
-If the complete original is delivered, classify that return as archival.
-If the primary must independently preserve method, refuse the restricted
-export even with that archive. Copying the flat file again preserves
-the first step's loss in the end-to-end ledger.
+The [context witness](ledgers/climate.context.json) pairs each output
+ordinal with the remaining fields, including the original record key.
+Time alone cannot distinguish M from E. Require method in the primary
+and this export must refuse, even with a complete archive. Repacking
+the flat file preserves the first step's omission.
+
+From the repository root run
+`python3 -B -m unittest discover -s conformance -p test_ledgers.py`.
+The checks reassemble the logical rows and test the model arithmetic.
+Rounding the first temperature to 289.120 fails the forward comparison.
+Swapping the witness entries fails the ordinal check. Both errors remain
+detectable with updated file digests.
 
 ## Questions for an independent reader
 

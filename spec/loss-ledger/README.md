@@ -1,65 +1,217 @@
 <!-- SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc. -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-# Loss ledgers
+# Preservation and loss ledgers, language 1
 
-A matrix can contain every promised cell while omitting the punctuation
-needed to reconstruct the source. Account for what the primary conveys
-and what the complete delivery can recover as separate questions.
+This normative companion defines `isotrip-ledger-1`. A preservation request
+selects obligations from a mapping contract. A projected ledger forecasts
+the effect of that request. A realized ledger records what the receiver
+can verify. The three documents have separate identities. Retain all three.
 
-This design extends the accounting in [Core §§2–6](../fidelity/isotrip-fidelity-0.3.md).
-Keep edition 0.3 requests and reports in their defined grammar. These
-ledgers describe future capabilities without adding fields to that grammar.
+Apply [Fidelity §§2–6](../fidelity/isotrip-fidelity-0.3.md) to selection,
+ordering of methods, limits, staging and both comparisons. Consume the
+obligations of [computable profiles §6](../profiles/README.md) for profile
+operations. A ledger adds no fields to the closed edition 0.3 grammar.
 
-## Three views of one distinction
+## 1. Contract and request
 
-| Ledger | Evidence | Question |
-| --- | --- | --- |
-| Contract | Fixed route, direction, admitted domain and comparator | Which distinctions can the target express, and under what conditions? |
-| Projected | Request, policy and available inspection results | What would happen to this input, what would recovery require and what remains unknown? |
-| Realized | Actual artifacts, status and completed checks | Which properties survived, which witnesses reached the receiver and which obligations failed? |
+Before offering a direction, fix both endpoint revisions, ordered pin
+closures, interpretation, codecs, admitted domain, selection, resource
+bounds and occurrence correspondence. Define the forward view, return
+comparison, inverse per method, evidence serialization and refusal conditions.
+Identify every feature the primary guarantees, can omit or must reject.
+List each exclusion separately. A narrower return scope requires a new
+request. A missing feature within scope cannot become an exclusion.
 
-Trace the same feature across all three. Identify the mapping revision,
-selected object, source location, comparison, relevant step, observation or
-condition, evidence coverage, count when known and authorization. Record
-the outcome in the primary and the return method with its required witness.
-Distinguish a verified zero from an unknown count. A forecast cannot
-authorize a loss.
+For each feature, fix the source locator, test and GMEOW distinction.
+A profile field uses its declared distinction, including null slots,
+order and type parameters. Also enumerate applicable facts by predicate
+and assessments by rule IRI with their premises and provenance. Compare
+the actual objects and rule states under pinned definitions. Matching
+numeric values alone proves neither method nor evidential support.
 
-## Decision rules
+The portable binding uses the JSON lexical and pin rules in
+[Profiles §1](../profiles/README.md). Require exactly the members below.
+Every document has `language` equal to `isotrip-ledger-1` and a `stage`.
+A digest is 64 lowercase hexadecimal digits of SHA-256 over exact file
+bytes. Verify commitments before use. Retain exact controls, inputs,
+declarations and output files. Resolve only independently authorized pins.
 
-1. Mark material outside the chosen scope as excluded. For selected material,
-   inspect physical layout, lexical spelling, structure, declared type and
-   semantic identity. Account for dimensions, observational method, context,
-   epistemic status, provenance, inference and logical consequences separately.
-2. Classify a prediction as guaranteed by the contract, conditional on a
-   test, observed within stated coverage, or unknown. A sample cannot discharge
-   a whole-file requirement. Resolve any uncertainty affecting a required
-   guarantee before commit.
-3. Check the primary independently. A witness can support recovery only
-   after that check passes. Distinguish intrinsic, residual, archival and
-   explicitly authorized irreversible results. A refused or aborted attempt
-   has no committed product.
-4. Compare predictions against the realized result. Reject a broken promise
-   or unauthorized loss. Keep each originating step and verify the outer
-   comparisons over the actual endpoint artifacts, even when a later stage
-   can no longer observe the lost feature.
-
-See [CSV recovery](../../examples/csv.md) and [climate projection](../../examples/climate.md).
-
-## Future comparisons
-
-Each proposed comparison must define a domain, context, equality test,
-counterexample, refusal behavior and evidence limit before adoption.
-
-| Question | Required comparison |
+| Request member | Required value |
 | --- | --- |
-| Semantic | Do the selected entities and properties retain their declared interpretation? |
-| Observational | Do feature, method, unit, frame and uncertainty survive? |
-| Inferential | Under fixed premises, ontology revisions and an admitted reasoning fragment, which entailments remain justified? |
-| Evidential | Can the receiver trace the claims to the required supporting artifacts? |
-| Query | Do answers agree for the declared queries, including multiplicity or order where required? |
+| `stage`, `mapping` | `stageContract` and a versioned directional mapping from §4 or another independently agreed immutable definition |
+| `input`, `context` | Source digest and ordered array of profile pins in dependency order. For two profile endpoints concatenate the closures in direction order, retaining shared pins in each. The mapping fixes their boundaries. |
+| `scope`, `forward`, `recover` | Selection name, nonempty ordered array of required primary feature keys and named return comparator |
+| `methods`, `allowLoss` | Nonempty array of permitted Fidelity §3 methods and array of explicitly waived return feature keys |
+| `control` | Digest of the corresponding 0.3 request when applicable, otherwise null |
+| `exclusions` | Array of excluded classes from the mapping. Inherit these at both later stages. |
 
-Distinguish missing answers from spurious answers. A finite suite establishes
-agreement on that suite. It cannot establish equivalence for arbitrary
-queries or an inverse for arbitrary edits.
+Require distinct elements within each selection, waiver, exclusion and
+method list. Reject unknown keys or incompatible controls. Authorization
+is bounded by the receiver's policy and the request. A loss requires both
+`irreversible` permission and its specific waiver. No waiver applies to the
+forward comparison. No ledger grants retrieval, execution or edit rights.
+
+## 2. Projection and realization
+
+Each later document has `request` (request digest), `coverage`, `entries`,
+`method` and `witness` in addition to language and stage.
+
+* For `stageProjected`, inspect the source within the declared coverage.
+  Use `shape` for schema and row count or `instance` for full inspection.
+  Name the candidate method and required witness format, using null for
+  an unresolved method or no known witness. A prediction grants no waiver.
+* For `stageRealized`, add `projection` (projected ledger digest), `status`,
+  `error`, `primary` (output digest) and `report` (corresponding 0.3 report
+  digest or null). A `committed` result requires `instance` coverage,
+  null error, actual method and a primary. Set `witness` to
+  `[format,digest]` for one delivered residual or archive, otherwise null.
+  This binding requires a single external file for each such method.
+* A `refused` attempt precedes provisional delivery. An `aborted` attempt
+  invalidates every provisional result. Use the applicable error code and
+  set primary, method and witness to null. Keep prospective entries with
+  their actual inspection coverage and no verified return. Deliver no product.
+
+An entry is `[key,step,certainty,primaryGaps,returnGaps]`. Use canonical
+unsigned decimal strings for zero-based ordinals. Identify an occurrence
+by the bound mapping, source selection, key, locator and originating step.
+Use step `"0"` for one mapping. Enumerate keys once per origin in contract
+order. Each gap list gives distinct affected locators in source order.
+Its length is the count. Use null for unknown, including incomplete
+inspection. An empty list means known zero within the stated conditions.
+Only a verified empty list establishes zero on actual delivery.
+
+The first list compares the primary alone with all selected features,
+including those only required on return. The second records distinctions
+still missing after the selected inverse. For an irreversible result
+record each foregone distinction there. Only these remaining losses go
+in a successful single-step 0.3 report. Keep original step reports intact.
+
+| Certainty | Evidence |
+| --- | --- |
+| `guaranteed` | Contract proof for the full admitted domain under the pinned context |
+| `conditional` | Mapping condition named by the key, pending admission and successful delivery |
+| `observed` | Complete input inspection for this instance, assuming the proposed products arrive intact |
+| `unknown` | Unresolved, both gap lists null |
+| `verified` | Reopened products and completed comparisons on this instance |
+
+Use the first four for forecasts or prospective entries on failure.
+A forecast never substitutes for a domain proof or a verified count.
+Require verified entries with both counts known on commit. Resolve every
+condition and recompute both lists, including features absent from the
+output. Compare by key and locator with the bound forecast. Fail a false
+guarantee, an incorrect observation or a violated prediction whose
+conditions held. A newly discovered gap must satisfy the original policy.
+An unexpected forward failure or unauthorized remaining loss fails
+`E_LOSS`. Do not downgrade a failed check to a weaker method.
+
+## 3. Receiver and composition
+
+1. Verify request authority, stage links, controls and available evidence
+   against the pinned context. Recompute the forecast at its stated
+   coverage. For a refusal or abort verify the cause, prospective entries,
+   invalidation of any provisional results and absence of committed
+   products. Stop there. No primary or inverse check applies.
+2. For every commit, validate the entire source and profile closure.
+   Reopen the primary and compare it independently with the source
+   projection. For an irreversible commit require at least one actual
+   loss, explicit permission for that method and an exact feature waiver
+   for each remaining loss. Verify there is no witness or return claim.
+3. For a reversible commit check delivery, format, association and digest
+   of each required witness. Invert using only the primary, required
+   evidence and permitted context. Compare with the original only after
+   inversion. For an archive also regenerate and compare its projection.
+   Fail missing or substituted evidence with `E_EVIDENCE`. A source digest
+   alone cannot verify an entire exchange.
+4. Recompute the classification and entries before accepting any commit.
+
+For composition supply a separate outer triple of documents and an
+ordered array of step triples, each triple holding request, projection
+and realization digests in that order. Bind the array digest as
+additional member `steps` of the outer realization. The outer mapping
+fixes the ordered directions. Apply the status and method rules above
+to each step and the outer result. Check Fidelity §5.2 joins, authority
+and retained products at every completed step. Reject broken chains
+with `E_CHAIN`. A failed step prevents an outer commit.
+
+Map locators back to the outer selection. Retain each gap and exclusion
+at its first step in the step evidence. Carry its original index into
+the outer entries. Count a propagated gap once. For an unaffected
+feature use the first step testing it. For every outer commit recheck
+forward equality on the final primary. For an irreversible outer result
+check each remaining loss against the outer waivers. For a reversible
+outer result run inverses in reverse order or a specified direct inverse
+using delivered evidence. Recheck the original return comparison and
+permissions. A realized irreversible step prevents an exact preservation
+claim for the composite mapping. Report any separate archival recovery
+with its actual method.
+
+For example, repacking a flat export can preserve both columns exactly.
+The missing method still originates at step `"0"`. A final temperature of
+289.120 in place of 289.125 fails the outer comparison even if the repack
+faithfully copied an already rounded value.
+
+## 4. Worked directional contracts
+
+**CSV.** Use `csv-matrix-1`, edition 0.3 Profile N §N.1, including its
+controls, method tests and empty case. Select `document`, require `cells`
+(the complete ordered string matrix, Datatype), and recover `source`.
+Count `csv-syntax` (Lexical) differences against intrinsic spelling by
+`[row,column]` for a bare cell and `[row,"ending"]` for a non-CRLF ending.
+There are no exclusions or external pins. See the
+[CSV execution](../../examples/csv.md).
+
+**Climate.** Use `climate-flat-1` from the pinned
+[climate Parquet profile closure](../../examples/ledgers/climate.request.json) logical
+`rows` to a headerless two-column UTF-8 CSV. Input evidence is the JSON
+row array under Profiles §§3–4. Exclude Physical layout and Lexical
+source spelling. This operation tests no physical codec. Emit unquoted
+`start` in canonical UTC seconds, comma, `temperature` as kelvin with
+three decimal places and LF per row. Empty input produces zero bytes.
+Compare ordered starts and exact coefficients independently of witnesses.
+Refuse any additional primary requirement, even with an archive.
+
+Recover `climate-rows-1` by requiring equal ordered typed rows under the
+same pins, including keys, nulls and lists. Regenerate and compare the
+facts, premises and assessments. The residual `climate-context-1` is JSON
+`["climate-context-1",items]`. Require one `[ordinal,remainingCells]` per
+output row in order. Insert parsed start and coefficient in declaration
+positions. Check every resulting row and association. Time alone is not a
+key. This direction offers residual and archival return. An archive is
+the original evidence file in format `climate-rows-1`.
+
+Account for fields in declaration order, distinct fact predicates in
+UTF-8 order and then the rule IRI. Use the source row ordinal as locator.
+Only the two forward fields survive independently. All other slots,
+including nulls, and every subject-bound fact lose their association in
+the primary. Classify type as Semantic, unit as Dimensional, observed
+feature as Contextual, observation type as Epistemic, method as
+Observational and assessment as Inferential. Shape inspection predicts
+one omitted occurrence per row for each missing field and fact here.
+Assessment count requires identifying target roles. See the
+[climate execution](../../examples/climate.md).
+
+## 5. GMEOW core binding
+
+Use the [core interchange contract](https://github.com/Blackcat-Informatics/gmeow-ontology/blob/03d31095680813e86aeae6b94f8d1deee3c951f0/slices/core/interchange/docs.md).
+Names below use `https://blackcatinformatics.ca/gmeow/`. A pin identifies
+a `ProfileRevision`. Bind the `DirectionalMapping` to its ordered endpoints.
+Resolve each zero-based step ordinal against the ordered mapping path.
+Set `originatingStep` to the `DirectionalMapping` at that position and
+retain the ordinal to distinguish repeated uses of a mapping. Apply this
+correspondence at all three stages.
+
+| Ledger evidence | GMEOW terms |
+| --- | --- |
+| Contract rules selected by the request | `PreservationClaim` with extent and evidence. Potential omissions generate `stageContract` entries with unknown counts until established. |
+| Each primary or return gap list | Separate `FidelityLossEntry` with `ledgerStage` equal to the document stage, `entryMapping`, `originatingStep`, `affectedFeature` (`distinction` plus category), `entryKind` (`entryLoss` or `entryExclusion`), `lossCondition`, `lossLocation` and `lossEvidence`. Retain comparison side and key with the entry identity. |
+| Count | `countKnowledge` is `countKnown` with `lossCount`, or `countUnknown` with no count. |
+| Inverse | `RecoveryObligation` with authorized context, required witness and section law for reversible returns. Map methods to `recoveryIntrinsic`, `recoveryResidual`, `recoveryArchival` or `recoveryIrreversible` via `recoveryMethod`. Record actual waivers with `authorizedLoss`. |
+| Realization | `ExchangeReport` with `reportMapping`, `reportEntry` and `reportStatus`. Use `reportCommitted` with `deliveredProduct` or `reportRefused` with refusal code, retaining the local distinction between refusal and abort. |
+| Witness | Link `ExchangeReport` to the actual `RecoveryWitness` via `deliveredWitness`. Check its `witnessFormat` and match the recomputed `witnessDigest` to `committedWitnessDigest`. |
+
+Map `E_LOSS` to `refusalLoss` and `E_EVIDENCE` to `refusalEvidence`.
+Other failures require the applicable refusal term and the exact local
+code. Graph consistency checks declarations. Independent verification also
+requires §3 replay. A successful instance supplies `extentCheckedInstance`
+evidence. It establishes no domain-wide law.
