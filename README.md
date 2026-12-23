@@ -37,6 +37,7 @@ expose the same Rust operations.
 | Question | Start here |
 | --- | --- |
 | How do I build and compare the host packages? | [Binding installation and parity checks](bindings/README.md#build-and-install) |
+| How do I rehearse and publish packages? | [Package releases](docs/releases.md) |
 | Which native RDF documents can I exchange? | [RDF adapters](adapters/README.md#native-rdf-12) |
 | How do logical values relate to physical storage? | [Architecture](docs/architecture/README.md) |
 | What can a format publisher specify? | [Profile design](spec/profiles/README.md) and [publication](profiles/README.md) |

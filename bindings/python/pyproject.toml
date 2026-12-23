@@ -13,6 +13,10 @@ requires-python = ">=3.11"
 license = "MIT OR Apache-2.0 OR MulanPSL-2.0"
 license-files = ["LICENSE-*"]
 
+[project.urls]
+Repository = "https://github.com/Blackcat-Informatics/isotrip"
+Documentation = "https://github.com/Blackcat-Informatics/isotrip/blob/main/bindings/README.md"
+
 [tool.maturin]
 module-name = "isotrip._native"
 python-source = "python"

@@ -3,12 +3,14 @@
 
 [package]
 name = "isotrip"
+description = "Plan, convert, recover and verify data across formats with explicit preservation ledgers"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
+exclude = ["/examples", "/tests"]
 
 [lints]
 workspace = true

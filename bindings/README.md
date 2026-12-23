@@ -33,7 +33,7 @@ install -Dm755 target/release/isotrip "$HOME/.local/bin/isotrip"
 install -Dm644 bindings/c/isotrip_v1.h "$HOME/.local/include/isotrip_v1.h"
 install -Dm755 target/release/libisotrip_c.so "$HOME/.local/lib/libisotrip_c.so"
 uv pip install target/hosts/wheels/isotrip-*.whl
-npm install ./target/hosts/blackcat-informatics-isotrip-0.1.0.tgz
+npm install ./target/hosts/isotrip-0.1.0.tgz
 ```
 
 ## Command and reply
@@ -98,7 +98,7 @@ In a browser, initialize the WebAssembly module before calling
 shows initialization from package bytes.
 
 ```js
-import init, { execute } from "@blackcat-informatics/isotrip";
+import init, { execute } from "isotrip";
 await init();
 const bytes = execute(new TextEncoder().encode('{"op":"discover"}'));
 const discovery = JSON.parse(new TextDecoder().decode(bytes));
