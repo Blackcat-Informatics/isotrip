@@ -160,20 +160,34 @@ def registry(dest, providers):
         path.unlink()
 
 
+def match(row):
+    """Return the fingerprint or integer and the provider symbol of one record row."""
+    return tuple(row.split("\t")[2:])
+
+
 def check_copies(present, shrink, debt=DEBT):
+    """Refuse a new match. Record removed and relocated matches when shrinking.
+
+    A relocated match keeps its fingerprint or integer and its provider symbol,
+    and its earlier file and local symbol hold one occurrence fewer.
+    """
     recorded = Counter(debt.read_text(encoding="utf-8").splitlines())
     growth = present - recorded
-    if growth:
-        raise SystemExit("\n".join(f"REFERENCE-COPY {row}" for row in sorted(growth.elements())))
+    vacated = Counter(match(row) for row in (recorded - present).elements())
+    new = Counter(match(row) for row in growth.elements()) - vacated
+    if new:
+        raise SystemExit("\n".join(
+            f"REFERENCE-COPY {row}" for row in sorted(growth.elements()) if match(row) in new))
     if recorded != present:
         if not shrink:
-            raise SystemExit("PurRDF copies removed. Run make census-shrink.")
+            raise SystemExit("PurRDF copies removed or moved. Run make census-shrink.")
         debt.write_text("".join(row + "\n" for row in sorted(present.elements())), encoding="utf-8")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--shrink", action="store_true", help="record removed copies only")
+    parser.add_argument("--shrink", action="store_true",
+                        help="record removed and relocated copies only")
     args = parser.parse_args()
     if not shutil.which(CENSUS) or subprocess.check_output(
         [CENSUS, "--version"], text=True

@@ -394,13 +394,17 @@ impl Engine<'_> {
 
 impl Engine<'_> {
     /// Project one row per subject and graph through a declared field correspondence.
+    /// Fields resolve over the unit's predicates as [`correspond`](super::correspond)
+    /// states, before any row is built. Columns follow the declaration order.
     /// Repeated values require a separate aggregation policy and are refused.
     /// # Errors
-    /// Reject ambiguous values, invalid declarations, incompatible targets and strict losses.
+    /// Reject ambiguous values, invalid declarations, unresolved fields, incompatible
+    /// targets and strict losses. A requested inference that fails or is cancelled
+    /// returns [`InferenceError`](super::InferenceError) and no product.
     pub fn mapped(
         &self,
         unit: &Unit,
-        schema: &RdfDataset,
+        resolution: &super::Resolution<'_>,
         fields: &[super::Field],
         target: &super::Endpoint,
         preset: super::Preset,
@@ -414,7 +418,7 @@ impl Engine<'_> {
         )?;
         let data = unit.expanded();
         let predicates = properties(data);
-        let mapping = super::correspond(schema, &predicates, fields)?;
+        let mapping = super::correspond(resolution, &predicates, fields, self.stop)?;
         let mut step = Step::new("unit", target.format.name(), preset);
         step.permit(&[
             report::ASSET,

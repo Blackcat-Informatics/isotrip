@@ -118,8 +118,11 @@ file, local symbol, normalized fingerprint or shared integer, and provider
 symbol. Repeated rows count separately. Matches include small getters and
 the ledger and model implementations shared during the PurRDF cutover.
 Use the provider's API for new work. New matches fail even if another match
-disappears. After removing copies, run `make census-shrink` and review the
-removed rows. Missing records and missing providers fail the check.
+disappears. A match that moves with its code is not new. It keeps its
+fingerprint or integer and its provider symbol, and its earlier file and
+local symbol hold one occurrence fewer. After removing or moving copies, run
+`make census-shrink` and review the changed rows. Missing records and
+missing providers fail the check.
 
 ### Optimization guides
 

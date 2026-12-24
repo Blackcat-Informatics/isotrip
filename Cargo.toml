@@ -5,6 +5,7 @@
 resolver = "3"
 members = [
     "crates/isotrip-convert",
+    "crates/isotrip-rdfs",
     "crates/isotrip-ledger",
     "crates/isotrip-mime",
     "crates/isotrip-yaml",

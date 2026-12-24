@@ -114,10 +114,16 @@ impl From<purrdf_lex::allocation::StorageError> for ComparisonError {
     }
 }
 
+/// A cancellation token as the stop signal that `PurRDF` operations poll.
+/// Hold a reference to the token, or a shared pointer where the operation
+/// takes an owned signal.
 #[derive(Debug)]
-struct Stop<'a>(&'a Cancellation);
+pub struct Stop<T>(pub T);
 
-impl StopSignal for Stop<'_> {
+impl<T> StopSignal for Stop<T>
+where
+    T: std::ops::Deref<Target = Cancellation> + Send + Sync + std::fmt::Debug,
+{
     fn stopped(&self) -> bool {
         self.0.requested()
     }

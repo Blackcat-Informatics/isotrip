@@ -28,6 +28,9 @@ It shares the [loss registry](isotrip-ledger/src/lib.rs) and the
 [Rust value model](isotrip-value/src/lib.rs) with its consumers.
 The host supplies a physical Parquet reader. The portable engine
 can operate without the columnar package.
+[`isotrip-rdfs`](isotrip-rdfs/src/lib.rs) adds
+[RDFS inference for field mappings](../docs/capabilities/README.md#field-mappings).
+Ordinary conversion does not depend on it or on a reasoner.
 
 Arrows point from each workspace member to its direct dependencies within
 the workspace. The radio field codec stands alone.
@@ -35,6 +38,7 @@ the workspace. The radio field codec stands alone.
 ```mermaid
 flowchart TD
     API[isotrip] --> Exchange[isotrip-exchange]
+    RDFS[isotrip-rdfs] --> Convert
     API --> Convert[isotrip-convert]
     Convert --> Ledger[isotrip-ledger]
     Convert --> Wire & RDF & Model & Value

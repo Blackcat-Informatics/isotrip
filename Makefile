@@ -4,7 +4,7 @@
 .PHONY: build precommit check test conformance clippy clippy-all wasm policy portable documents census census-shrink
 
 build:
-	cargo build --locked --release -p isotrip -p isotrip-model -p isotrip-wire -p isotrip-radio -p isotrip-rdf -p isotrip-profile -p isotrip-columnar
+	cargo build --locked --release -p isotrip -p isotrip-model -p isotrip-wire -p isotrip-radio -p isotrip-rdf -p isotrip-rdfs -p isotrip-profile -p isotrip-columnar
 
 precommit: documents policy census
 
@@ -32,7 +32,7 @@ clippy-all:
 	cargo clippy --locked --workspace --all-targets -- -D warnings
 
 wasm:
-	cargo check --locked --release -p isotrip -p isotrip-model -p isotrip-wire -p isotrip-radio -p isotrip-rdf -p isotrip-profile -p isotrip-columnar --target wasm32-unknown-unknown
+	cargo check --locked --release -p isotrip -p isotrip-model -p isotrip-wire -p isotrip-radio -p isotrip-rdf -p isotrip-rdfs -p isotrip-profile -p isotrip-columnar --target wasm32-unknown-unknown
 
 portable: policy census clippy-all wasm
 
