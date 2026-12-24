@@ -70,9 +70,25 @@ def check_optimizations(root: Path) -> None:
         raise SystemExit("\n".join(problems))
 
 
+def check_reasoner_free(package: str, tree: str) -> None:
+    """Refuse a reasoner among the packages of one `cargo tree --prefix none` listing."""
+    names = {line.split()[0] for line in tree.splitlines() if line.strip()}
+    found = sorted(
+        name for name in names
+        if name in ("purrdf-datalog", "purrdf-entail") or "entailkit" in name
+    )
+    if found:
+        raise SystemExit(f"{package} must not depend on {', '.join(found)}")
+
+
 def workspace() -> None:
-    """Check package guides, workspace lint inheritance and source size."""
+    """Check package guides, reasoner isolation, lint inheritance and source size."""
     check_optimizations(Path("."))
+    for package in ("isotrip-convert", "isotrip"):
+        check_reasoner_free(package, subprocess.check_output([
+            "cargo", "tree", "--locked", "--package", package, "--edges", "normal",
+            "--target", "all", "--prefix", "none",
+        ], text=True))
     root = tomllib.loads(Path("Cargo.toml").read_text(encoding="utf-8"))
     if root["workspace"]["lints"]["rust"].get("unsafe_code") != "forbid":
         raise SystemExit("Library packages must forbid unsafe_code")

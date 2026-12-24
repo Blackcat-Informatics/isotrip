@@ -62,6 +62,7 @@ guides and table together.
 | [`isotrip-profile`](../crates/isotrip-profile/OPTIMIZATIONS.md) | Compile the authorized closure once for repeated inputs. |
 | [`isotrip-radio`](../crates/isotrip-radio/OPTIMIZATIONS.md) | Reuse a provisioned packet layout and fixed buffers. |
 | [`isotrip-rdf`](../crates/isotrip-rdf/OPTIMIZATIONS.md) | Read once and write each selected RDF dataset with verification. |
+| [`isotrip-rdfs`](../crates/isotrip-rdfs/OPTIMIZATIONS.md) | Declare known correspondences and infer only the rest. |
 | [`isotrip-toml`](../crates/isotrip-toml/OPTIMIZATIONS.md) | Walk table and scalar spans without projecting a graph. |
 | [`isotrip-value`](../crates/isotrip-value/OPTIMIZATIONS.md) | Write typed values to a sink or read one framed record at a time. |
 | [`isotrip-wire`](../crates/isotrip-wire/OPTIMIZATIONS.md) | Open an existing byte slice and request indexes deliberately. |

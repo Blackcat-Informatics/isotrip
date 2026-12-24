@@ -26,6 +26,21 @@ class ReferenceCopies(unittest.TestCase):
             census.check_copies(Counter([row]), True, path)
             self.assertEqual(path.read_text(), row + "\n")
 
+    def test_a_match_moves_only_when_its_earlier_place_gives_it_up(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "copies.tsv"
+            row = "src/lib.rs\tapp::read\tbody/abc\tpurrdf_lex::read"
+            moved = "src/io.rs\tapp::io::read\tbody/abc\tpurrdf_lex::read"
+            path.write_text(row + "\n")
+            for shrink in (False, True):
+                for copies in ([row, moved], [moved.replace("purrdf_lex", "purrdf_xsd")]):
+                    with self.assertRaisesRegex(SystemExit, "REFERENCE-COPY"):
+                        census.check_copies(Counter(copies), shrink, path)
+            with self.assertRaisesRegex(SystemExit, "census-shrink"):
+                census.check_copies(Counter([moved]), False, path)
+            census.check_copies(Counter([moved]), True, path)
+            self.assertEqual(path.read_text(), moved + "\n")
+
     def test_incomplete_index_cannot_remove_debt(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "index.nt"

@@ -129,9 +129,11 @@ For RDF 1.2 use `ttl`, `trig`, `nt` or `nq`. The ordinary CSV and JSON
 exports produce one record per distinct assertion, including reifier and
 annotation assertions. Each record names the graph, subject, predicate
 and readable object. Empty graphs have no record. `Engine::mapped`
-instead takes an ordered target field declaration and an RDFS schema.
-It prefers exact predicate matches and uses bounded entailment for
-superproperties. Ambiguous matches and repeated field values fail.
+instead takes an ordered target field declaration and a `Resolution`.
+Each field reads its bound predicate, or else the predicate equal to its
+property. A selected inference resolves the remaining fields, and the
+[field mapping contract](../docs/capabilities/README.md#field-mappings)
+states its limits. Ambiguous matches and repeated field values fail.
 Use `recover_mapped` with the same declarations to verify recovery.
 
 JSON, YAML, TOML, Markdown, Org and MIME use checked source covers.

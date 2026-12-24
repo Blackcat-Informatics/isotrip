@@ -3,6 +3,13 @@
 
 # Changelog
 
+## Unreleased packages
+
+- [Field mappings](docs/capabilities/README.md#field-mappings) resolve exact
+  and explicitly bound predicates without a reasoner. `correspond`, `mapped`
+  and `recover_mapped` take a `Resolution` in place of a schema dataset.
+  RDFS inference is opt-in through the `isotrip-rdfs` package.
+
 ## Edition 0.3 working draft
 
 - The [binary protocol](spec/protocol/isotrip-specification-0.3.md)

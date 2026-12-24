@@ -10,6 +10,14 @@ import unittest
 import check
 
 
+class ReasonerIsolation(unittest.TestCase):
+    def test_ordinary_conversion_admits_no_reasoner(self):
+        check.check_reasoner_free("isotrip", "isotrip v0.1.0\npurrdf-core v5.1.3\n")
+        for name in ("purrdf-datalog", "purrdf-entail", "entailkit-core"):
+            with self.assertRaisesRegex(SystemExit, f"isotrip must not depend on {name}"):
+                check.check_reasoner_free("isotrip", f"isotrip v0.1.0\n{name} v5.1.3 (*)\n")
+
+
 class OptimizationGuides(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()

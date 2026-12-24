@@ -28,7 +28,5 @@ isotrip-value.workspace = true
 isotrip-wire.workspace = true
 isotrip-yaml.workspace = true
 purrdf-core.workspace = true
-purrdf-datalog.workspace = true
 purrdf-deflate.workspace = true
-purrdf-entail.workspace = true
 purrdf-hash.workspace = true

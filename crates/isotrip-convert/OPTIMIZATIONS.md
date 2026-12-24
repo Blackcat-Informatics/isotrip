@@ -14,7 +14,9 @@ entries.
 
 Use `Engine::dataset` for an existing frozen RDF snapshot. Use
 `Engine::mapped` with a field correspondence for one row per subject and
-graph. A repeated value without an aggregation policy is refused.
+graph. A repeated value without an aggregation policy is refused. Exact and
+bound predicates resolve without a reasoner. Supply a `Semantics` only for
+fields that need inference.
 
 ## Maximum throughput
 

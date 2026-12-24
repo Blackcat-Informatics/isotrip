@@ -4,6 +4,7 @@
 use super::*;
 use isotrip_rdf::Syntax;
 use isotrip_value::Model;
+use purrdf_core::{RdfDataset, RdfDatasetBuilder};
 
 #[test]
 fn losses_survive_stack_and_recovery() -> Result<()> {
@@ -48,7 +49,7 @@ struct Item {
 
 #[test]
 fn csv_overlay_preserves_reifier_evidence_and_replays_the_assertion_union() -> Result<()> {
-    use purrdf_core::{RdfDatasetBuilder, vocab::rdf};
+    use purrdf_core::vocab::rdf;
     let stop = Cancellation::default();
     let engine = Engine::new(&stop);
     let csv = engine.read(Format::Csv, b"a,b\r\n1,2\r\n")?;
@@ -117,32 +118,203 @@ fn documents_reopen_after_wire_transfer() -> Result<()> {
     Ok(())
 }
 
+type Pairs = std::collections::BTreeSet<(usize, usize)>;
+type Outcome = fn(&Cancellation) -> std::result::Result<Pairs, InferenceError>;
+
+/// An inference that counts its calls and then gives a fixed outcome.
+#[derive(Debug)]
+struct Fake {
+    calls: std::cell::Cell<usize>,
+    outcome: Outcome,
+}
+
+impl Fake {
+    fn new(outcome: Outcome) -> Self {
+        Self {
+            calls: std::cell::Cell::new(0),
+            outcome,
+        }
+    }
+}
+
+impl Inference for Fake {
+    fn subproperties(
+        &self,
+        _: &RdfDataset,
+        _: &[String],
+        _: &[&str],
+        _: InferenceLimits,
+        stop: &Cancellation,
+    ) -> std::result::Result<Pairs, InferenceError> {
+        self.calls.set(self.calls.get() + 1);
+        (self.outcome)(stop)
+    }
+}
+
+fn semantics<'a>(operation: &'a Fake, schema: &'a RdfDataset) -> Semantics<'a> {
+    Semantics {
+        operation,
+        schema,
+        limits: InferenceLimits {
+            stored_facts: 1,
+            join_steps: 1,
+            term_bytes: 1,
+        },
+    }
+}
+
+fn field(name: &str, property: &str) -> Field {
+    Field {
+        name: name.into(),
+        property: property.into(),
+    }
+}
+
+/// Exact and bound fields never reach a selected inference, and a sidecar
+/// export verifies in a fresh engine only under the same declarations.
 #[test]
-fn mapped_names_follow_transitive_property_declarations() -> Result<()> {
+fn declared_mappings_run_without_inference_and_replay() -> Result<()> {
     let stop = Cancellation::default();
     let engine = Engine::new(&stop);
-    let syntax = Format::Rdf(Syntax::Turtle);
-    let schema = engine.read(
-        syntax,
-        b"@prefix r: <http://www.w3.org/2000/01/rdf-schema#> .
-          <urn:p> r:subPropertyOf <urn:q> .
-          <urn:q> r:subPropertyOf <urn:label> .",
+    let unit = engine.read(
+        Format::Rdf(Syntax::Turtle),
+        br#"<urn:s> <urn:title> "Title" ; <urn:p> "Ann" ."#,
     )?;
-    let unit = engine.read(syntax, br#"<urn:s> <urn:p> "Title" ."#)?;
-    let fields = [Field {
-        name: "label".into(),
-        property: "urn:label".into(),
+    let fields = [field("author", "urn:author"), field("title", "urn:title")];
+    let bindings = [Binding {
+        source: "urn:p".into(),
+        field: "author".into(),
     }];
-    let result = engine.mapped(
-        &unit,
-        schema.explicit(),
-        &fields,
-        &Format::Csv.into(),
-        Preset::Sidecar,
-    )?;
-    engine.recover_mapped(&result, schema.explicit(), &fields, &Format::Csv.into())?;
-    assert_eq!(result.primary, b"label\r\nTitle\r\n");
+    let fake = Fake::new(|_| Ok(Pairs::new()));
+    let schema = RdfDatasetBuilder::new().freeze()?;
+    let resolution = Resolution {
+        bindings: &bindings,
+        inference: Some(semantics(&fake, &schema)),
+    };
+    let target = Format::Csv.into();
+    let result = engine.mapped(&unit, &resolution, &fields, &target, Preset::Sidecar)?;
+    assert_eq!(result.primary, b"author,title\r\nAnn,Title\r\n");
+
+    let fresh = Cancellation::default();
+    let verifier = Engine::new(&fresh);
+    verifier.recover_mapped(&result, &resolution, &fields, &target)?;
+    let other = [field("writer", "urn:p"), field("title", "urn:title")];
+    assert!(
+        verifier
+            .recover_mapped(&result, &Resolution::default(), &other, &target)
+            .is_err()
+    );
+    assert_eq!(fake.calls.get(), 0);
     Ok(())
+}
+
+/// A requested inference without a complete answer gives a diagnostic and no
+/// product. This includes a cancellation that the evaluator does not report
+/// and an answer that names a predicate the unit does not hold.
+#[test]
+fn failed_inference_yields_no_product() -> Result<()> {
+    let stop = Cancellation::default();
+    let unit = Engine::new(&stop).read(Format::Rdf(Syntax::Turtle), br#"<urn:s> <urn:p> "v" ."#)?;
+    let schema = RdfDatasetBuilder::new().freeze()?;
+    let fields = [field("label", "urn:label")];
+    let outcomes: [(Outcome, &str); 5] = [
+        (
+            |_| Err(InferenceError::Unavailable("absent".into())),
+            "inference unavailable: absent",
+        ),
+        (|_| Err(InferenceError::Cancelled), "inference cancelled"),
+        (
+            |_| Err(InferenceError::Incomplete("limit".into())),
+            "inference incomplete: limit",
+        ),
+        (
+            |stop| {
+                stop.cancel();
+                Ok([(0, 0)].into())
+            },
+            "inference cancelled",
+        ),
+        (
+            |_| Ok([(1, 0)].into()),
+            "inference unavailable: the answer names an unknown position",
+        ),
+    ];
+    for (outcome, diagnostic) in outcomes {
+        let stop = Cancellation::default();
+        let fake = Fake::new(outcome);
+        let resolution = Resolution {
+            bindings: &[],
+            inference: Some(semantics(&fake, &schema)),
+        };
+        let target = Format::Csv.into();
+        let refused = Engine::new(&stop)
+            .mapped(&unit, &resolution, &fields, &target, Preset::Useful)
+            .expect_err("no product");
+        assert!(refused.is::<InferenceError>());
+        assert_eq!(refused.to_string(), diagnostic);
+        assert_eq!(fake.calls.get(), 1);
+    }
+    Ok(())
+}
+
+/// A mapped export writes one row for each subject and graph, and refuses a
+/// repeated cell.
+#[test]
+fn mapped_rows_follow_subject_and_graph() -> Result<()> {
+    let stop = Cancellation::default();
+    let engine = Engine::new(&stop);
+    let fields = [field("title", "urn:title")];
+    let target = Format::Csv.into();
+    let unit = engine.read(
+        Format::Rdf(Syntax::TriG),
+        br#"<urn:s> <urn:title> "A" . <urn:g> { <urn:s> <urn:title> "B" . <urn:t> <urn:title> "C" . }"#,
+    )?;
+    let exact = Resolution::default();
+    let result = engine.mapped(&unit, &exact, &fields, &target, Preset::Useful)?;
+    assert_eq!(result.primary, b"title\r\nA\r\nB\r\nC\r\n");
+    let repeated = engine.read(
+        Format::Rdf(Syntax::Turtle),
+        br#"<urn:s> <urn:title> "A", "B" ."#,
+    )?;
+    let refused = engine
+        .mapped(&repeated, &exact, &fields, &target, Preset::Useful)
+        .expect_err("repeated cell");
+    assert_eq!(refused.to_string(), "multiple values for one mapped field");
+    Ok(())
+}
+
+/// The complete declaration is validated before any field resolves.
+#[test]
+fn malformed_declarations_are_refused() {
+    let stop = Cancellation::default();
+    let source = ["urn:p".to_owned()];
+    let good = field("a", "urn:p");
+    let bind = |source: &str, field: &str| Binding {
+        source: source.into(),
+        field: field.into(),
+    };
+    let many: Vec<_> = (0..=1024)
+        .map(|index| field(&index.to_string(), "urn:p"))
+        .collect();
+    let refuses = |bindings: &[Binding], fields: &[Field]| {
+        let resolution = Resolution {
+            bindings,
+            inference: None,
+        };
+        correspond(&resolution, &source, fields, &stop).is_err()
+    };
+    let one = std::slice::from_ref(&good);
+    assert!(!refuses(&[], one));
+    assert!(refuses(&[], &[]));
+    assert!(refuses(&[], &[field("", "urn:p")]));
+    assert!(refuses(&[], &[good.clone(), good.clone()]));
+    assert!(refuses(&[], &[good.clone(), field("b", "not an IRI")]));
+    assert!(refuses(&[], &many));
+    assert!(refuses(&[bind("urn:p", "missing")], one));
+    assert!(refuses(&[bind("urn:p", "a"), bind("urn:p", "a")], one));
+    assert!(refuses(&[bind("not an IRI", "a")], one));
+    // A bound field never falls back to its exact predicate.
+    assert!(refuses(&[bind("urn:absent", "a")], one));
 }
 
 #[test]

@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
+# SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
+
+[package]
+name = "isotrip-rdfs"
+description = "Opt-in RDFS property inference for isotrip field mappings"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+exclude = ["/examples", "/tests"]
+
+[lints]
+workspace = true
+
+[dependencies]
+isotrip-convert.workspace = true
+purrdf-core.workspace = true
+purrdf-datalog.workspace = true
+purrdf-entail.workspace = true

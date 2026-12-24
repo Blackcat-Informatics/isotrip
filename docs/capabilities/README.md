@@ -27,6 +27,74 @@ losses separately from losses remaining after recovery. Use the exact
 operation contract below for requests with explicit comparison and
 verification controls.
 
+## Field mappings
+
+`Engine::mapped` in [`isotrip-convert`](../../crates/isotrip-convert/src/fields.rs)
+writes one CSV or JSON record per subject and graph. Columns follow the
+field declaration. A repeated cell is refused. A `Resolution` says how
+each field finds its source predicate.
+
+| Resolution | A field reads | Inference |
+| --- | --- | --- |
+| `Resolution::default()` | The predicate equal to its property | None |
+| With `bindings` | The bound predicate only. An unbound field reads its exact predicate | None |
+| With `inference` | As above. A field with neither reads the single inferred candidate | At most one run per call |
+
+The complete declaration is validated first: names, IRIs, the bound of
+1024 fields, predicates and bindings, and duplicates. An exact predicate
+precedes inferred candidates. Several inferred candidates without one are
+ambiguous. Schema statements in a named graph do not count.
+
+Inference is an `Inference` implementation that the caller supplies with
+a schema and `InferenceLimits`. It observes the engine's cancellation. A request
+that is unavailable, cancelled or incomplete returns an `InferenceError`
+and no product. `Engine::recover_mapped` needs the same fields and
+resolution, and runs the inference again where the export did.
+
+Depend on [`isotrip-rdfs`](../../crates/isotrip-rdfs/src/lib.rs) for RDFS
+`subPropertyOf` inference through the `PurRDF` engine. Its answer is the
+closure of the statements in the default graph of the schema. Two
+inclusions that follow from the axiomatic triples of RDFS alone are
+outside it, and a schema that needs one states it:
+
+- `rdfs:isDefinedBy` below `rdfs:seeAlso`.
+- A container membership property such as `rdf:_1` below `rdfs:member`,
+  unless the schema types the property as `rdfs:ContainerMembershipProperty`.
+
+A schema whose ontology header imports a document that the schema does not
+hold gives an incomplete inference. Merge the document into the schema or
+remove the import. An `owl:imports` statement about a node that heads no
+ontology is data.
+The evaluator holds the cancellation token of its engine as a shared
+pointer, so the engine can stop a running closure. An engine with another
+token needs its own evaluator.
+
+### Migrate callers of schema mappings
+
+`correspond`, `mapped` and `recover_mapped` take a `Resolution` in place
+of a bare schema dataset. Declarations that name source predicates exactly
+pass `Resolution::default()`. Declarations that rely on the schema add
+`isotrip-rdfs` and pass this value.
+
+```rust
+let stop = Arc::new(Cancellation::default());
+let engine = Engine::new(&stop);
+let rdfs = isotrip_rdfs::Rdfs::new(Arc::clone(&stop));
+let resolution = Resolution {
+    bindings: &[],
+    inference: Some(Semantics {
+        operation: &rdfs,
+        schema,
+        limits: isotrip_rdfs::LIMITS,
+    }),
+};
+engine.mapped(&unit, &resolution, &fields, &target, preset)?;
+engine.recover_mapped(&product, &resolution, &fields, &target)?;
+```
+
+`correspond` takes the resolution, the source predicates, the fields and
+the cancellation token.
+
 ## Decision and commit boundaries
 
 1. Discovery lists options. The caller selects an exact route and direction.

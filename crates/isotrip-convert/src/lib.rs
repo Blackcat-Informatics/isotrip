@@ -3,19 +3,23 @@
 
 //! Conversion through shared RDF 1.2 datasets and checked isotrip units.
 mod documents;
+mod fields;
 mod limits;
 mod plan;
 mod records;
 mod report;
 
+pub use fields::{
+    Binding, Field, Inference, InferenceError, InferenceLimits, Resolution, Semantics, correspond,
+};
 pub use isotrip_ledger as loss;
 use isotrip_model::{Asset, units_equal};
-pub use isotrip_model::{Cancellation, Unit};
+pub use isotrip_model::{Cancellation, Stop, Unit};
 use isotrip_rdf::{Adapter, Source};
 pub use isotrip_value as value;
 use isotrip_wire::{Mode, PriorStore, Reader, write_unit};
 pub use limits::portable_limits;
-pub use plan::{Encoding, Endpoint, Field, Format, Preset, correspond};
+pub use plan::{Encoding, Endpoint, Format, Preset};
 use purrdf_core::RdfDataset;
 pub use report::{Ledger, Step};
 use std::sync::Arc;
@@ -325,18 +329,20 @@ impl<'a> Engine<'a> {
         })
     }
 
-    /// Reopen a mapped export using its original field and schema declarations.
+    /// Reopen a mapped export using its original fields and resolution.
+    /// The replay requests inference again where the original export did.
     /// # Errors
-    /// Refuse substitution of either artifact or a different mapping result.
+    /// Refuse a missing witness, a substituted artifact or a different mapping
+    /// result, and propagate every error of [`Engine::mapped`].
     pub fn recover_mapped(
         &self,
         product: &Product,
-        schema: &RdfDataset,
+        resolution: &Resolution<'_>,
         fields: &[Field],
         target: &Endpoint,
     ) -> Result<Unit> {
         self.recover_with(product, |unit| {
-            self.mapped(unit, schema, fields, target, product.policy)
+            self.mapped(unit, resolution, fields, target, product.policy)
         })
     }
 
