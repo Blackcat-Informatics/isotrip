@@ -9,6 +9,26 @@
   and explicitly bound predicates without a reasoner. `correspond`, `mapped`
   and `recover_mapped` take a `Resolution` in place of a schema dataset.
   RDFS inference is opt-in through the `isotrip-rdfs` package.
+- [Borrowed dataset views](docs/capabilities/README.md#borrowed-dataset-views)
+  such as pack readers and composites export through `Engine::export_view`
+  and `Engine::mapped_view` with a `Carrier`. `Engine::freeze` keeps one
+  frozen unit in the carrier for every target that needs it. A native RDF
+  target reads the view without a frozen copy until the carrier holds a
+  unit, and then reads the unit. `Product` gains `exclusions` and
+  `dependencies`, and `Unit::owned_graphs` names the graphs that the assets
+  own. `Adapter::write` takes any `FallibleDatasetView`, `Adapter::freeze`
+  and `Adapter::export_view` are added, and `isotrip_rdf::Error` gains
+  `Read` for a failed view. A direct export builds no dataset of the input,
+  and its peak is still above that of a freeze: the serializer's model, the
+  output read back and the labelling state of each side of the comparison
+  each hold the text for a time. For a pack view of 1,024 rows with
+  1,048,576 bytes of literal text, a direct `TriG` export peaks at 8,274,589
+  bytes and a freeze of the same view at 1,234,585 bytes.
+- `datasets_equal` reads the rows of each input once, through canonical
+  labelling, and builds no dataset from either input. For each side it holds
+  the labelling state: the interned constants and lines and the canonical
+  line sequence. `ComparisonError::InvalidProjection` is removed, and
+  `isotrip_model` exports `Budget`.
 
 ## Edition 0.3 working draft
 

@@ -4,16 +4,21 @@
 //! Fidelity §N.3 native RDF 1.2 dataset exchanges. Read a complete document,
 //! choose a view explicitly and verify each staged target before release.
 
+mod admit;
 mod read;
 #[cfg(test)]
 mod tests;
 mod write;
 
+use std::sync::Arc;
+
 use isotrip_model::{
     Asset, Cancellation, ComparisonError, ComparisonLimits, Interrupt, Limits, Unit, UnitError,
 };
 use purrdf_core::{
-    RdfDataset, RdfDiagnostic, TermId, TermRef, ir::import::DatasetImportError, langtag,
+    DrainCheckpoint, DrainFailure, FallibleDatasetView, RdfDataset, RdfDatasetBuilder,
+    RdfDiagnostic, checkpointed_drain,
+    ir::import::{DatasetImportError, DatasetImporter},
 };
 use purrdf_lex::allocation::StorageError;
 use purrdf_rdf::{BorrowedReadError, NativeRdfFormat};
@@ -151,6 +156,14 @@ pub enum Error {
     Unit(UnitError),
     /// Verification could not finish.
     Comparison(ComparisonError),
+    /// A view failed or could not be read completely.
+    Read {
+        /// The status checkpoint that observed the failure, or `None` when a read
+        /// reported it first.
+        checkpoint: Option<DrainCheckpoint>,
+        /// The view's own root cause.
+        source: Box<dyn std::error::Error + Send + Sync>,
+    },
 }
 
 impl std::fmt::Display for Error {
@@ -170,6 +183,21 @@ impl std::fmt::Display for Error {
             Self::Import(value) => write!(f, "native dataset acquisition failed: {value}"),
             Self::Unit(e) => std::fmt::Display::fmt(e, f),
             Self::Comparison(e) => std::fmt::Display::fmt(e, f),
+            Self::Read {
+                checkpoint: None,
+                source,
+            } => write!(f, "E_IO: the dataset view could not be read: {source}"),
+            Self::Read {
+                checkpoint: Some(DrainCheckpoint::Before),
+                source,
+            } => write!(
+                f,
+                "E_IO: the dataset view had failed before the read: {source}"
+            ),
+            Self::Read {
+                checkpoint: Some(DrainCheckpoint::After),
+                source,
+            } => write!(f, "E_IO: the dataset view failed during the read: {source}"),
         }
     }
 }
@@ -186,6 +214,7 @@ impl std::error::Error for Error {
             Self::Import(e) => Some(e),
             Self::Unit(e) => std::error::Error::source(e),
             Self::Comparison(e) => std::error::Error::source(e),
+            Self::Read { source, .. } => Some(source.as_ref()),
             _ => None,
         }
     }
@@ -231,6 +260,18 @@ impl From<ComparisonError> for Error {
     }
 }
 
+impl<E, Evidence> From<DrainFailure<E, Evidence>> for Error
+where
+    E: std::error::Error + Send + Sync + 'static,
+{
+    fn from(failure: DrainFailure<E, Evidence>) -> Self {
+        Self::Read {
+            checkpoint: Some(failure.checkpoint),
+            source: Box::new(failure.error),
+        }
+    }
+}
+
 impl Error {
     fn diagnostic(cause: RdfDiagnostic) -> Self {
         match cause.storage_error() {
@@ -238,49 +279,51 @@ impl Error {
             None => Self::Syntax(Box::new(cause)),
         }
     }
+
+    /// A read that a view refused before any status checkpoint saw the failure.
+    fn read(source: impl std::error::Error + Send + Sync + 'static) -> Self {
+        Self::Read {
+            checkpoint: None,
+            source: Box::new(source),
+        }
+    }
+
+    fn import<E: std::error::Error + Send + Sync + 'static>(cause: DatasetImportError<E>) -> Self {
+        match cause {
+            DatasetImportError::Read(source) => Self::read(source),
+            DatasetImportError::Capacity(cause) => Self::Storage(StorageError::Capacity(cause)),
+            DatasetImportError::Storage(cause) => Self::Storage(cause),
+            // The importer reports further refusals as storage.
+            other => Self::read(std::io::Error::other(other.to_string())),
+        }
+    }
 }
 
 impl Adapter<'_> {
-    fn admit(&self, data: &RdfDataset) -> Result<(), Error> {
-        let mut budget = self.limits.model.start(self.stop);
-        budget.charge(data.term_count(), data.rdf_payload_bytes())?;
-        budget.charge(data.rdf_row_count(), 0)?;
-        budget.charge(data.named_graphs().count(), 0)?;
-        // The syntax terminal also accepts tags that fail BCP 47 well-formedness.
-        let terms = u32::try_from(data.term_count()).map_err(|_overflow| Interrupt::Items)?;
-        // A row subject can be a triple term only if the dictionary holds one.
-        let mut triples = false;
-        for index in 0..terms {
+    /// Copy a view into one frozen dataset after admitting it. Use this only for
+    /// an operation that needs a resident dataset, and keep the result for every
+    /// later use of the same view.
+    ///
+    /// The status of the view is sampled before the first read and after the
+    /// last. A view that failed at either checkpoint yields no dataset.
+    ///
+    /// # Errors
+    /// Returns [`Error::Read`] when the view failed, [`Error::Interrupted`] on
+    /// cancellation or when the model limits are exceeded, and the refusals of
+    /// admission: an invalid term, or a view that cannot name its graphs.
+    pub fn freeze<V: FallibleDatasetView>(&self, data: &V) -> Result<Arc<RdfDataset>, Error> {
+        checkpointed_drain(data, |data| {
+            self.charge_reported(data)?;
+            self.admit(data)?;
+            let mut builder = RdfDatasetBuilder::new();
+            DatasetImporter::try_new(&mut builder, data)
+                .map_err(Error::import)?
+                .try_append()
+                .map_err(Error::import)?;
             self.stop.check()?;
-            let id = TermId::from_index(index).map_err(|_overflow| Interrupt::Items)?;
-            match data.resolve(id) {
-                TermRef::Literal {
-                    language: Some(tag),
-                    ..
-                } if !langtag::is_well_formed(tag) => {
-                    return Err(Error::Term("invalid BCP 47 language tag"));
-                }
-                TermRef::Triple { s, .. } if matches!(data.resolve(s), TermRef::Triple { .. }) => {
-                    return Err(Error::Term("quoted subject is a triple term"));
-                }
-                TermRef::Triple { .. } => triples = true,
-                _ => {}
-            }
-        }
-        if !triples {
-            return Ok(());
-        }
-        for q in data
-            .quads()
-            .chain(data.reifier_quads())
-            .chain(data.annotation_quads())
-        {
-            self.stop.check()?;
-            if matches!(data.resolve(q.s), TermRef::Triple { .. }) {
-                return Err(Error::Term("subject is a triple term"));
-            }
-        }
-        Ok(())
+            builder.freeze().map_err(Error::diagnostic)
+        })
+        .map_err(Error::from)?
     }
 
     /// Import the explicit dataset and optionally capture the exact source as asset one.
@@ -330,14 +373,34 @@ impl Adapter<'_> {
         view: View,
         target: Syntax,
     ) -> Result<Product<Vec<u8>>, Error> {
-        let (data, other) = match view {
-            View::Explicit => (unit.explicit(), View::Expanded),
-            View::Expanded => (unit.expanded(), View::Explicit),
+        let data = match view {
+            View::Explicit => unit.explicit(),
+            View::Expanded => unit.expanded(),
         };
+        self.export_view(data, view, unit.assets().len(), target)
+    }
+
+    /// Export a view that stands for the selected dataset of a logical unit with
+    /// `assets` ordered assets. The view reaches the writer directly, so no frozen
+    /// copy is made, and the product counts what the selection leaves out.
+    ///
+    /// # Errors
+    /// Returns the same refusals as [`Self::write`].
+    pub fn export_view<V: FallibleDatasetView>(
+        &self,
+        data: &V,
+        selected: View,
+        assets: usize,
+        target: Syntax,
+    ) -> Result<Product<Vec<u8>>, Error> {
         let value = self.write(data, target)?;
+        let other = match selected {
+            View::Explicit => View::Expanded,
+            View::Expanded => View::Explicit,
+        };
         let mut exclusions = vec![Exclusion::View(other)];
-        if !unit.assets().is_empty() {
-            exclusions.push(Exclusion::Assets(unit.assets().len()));
+        if assets != 0 {
+            exclusions.push(Exclusion::Assets(assets));
         }
         Ok(Product { value, exclusions })
     }

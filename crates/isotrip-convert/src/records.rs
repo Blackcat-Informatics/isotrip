@@ -1,14 +1,16 @@
 // SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
-use super::{Engine, Format, Result, Step, Unit, check_size, portable_limits, report};
+use super::{
+    Carrier, Engine, Format, Result, Step, Unit, View, check_size, portable_limits, report,
+};
 use isotrip_value::{
     Compound, Encode, Event, InputLimits, ModelError, ModelPath, OrderedMap, ValueWriter,
     json::Json,
 };
 use purrdf_core::csv::{Dialect, FieldWriter, StringRecord};
 use purrdf_core::sink::TextOut;
-use purrdf_core::{RdfDataset, TermId, TermRef, datatype::XSD_STRING};
+use purrdf_core::{FallibleDatasetView, RdfDataset, TermId, TermRef, datatype::XSD_STRING};
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
@@ -324,7 +326,13 @@ impl Engine<'_> {
         Ok(rows)
     }
 
-    pub(super) fn project(&self, unit: &Unit, format: Format, step: &mut Step) -> Result<Vec<u8>> {
+    pub(super) fn project(
+        &self,
+        unit: &Unit,
+        selection: View,
+        format: Format,
+        step: &mut Step,
+    ) -> Result<Vec<u8>> {
         if format == Format::Csv
             && let [document] = unit.assets()
             && document.media == Format::Json.media()
@@ -385,7 +393,7 @@ impl Engine<'_> {
                 report::TRIPLE,
                 report::EMPTY,
             ]);
-            let rows = self.assertions(unit.expanded(), step)?;
+            let rows = self.assertions(crate::carrier::selected(unit, selection), step)?;
             step.assets(unit.assets().len());
             tabular(&rows, format)
         }
@@ -397,6 +405,7 @@ impl Engine<'_> {
     /// Fields resolve over the unit's predicates as [`correspond`](super::correspond)
     /// states, before any row is built. Columns follow the declaration order.
     /// Repeated values require a separate aggregation policy and are refused.
+    /// This is [`Engine::mapped_view`] over [`Carrier::unit`].
     /// # Errors
     /// Reject ambiguous values, invalid declarations, unresolved fields, incompatible
     /// targets and strict losses. A requested inference that fails or is cancelled
@@ -409,14 +418,29 @@ impl Engine<'_> {
         target: &super::Endpoint,
         preset: super::Preset,
     ) -> Result<super::Product> {
+        let carrier = Carrier::unit(unit, View::Expanded);
+        self.mapped_view(&carrier, resolution, fields, target, preset)
+    }
+
+    /// Project one row per subject and graph of a carrier's selected dataset
+    /// through a declared field correspondence, as [`Engine::mapped`] does.
+    /// The view is frozen once, as [`Engine::freeze`] states, and the unit is
+    /// shared with every other export of the carrier.
+    /// # Errors
+    /// Reject what [`Engine::mapped`] rejects, a failed or inadmissible view
+    /// and an exhausted limit.
+    pub fn mapped_view<V: FallibleDatasetView>(
+        &self,
+        carrier: &Carrier<'_, V>,
+        resolution: &super::Resolution<'_>,
+        fields: &[super::Field],
+        target: &super::Endpoint,
+        preset: super::Preset,
+    ) -> Result<super::Product> {
         self.stop.check()?;
-        Unit::validate(
-            unit.explicit(),
-            unit.assets(),
-            portable_limits().2.unit,
-            self.stop,
-        )?;
-        let data = unit.expanded();
+        self.admit(carrier)?;
+        let unit = self.freeze(carrier)?;
+        let data = crate::carrier::selected(unit, carrier.selection);
         let predicates = properties(data);
         let mapping = super::correspond(resolution, &predicates, fields, self.stop)?;
         let mut step = Step::new("unit", target.format.name(), preset);
@@ -434,7 +458,7 @@ impl Engine<'_> {
             report::IDENTITY,
         ]);
         step.record(report::SCHEMA, "schema", 1);
-        step.assets(unit.assets().len());
+        step.assets(carrier.assets.len());
         let assertions = self.assertions(data, &mut step)?;
         let mut groups = std::collections::BTreeMap::new();
         let mut cells = portable_limits().0.items;
@@ -479,7 +503,7 @@ impl Engine<'_> {
             Format::Json => json(&rows, portable_limits().0.bytes)?,
             _ => return Err("expected a CSV or JSON target".into()),
         };
-        self.publish(unit, target, preset, step, primary)
+        self.publish(carrier, target, preset, step, primary)
     }
 }
 

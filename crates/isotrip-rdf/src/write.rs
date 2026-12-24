@@ -11,7 +11,9 @@ use purrdf_rdf::{
     serialize_dataset_to_writer_with,
 };
 
-use super::{Adapter, Cancellation, Error, Interrupt, RdfDataset, Source, Syntax};
+use purrdf_core::{FallibleDatasetView, checkpointed_drain};
+
+use super::{Adapter, Cancellation, Error, Interrupt, Source, Syntax};
 
 struct Staging<'a> {
     bytes: Vec<u8>,
@@ -48,13 +50,39 @@ impl Write for Staging<'_> {
 }
 
 impl Adapter<'_> {
-    /// Encode an admitted dataset without an external base. Reopen the
-    /// staged bytes in the target grammar and compare under Profile U.
+    /// Encode a dataset view without an external base. Reopen the staged bytes
+    /// in the target grammar and compare them with the view under Profile U.
+    ///
+    /// A frozen dataset, a pack reader and a composite all take this one path.
+    /// No dataset is built from the view. Admission keeps one entry for each
+    /// term identifier that a row or graph declaration reaches, and the
+    /// comparison reads the view through canonical labelling. The transient
+    /// copies are the `PurRDF` serializer's model of the view, which holds its
+    /// own text of every distinct term and every row until serialization ends,
+    /// the staged bytes, the dataset reopened from them and the labelling state
+    /// of both sides: their constants and canonical lines. The serializer
+    /// reserves table capacity for the [`term_count`] of the view, which counts
+    /// terms that no row reaches and that admission does not charge.
+    ///
+    /// The status of the view is sampled before the first read and again after
+    /// the comparison, so a view that fails at either checkpoint, or that stops
+    /// yielding rows after a late failure, returns no bytes.
     ///
     /// # Errors
-    /// Refuses invalid or unrepresentable datasets, exhausted budgets,
-    /// cancellation, codec errors or a failed return comparison.
-    pub fn write(&self, data: &RdfDataset, target: Syntax) -> Result<Vec<u8>, Error> {
+    /// Refuses invalid or unrepresentable datasets, a view that cannot name its
+    /// graphs, exhausted budgets, cancellation, codec errors, a refused output
+    /// sink, a failed view ([`Error::Read`]) or a failed return comparison.
+    ///
+    /// [`term_count`]: purrdf_core::DatasetView::term_count
+    pub fn write<V: FallibleDatasetView>(
+        &self,
+        data: &V,
+        target: Syntax,
+    ) -> Result<Vec<u8>, Error> {
+        checkpointed_drain(data, |data| self.stage(data, target)).map_err(Error::from)?
+    }
+
+    fn stage<V: FallibleDatasetView>(&self, data: &V, target: Syntax) -> Result<Vec<u8>, Error> {
         self.admit(data)?;
         let format = target.format();
         let (feature, count) = match target {

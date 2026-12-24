@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
 //! Conversion through shared RDF 1.2 datasets and checked isotrip units.
+mod carrier;
 mod documents;
 mod fields;
 mod limits;
@@ -9,6 +10,7 @@ mod plan;
 mod records;
 mod report;
 
+pub use carrier::Carrier;
 pub use fields::{
     Binding, Field, Inference, InferenceError, InferenceLimits, Resolution, Semantics, correspond,
 };
@@ -16,11 +18,12 @@ pub use isotrip_ledger as loss;
 use isotrip_model::{Asset, units_equal};
 pub use isotrip_model::{Cancellation, Stop, Unit};
 use isotrip_rdf::{Adapter, Source};
+pub use isotrip_rdf::{Exclusion, View};
 pub use isotrip_value as value;
 use isotrip_wire::{Mode, PriorStore, Reader, write_unit};
 pub use limits::portable_limits;
 pub use plan::{Encoding, Endpoint, Format, Preset};
-use purrdf_core::RdfDataset;
+use purrdf_core::{FallibleDatasetView, RdfDataset};
 pub use report::{Ledger, Step};
 use std::sync::Arc;
 
@@ -37,8 +40,19 @@ pub struct Product {
     pub witness: Option<Vec<u8>>,
     /// Always present, including on exact routes.
     pub ledger: Ledger,
+    /// What a native RDF target leaves out of the exported dataset: always the
+    /// other selection of the logical unit, and the count of assets when there
+    /// are any. A carrier without assets has one dataset, so the other
+    /// selection holds the same data and nothing is lost. Only a native RDF
+    /// target fills this list; every other target leaves it empty and states
+    /// its losses in the ledger.
+    pub exclusions: Vec<Exclusion>,
+    /// The external packages that the source of the export required. The
+    /// product embeds none of them.
+    pub dependencies: Vec<[u8; 32]>,
     admission: Vec<Step>,
     policy: Preset,
+    selection: View,
 }
 
 /// A physical cell whose readable projection can lose type information.
@@ -178,62 +192,111 @@ impl<'a> Engine<'a> {
     }
 
     /// Convert a decoded intermediate, applying encodings from inside out.
+    /// The unit is the carrier of its expanded view: this is
+    /// [`Engine::export_view`] over [`Carrier::unit`].
     /// # Errors
     /// Refuse unauthorized losses, unrepresentable values or a failed forward check.
     pub fn export(&self, unit: &Unit, target: &Endpoint, preset: Preset) -> Result<Product> {
+        self.export_view(&Carrier::unit(unit, View::Expanded), target, preset)
+    }
+
+    /// Convert the selected dataset of a carrier, applying encodings from inside
+    /// out. A native RDF target never freezes: it writes the unit the carrier
+    /// already holds, or else reads the view directly. Every other target, the
+    /// validation of declared assets and a witness that the preset requests
+    /// freeze the view once, under the portable limits. From then on no target
+    /// of the same carrier reads a row of the view.
+    ///
+    /// A failed view, a cancellation and a refused output each return an error
+    /// and no product.
+    /// # Errors
+    /// Refuse a failed or inadmissible view, unauthorized losses,
+    /// unrepresentable values or a failed forward check.
+    pub fn export_view<V: FallibleDatasetView>(
+        &self,
+        carrier: &Carrier<'_, V>,
+        target: &Endpoint,
+        preset: Preset,
+    ) -> Result<Product> {
         self.stop.check()?;
-        let limits = portable_limits().2;
-        Unit::validate(unit.explicit(), unit.assets(), limits.unit, self.stop)?;
+        self.admit(carrier)?;
         let mut step = Step::new("unit", target.format.name(), preset);
+        let mut exclusions = Vec::new();
         let primary = match target.format {
-            Format::Itp => self.archive(unit)?,
-            Format::Parquet => {
-                let [original, _] = unit.assets() else {
-                    return Err("missing Parquet source cover".into());
-                };
-                if original.media != Format::Parquet.media()
-                    || !units_equal(
-                        unit,
-                        &self.read(Format::Parquet, &original.source)?,
-                        limits.comparison,
-                        self.stop,
-                    )?
-                {
-                    return Err("Parquet source cover does not reproduce the unit".into());
-                }
-                original.source.clone()
-            }
+            Format::Itp => self.archive(self.freeze(carrier)?)?,
+            Format::Parquet => self.parquet_cover(self.freeze(carrier)?)?,
             Format::Rdf(syntax) => {
-                if !unit.assets().is_empty() {
-                    step.assets(unit.assets().len());
+                if !carrier.assets.is_empty() {
+                    step.assets(carrier.assets.len());
                 }
-                self.adapter().write(unit.expanded(), syntax)?
+                let adapter = self.adapter();
+                let (selection, assets) = (carrier.selection, carrier.assets.len());
+                let native = match carrier.frozen() {
+                    Some(unit) => adapter.export_view(
+                        carrier::selected(unit, selection).as_ref(),
+                        selection,
+                        assets,
+                        syntax,
+                    )?,
+                    None => adapter.export_view(carrier.view, selection, assets, syntax)?,
+                };
+                exclusions = native.exclusions;
+                native.value
             }
             Format::Bytes => return Err("select a document format for a unit".into()),
             format => {
-                if let [asset] = unit.assets()
-                    && asset.media == format.media()
-                    && units_equal(
-                        unit,
-                        &self.read(format, &asset.source)?,
-                        limits.comparison,
-                        self.stop,
-                    )?
-                {
-                    asset.source.clone()
-                } else if matches!(format, Format::Csv | Format::Json) {
-                    self.project(unit, format, &mut step)?
-                } else {
-                    return Err("document requires its matching verified source cover".into());
-                }
+                self.document_cover(self.freeze(carrier)?, carrier.selection, format, &mut step)?
             }
         };
-        self.publish(unit, target, preset, step, primary)
+        let mut product = self.publish(carrier, target, preset, step, primary)?;
+        product.exclusions = exclusions;
+        Ok(product)
     }
 
-    fn publish(
+    fn parquet_cover(&self, unit: &Unit) -> Result<Vec<u8>> {
+        let [original, _] = unit.assets() else {
+            return Err("missing Parquet source cover".into());
+        };
+        if original.media != Format::Parquet.media()
+            || !units_equal(
+                unit,
+                &self.read(Format::Parquet, &original.source)?,
+                portable_limits().2.comparison,
+                self.stop,
+            )?
+        {
+            return Err("Parquet source cover does not reproduce the unit".into());
+        }
+        Ok(original.source.clone())
+    }
+
+    fn document_cover(
         &self,
         unit: &Unit,
+        selection: View,
+        format: Format,
+        step: &mut Step,
+    ) -> Result<Vec<u8>> {
+        if let [asset] = unit.assets()
+            && asset.media == format.media()
+            && units_equal(
+                unit,
+                &self.read(format, &asset.source)?,
+                portable_limits().2.comparison,
+                self.stop,
+            )?
+        {
+            Ok(asset.source.clone())
+        } else if matches!(format, Format::Csv | Format::Json) {
+            self.project(unit, selection, format, step)
+        } else {
+            Err("document requires its matching verified source cover".into())
+        }
+    }
+
+    fn publish<V: FallibleDatasetView>(
+        &self,
+        carrier: &Carrier<'_, V>,
         target: &Endpoint,
         preset: Preset,
         mut step: Step,
@@ -246,7 +309,7 @@ impl<'a> Engine<'a> {
             return Err("strict conversion would lose information".into());
         }
         let witness = if preset == Preset::Archive || (preset == Preset::Sidecar && lossy) {
-            Some(self.archive(unit)?)
+            Some(self.archive(self.freeze(carrier)?)?)
         } else {
             None
         };
@@ -257,8 +320,11 @@ impl<'a> Engine<'a> {
             primary,
             witness,
             ledger,
+            exclusions: Vec::new(),
+            dependencies: carrier.dependencies.to_vec(),
             admission: Vec::new(),
             policy: preset,
+            selection: carrier.selection,
         })
     }
 
@@ -301,8 +367,11 @@ impl<'a> Engine<'a> {
                 primary: target.encode(bytes, &mut ledger, self.stop)?,
                 witness,
                 ledger,
+                exclusions: Vec::new(),
+                dependencies: Vec::new(),
                 admission,
                 policy: preset,
+                selection: View::Expanded,
             });
         }
         let unit = self.read(source.format, &bytes)?;
@@ -325,7 +394,8 @@ impl<'a> Engine<'a> {
                 };
                 return self.convert(&Format::Bytes.into(), &asset.source, target, product.policy);
             }
-            self.export(unit, target, product.policy)
+            let carrier = Carrier::unit(unit, product.selection);
+            self.export_view(&carrier, target, product.policy)
         })
     }
 
@@ -342,7 +412,8 @@ impl<'a> Engine<'a> {
         target: &Endpoint,
     ) -> Result<Unit> {
         self.recover_with(product, |unit| {
-            self.mapped(unit, resolution, fields, target, product.policy)
+            let carrier = Carrier::unit(unit, product.selection);
+            self.mapped_view(&carrier, resolution, fields, target, product.policy)
         })
     }
 

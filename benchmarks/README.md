@@ -57,3 +57,24 @@ The windows exclude initial parsing, warm-up, probe output and digest
 comparison. Requested bytes include repeated allocations. Use the separate
 peak and retained counts for working memory. These measurements say nothing
 about elapsed time or throughput on larger Parquet files.
+
+The probe then packs 1,024 rows, each with a distinct 1,024-byte literal,
+and measures the `view-trig` lines on that pack view. `export` is a native
+`TriG` export through `Engine::export_view`, and `freeze` copies the same
+view through `Adapter::freeze`. `reopen` and `compare` repeat the last two
+phases of the export on their own: the read of the staged output, and the
+comparison of the view with the dataset read back. The same compiler, CPU
+settings and host gave these figures.
+
+| Operation | Peak working bytes | Retained bytes |
+| --- | ---: | ---: |
+| Native `TriG` export from the view | 8,274,589 | 2,085,144 |
+| Freeze of the view | 1,234,585 | 1,153,742 |
+| Read of the staged output | 6,190,029 | 1,153,742 |
+| Comparison of the view with that dataset | 5,000,900 | 0 |
+
+The export reaches its peak while it reads the staged output back. The
+staged output occupies a buffer of 2,084,480 bytes, and with the parser's
+working state the read holds 8,274,509 bytes. The comparison that follows
+holds the staged output, the dataset read back and the labelling state of
+both sides: 8,239,122 bytes. No phase holds a dataset built from the view.

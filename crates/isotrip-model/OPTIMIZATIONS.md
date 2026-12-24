@@ -7,7 +7,10 @@
 
 `Unit::attach` shares the frozen explicit dataset with the expanded view when
 there are no generated graph names. `units_equal` checks ordered assets first
-and can reject a mismatch before dataset labelling.
+and can reject a mismatch before dataset labelling. `datasets_equal` reads
+the rows of each input once, through canonical labelling, and builds no
+dataset from either input. Its working state is the labelling's: for each
+side, the interned constants and lines and the canonical line sequence.
 
 ## Opt-in
 

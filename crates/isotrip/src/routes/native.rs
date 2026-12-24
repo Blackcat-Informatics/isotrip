@@ -21,6 +21,7 @@ impl From<Error> for Failure {
             Error::Term(_) | Error::Import(_) => Code::Term,
             Error::Graphs { .. } => Code::Loss,
             Error::Mismatch => Code::Evidence,
+            Error::Read { .. } => Code::Io,
             Error::Storage(_) | Error::Allocation(_) | Error::Comparison(_) => Code::Limit,
             Error::Unit(e) => return e.into(),
         }

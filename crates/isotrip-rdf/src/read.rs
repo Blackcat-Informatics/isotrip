@@ -117,7 +117,7 @@ impl Adapter<'_> {
                 result.map_err(Error::diagnostic)?
             }
         };
-        self.admit(&data)?;
+        self.admit(data.as_ref())?;
         self.stop.check()?;
         Ok(data)
     }

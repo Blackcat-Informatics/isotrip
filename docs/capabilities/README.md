@@ -95,6 +95,76 @@ engine.recover_mapped(&product, &resolution, &fields, &target)?;
 `correspond` takes the resolution, the source predicates, the fields and
 the cancellation token.
 
+## Borrowed dataset views
+
+A `Carrier` in [`isotrip-convert`](../../crates/isotrip-convert/src/carrier.rs)
+lends one immutable `PurRDF` view to an export: a frozen dataset, a pack
+reader, a composite or another `FallibleDatasetView`. It holds four parts
+apart: the graph selection, the ordered assets, the names of the graphs
+that the assets own in the expanded view, and the identifiers of the
+packages that the source requires.
+
+| Entry point | Reads | Frozen copy of the view |
+| --- | --- | --- |
+| `Engine::export_view` to an RDF syntax | The unit the carrier holds, otherwise the view | Only for declared assets or an `Archive` witness |
+| `Engine::export_view` to another format | The frozen unit | One for each carrier |
+| `Engine::mapped_view` | The frozen unit | One for each carrier |
+| `Engine::freeze` | The view | One for each carrier |
+
+A frozen copy is charged to the portable model limits and kept in the
+carrier. From then on no target of the same carrier reads a row of the
+view, an RDF target included. `Carrier::frozen` returns it. A carrier that declares assets is frozen
+before its first target, because the assets are verified against the
+view. `Engine::export` and `Engine::mapped` carry the expanded view of a
+unit through the same path and never copy the unit.
+
+Only a native RDF target fills `Product::exclusions`. It names the other
+selection and, when the carrier has assets, their count. A carrier without
+assets has one dataset, so the other selection holds the same data. Every
+other target leaves the list empty and states its losses in the ledger.
+`Product::dependencies` keeps the declared package identifiers, and the
+product embeds none of those packages. Recovery replays the export under
+the same selection and compares the primary bytes. The witness renumbers
+blank labels, so a native RDF product whose dataset holds a blank node can
+fail to recover. A product of a unit that was read from an archive recovers.
+
+`Adapter::write` in [`isotrip-rdf`](../../crates/isotrip-rdf/src/write.rs)
+takes any `FallibleDatasetView`. It admits the view, refuses graphs that the
+target syntax cannot carry, stages the bytes, reopens them and compares
+them with the view. It samples the status of the view before the first
+read and after the comparison. When either sample has failed, it returns
+`Error::Read` and no bytes. This catches a view that stops yielding rows
+after a fault. A view that cannot enumerate its graph declarations, such
+as a triple-only read, is refused with `ComparisonError::GraphsUnavailable`,
+because an equality claim would ignore them.
+
+A direct export builds no dataset from the view. Admission keeps one entry
+for each term identifier it reaches. The comparison reads the view through
+canonical labelling and charges the comparison limits as it reads. The
+transient copies are the serializer's model of the view, with its own text
+of every distinct term and every row, the staged bytes, the dataset
+reopened from them and the labelling state of both sides: their constants
+and canonical lines. The serializer reserves table capacity for every term
+the view reports, including terms that no row of a selection reaches. Size
+`RdfLimits` for those.
+
+A direct export builds no dataset of the input, and its peak is still above
+that of a freeze. Beside the staged output it holds three transient copies
+of the text, each for a part of the export: the serializer's model, the
+output read back, and the labelling state of each side of the comparison.
+The [allocation probe](../../benchmarks/README.md#conversion-allocations)
+packs 1,024 rows with 1,048,576 bytes of literal text. A direct `TriG`
+export of that pack view peaks at 8,274,589 bytes while it reads the output
+back, and a freeze of the same view peaks at 1,234,585 bytes.
+
+### Migrate callers of the native writer
+
+`Adapter::write` is generic, and a call with `&RdfDataset` or
+`&Arc<RdfDataset>` compiles unchanged. A `match` on `isotrip_rdf::Error`
+without a wildcard needs an arm for `Error::Read`. Admission charges the
+terms that rows and graph declarations reach, in place of every term in
+the dictionary of a frozen dataset.
+
 ## Decision and commit boundaries
 
 1. Discovery lists options. The caller selects an exact route and direction.
