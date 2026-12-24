@@ -346,3 +346,5 @@ fn rust_values_retain_fields_through_json_and_itp() -> Result<()> {
     assert!(output.ledger.count() > 0);
     Ok(())
 }
+
+mod views;

@@ -347,6 +347,13 @@ impl Unit {
         &self.assets
     }
 
+    /// Return the name of the graph that each asset owns in the expanded view,
+    /// in slot order. The explicit view holds none of them.
+    #[must_use]
+    pub fn owned_graphs(&self) -> &[String] {
+        &self.names
+    }
+
     /// Extract a witness by one-based key. Zero and absent keys return `None`.
     #[must_use]
     pub fn asset(&self, key: u64) -> Option<&Asset> {

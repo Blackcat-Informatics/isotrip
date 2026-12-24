@@ -12,7 +12,9 @@ entries.
 
 ## Opt-in
 
-Use `Engine::dataset` for an existing frozen RDF snapshot. Use
+Use `Engine::dataset` for an existing frozen RDF snapshot. Carry a borrowed
+view such as a pack reader in a `Carrier` and call `Engine::export_view`: a
+native RDF target reads the view without a frozen copy. Use
 `Engine::mapped` with a field correspondence for one row per subject and
 graph. A repeated value without an aggregation policy is refused. Exact and
 bound predicates resolve without a reasoner. Supply a `Semantics` only for
@@ -21,13 +23,17 @@ fields that need inference.
 ## Maximum throughput
 
 Reuse parsed endpoints and export a checked `Unit` to multiple targets.
-`Engine::export` validates the unit for each call. A Parquet projection
+`Engine::export` validates the unit for each call. Reuse one `Carrier` for
+the targets of a view: JSON, CSV, archive and witness targets share the unit
+that the first of them freezes, and a later native RDF target reads that unit
+instead of the view. A Parquet projection
 rereads the physical source and checks the cached records before use.
 
 ## Minimum memory
 
 Choose `Preset::Useful` when declared losses are acceptable and recovery
-evidence is unnecessary. Inspect `Ledger::steps` without serializing the
+evidence is unnecessary. An RDF target of a carrier without assets freezes
+nothing unless the preset is `Archive`. Inspect `Ledger::steps` without serializing the
 report. Each gzip layer needs its own output buffer.
 
 ## Trade-offs
