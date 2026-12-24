@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import tarfile
 import tomllib
+import urllib.error
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -209,13 +210,31 @@ def check_attested(names, version, directory, sums):
         require(f"{digest(path)}  {path.name}" in attested, f"{path} is not an attested file")
 
 
+def registry_versions(name):
+    """Return the crates.io index entries of a package by version. An unknown package has none."""
+    url = f"https://index.crates.io/{name[:2]}/{name[2:4]}/{name}"
+    try:
+        with urllib.request.urlopen(url, timeout=30) as index:
+            return {entry["vers"]: entry for entry in map(json.loads, index)}
+    except urllib.error.HTTPError as error:
+        if error.code != 404:
+            raise
+        return {}
+
+
+def registered(names):
+    """Require the 0.0.0 registration of every package and return each package's index entries."""
+    entries = {name: registry_versions(name) for name in names}
+    missing = sorted(name for name, versions in entries.items() if "0.0.0" not in versions)
+    require(not missing,
+            f"No 0.0.0 registration on crates.io for {', '.join(missing)}. "
+            "Register each package and its trusted publisher as docs/releases.md describes.")
+    return entries
+
+
 def pending(names, version, directory):
     """Resume only when an existing version matches the verified archive exactly."""
-    for name in names:
-        url = f"https://index.crates.io/{name[:2]}/{name[2:4]}/{name}"
-        with urllib.request.urlopen(url, timeout=30) as index:
-            versions = {entry["vers"]: entry for entry in map(json.loads, index)}
-        require("0.0.0" in versions, f"Missing bootstrap for {name}")
+    for name, versions in registered(names).items():
         if version not in versions:
             yield name
             continue
@@ -268,6 +287,7 @@ def main():
                 missing = list(pending(remaining, version, verified))
                 require(not missing, f"Check registry propagation for {missing}")
         else:
+            registered(names)
             cargo(names, True)
             verify_archives(names, version, package_directory())
 

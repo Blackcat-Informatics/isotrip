@@ -63,6 +63,9 @@ these exact values.
   for each package listed by `python3 -B tools/release.py check` in
   the Rust workspace. Each needs an initial empty `0.0.0` registration
   before configuration.
+  The rehearsal reads the public registry index and names every
+  workspace package without that registration before it packages one.
+  It cannot read the trusted publisher of a package.
 - On [npm](https://docs.npmjs.com/trusted-publishers/), register
   `isotrip` separately before configuring trust.
   Initial publication requires separate authorization. Grant publish

@@ -11,6 +11,7 @@ import tarfile
 import tempfile
 import unittest
 from unittest.mock import patch
+import urllib.error
 
 import release
 
@@ -125,6 +126,27 @@ class Publication(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "not an attested file"):
                 release.check_attested(["isotrip"], "1.2.3", directory, sums)
 
+    def test_rehearsal_names_every_package_that_the_registry_lacks(self):
+        bootstrap = json.dumps({"vers": "0.0.0"}).encode()
+        unknown = urllib.error.HTTPError("https://index.crates.io", 404, "Not Found", None, None)
+
+        def index(url, timeout):
+            if url.endswith("/isotrip"):
+                return io.BytesIO(bootstrap)
+            if url.endswith("/isotrip-late"):
+                return io.BytesIO(json.dumps({"vers": "0.1.0"}).encode())
+            raise unknown
+
+        with patch("urllib.request.urlopen", side_effect=index):
+            self.assertEqual(list(release.registered(["isotrip"])), ["isotrip"])
+            with self.assertRaisesRegex(
+                    SystemExit, "crates.io for isotrip-late, isotrip-new. Register each package"):
+                release.registered(["isotrip-new", "isotrip", "isotrip-late"])
+        refused = urllib.error.HTTPError("https://index.crates.io", 503, "Unavailable", None, None)
+        with patch("urllib.request.urlopen", side_effect=refused):
+            with self.assertRaises(urllib.error.HTTPError):
+                release.registered(["isotrip"])
+
     def test_resume_only_identical_releases(self):
         with tempfile.TemporaryDirectory() as temp:
             directory = Path(temp)
@@ -140,7 +162,7 @@ class Publication(unittest.TestCase):
 
             self.assertEqual(pending(bootstrap), ["isotrip"])
             self.assertEqual(pending(bootstrap, current), [])
-            with self.assertRaisesRegex(SystemExit, "Missing bootstrap"):
+            with self.assertRaisesRegex(SystemExit, "No 0.0.0 registration"):
                 pending(current)
             with self.assertRaisesRegex(SystemExit, "yanked"):
                 pending(bootstrap, current | {"yanked": True})
