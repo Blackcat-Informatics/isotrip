@@ -8,7 +8,8 @@
 - [Field mappings](docs/capabilities/README.md#field-mappings) resolve exact
   and explicitly bound predicates without a reasoner. `correspond`, `mapped`
   and `recover_mapped` take a `Resolution` in place of a schema dataset.
-  RDFS inference is opt-in through the `isotrip-rdfs` package.
+  RDFS inference is opt-in through the `isotrip-rdfs` package, which closes a
+  schema together with the documents that it imports.
 - [Typed files](docs/capabilities/README.md#typed-files) take part in
   ordinary conversion. The engine reads and writes Parquet and Arrow IPC
   under a declared physical binding, and `mapped` writes either from a

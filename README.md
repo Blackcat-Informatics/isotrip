@@ -120,7 +120,7 @@ the ledger and model implementations shared during the PurRDF cutover.
 Use the provider's API for new work. New matches fail even if another match
 disappears. A match that moves with its code is not new. It keeps its
 fingerprint or integer and its provider symbol, and its earlier file and
-local symbol no longer hold it. After removing or moving copies, run
+local symbol hold one occurrence fewer. After removing or moving copies, run
 `make census-shrink` and review the changed rows. Missing records and
 missing providers fail the check.
 
