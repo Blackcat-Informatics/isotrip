@@ -7,9 +7,15 @@ use super::{
     Cell, Code, INDEX, ITEM, Kind, LENGTH, Meter, NULL, Profile, Quantity, RdfDataset, Result, Row,
     TermId, VALUE, XSD_DATE_TIME, XSD_DECIMAL, XSD_INTEGER, XSD_STRING, value,
 };
-use crate::{Error, Table, grammar::valid_name};
+use crate::{Error, Table, grammar::valid_name, limits::digit_count};
 use purrdf_core::{QuadIds, TermRef};
-use std::collections::BTreeMap;
+use std::{
+    collections::{BTreeMap, HashMap},
+    fmt::NumBuffer,
+};
+
+/// Charge for one indexed statement.
+const ENTRY: usize = size_of::<((&str, &str), TermId)>();
 
 fn invalid(m: &Meter<'_>) -> Error {
     m.error(Code::Evidence, "invalid RDF evidence")
@@ -40,23 +46,25 @@ fn integer(data: &RdfDataset, id: TermId, m: &mut Meter<'_>) -> Result<usize> {
     m.digits(text)?;
     text.parse::<usize>()
         .ok()
-        .filter(|n| n.to_string() == text)
+        .filter(|_| value::canonical(text))
         .ok_or_else(|| invalid(m))
 }
 
-fn decimal(raw: &str, scale: u8, m: &mut Meter<'_>) -> Result<i32> {
+fn decimal(raw: &str, scale: u8, text: &mut String, m: &mut Meter<'_>) -> Result<i32> {
     m.digits(raw)?;
     let (whole, frac) = raw.split_once('.').ok_or_else(|| invalid(m))?;
     if whole.len() > 9 || frac.len() != usize::from(scale.max(1)) {
         return Err(invalid(m));
     }
-    let digits = if scale == 0 {
-        whole.into()
-    } else {
-        format!("{whole}{frac}")
-    };
-    let n = digits.parse::<i32>().map_err(|e| invalid(m).caused(e))?;
-    if raw != value::decimal(n, scale) {
+    text.clear();
+    text.push_str(whole);
+    if scale > 0 {
+        text.push_str(frac);
+    }
+    let n = text.parse::<i32>().map_err(|e| invalid(m).caused(e))?;
+    text.clear();
+    value::push_decimal(text, n, scale);
+    if raw != text {
         return Err(invalid(m));
     }
     Ok(n)
@@ -64,17 +72,23 @@ fn decimal(raw: &str, scale: u8, m: &mut Meter<'_>) -> Result<i32> {
 
 struct Index<'a> {
     data: &'a RdfDataset,
-    fields: BTreeMap<(&'a str, &'a str), TermId>,
-    rows: BTreeMap<usize, &'a str>,
+    /// Objects by subject and predicate.
+    fields: HashMap<(TermId, TermId), TermId>,
+    rows: BTreeMap<usize, TermId>,
+    null: Option<TermId>,
+    length: Option<TermId>,
+    value: Option<TermId>,
 }
 
 impl<'a> Index<'a> {
     fn build(profile: &Profile, data: &'a RdfDataset, m: &mut Meter<'_>) -> Result<Self> {
-        let mut fields = BTreeMap::new();
+        let mut fields = HashMap::new();
         let mut rows = BTreeMap::new();
         m.reserve(2, profile.base.len())?;
         m.reserve(1, "data".len() + "row/".len())?;
-        let graph = format!("{}data", profile.base);
+        let graph = data.term_id_by_iri(&format!("{}data", profile.base));
+        let [index, item, null, length, value] =
+            [INDEX, ITEM, NULL, LENGTH, VALUE].map(|name| data.term_id_by_iri(name));
         let row = format!("{}row/", profile.base);
         m.add(Quantity::Work, data.rdf_row_count())?;
         for quad in data
@@ -83,59 +97,86 @@ impl<'a> Index<'a> {
             .chain(data.annotation_quads())
         {
             m.poll()?;
-            let g = iri(data, quad.g.ok_or_else(|| invalid(m))?, m)?;
+            let g = quad.g.ok_or_else(|| invalid(m))?;
+            iri(data, g, m)?;
             let s = iri(data, quad.s, m)?;
-            let p = iri(data, quad.p, m)?;
+            iri(data, quad.p, m)?;
             if !matches!(
                 data.resolve(quad.o),
                 TermRef::Iri(_) | TermRef::Literal { .. }
             ) {
                 return Err(invalid(m));
             }
-            if g != graph || p == ITEM {
+            if Some(g) != graph || Some(quad.p) == item {
                 continue;
             }
-            m.reserve(1, size_of::<((&str, &str), TermId)>())?;
+            m.reserve(1, ENTRY)?;
             if fields
-                .insert((s, p), quad.o)
+                .insert((quad.s, quad.p), quad.o)
                 .is_some_and(|old| old != quad.o)
             {
                 return Err(invalid(m));
             }
-            if p == INDEX && s.strip_prefix(&row).is_some_and(valid_name) {
+            if Some(quad.p) == index && s.strip_prefix(&row).is_some_and(valid_name) {
                 let ordinal = integer(data, quad.o, m)?;
                 if rows.len() >= m.limits[Quantity::Rows] && !rows.contains_key(&ordinal) {
                     return Err(m.limit(Quantity::Rows));
                 }
                 m.reserve(1, size_of::<(usize, &str)>())?;
-                if rows.insert(ordinal, s).is_some_and(|old| old != s) {
+                if rows
+                    .insert(ordinal, quad.s)
+                    .is_some_and(|old| old != quad.s)
+                {
                     return Err(invalid(m));
                 }
             }
         }
-        Ok(Self { data, fields, rows })
+        Ok(Self {
+            data,
+            fields,
+            rows,
+            null,
+            length,
+            value,
+        })
     }
 
-    fn get(&self, s: &str, p: &str, m: &Meter<'_>) -> Result<TermId> {
-        self.fields.get(&(s, p)).copied().ok_or_else(|| invalid(m))
+    /// A term absent from the dataset has no statements.
+    fn get(&self, s: Option<TermId>, p: Option<TermId>, m: &Meter<'_>) -> Result<TermId> {
+        s.zip(p)
+            .and_then(|key| self.fields.get(&key).copied())
+            .ok_or_else(|| invalid(m))
     }
 
-    fn list(&self, path: &str, remaining: &mut usize, m: &mut Meter<'_>) -> Result<Cell> {
-        let length = integer(self.data, self.get(path, LENGTH, m)?, m)?;
+    fn list(
+        &self,
+        list: TermId,
+        path: &str,
+        remaining: &mut usize,
+        text: &mut String,
+        m: &mut Meter<'_>,
+    ) -> Result<Cell> {
+        let length = integer(self.data, self.get(Some(list), self.length, m)?, m)?;
         *remaining = remaining
             .checked_sub(length)
             .ok_or_else(|| m.limit(Quantity::Cells))?;
         m.reserve(length, size_of::<Option<String>>())?;
         if length > 0 {
             m.reserve(1, path.len())?;
-            m.reserve(1, 1 + (length - 1).to_string().len())?;
+            m.reserve(1, 1 + digit_count(length as u64 - 1))?;
         }
-        let mut items = Vec::new();
+        // Every item needs its own statement.
+        let mut items = Vec::with_capacity(length.min(self.fields.len()));
+        text.clear();
+        text.push_str(path);
+        text.push('/');
+        let prefix = text.len();
         for i in 0..length {
             m.poll()?;
-            let subject = format!("{path}/{i}");
-            let value = self.get(&subject, VALUE, m)?;
-            if self.data.resolve(value) == TermRef::Iri(NULL) {
+            text.truncate(prefix);
+            text.push_str(i.format_into(&mut NumBuffer::new()));
+            let value = self.get(self.data.term_id_by_iri(text), self.value, m)?;
+            if Some(value) == self.null {
                 items.push(None);
             } else {
                 let s = literal(self.data, value, XSD_STRING, m)?;
@@ -149,13 +190,14 @@ impl<'a> Index<'a> {
 
     fn cell(
         &self,
-        subject: &str,
+        subject: TermId,
         value: TermId,
         field: &crate::Field,
         remaining: &mut usize,
+        text: &mut String,
         m: &mut Meter<'_>,
     ) -> Result<Cell> {
-        if self.data.resolve(value) == TermRef::Iri(NULL) {
+        if Some(value) == self.null {
             return Ok(Cell::Null);
         }
         match &field.kind {
@@ -166,25 +208,25 @@ impl<'a> Index<'a> {
                 Ok(Cell::Text(s.into()))
             }
             Kind::Utc => {
-                let text = literal(self.data, value, XSD_DATE_TIME, m)?;
-                m.add(Quantity::Text, text.len())?;
-                Ok(Cell::Utc(value::utc(text).ok_or_else(|| invalid(m))?))
+                let s = literal(self.data, value, XSD_DATE_TIME, m)?;
+                m.add(Quantity::Text, s.len())?;
+                Ok(Cell::Utc(value::utc(s).ok_or_else(|| invalid(m))?))
             }
             Kind::Scaled { scale, .. } => {
-                let text = literal(self.data, value, XSD_DECIMAL, m)?;
-                m.add(Quantity::Text, text.len())?;
-                Ok(Cell::Scaled(decimal(text, *scale, m)?))
+                let s = literal(self.data, value, XSD_DECIMAL, m)?;
+                m.add(Quantity::Text, s.len())?;
+                Ok(Cell::Scaled(decimal(s, *scale, text, m)?))
             }
             Kind::List => {
                 let path = iri(self.data, value, m)?;
                 if path
-                    .strip_prefix(subject)
+                    .strip_prefix(iri(self.data, subject, m)?)
                     .and_then(|s| s.strip_prefix("/list/"))
                     != Some(field.name.as_str())
                 {
                     return Err(invalid(m));
                 }
-                self.list(path, remaining, m)
+                self.list(value, path, remaining, text, m)
             }
         }
     }
@@ -192,9 +234,15 @@ impl<'a> Index<'a> {
 
 pub(crate) fn recover(profile: &Profile, data: &RdfDataset, m: &mut Meter<'_>) -> Result<Table> {
     let index = Index::build(profile, data, m)?;
-    let mut rows = Vec::new();
+    let predicates: Vec<_> = profile
+        .fields
+        .iter()
+        .map(|field| data.term_id_by_iri(&field.predicate))
+        .collect();
+    let mut text = String::new();
     let mut remaining = m.limits[Quantity::Cells];
     m.reserve(index.rows.len(), size_of::<Row>())?;
+    let mut rows = Vec::with_capacity(index.rows.len());
     for (&r, &subject) in &index.rows {
         m.poll()?;
         m.at.row = Some(r);
@@ -205,11 +253,11 @@ pub(crate) fn recover(profile: &Profile, data: &RdfDataset, m: &mut Meter<'_>) -
             .checked_sub(profile.fields.len())
             .ok_or_else(|| m.limit(Quantity::Cells))?;
         m.reserve(profile.fields.len(), size_of::<Cell>())?;
-        let mut row = Vec::new();
-        for (j, field) in profile.fields.iter().enumerate() {
+        let mut row = Vec::with_capacity(profile.fields.len());
+        for (j, (field, &predicate)) in profile.fields.iter().zip(&predicates).enumerate() {
             m.at.field = Some(j);
-            let value = index.get(subject, &field.predicate, m)?;
-            row.push(index.cell(subject, value, field, &mut remaining, m)?);
+            let value = index.get(Some(subject), predicate, m)?;
+            row.push(index.cell(subject, value, field, &mut remaining, &mut text, m)?);
         }
         rows.push(row);
     }
@@ -239,7 +287,19 @@ fn local(
     local.ok_or_else(|| invalid(m))
 }
 
-fn statements(data: &RdfDataset, expected: &RdfDataset, m: &mut Meter<'_>) -> Result<Vec<QuadIds>> {
+/// Pack four 32-bit term indices in the order of a frozen dataset's quads.
+fn pack(terms: [TermId; 4]) -> u128 {
+    terms
+        .iter()
+        .fold(0, |key, term| (key << 32) | term.index() as u128)
+}
+
+/// Collect the distinct statements as sorted keys.
+fn statements(
+    data: &RdfDataset,
+    m: &mut Meter<'_>,
+    mut key: impl FnMut(QuadIds, &mut Meter<'_>) -> Result<u128>,
+) -> Result<Vec<u128>> {
     let n = data.rdf_row_count();
     m.reserve(n, size_of::<QuadIds>())?;
     m.add(Quantity::Work, n)?;
@@ -252,21 +312,9 @@ fn statements(data: &RdfDataset, expected: &RdfDataset, m: &mut Meter<'_>) -> Re
         .chain(data.annotation_quads())
     {
         m.poll()?;
-        rows.push(QuadIds {
-            s: local(data, expected, q.s, m)?,
-            p: local(data, expected, q.p, m)?,
-            o: local(data, expected, q.o, m)?,
-            g: Some(local(data, expected, q.g.ok_or_else(|| invalid(m))?, m)?),
-        });
+        rows.push(key(q, m)?);
     }
-    rows.sort_unstable_by_key(|q| {
-        (
-            q.g.map(TermId::index),
-            q.s.index(),
-            q.p.index(),
-            q.o.index(),
-        )
-    });
+    rows.sort_unstable();
     rows.dedup();
     Ok(rows)
 }
@@ -281,10 +329,25 @@ pub(crate) fn verify(data: &RdfDataset, expected: &RdfDataset, m: &mut Meter<'_>
         }
         count += 1;
     }
-    if count != expected.named_graphs().count()
-        || statements(data, expected, m)? != statements(expected, expected, m)?
-    {
-        return Err(m.error(Code::Evidence, "projection mismatch"));
+    let mismatch = "projection mismatch";
+    if count != expected.named_graphs().count() {
+        return Err(m.error(Code::Evidence, mismatch));
+    }
+    let actual = statements(data, m, |q, m| {
+        Ok(pack([
+            local(data, expected, q.s, m)?,
+            local(data, expected, q.p, m)?,
+            local(data, expected, q.o, m)?,
+            local(data, expected, q.g.ok_or_else(|| invalid(m))?, m)?,
+        ]))
+    })?;
+    // The expected terms are already local. They carry the same work charge.
+    let regenerated = statements(expected, m, |q, m| {
+        m.add(Quantity::Work, 4)?;
+        Ok(pack([q.s, q.p, q.o, q.g.ok_or_else(|| invalid(m))?]))
+    })?;
+    if actual != regenerated {
+        return Err(m.error(Code::Evidence, mismatch));
     }
     Ok(())
 }

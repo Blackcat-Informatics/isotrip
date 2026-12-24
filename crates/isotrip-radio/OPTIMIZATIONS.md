@@ -7,6 +7,8 @@
 
 `Layout` borrows the inclusive maxima and caches their total bit width. A zero
 maximum uses no payload bits. Both directions work without a heap in `no_std`.
+Each direction moves whole fields through a 64-bit accumulator and visits
+every payload octet once.
 
 ## Opt-in
 

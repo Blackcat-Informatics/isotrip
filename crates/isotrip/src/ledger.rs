@@ -3,22 +3,39 @@
 
 //! Ledger language 1 occurrence accounting for edition 0.3 operations.
 
-use super::{Context, Method, Plan, Recipe, Request, Result};
-use serde_json::{Value, json};
+use super::{Code, Context, Field, Method, Plan, Recipe, Request, Result, Sink, Written};
+use purrdf_lex::json::{Object, Value};
+
+const LANGUAGE: &str = "isotrip-ledger-1";
+
+/// A cell column or the line ending of a row.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Column {
+    Cell(usize),
+    Ending,
+}
+
+/// What of a gap's primary positions remains lost after delivery.
+#[derive(Debug, Clone, Copy)]
+enum Remaining {
+    Unknown,
+    Nothing,
+    All,
+}
 
 #[derive(Debug)]
 pub(super) struct Gap {
     key: String,
-    primary: Option<Vec<Vec<String>>>,
-    remaining: Option<Vec<Vec<String>>>,
+    primary: Option<Vec<(usize, Column)>>,
+    remaining: Remaining,
 }
 
 impl Gap {
-    pub(super) fn new(key: &str, primary: Vec<Vec<String>>, method: Option<Method>) -> Self {
+    pub(super) fn new(key: &str, primary: Vec<(usize, Column)>, method: Option<Method>) -> Self {
         let remaining = match method {
-            None => None,
-            Some(Method::Irreversible) => Some(primary.clone()),
-            Some(_) => Some(Vec::new()),
+            None => Remaining::Unknown,
+            Some(Method::Irreversible) => Remaining::All,
+            Some(_) => Remaining::Nothing,
         };
         Self {
             key: key.to_owned(),
@@ -35,28 +52,79 @@ impl Gap {
         Self {
             key: key.to_owned(),
             primary: None,
-            remaining: None,
+            remaining: Remaining::Unknown,
         }
     }
 
     pub(super) fn omits(&self) -> bool {
         self.primary.as_ref().is_some_and(|gaps| !gaps.is_empty())
     }
+}
 
-    fn entry(&self, verified: bool) -> Value {
-        let certainty = if verified {
-            "verified"
-        } else if self.primary.is_some() {
-            "observed"
-        } else {
-            "unknown"
+/// Digests one operation computes, each from the document or product it names.
+/// The realization links `contract`. The report computes the product digests of
+/// a delivery, and the realization of the same delivery reads them.
+#[derive(Debug)]
+pub(super) struct Digests {
+    pub(super) control: String,
+    pub(super) contract: String,
+    pub(super) primary: Option<String>,
+    pub(super) witness: Option<String>,
+}
+
+impl Sink<'_, '_> {
+    /// Each gap as `[key, "0", certainty, primary, remaining]`.
+    fn entries(&mut self, gaps: &[Gap], verified: bool) -> Written {
+        self.list(gaps, |sink, gap| {
+            let certainty = if verified {
+                "verified"
+            } else if gap.primary.is_some() {
+                "observed"
+            } else {
+                "unknown"
+            };
+            let remaining = match gap.remaining {
+                Remaining::Unknown => None,
+                Remaining::Nothing => Some(&[][..]),
+                Remaining::All => gap.primary.as_deref(),
+            };
+            sink.piece("[")?;
+            sink.text(&gap.key)?;
+            sink.piece(",\"0\",")?;
+            sink.text(certainty)?;
+            sink.piece(",")?;
+            sink.positions(gap.primary.as_deref())?;
+            sink.piece(",")?;
+            sink.positions(remaining)?;
+            sink.piece("]")
+        })
+    }
+
+    /// `null`, or each position as `["row", "column"]`.
+    fn positions(&mut self, positions: Option<&[(usize, Column)]>) -> Written {
+        let Some(positions) = positions else {
+            return self.piece("null");
         };
-        json!([self.key, "0", certainty, self.primary, self.remaining])
+        self.list(positions, |sink, &(row, column)| {
+            sink.piece("[")?;
+            sink.ordinal(row)?;
+            sink.piece(",")?;
+            match column {
+                Column::Cell(j) => sink.ordinal(j),
+                Column::Ending => sink.piece("\"ending\""),
+            }?;
+            sink.piece("]")
+        })
     }
 }
 
 impl Context<'_> {
-    pub(super) fn forecast(&self, request: &Request<'_>, recipe: &Recipe) -> Result<Plan> {
+    /// The contract and projection of `recipe`, with the digests they link.
+    pub(super) fn forecast(
+        &self,
+        request: &Request<'_>,
+        recipe: &Recipe<'_>,
+    ) -> Result<(Plan, Digests)> {
         let c = &request.control;
         let forward = if c.route == "csv-matrix-1" {
             "cells"
@@ -69,54 +137,115 @@ impl Context<'_> {
             .iter()
             .map(super::control::Feature::key)
             .collect::<Vec<_>>();
-        let contract = self.json(&json!({
-            "language":"isotrip-ledger-1","stage":"stageContract","mapping":c.route,
-            "context":[],"input":request.input.strip_prefix("file-sha256:"),
-            "scope":c.scope,"forward":[forward],"recover":c.recover,
-            "methods":c.methods,"allowLoss":c.allow_loss,"control":self.hash(request.bytes)?,
-            "exclusions":exclusions,
-        }))?;
-        let projection=self.json(&json!({
-            "language":"isotrip-ledger-1","stage":"stageProjected","request":self.hash(&contract)?,
-            "coverage":recipe.coverage(),"method":recipe.method,"witness":recipe.witness.as_ref().map(|w|w.format),
-            "entries":recipe.entries(false),
-        }))?;
-        Ok(Plan {
+        let control = self.hash(request.bytes)?;
+        let contract = Object::new()
+            .with("language", LANGUAGE)
+            .with("stage", "stageContract")
+            .with("mapping", c.route.as_str())
+            .with("context", Value::Array(Vec::new()))
+            .with("input", request.input.strip_prefix("file-sha256:"))
+            .with("scope", c.scope.as_str())
+            .with("forward", Value::array([forward]))
+            .with("recover", c.recover.as_str())
+            .with("methods", Value::array(c.methods.iter().map(|m| m.name())))
+            .with("allowLoss", Value::array(c.allow_loss.iter()))
+            .with("control", control.as_str())
+            .with("exclusions", exclusions);
+        let contract = self.json(contract.into())?;
+        let digests = Digests {
+            control,
+            contract: self.hash(&contract)?,
+            primary: None,
+            witness: None,
+        };
+        let projection = self.projection(recipe, &digests.contract)?;
+        let plan = Plan {
             contract,
             projection,
             method: recipe.method,
             error: recipe.failure.clone(),
+        };
+        Ok((plan, digests))
+    }
+
+    /// The projected ledger of `recipe` for the contract with digest `request`.
+    pub(super) fn projection(&self, recipe: &Recipe<'_>, request: &str) -> Result<Vec<u8>> {
+        self.serialize(false, |sink| {
+            sink.object(&[
+                ("coverage", Field::Text(recipe.coverage())),
+                (
+                    "entries",
+                    Field::With(&|sink| sink.entries(&recipe.gaps, false)),
+                ),
+                ("language", Field::Text(LANGUAGE)),
+                ("method", recipe.method.map(Method::name).into()),
+                ("request", Field::Text(request)),
+                ("stage", Field::Text("stageProjected")),
+                ("witness", recipe.witness.as_ref().map(|w| w.format).into()),
+            ])
         })
     }
 
-    pub(super) fn realize(&self, plan: &Plan, recipe: &Recipe, report: &[u8]) -> Result<Vec<u8>> {
+    /// The realized ledger linking the forecast contract, `projection` and `report`.
+    /// A composed path also links the digest of its step triples.
+    pub(super) fn realize(
+        &self,
+        recipe: &Recipe<'_>,
+        projection: &[u8],
+        report: &[u8],
+        digests: &Digests,
+        steps: Option<&str>,
+    ) -> Result<Vec<u8>> {
         let committed = recipe.failure.is_none();
-        let witness = if let Some(w) = &recipe.witness {
-            json!([w.format, self.hash(&w.bytes)?])
-        } else {
-            Value::Null
+        let witness = match &recipe.witness {
+            Some(w) => Some((w.format, digests.witness.as_deref().ok_or(Code::Evidence)?)),
+            None => None,
         };
-        self.json(&json!({
-            "language":"isotrip-ledger-1","stage":"stageRealized","request":self.hash(&plan.contract)?,
-            "projection":self.hash(&plan.projection)?,"coverage":recipe.coverage(),
-            "status":if committed {"committed"} else {"refused"},
-            "error":recipe.failure.as_ref().map(|f|&f.code),"method":recipe.method,
-            "primary":if committed {Some(self.hash(&recipe.primary)?)} else {None},
-            "witness":witness,"report":self.hash(report)?,"entries":recipe.entries(committed),
-        }))
+        let projection = self.hash(projection)?;
+        let primary = if committed {
+            Some(digests.primary.as_deref().ok_or(Code::Evidence)?)
+        } else {
+            None
+        };
+        let report = self.hash(report)?;
+        let entries = |sink: &mut Sink<'_, '_>| sink.entries(&recipe.gaps, committed);
+        let pair = |sink: &mut Sink<'_, '_>| match witness {
+            Some((format, hex)) => sink.list([format, hex], Sink::text),
+            None => sink.piece("null"),
+        };
+        let mut members = vec![
+            ("coverage", Field::Text(recipe.coverage())),
+            ("entries", Field::With(&entries)),
+            (
+                "error",
+                recipe.failure.as_ref().map(|f| f.code.as_str()).into(),
+            ),
+            ("language", Field::Text(LANGUAGE)),
+            ("method", recipe.method.map(Method::name).into()),
+            ("primary", primary.into()),
+            ("projection", Field::Text(&projection)),
+            ("report", Field::Text(&report)),
+            ("request", Field::Text(&digests.contract)),
+            ("stage", Field::Text("stageRealized")),
+            (
+                "status",
+                Field::Text(if committed { "committed" } else { "refused" }),
+            ),
+        ];
+        if let Some(steps) = steps {
+            members.push(("steps", Field::Text(steps)));
+        }
+        members.push(("witness", Field::With(&pair)));
+        self.serialize(false, |sink| sink.object(&members))
     }
 }
 
-impl Recipe {
+impl Recipe<'_> {
     fn coverage(&self) -> &'static str {
         if self.gaps.iter().any(|g| g.primary.is_none()) {
             "shape"
         } else {
             "instance"
         }
-    }
-
-    fn entries(&self, verified: bool) -> Vec<Value> {
-        self.gaps.iter().map(|gap| gap.entry(verified)).collect()
     }
 }

@@ -52,11 +52,13 @@ fn quads(data: &RdfDataset) -> impl Iterator<Item = QuadIds> + '_ {
         .chain(data.annotation_quads())
 }
 
+/// The value of a canonical decimal: no plus sign, no leading zero, no `-0`.
 fn integer(lexical: &str) -> Option<i64> {
-    lexical
-        .parse::<i64>()
-        .ok()
-        .filter(|n| n.to_string() == lexical)
+    let digits = lexical.strip_prefix('-').unwrap_or(lexical);
+    if digits.starts_with(['+', '0']) && lexical != "0" {
+        return None;
+    }
+    lexical.parse().ok()
 }
 
 struct Writer<'a> {
@@ -275,12 +277,24 @@ impl Writer<'_> {
     }
 }
 
+/// The length of the longest common prefix of two byte strings.
+fn shared(a: &[u8], b: &[u8]) -> usize {
+    let len = a.len().min(b.len());
+    let (a, b) = (&a[..len], &b[..len]);
+    let (a_words, a_tail) = a.as_chunks::<8>();
+    let (b_words, b_tail) = b.as_chunks::<8>();
+    for (i, (x, y)) in a_words.iter().zip(b_words).enumerate() {
+        let diff = u64::from_le_bytes(*x) ^ u64::from_le_bytes(*y);
+        if diff != 0 {
+            return i * 8 + (diff.trailing_zeros() / 8) as usize;
+        }
+    }
+    let tail = a_tail.iter().zip(b_tail).take_while(|(x, y)| x == y);
+    a_words.len() * 8 + tail.count()
+}
+
 fn write_iri(out: &mut Encoder<'_>, previous: &[u8], iri: &str) -> Result<(), Error> {
-    let keep = previous
-        .iter()
-        .zip(iri.as_bytes())
-        .take_while(|(a, b)| a == b)
-        .count();
+    let keep = shared(previous, iri.as_bytes());
     if keep >= 2 {
         out.put(&[5])?;
         out.u(keep as u64)?;

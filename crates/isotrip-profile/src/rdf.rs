@@ -17,6 +17,7 @@ use purrdf_core::{
 };
 use purrdf_iri::vocab::rdf;
 use purrdf_lex::allocation::{Memory, StorageError};
+use std::fmt::NumBuffer;
 
 const INDEX: &str = "https://isotrip.dev/profile/1/index";
 const LENGTH: &str = "https://isotrip.dev/profile/1/length";
@@ -42,12 +43,60 @@ impl State {
     }
 }
 
+/// One recurring term: its position in [`Graphs::terms`] and its IRI.
+type Known<'a> = (usize, &'a str);
+
+/// Terms of the projection language, in table order. The profile's fields
+/// follow [`Term::Applied`], then the object and predicate of each constant.
+#[derive(Clone, Copy)]
+enum Term {
+    Index,
+    Length,
+    Null,
+    Item,
+    Value,
+    Type,
+    Assessment,
+    Information,
+    Rule,
+    Conclusion,
+    Over,
+    Premise,
+    Supported,
+    Opposed,
+    Neither,
+    /// The rule under assessment. A profile declares at most one.
+    Applied,
+}
+
+const FIELDS: usize = Term::Applied as usize + 1;
+
+impl From<State> for Term {
+    fn from(state: State) -> Self {
+        match state {
+            State::Supported => Self::Supported,
+            State::Opposed => Self::Opposed,
+            State::Neither => Self::Neither,
+        }
+    }
+}
+
+impl Term {
+    const fn with(self, iri: &str) -> Known<'_> {
+        (self as usize, iri)
+    }
+}
+
 struct Graphs<'a, 's> {
     m: &'a mut Meter<'s>,
     data: TermId,
     assessment: TermId,
     builder: RdfDatasetBuilder,
     mem: Memory<'a, Scratch>,
+    /// Recurring terms, interned where they first occur.
+    terms: Vec<Option<TermId>>,
+    /// Spelling of the current decimal.
+    text: String,
 }
 
 fn storage<'m>(m: &'m Meter<'_>) -> impl FnOnce(StorageError) -> super::Error + 'm {
@@ -69,43 +118,54 @@ impl Graphs<'_, '_> {
             .map_err(storage(self.m))
     }
 
+    fn known(&mut self, (slot, iri): Known<'_>) -> Result<TermId> {
+        if let Some(id) = self.terms[slot] {
+            return Ok(id);
+        }
+        let id = self.iri(iri)?;
+        self.terms[slot] = Some(id);
+        Ok(id)
+    }
+
     fn literal(&mut self, s: &str, dt: &str) -> Result<TermId> {
         self.builder
             .intern_literal_parts_with_memory(s, Some(dt), None, None, &mut self.mem)
             .map_err(storage(self.m))
     }
 
-    fn emit(&mut self, g: TermId, s: TermId, p: &str, o: TermId) -> Result<()> {
+    fn emit(&mut self, g: TermId, s: TermId, p: Known<'_>, o: TermId) -> Result<()> {
         self.m.add(Quantity::Quads, 1)?;
-        let predicate = self.iri(p)?;
+        let predicate = self.known(p)?;
         self.builder
             .push_quad_with_memory(s, predicate, o, Some(g), &mut self.mem)
             .map_err(storage(self.m))
     }
 
-    fn index(&mut self, s: TermId, p: &str, n: usize) -> Result<()> {
-        let o = self.literal(&n.to_string(), XSD_INTEGER)?;
+    fn index(&mut self, s: TermId, p: Known<'_>, n: usize) -> Result<()> {
+        let o = self.literal(n.format_into(&mut NumBuffer::new()), XSD_INTEGER)?;
         self.emit(self.data, s, p, o)
     }
 
     fn list(&mut self, base: &str, field: &str, items: &[Option<String>]) -> Result<TermId> {
         let list = path(&[base, "/list/", field], &mut self.mem, self.m)?;
         let id = self.iri(&list)?;
-        self.index(id, LENGTH, items.len())?;
+        self.index(id, Term::Length.with(LENGTH), items.len())?;
         for (i, item) in items.iter().enumerate() {
             self.m.poll()?;
-            let item_path = path(&[&list, "/", &i.to_string()], &mut self.mem, self.m)?;
+            let mut buffer = NumBuffer::new();
+            let ordinal = i.format_into(&mut buffer);
+            let item_path = path(&[&list, "/", ordinal], &mut self.mem, self.m)?;
             let node = self.iri(&item_path)?;
             self.mem
                 .release_string(item_path)
                 .map_err(storage(self.m))?;
-            self.emit(self.data, id, ITEM, node)?;
-            self.index(node, INDEX, i)?;
+            self.emit(self.data, id, Term::Item.with(ITEM), node)?;
+            self.index(node, Term::Index.with(INDEX), i)?;
             let value = match item {
                 Some(s) => self.literal(s, XSD_STRING)?,
-                None => self.iri(NULL)?,
+                None => self.known(Term::Null.with(NULL))?,
             };
-            self.emit(self.data, node, VALUE, value)?;
+            self.emit(self.data, node, Term::Value.with(VALUE), value)?;
         }
         self.mem.release_string(list).map_err(storage(self.m))?;
         Ok(id)
@@ -119,11 +179,11 @@ impl Graphs<'_, '_> {
         };
         let subject = path(&[&profile.base, "row/", key], &mut self.mem, self.m)?;
         let id = self.iri(&subject)?;
-        self.index(id, INDEX, r)?;
+        self.index(id, Term::Index.with(INDEX), r)?;
         for (i, (field, cell)) in profile.fields.iter().zip(row).enumerate() {
             self.m.at.field = Some(i);
             let value = match (cell, &field.kind) {
-                (Cell::Null, _) => self.iri(NULL)?,
+                (Cell::Null, _) => self.known(Term::Null.with(NULL))?,
                 (Cell::Text(text), _) => self.literal(text, XSD_STRING)?,
                 (Cell::Utc(ms), _) => {
                     let s = value::timestamp(*ms)
@@ -131,36 +191,82 @@ impl Graphs<'_, '_> {
                     self.literal(&s, XSD_DATE_TIME)?
                 }
                 (Cell::Scaled(n), Kind::Scaled { scale, .. }) => {
-                    self.literal(&value::decimal(*n, *scale), XSD_DECIMAL)?
+                    let mut text = std::mem::take(&mut self.text);
+                    text.clear();
+                    value::push_decimal(&mut text, *n, *scale);
+                    let id = self.literal(&text, XSD_DECIMAL)?;
+                    self.text = text;
+                    id
                 }
                 (Cell::List(items), _) => self.list(&subject, &field.name, items)?,
                 _ => return Err(self.m.error(Code::Type, "wrong cell constructor")),
             };
-            self.emit(self.data, id, &field.predicate, value)?;
+            self.emit(self.data, id, (FIELDS + i, &field.predicate), value)?;
         }
         self.mem.release_string(subject).map_err(storage(self.m))?;
         self.m.at.field = None;
         Ok(id)
     }
 
+    /// Facts list each row's constants in declaration order and share their text.
+    fn facts(&mut self, profile: &Profile, facts: &[Fact], subjects: &[TermId]) -> Result<()> {
+        let mut constants = profile.facts.iter().enumerate().cycle();
+        for fact in facts {
+            self.m.poll()?;
+            self.m.at.row = Some(fact.row);
+            let (i, _) = constants
+                .by_ref()
+                .take(profile.facts.len())
+                .find(|(_, c)| Arc::ptr_eq(&c.predicate, &fact.predicate))
+                .ok_or_else(|| self.m.error(Code::Evidence, "undeclared fact"))?;
+            let slot = FIELDS + profile.fields.len() + 2 * i;
+            let object = self.known((slot, &fact.object))?;
+            self.emit(
+                self.data,
+                subjects[fact.row],
+                (slot + 1, &fact.predicate),
+                object,
+            )?;
+        }
+        Ok(())
+    }
+
     fn assess(&mut self, assessment: &Assessment, path: &str, subjects: &[TermId]) -> Result<()> {
         self.m.poll()?;
         self.m.at.row = Some(assessment.target);
-        self.m.at.rule = Some(assessment.rule.to_string());
+        if self.m.at.rule.as_deref() != Some(&*assessment.rule) {
+            self.m.at.rule = Some(assessment.rule.to_string());
+        }
         let id = self.iri(path)?;
         let target = subjects[assessment.target];
         for (p, v) in [
-            (rdf::TYPE, ASSESSMENT),
-            (INFO, assessment.state.iri()),
-            (RULE, &*assessment.rule),
+            (
+                Term::Type.with(rdf::TYPE),
+                Term::Assessment.with(ASSESSMENT),
+            ),
+            (
+                Term::Information.with(INFO),
+                Term::from(assessment.state).with(assessment.state.iri()),
+            ),
+            (Term::Rule.with(RULE), Term::Applied.with(&assessment.rule)),
         ] {
-            let o = self.iri(v)?;
+            let o = self.known(v)?;
             self.emit(self.assessment, id, p, o)?;
         }
-        self.emit(self.assessment, id, CONCLUSION, target)?;
-        self.emit(self.assessment, id, OVER, self.data)?;
+        self.emit(
+            self.assessment,
+            id,
+            Term::Conclusion.with(CONCLUSION),
+            target,
+        )?;
+        self.emit(self.assessment, id, Term::Over.with(OVER), self.data)?;
         if let Some(i) = assessment.premise {
-            self.emit(self.assessment, target, PREMISE, subjects[i])?;
+            self.emit(
+                self.assessment,
+                target,
+                Term::Premise.with(PREMISE),
+                subjects[i],
+            )?;
         }
         Ok(())
     }
@@ -196,17 +302,14 @@ pub(super) fn project(
         assessment,
         builder,
         mem,
+        terms: vec![None; FIELDS + profile.fields.len() + 2 * profile.facts.len()],
+        text: String::new(),
     };
-    let mut subjects = Vec::new();
+    let mut subjects = Vec::with_capacity(rows.len());
     for (i, row) in rows.iter().enumerate() {
         subjects.push(graphs.row(profile, row, i)?);
     }
-    for fact in facts {
-        graphs.m.poll()?;
-        graphs.m.at.row = Some(fact.row);
-        let object = graphs.iri(&fact.object)?;
-        graphs.emit(data, subjects[fact.row], &fact.predicate, object)?;
-    }
+    graphs.facts(profile, facts, &subjects)?;
     for assessment in assessments {
         let Cell::Text(key) = &rows[assessment.target][profile.key] else {
             return Err(graphs.m.error(Code::Type, "invalid target key"));

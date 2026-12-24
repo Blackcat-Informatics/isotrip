@@ -182,6 +182,69 @@ fn valid(bits: &[u8], i: usize) -> bool {
     bits.is_empty() || bits[i / 8] & (1 << (i % 8)) != 0
 }
 
+/// Clear bits among the first `n` of a bitmap that holds at least `n` bits.
+fn nulls(bits: &[u8], n: usize) -> usize {
+    let (words, octets) = bits[..n / 8].as_chunks::<8>();
+    let last = bits
+        .get(n / 8)
+        .map_or(0, |octet| octet & ((1 << (n % 8)) - 1));
+    let set = words
+        .iter()
+        .map(|word| u64::from_le_bytes(*word).count_ones() as usize)
+        .sum::<usize>()
+        + octets
+            .iter()
+            .map(|octet| octet.count_ones() as usize)
+            .sum::<usize>()
+        + last.count_ones() as usize;
+    n - set
+}
+
+/// The first `n + 1` offsets when they start at zero and never decrease.
+/// `None` leaves the refusal to the checked reader in [`Batch::offsets`].
+fn ascending(bytes: &[u8], n: usize) -> Option<Vec<usize>> {
+    let words = bytes.as_chunks::<4>().0.get(..=n)?;
+    let mut previous = 0;
+    let mut ordered = true;
+    let values = words
+        .iter()
+        .map(|word| {
+            let next = i32::from_le_bytes(*word);
+            ordered &= next >= previous;
+            previous = next;
+            next.unsigned_abs() as usize
+        })
+        .collect::<Vec<_>>();
+    (ordered && values.first() == Some(&0)).then_some(values)
+}
+
+/// Decode one `N`-octet little-endian value per row. A buffer shorter than
+/// the rows reports its first missing value through the octet reader.
+fn fixed<const N: usize>(
+    bytes: &[u8],
+    bits: &[u8],
+    rows: &mut [Row],
+    start: usize,
+    meter: &mut Meter<'_>,
+    cell: impl Fn([u8; N]) -> Result<Cell>,
+) -> Result<()> {
+    let (words, mut rest) = bytes.as_chunks::<N>();
+    for (i, row) in rows.iter_mut().enumerate() {
+        meter.at.row = Some(start + i);
+        meter.stop.check()?;
+        let raw = match words.get(i) {
+            Some(raw) => *raw,
+            None => word(&mut rest)?,
+        };
+        row.push(if valid(bits, i) {
+            cell(raw)?
+        } else {
+            Cell::Null
+        });
+    }
+    Ok(())
+}
+
 impl<'a> Batch<'a> {
     fn new(batch: ipc::RecordBatchRef<'a>, body: &'a [u8]) -> Result<Self> {
         if batch.compression()?.is_some()
@@ -245,10 +308,7 @@ impl<'a> Batch<'a> {
         )?;
         if !bits.is_empty() {
             meter.charge(Quantity::Work, n)?;
-            ensure(
-                (0..n).filter(|&i| !valid(bits, i)).count() == count,
-                "IPC null count",
-            )?;
+            ensure(nulls(bits, n) == count, "IPC null count")?;
         }
         Ok(bits)
     }
@@ -263,6 +323,9 @@ impl<'a> Batch<'a> {
                     .ok_or(Error::Limit(Quantity::Scratch))?,
             "IPC offset buffer length",
         )?;
+        if let Some(values) = ascending(bytes, n) {
+            return Ok(values);
+        }
         let mut values = Vec::with_capacity(n + 1);
         let mut prev = 0;
         for _ in 0..=n {
@@ -281,21 +344,32 @@ impl<'a> Batch<'a> {
         n: usize,
         mut row: impl FnMut(usize) -> usize,
         meter: &mut Meter<'_>,
-    ) -> Result<Vec<Option<String>>> {
+        mut sink: impl FnMut(usize, Option<String>),
+    ) -> Result<()> {
         let offsets = self.offsets(n)?;
         let bytes = self.buffer()?;
         ensure(offsets[n] <= bytes.len(), "last IPC string offset")?;
-        offsets
-            .windows(2)
-            .enumerate()
-            .map(|(i, pair)| {
-                meter.at.row = Some(row(i));
-                meter.stop.check()?;
-                valid(bits, i)
-                    .then(|| meter.text(&bytes[pair[0]..pair[1]]))
-                    .transpose()
-            })
-            .collect()
+        // One check of the used value octets admits each cell whose bounds
+        // are character boundaries. Any other cell is checked alone, so it
+        // reports its own UTF-8 error.
+        let used = std::str::from_utf8(&bytes[..offsets[n]]).ok();
+        for (i, pair) in offsets.windows(2).enumerate() {
+            meter.at.row = Some(row(i));
+            meter.stop.check()?;
+            let value = if valid(bits, i) {
+                Some(match used.and_then(|text| text.get(pair[0]..pair[1])) {
+                    Some(text) => {
+                        meter.string(text.len())?;
+                        text.to_owned()
+                    }
+                    None => meter.text(&bytes[pair[0]..pair[1]])?,
+                })
+            } else {
+                None
+            };
+            sink(i, value);
+        }
+        Ok(())
     }
 
     fn column(
@@ -309,10 +383,15 @@ impl<'a> Batch<'a> {
         let bits = self.validity(n, col.nullable, meter)?;
         match col.kind {
             Kind::Text | Kind::Enum(_) => {
-                let values = self.strings(bits, n, |i| start + i, meter)?;
-                for (row, v) in rows.iter_mut().zip(values) {
-                    row.push(v.map_or(Cell::Null, Cell::Text));
-                }
+                self.strings(
+                    bits,
+                    n,
+                    |i| start + i,
+                    meter,
+                    |i, value| {
+                        rows[i].push(value.map_or(Cell::Null, Cell::Text));
+                    },
+                )?;
             }
             Kind::List => {
                 let offsets = self.offsets(n)?;
@@ -320,19 +399,27 @@ impl<'a> Batch<'a> {
                 meter.cells(count)?;
                 let child = self.validity(count, true, meter)?;
                 let mut parent = 0;
-                let mut elements = self
-                    .strings(
-                        child,
-                        count,
-                        |i| {
-                            while offsets[parent + 1] <= i {
-                                parent += 1;
-                            }
-                            start + parent
-                        },
-                        meter,
-                    )?
-                    .into_iter();
+                let mut elements = Vec::new();
+                self.strings(
+                    child,
+                    count,
+                    |i| {
+                        while offsets[parent + 1] <= i {
+                            parent += 1;
+                        }
+                        start + parent
+                    },
+                    meter,
+                    |_, value| {
+                        // The reader has proven `count` offsets by its first
+                        // element.
+                        if elements.capacity() == 0 {
+                            elements.reserve_exact(count);
+                        }
+                        elements.push(value);
+                    },
+                )?;
+                let mut elements = elements.into_iter();
                 for (i, row) in rows.iter_mut().enumerate() {
                     meter.at.row = Some(start + i);
                     meter.stop.check()?;
@@ -345,32 +432,14 @@ impl<'a> Batch<'a> {
                     });
                 }
             }
-            Kind::Scaled { .. } | Kind::Utc => {
-                let mut bytes = self.buffer()?;
-                for (i, row) in rows.iter_mut().enumerate() {
-                    meter.at.row = Some(start + i);
-                    meter.stop.check()?;
-                    let value = if matches!(col.kind, Kind::Utc) {
-                        let ms = i64::from_le_bytes(word(&mut bytes)?);
-                        if valid(bits, i) {
-                            Cell::Utc(ms)
-                        } else {
-                            Cell::Null
-                        }
-                    } else {
-                        let raw = i128::from_le_bytes(word(&mut bytes)?);
-                        if valid(bits, i) {
-                            Cell::Scaled(
-                                i32::try_from(raw)
-                                    .map_err(|_range| Error::Invalid("coefficient overflow"))?,
-                            )
-                        } else {
-                            Cell::Null
-                        }
-                    };
-                    row.push(value);
-                }
-            }
+            Kind::Utc => fixed(self.buffer()?, bits, rows, start, meter, |raw| {
+                Ok(Cell::Utc(i64::from_le_bytes(raw)))
+            })?,
+            Kind::Scaled { .. } => fixed(self.buffer()?, bits, rows, start, meter, |raw| {
+                i32::try_from(i128::from_le_bytes(raw))
+                    .map(Cell::Scaled)
+                    .map_err(|_range| Error::Invalid("coefficient overflow"))
+            })?,
         }
         Ok(())
     }

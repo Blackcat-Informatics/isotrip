@@ -4,8 +4,12 @@
 //! Stage, compare and commit. Verification takes a new set of exact artifacts.
 
 use super::control::Feature;
+use super::control::METHODS;
+use super::routes::Side;
 use super::{Code, Context, Control, Delivery, Failure, Gap, Method, Recipe, Request, Result};
-use serde_json::{Value, json};
+use isotrip_exchange::document::variant;
+use purrdf_lex::json::{Object, Value};
+use std::borrow::Cow;
 
 /// Instance-level preservation decision. No delivery is implied.
 #[derive(Debug)]
@@ -67,9 +71,9 @@ impl Exchange {
     }
 }
 
-impl Recipe {
+impl Recipe<'_> {
     fn refusal(c: &Control, failure: Failure) -> Self {
-        let mut out = Self::new(Vec::new(), None);
+        let mut out = Self::new(Cow::default(), None);
         out.failure = Some(failure);
         out.gaps.push(Gap::unknown(if c.route == "csv-matrix-1" {
             "cells"
@@ -95,13 +99,13 @@ impl Recipe {
 }
 
 impl Context<'_> {
-    pub(super) fn evaluate(&self, request: &Request<'_>, source: &[u8]) -> Recipe {
+    pub(super) fn evaluate<'a>(&self, request: &Request<'a>) -> Recipe<'a> {
         let c = &request.control;
         if !c.input.is_null() && c.input != request.input {
             return Recipe::refusal(c, Code::Evidence.into());
         }
         let mut facts = super::Observations::default();
-        let mut proposal = match self.prepare(c, source, &mut facts) {
+        let mut proposal = match self.prepare(c, request.source, &mut facts) {
             Ok(recipe) => recipe,
             Err(e) => {
                 facts.required_types(c, &e);
@@ -122,7 +126,7 @@ impl Context<'_> {
             proposal.facts.losses.push(Feature::new("csv-syntax", None));
         }
         if proposal.method.is_none() {
-            proposal.primary.clear();
+            proposal.primary = Cow::default();
             proposal.witness = None;
             proposal.failure = Some(Code::Loss.into());
         }
@@ -135,7 +139,8 @@ impl Context<'_> {
     /// Returns malformed-control, resource or cancellation errors. Bound refusals are in the plan.
     pub fn plan(&self, control: &[u8], source: &[u8]) -> Result<Plan> {
         let request = self.request(control, source)?;
-        self.forecast(&request, &self.evaluate(&request, source))
+        let (plan, _digests) = self.forecast(&request, &self.evaluate(&request))?;
+        Ok(plan)
     }
 
     /// Stage and reopen every product. A refusal returns a report and no products.
@@ -144,36 +149,44 @@ impl Context<'_> {
     /// Returns malformed-control, cancellation or evidence failures that prevent a bound result.
     pub fn convert(&self, control: &[u8], source: &[u8]) -> Result<Exchange> {
         let request = self.request(control, source)?;
-        let mut recipe = self.evaluate(&request, source);
-        let plan = self.forecast(&request, &recipe)?;
+        let recipe = self.evaluate(&request);
+        let (plan, mut digests) = self.forecast(&request, &recipe)?;
         if let Ok(delivery) = recipe.delivery() {
             self.compare(&request.control, source, &delivery)?;
         }
-        let report = self.report(&request, &recipe.facts, &recipe.delivery())?;
-        let realization = self.realize(&plan, &recipe, &report)?;
+        let report = self.report(&request, &recipe.facts, &recipe.delivery(), &mut digests)?;
+        let realization = self.realize(&recipe, &plan.projection, &report, &digests, None)?;
         self.check()?;
         Ok(Exchange {
             plan,
             report,
             realization,
-            primary: recipe.failure.is_none().then_some(recipe.primary),
-            witness: recipe.witness.take().map(|w| w.bytes),
+            witness: recipe.witness.map(|w| w.bytes.into_owned()),
+            primary: recipe
+                .failure
+                .is_none()
+                .then(|| recipe.primary.into_owned()),
         })
     }
 
+    /// Check `delivery` against `source`. The primary is opened from its bytes
+    /// once. The source is opened for each check and released after it, so the
+    /// inverse holds only the primary.
     pub(super) fn compare(
         &self,
         c: &Control,
         source: &[u8],
         delivery: &Delivery<'_>,
     ) -> Result<()> {
-        self.forward(c, source, delivery.primary)?;
+        let mut delivered = Side::default();
+        self.forward(c, source, delivery.primary, &mut delivered)?;
         if delivery.method != Method::Irreversible {
             let recovered = self.inverse(
                 c,
                 delivery.primary,
                 delivery.method,
-                delivery.witness.map(|w| w.bytes.as_slice()),
+                delivery.witness.map(|w| w.bytes.as_ref()),
+                delivered,
             )?;
             self.returned(c, source, &recovered)?;
         }
@@ -199,10 +212,12 @@ impl Context<'_> {
         if echo.iter().any(|(k, v)| doc[*k] != v.as_str())
             || !input.is_some_and(super::control::digest)
             || doc["check"] != "inverse"
-            || doc.get("error") != Some(&Value::Null)
-            || doc["losses"] != json!([])
-            || !doc["exclusions"].is_array()
-            || !doc["types"].is_array()
+            || !doc.get("error").is_some_and(Value::is_null)
+            || doc["losses"]
+                .as_array()
+                .is_none_or(|losses| !losses.is_empty())
+            || doc["exclusions"].as_array().is_none()
+            || doc["types"].as_array().is_none()
             || doc.get("asset").is_some() != expects_asset
             || doc
                 .as_object()
@@ -226,10 +241,14 @@ impl Context<'_> {
                 &c.from
             };
             let media = doc["asset"]["media"].as_str().ok_or(Code::Evidence)?;
-            if c.parameters.get("media").is_some_and(|m| m != media)
-                || doc["asset"]
-                    != json!({"key":key.to_string(),"media":media,"profile":super::routes::profile(profile)?.to_string()})
-            {
+            if c.parameters.get("media").is_some_and(|m| m != media) {
+                return Err(Code::Evidence.into());
+            }
+            let expected = Object::new()
+                .with("key", key.to_string())
+                .with("media", media)
+                .with("profile", super::routes::profile(profile)?.to_string());
+            if doc["asset"] != Value::from(expected) {
                 return Err(Code::Evidence.into());
             }
         }
@@ -250,10 +269,9 @@ impl Context<'_> {
         witness: Option<&[u8]>,
     ) -> Result<Vec<u8>> {
         let mut c = self.control(control)?;
-        let mut doc: Value = self.parse(report, Code::Evidence)?;
+        let mut doc = self.parse(report, Code::Evidence, Some)?;
         c.direct(&mut doc)?;
-        let method: Method =
-            serde_json::from_value(doc["recovery"].clone()).map_err(|_method| Code::Evidence)?;
+        let method = variant(&doc["recovery"], &METHODS).ok_or(Code::Evidence)?;
         if !self.methods.contains(&method)
             || !c.methods.contains(&method)
             || method == Method::Irreversible
@@ -279,25 +297,36 @@ impl Context<'_> {
                 } else {
                     ("archive", "csv-rect")
                 };
-                if *entry != json!({"commitment":self.commit(bytes)?,"role":role,"format":format}) {
+                let expected = Object::new()
+                    .with("commitment", self.commit(bytes)?)
+                    .with("role", role)
+                    .with("format", format);
+                if *entry != Value::from(expected) {
                     return Err(Code::Evidence.into());
                 }
             }
             _ => return Err(Code::Evidence.into()),
         }
-        let recovered = self.inverse(&c, primary, method, witness)?;
+        let recovered = self.inverse(&c, primary, method, witness, Side::default())?;
         if matches!(c.recover.as_str(), "source" | "wire")
             && c.route != "itp-extract-1"
-            && self.commit(&recovered)? != doc["input"]
+            && doc["input"] != self.commit(&recovered)?
         {
             return Err(Code::Evidence.into());
         }
-        Ok(recovered)
+        Ok(recovered.into_owned())
     }
 
+    /// Compare a document this operation wrote with a claimed one, member
+    /// order and spacing aside.
     pub(super) fn same_document(&self, expected: &[u8], claimed: &[u8]) -> Result<()> {
-        if self.parse::<Value>(expected, Code::Evidence)?
-            != self.parse::<Value>(claimed, Code::Evidence)?
+        self.check()?;
+        // `expected` was read back under these limits when it was written.
+        if expected == claimed {
+            return Ok(());
+        }
+        if self.parse(expected, Code::Evidence, Some)?
+            != self.parse(claimed, Code::Evidence, Some)?
         {
             return Err(Code::Evidence.into());
         }
@@ -310,20 +339,33 @@ impl Context<'_> {
     /// # Errors
     /// Rejects any discrepancy, missing evidence, cancellation or inconclusive comparison.
     pub fn verify(&self, control: &[u8], source: &[u8], artifacts: Artifacts<'_>) -> Result<()> {
+        self.verified(control, source, artifacts).map(drop)
+    }
+
+    /// [`Self::verify`], returning the method the verified report states as its
+    /// recovery, or `None` for a verified refusal.
+    pub(super) fn verified(
+        &self,
+        control: &[u8],
+        source: &[u8],
+        artifacts: Artifacts<'_>,
+    ) -> Result<Option<Method>> {
         let request = self.request(control, source)?;
-        let mut recipe = self.evaluate(&request, source);
-        let mut plan = self.forecast(&request, &recipe)?;
+        let mut recipe = self.evaluate(&request);
+        let (plan, mut digests) = self.forecast(&request, &recipe)?;
         self.same_document(&plan.contract, artifacts.contract)?;
-        plan.contract = artifacts.contract.to_vec();
-        let mut forecast: Value = self.parse(&plan.projection, Code::Evidence)?;
-        forecast["request"] = Value::String(self.hash(&plan.contract)?);
-        self.same_document(&self.json(&forecast)?, artifacts.projection)?;
-        plan.projection = artifacts.projection.to_vec();
+        let projection = if plan.contract == artifacts.contract {
+            plan.projection
+        } else {
+            digests.contract = self.hash(artifacts.contract)?;
+            self.projection(&recipe, &digests.contract)?
+        };
+        self.same_document(&projection, artifacts.projection)?;
         match (&recipe.failure, artifacts.primary) {
             (Some(_), None) => {}
             (None, Some(bytes)) => {
                 self.input(bytes)?;
-                recipe.primary = bytes.to_vec();
+                recipe.primary = bytes.into();
             }
             _ => return Err(Code::Evidence.into()),
         }
@@ -331,19 +373,24 @@ impl Context<'_> {
             (None, None) => {}
             (Some(w), Some(bytes)) => {
                 self.input(bytes)?;
-                w.bytes = bytes.to_vec();
+                w.bytes = bytes.into();
             }
             _ => return Err(Code::Evidence.into()),
         }
-        let expected = self.report(&request, &recipe.facts, &recipe.delivery())?;
+        let expected = self.report(&request, &recipe.facts, &recipe.delivery(), &mut digests)?;
         self.same_document(&expected, artifacts.report)?;
-        self.same_document(
-            &self.realize(&plan, &recipe, artifacts.report)?,
-            artifacts.realization,
+        let realization = self.realize(
+            &recipe,
+            artifacts.projection,
+            artifacts.report,
+            &digests,
+            None,
         )?;
+        self.same_document(&realization, artifacts.realization)?;
         if let Ok(delivery) = recipe.delivery() {
             self.compare(&request.control, source, &delivery)?;
         }
-        self.check()
+        self.check()?;
+        Ok(recipe.failure.is_none().then_some(recipe.method).flatten())
     }
 }

@@ -3,24 +3,40 @@
 
 //! Close the mapping, feature set and delivery policy before reading source data.
 
+use super::document::{Fields, items, string, strings, tuple, variant};
 use super::{
-    Amounts, Cancellation, Error, Pin, Profile, Projection, Result, Value, decode, digest, encode,
-    ensure, hex, json, object,
+    Amounts, Cancellation, Digest, Error, FILE, Pin, Profile, Projection, Result, Value, bounded,
+    decode, digest, ensure, hex, object,
 };
 use isotrip_columnar::BINDINGS;
 use isotrip_profile::{Codec, Store};
-use serde::{Deserialize, Serialize};
+use purrdf_lex::json::{self, Object};
+use purrdf_lex::json_escape::{JsonEscapes, push_string};
 use std::collections::BTreeSet;
+use std::fmt::Write as _;
 
-#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
-#[serde(rename_all = "lowercase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Method {
     Intrinsic,
     Residual,
     Archival,
 }
 
+pub(super) const METHODS: [(&str, Method); 3] = [
+    ("intrinsic", Method::Intrinsic),
+    ("residual", Method::Residual),
+    ("archival", Method::Archival),
+];
+
 impl Method {
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            Self::Intrinsic => "intrinsic",
+            Self::Residual => "residual",
+            Self::Archival => "archival",
+        }
+    }
+
     pub(super) fn witness(self) -> Option<&'static str> {
         match self {
             Self::Intrinsic => None,
@@ -36,6 +52,20 @@ pub(super) struct Authority {
     pub(super) store: Vec<([String; 3], String)>,
 }
 
+/// A `[id, revision, digest]` triple of strings.
+pub(super) fn triple(value: Value) -> Option<[String; 3]> {
+    let [id, revision, hash] = tuple(value)?.map(string);
+    Some([id?, revision?, hash?])
+}
+
+/// The `[format, digest]` pair of a delivered witness with SHA-256 `sealed`,
+/// or `null`.
+pub(super) fn pair(format: Option<&str>, sealed: Option<&Digest>) -> Value {
+    format.zip(sealed).map_or(Value::Null, |(format, sealed)| {
+        Value::array([format.to_owned(), hex::encode(sealed)])
+    })
+}
+
 fn pin([id, revision, hash]: [String; 3]) -> Result<Pin> {
     let digest = hex::decode_32_canonical(&hash).ok_or(Error::Bind)?;
     Ok(Pin {
@@ -49,8 +79,6 @@ fn unique<T: Ord>(values: &[T]) -> bool {
     values.iter().collect::<BTreeSet<_>>().len() == values.len()
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct Contract {
     language: String,
     stage: String,
@@ -62,8 +90,6 @@ struct Contract {
     recover: String,
     methods: Vec<Method>,
     allow_loss: Vec<String>,
-    #[serde(rename = "control")]
-    _control: (),
     exclusions: Vec<String>,
 }
 
@@ -95,6 +121,27 @@ fn terms(profile: &Profile, member: &str) -> Result<BTreeSet<String>> {
 }
 
 impl Contract {
+    /// The closed contract record; `control` must be present and `null`.
+    fn read(value: Value) -> Option<Self> {
+        let mut fields = Fields::of(value)?;
+        let contract = Self {
+            language: fields.required("language", string)?,
+            stage: fields.required("stage", string)?,
+            mapping: fields.required("mapping", string)?,
+            input: fields.required("input", string)?,
+            context: fields.required("context", |v| items(v, triple))?,
+            scope: fields.required("scope", string)?,
+            forward: fields.required("forward", strings)?,
+            recover: fields.required("recover", string)?,
+            methods: fields.required("methods", |v| items(v, |m| variant(&m, &METHODS)))?,
+            allow_loss: fields.required("allowLoss", strings)?,
+            exclusions: fields.required("exclusions", strings)?,
+        };
+        fields.required("control", |v| v.is_null().then_some(()))?;
+        fields.close()?;
+        Some(contract)
+    }
+
     fn validate(&self, permissions: &[Method]) -> Result<()> {
         if self.language != "isotrip-ledger-1"
             || self.stage != "stageContract"
@@ -115,7 +162,7 @@ impl Contract {
 
 impl Authority {
     pub(super) fn resolve(self, bytes: &[u8], stop: &Cancellation) -> Result<Mapping> {
-        let req: Contract = object(bytes, stop)?;
+        let req = Contract::read(object(bytes, stop)?).ok_or(Error::Schema)?;
         req.validate(&self.methods)?;
         let (codecs, allowed): (&[_], &[_]) = match req.mapping.as_str() {
             "parquet-arrow-1" => (&[Codec::Parquet, Codec::ArrowIpc], &[Method::Intrinsic]),
@@ -191,6 +238,19 @@ impl Authority {
     }
 }
 
+/// The JSON array of `rows`, each as a decimal string.
+fn gaps(rows: impl IntoIterator<Item = usize>) -> String {
+    let mut out = String::from("[");
+    for row in rows {
+        if out.len() > 1 {
+            out.push(',');
+        }
+        let _ = write!(out, "\"{row}\"");
+    }
+    out.push(']');
+    out
+}
+
 fn compatible(from: &Profile, to: &Profile) -> bool {
     fn obligations(profile: &Profile) -> impl Iterator<Item = (&str, &purrdf_lex::json::Value)> {
         profile
@@ -207,20 +267,19 @@ impl Mapping {
         self.selected.filter(|_| self.forward_ok)
     }
 
-    fn entries(&self, view: &Projection, verified: bool) -> Result<Vec<Value>> {
+    /// Append the JSON array of the ledger entries of `view` to `out`.
+    fn entries(&self, view: &Projection, verified: bool, out: &mut String) -> Result<()> {
         let flat = self.to.is_none();
-        let all = if flat {
-            if view.rows().len() > super::FILE / 64 {
-                return Err(Error::Limit);
-            }
-            (0..view.rows().len())
-                .map(|n| n.to_string())
-                .collect::<Vec<_>>()
+        let rows = view.rows().len();
+        if flat && rows > FILE / 64 {
+            return Err(Error::Limit);
+        }
+        let all = gaps(if flat { 0..rows } else { 0..0 });
+        let recovered = if self.method().is_some() {
+            "[]"
         } else {
-            Vec::new()
+            "null"
         };
-        let mut entries = Vec::new();
-        let recovered = self.method().map(|_| Vec::<String>::new());
         let certainty = if verified {
             "verified"
         } else if flat {
@@ -228,25 +287,35 @@ impl Mapping {
         } else {
             "observed"
         };
-        let entry = |kind: &str, key: &str, gaps: &[String]| {
-            let id = if flat {
-                key.to_string()
+        out.push('[');
+        let start = out.len();
+        // An entry is unknown without a gap list, or when the target profile
+        // is incompatible.
+        let entry = |out: &mut String, kind: &str, key: &str, listed: Option<&str>| {
+            if out.len() > start {
+                out.push(',');
+            }
+            out.push('[');
+            if flat {
+                push_string(out, key, JsonEscapes::ShortForms);
             } else {
-                format!("{kind}:{key}")
-            };
-            if !flat && !self.forward_ok {
-                json!([id, "0", "unknown", null, null])
-            } else {
-                json!([id, "0", certainty, gaps, recovered])
+                push_string(out, &format!("{kind}:{key}"), JsonEscapes::ShortForms);
+            }
+            match listed.filter(|_| flat || self.forward_ok) {
+                Some(listed) => {
+                    let _ = write!(out, ",\"0\",\"{certainty}\",{listed},{recovered}]");
+                }
+                None => out.push_str(",\"0\",\"unknown\",null,null]"),
             }
         };
         for f in self.from.fields() {
-            let gaps: &[String] = if !flat || matches!(f.name.as_str(), "start" | "temperature") {
-                &[]
-            } else {
-                &all
-            };
-            entries.push(entry("field", &f.name, gaps));
+            let none = !flat || matches!(f.name.as_str(), "start" | "temperature");
+            entry(
+                out,
+                "field",
+                &f.name,
+                Some(if none { "[]" } else { all.as_str() }),
+            );
         }
         for iri in &self.facts {
             if verified
@@ -256,67 +325,109 @@ impl Mapping {
                     .iter()
                     .filter(|f| &*f.predicate == iri)
                     .map(|f| f.row)
-                    .eq(0..view.rows().len())
+                    .eq(0..rows)
             {
                 return Err(Error::Evidence);
             }
-            entries.push(entry("fact", iri, &all));
+            entry(out, "fact", iri, Some(&all));
         }
         if let Some(iri) = &self.rule {
             if flat && !verified {
-                entries.push(json!([iri, "0", "unknown", null, null]));
+                entry(out, "rule", iri, None);
             } else {
-                let gaps = if flat {
-                    view.assessments()
-                        .iter()
-                        .map(|a| a.target.to_string())
-                        .collect()
-                } else {
-                    Vec::new()
-                };
-                entries.push(entry("rule", iri, &gaps));
+                let assessed = view.assessments().iter().filter(|_| flat);
+                entry(out, "rule", iri, Some(&gaps(assessed.map(|a| a.target))));
             }
         }
-        Ok(entries)
+        out.push(']');
+        Ok(())
     }
 
-    pub(super) fn projection(&self, view: &Projection) -> Result<Value> {
-        Ok(
-            json!({"language":"isotrip-ledger-1","stage":"stageProjected","request":self.request,
-            "coverage":if self.to.is_none(){"shape"}else{"instance"},"method":self.method(),
-            "witness":self.method().and_then(Method::witness), "entries":self.entries(view,false)?}),
-        )
+    /// The compact JSON of `document`, members in name order, with the ledger
+    /// entries of `view` as its `entries` member.
+    fn ledger(&self, mut document: Object, view: &Projection, verified: bool) -> Result<String> {
+        document.sort_keys();
+        let mut out = String::from("{");
+        for (name, value) in document.iter() {
+            if out.len() > 1 {
+                out.push(',');
+            }
+            push_string(&mut out, name, JsonEscapes::ShortForms);
+            out.push(':');
+            if name == "entries" {
+                self.entries(view, verified, &mut out)?;
+            } else {
+                json::write_into(&mut out, value, json::Format::COMPACT);
+            }
+        }
+        out.push('}');
+        Ok(out)
     }
 
+    /// The forecast ledger of `view`, as compact JSON with sorted members.
+    pub(super) fn projection(&self, view: &Projection) -> Result<String> {
+        let method = self.method();
+        let document = Object::new()
+            .with("language", "isotrip-ledger-1")
+            .with("stage", "stageProjected")
+            .with("request", self.request.as_str())
+            .with(
+                "coverage",
+                if self.to.is_none() {
+                    "shape"
+                } else {
+                    "instance"
+                },
+            )
+            .with("method", method.map(Method::name))
+            .with("witness", method.and_then(Method::witness))
+            .with("entries", Value::Null);
+        self.ledger(document, view, false)
+    }
+
+    /// The realized ledger of `view`, as compact JSON with sorted members, for
+    /// the forecast whose hex SHA-256 is `projection` and the delivered files
+    /// with SHA-256 `primary` and `witness`.
     pub(super) fn realization(
         &self,
         view: &Projection,
-        forecast: &[u8],
-        primary: Option<&[u8]>,
-        witness: Option<&[u8]>,
-    ) -> Result<Value> {
+        projection: &str,
+        primary: Option<&Digest>,
+        witness: Option<&Digest>,
+    ) -> Result<String> {
         let method = self.method();
         let committed = method.is_some();
         let format = method.and_then(Method::witness);
         ensure(committed == primary.is_some() && format.is_some() == witness.is_some())?;
-        let entries = self.entries(view, committed)?;
-        Ok(
-            json!({"language":"isotrip-ledger-1","stage":"stageRealized","request":self.request,
-            "projection":digest(forecast),"coverage":if committed || self.to.is_some() {"instance"}else{"shape"},
-            "status":if committed{"committed"}else{"refused"},"error":(!committed).then_some("E_LOSS"),
-            "report":null,"method":method,"primary":primary.map(digest),
-            "witness":format.zip(witness.map(digest)), "entries":entries}),
-        )
+        let coverage = if committed || self.to.is_some() {
+            "instance"
+        } else {
+            "shape"
+        };
+        let document = Object::new()
+            .with("language", "isotrip-ledger-1")
+            .with("stage", "stageRealized")
+            .with("request", self.request.as_str())
+            .with("projection", projection)
+            .with("coverage", coverage)
+            .with("status", if committed { "committed" } else { "refused" })
+            .with("error", (!committed).then_some("E_LOSS"))
+            .with("report", Value::Null)
+            .with("method", method.map(Method::name))
+            .with("primary", primary.map(|sealed| hex::encode(sealed)))
+            .with("witness", pair(format, witness))
+            .with("entries", Value::Null);
+        self.ledger(document, view, committed)
     }
 
     pub(super) fn documents(
         &self,
         view: &Projection,
-        primary: Option<&[u8]>,
-        witness: Option<&[u8]>,
+        primary: Option<&Digest>,
+        witness: Option<&Digest>,
     ) -> Result<(Vec<u8>, Vec<u8>)> {
-        let forecast = encode(&self.projection(view)?)?;
-        let report = encode(&self.realization(view, &forecast, primary, witness)?)?;
-        Ok((forecast, report))
+        let forecast = bounded(self.projection(view)?, FILE)?;
+        let realization = self.realization(view, &digest(&forecast), primary, witness)?;
+        Ok((forecast, bounded(realization, FILE)?))
     }
 }

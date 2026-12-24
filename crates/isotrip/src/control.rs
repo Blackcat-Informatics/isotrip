@@ -3,14 +3,13 @@
 
 //! Closed edition 0.3 control records. Commitments always cover original bytes.
 
-use super::{Code, Context, Failure, Result};
-use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use super::{Code, Context, Digests, Result, commitment};
+use isotrip_exchange::document::{Fields, items, members, string, strings, variant};
+use purrdf_lex::json::{Object, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Return procedure in Core preference order.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Method {
     /// Primary alone under authorized interpretation.
     Intrinsic,
@@ -29,8 +28,31 @@ pub(super) const ORDER: [Method; 4] = [
     Method::Irreversible,
 ];
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+/// Each method under its lowercase JSON name.
+pub(super) const METHODS: [(&str, Method); 4] = [
+    ("intrinsic", Method::Intrinsic),
+    ("residual", Method::Residual),
+    ("archival", Method::Archival),
+    ("irreversible", Method::Irreversible),
+];
+
+impl Method {
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            Self::Intrinsic => "intrinsic",
+            Self::Residual => "residual",
+            Self::Archival => "archival",
+            Self::Irreversible => "irreversible",
+        }
+    }
+}
+
+/// A method list in its JSON spellings.
+pub(super) fn methods(value: Value) -> Option<Vec<Method>> {
+    items(value, |method| variant(&method, &METHODS))
+}
+
+#[derive(Debug)]
 pub(super) struct Control {
     pub revision: String,
     pub id: String,
@@ -45,7 +67,6 @@ pub(super) struct Control {
     pub input: Value,
     pub dependencies: Vec<String>,
     pub pins: BTreeMap<String, String>,
-    #[serde(default)]
     pub parameters: BTreeMap<String, Value>,
 }
 
@@ -69,6 +90,34 @@ pub(super) fn digest(value: &str) -> bool {
 }
 
 impl Control {
+    /// The closed control record; `parameters` may be absent.
+    pub(super) fn read(value: Value) -> Option<Self> {
+        let mut fields = Fields::of(value)?;
+        let control = Self {
+            revision: fields.required("revision", string)?,
+            id: fields.required("id", string)?,
+            route: fields.required("route", string)?,
+            from: fields.required("from", string)?,
+            to: fields.required("to", string)?,
+            scope: fields.required("scope", string)?,
+            requested: fields.required("requested", string)?,
+            recover: fields.required("recover", string)?,
+            methods: fields.required("methods", methods)?,
+            allow_loss: fields.required("allowLoss", strings)?,
+            input: fields.required("input", Some)?,
+            dependencies: fields.required("dependencies", strings)?,
+            pins: fields
+                .required("pins", |v| members(v, string))?
+                .into_iter()
+                .collect(),
+            parameters: fields.defaulted("parameters", |v| {
+                Some(members(v, Some)?.into_iter().collect())
+            })?,
+        };
+        fields.close()?;
+        Some(control)
+    }
+
     pub(super) fn validate(&self) -> Result<()> {
         if self.revision != "0.3" {
             return Err(Code::Version.into());
@@ -131,13 +180,11 @@ impl Control {
     }
 }
 
-#[derive(Debug, Serialize, Clone)]
+#[derive(Debug, Clone)]
 pub(super) struct Feature {
-    #[serde(rename = "feature")]
     name: String,
     count: Option<String>,
     location: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub step: Option<String>,
 }
 
@@ -153,40 +200,22 @@ impl Feature {
             step: None,
         }
     }
+
+    /// `feature`, `count`, `location`, and `step` when present.
+    fn value(&self) -> Value {
+        let mut out = Object::new()
+            .with("feature", self.name.as_str())
+            .with("count", self.count.as_deref())
+            .with("location", self.location.as_deref());
+        if let Some(step) = &self.step {
+            out.push("step", step.as_str());
+        }
+        out.into()
+    }
 }
 
-#[derive(Debug, Serialize)]
-struct Delivery<'a> {
-    role: &'a str,
-    format: &'a str,
-    commitment: String,
-}
-
-#[derive(Debug, Serialize)]
-struct Report<'a> {
-    revision: &'a str,
-    id: &'a str,
-    route: &'a str,
-    from: &'a str,
-    to: &'a str,
-    scope: &'a str,
-    requested: &'a str,
-    recover: &'a str,
-    input: String,
-    request: String,
-    status: &'a str,
-    achieved: Option<&'a str>,
-    recovery: Option<Method>,
-    commitment: Option<String>,
-    witnesses: Vec<Delivery<'a>>,
-    losses: &'a [Feature],
-    exclusions: &'a [Feature],
-    dependencies: &'a [String],
-    types: &'a [Value],
-    check: Option<&'a str>,
-    error: Option<&'a Failure>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    asset: Option<&'a Value>,
+fn features(list: &[Feature]) -> Value {
+    Value::array(list.iter().map(Feature::value))
 }
 
 #[derive(Default, Debug)]
@@ -199,58 +228,85 @@ pub(super) struct Observations {
 }
 
 impl Context<'_> {
+    /// The pretty report, members in report order.
     pub(super) fn report(
         &self,
         request: &super::Request<'_>,
         facts: &Observations,
         result: &Result<super::Delivery<'_>>,
+        digests: &mut Digests,
     ) -> Result<Vec<u8>> {
+        let report = self.report_document(request, facts, result, digests)?;
+        self.written(&report.into(), true)
+    }
+
+    /// The report members in report order. A delivery sets its product digests.
+    pub(super) fn report_document(
+        &self,
+        request: &super::Request<'_>,
+        facts: &Observations,
+        result: &Result<super::Delivery<'_>>,
+        digests: &mut Digests,
+    ) -> Result<Object> {
         let c = &request.control;
         let success = result.as_ref().ok();
         let mut witnesses = Vec::new();
         if let Some(delivery) = success
             && let Some(w) = delivery.witness
         {
-            witnesses.push(Delivery {
-                role: w.role,
-                format: w.format,
-                commitment: self.commit(&w.bytes)?,
-            });
+            let hex = digests.witness.insert(self.seal(request, &w.bytes)?);
+            let entry = Object::new()
+                .with("role", w.role)
+                .with("format", w.format)
+                .with("commitment", commitment(hex));
+            witnesses.push(Value::from(entry));
         }
-        let report = Report {
-            revision: &c.revision,
-            id: &c.id,
-            route: &c.route,
-            from: &c.from,
-            to: &c.to,
-            scope: &c.scope,
-            requested: &c.requested,
-            recover: &c.recover,
-            input: request.input.clone(),
-            request: self.commit(request.bytes)?,
-            status: if success.is_some() {
-                "committed"
-            } else {
-                "refused"
-            },
-            achieved: success.map(|_| c.requested.as_str()),
-            recovery: success.map(|d| d.method),
-            commitment: success.map(|d| self.commit(d.primary)).transpose()?,
-            witnesses,
-            losses: &facts.losses,
-            exclusions: &facts.exclusions,
-            dependencies: &facts.dependencies,
-            types: &facts.types,
-            check: success.map(|d| {
-                if d.method == Method::Irreversible {
-                    "forward"
-                } else {
-                    "inverse"
-                }
-            }),
-            error: result.as_ref().err(),
-            asset: facts.asset.as_ref(),
+        let request_commitment = commitment(&digests.control);
+        let primary = match success {
+            Some(d) => Some(commitment(
+                digests.primary.insert(self.seal(request, d.primary)?),
+            )),
+            None => None,
         };
-        self.pretty(&report)
+        let check = success.map(|d| {
+            if d.method == Method::Irreversible {
+                "forward"
+            } else {
+                "inverse"
+            }
+        });
+        let mut report = Object::new()
+            .with("revision", c.revision.as_str())
+            .with("id", c.id.as_str())
+            .with("route", c.route.as_str())
+            .with("from", c.from.as_str())
+            .with("to", c.to.as_str())
+            .with("scope", c.scope.as_str())
+            .with("requested", c.requested.as_str())
+            .with("recover", c.recover.as_str())
+            .with("input", request.input.as_str())
+            .with("request", request_commitment)
+            .with(
+                "status",
+                if success.is_some() {
+                    "committed"
+                } else {
+                    "refused"
+                },
+            )
+            .with("achieved", success.map(|_| c.requested.as_str()))
+            .with("recovery", success.map(|d| d.method.name()))
+            .with("commitment", primary)
+            .with("witnesses", witnesses)
+            .with("losses", features(&facts.losses))
+            .with("exclusions", features(&facts.exclusions))
+            .with("dependencies", Value::array(facts.dependencies.iter()))
+            .with("types", facts.types.clone())
+            .with("check", check)
+            .with("error", result.as_ref().err().map(super::Failure::value));
+        if let Some(asset) = &facts.asset {
+            report.push("asset", asset.clone());
+        }
+        Ok(report)
     }
 }

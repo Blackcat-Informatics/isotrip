@@ -23,9 +23,10 @@ path without parsing the declaration text again.
 
 ## Minimum memory
 
-Pass already validated rectangular CSV cells to `Engine::from_cells` for
-required atomic record fields. The parser borrows each cell. Include the
-decoded rows and owned typed records in the memory estimate.
+Pass already validated rectangular CSV records to `Engine::from_records` for
+required atomic record fields. It reads each cell in place, so decoded records
+need no owned copy of their cells. Include the decoded rows and owned typed
+records in the memory estimate.
 
 ## Trade-offs
 

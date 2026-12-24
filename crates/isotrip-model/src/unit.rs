@@ -3,7 +3,7 @@
 
 //! Profile U admission, extraction and graph ownership.
 
-use std::{collections::HashSet, convert::Infallible, num::NonZeroU64, sync::Arc};
+use std::{convert::Infallible, fmt::NumBuffer, num::NonZeroU64, sync::Arc};
 
 use isotrip_core::Budget;
 use isotrip_gpd::{Bounds, Engine, Typed};
@@ -168,7 +168,9 @@ pub fn intern_unit_blank_with_memory<S: Admission + ?Sized>(
     key: NonZeroU64,
     memory: &mut Memory<'_, S>,
 ) -> Result<TermId, StorageError> {
-    builder.intern_blank_with_memory(&key.to_string(), BlankScope::DEFAULT, memory)
+    let mut digits = NumBuffer::new();
+    let label = key.get().format_into(&mut digits);
+    builder.intern_blank_with_memory(label, BlankScope::DEFAULT, memory)
 }
 
 /// Input and type limits with optional independently negotiated schema pins.
@@ -464,6 +466,9 @@ fn reject_conflicts(dataset: &RdfDataset, names: &[String]) -> Result<(), UnitEr
     Ok(())
 }
 
+// The ordered identity of one RDF row in the supplied dictionary.
+type Fact = (TermId, TermId, TermId, Option<TermId>);
+
 // Generated statements are ground. Resolve only these terms into the
 // supplied dictionary and compare sets there, including every storage role.
 fn verified_overlay(
@@ -472,23 +477,25 @@ fn verified_overlay(
     names: &[String],
     stop: &Cancellation,
 ) -> Result<Arc<RdfDataset>, UnitError> {
-    let mut owned = HashSet::new();
+    let mut owned = Vec::new();
     owned.try_reserve(names.len())?;
     for name in names {
         let id = input
             .term_id_by_iri(name)
             .filter(|id| input.has_named_graph(*id))
             .ok_or(UnitError::Ownership)?;
-        owned.insert(id);
+        owned.push(id);
     }
-    let mut facts = HashSet::new();
+    owned.sort_unstable();
+    let owns = |graph: TermId| owned.binary_search(&graph).is_ok();
+    let mut facts: Vec<Fact> = Vec::new();
     let mut builder = RdfDatasetBuilder::new();
     let mut import = DatasetImporter::new(&mut builder, input)?;
     let mut graphs = Vec::new();
     let mut rows = Vec::new();
     for id in input.named_graphs() {
         stop.check()?;
-        if !owned.contains(&id) {
+        if !owns(id) {
             graphs.try_reserve(1)?;
             graphs.push(import.term(id)?);
         }
@@ -499,9 +506,9 @@ fn verified_overlay(
         .chain(input.annotation_quads())
     {
         stop.check()?;
-        if row.g.is_some_and(|g| owned.contains(&g)) {
+        if row.g.is_some_and(owns) {
             facts.try_reserve(1)?;
-            facts.insert(row);
+            facts.push((row.s, row.p, row.o, row.g));
         } else {
             rows.try_reserve(1)?;
             rows.push(QuadIds {
@@ -512,25 +519,9 @@ fn verified_overlay(
             });
         }
     }
-    let lookup = |id| {
-        input
-            .term_id_by_value(&expected.term_value(id))
-            .ok_or(UnitError::Ownership)
-    };
-    for row in expected.quads() {
-        stop.check()?;
-        if !facts.remove(&QuadIds {
-            s: lookup(row.s)?,
-            p: lookup(row.p)?,
-            o: lookup(row.o)?,
-            g: row.g.map(lookup).transpose()?,
-        }) {
-            return Err(UnitError::Ownership);
-        }
-    }
-    if !facts.is_empty() {
-        return Err(UnitError::Ownership);
-    }
+    facts.sort_unstable();
+    facts.dedup();
+    require_facts(input, expected, &facts, stop)?;
     for id in graphs {
         builder.declare_named_graph(id)?;
     }
@@ -538,4 +529,46 @@ fn verified_overlay(
         builder.push_quad(row.s, row.p, row.o, row.g)?;
     }
     freeze(builder)
+}
+
+// Require the sorted, distinct owned facts to be exactly the expected quads.
+// Each expected term is resolved in the supplied dictionary once.
+fn require_facts(
+    input: &RdfDataset,
+    expected: &RdfDataset,
+    facts: &[Fact],
+    stop: &Cancellation,
+) -> Result<(), UnitError> {
+    let mut resolved = Vec::new();
+    resolved.try_reserve_exact(expected.term_count())?;
+    resolved.resize(expected.term_count(), None);
+    let mut lookup = |id: TermId| -> Result<TermId, UnitError> {
+        let slot = resolved.get_mut(id.index()).ok_or(UnitError::Ownership)?;
+        if let Some(found) = *slot {
+            return Ok(found);
+        }
+        let found = input
+            .term_id_by_value(&expected.term_value(id))
+            .ok_or(UnitError::Ownership)?;
+        *slot = Some(found);
+        Ok(found)
+    };
+    let mut matched = 0usize;
+    for row in expected.quads() {
+        stop.check()?;
+        let fact = (
+            lookup(row.s)?,
+            lookup(row.p)?,
+            lookup(row.o)?,
+            row.g.map(&mut lookup).transpose()?,
+        );
+        if facts.binary_search(&fact).is_err() {
+            return Err(UnitError::Ownership);
+        }
+        matched += 1;
+    }
+    if matched != facts.len() {
+        return Err(UnitError::Ownership);
+    }
+    Ok(())
 }

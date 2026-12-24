@@ -2405,8 +2405,8 @@ pub fn profile_for(from: &str, to: &str) -> BTreeSet<&'static str> {
 // ── Sound + complete verification surface ────────────────────────────────────
 //
 // A runtime `record`-discipline [`LossLedger`] gives exactly three verifiable
-// promises about one conversion, and every one of them is checkable without
-// serde or any dependency beyond this module:
+// promises about one conversion, and every one of them is checkable with no
+// dependency beyond this module:
 //
 // - **lossless**: [`LossLedger::is_empty`] — nothing was dropped at all. No
 //   dedicated helper is needed; this is the existing method.

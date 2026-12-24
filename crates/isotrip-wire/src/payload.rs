@@ -8,10 +8,10 @@ use crate::{
     frame::cursor, hash,
 };
 use purrdf_zstd::decoding::{
-    BlockDecodingStrategy, ContentChecksum, Dictionary, FrameDecoder, errors::FrameDecoderError,
-    read_frame_header_info,
+    BlockDecodingStrategy, ContentChecksum, Dictionary, DictionaryHandle, FrameDecoder,
+    errors::FrameDecoderError, read_frame_header_info,
 };
-use std::{borrow::Cow, collections::BTreeMap, io::Read};
+use std::{borrow::Cow, collections::BTreeMap};
 
 /// Approved exact packages indexed by the full domain-separated digest.
 /// A new empty store requests self-contained processing.
@@ -84,6 +84,8 @@ pub fn unpack<'a>(
         history: &[],
         remaining: limits.raw_total,
         scratch: limits.scratch,
+        decoder: verifying(),
+        dictionary: None,
     };
     let result = match envelope {
         Envelope::Compact(data) => state.compact(data, wire.len() - 32 - data.len())?,
@@ -101,6 +103,28 @@ struct Expansion<'a, 's> {
     history: &'a [u8],
     remaining: usize,
     scratch: usize,
+    /// Reused between records. Its retained buffers never exceed the scratch
+    /// available to the record being expanded.
+    decoder: FrameDecoder,
+    /// Parsed `history`, present only between consecutive records that use it.
+    dictionary: Option<DictionaryHandle>,
+}
+
+fn verifying() -> FrameDecoder {
+    let mut decoder = FrameDecoder::new();
+    decoder.set_content_checksum(ContentChecksum::Verify);
+    decoder
+}
+
+fn failure(error: &FrameDecoderError, at: usize) -> Error {
+    match error {
+        FrameDecoderError::WindowSizeTooBig { .. }
+        | FrameDecoderError::OutputAllocationFailed { .. } => Code::Limit.at(at),
+        FrameDecoderError::FrameContentSizeMismatch { .. } | FrameDecoderError::TargetTooSmall => {
+            Code::Length.at(at)
+        }
+        _ => Code::Codec.at(at),
+    }
 }
 
 impl<'a> Expansion<'a, '_> {
@@ -162,7 +186,7 @@ impl<'a> Expansion<'a, '_> {
         debit(&mut self.remaining, record.raw_length, offset)?;
         let prior = match record.kind {
             0x20 => {
-                self.history = &[];
+                self.rebase(&[]);
                 None
             }
             0x0f if prior_allowed => Some(self.resolve(record.stored, offset)?),
@@ -221,7 +245,7 @@ impl<'a> Expansion<'a, '_> {
         if input.remaining().is_empty() {
             return Err(locate(Code::Prior.at(input.offset())));
         }
-        self.history = history;
+        self.rebase(history);
         Ok(Prior {
             id,
             external,
@@ -229,9 +253,18 @@ impl<'a> Expansion<'a, '_> {
         })
     }
 
+    /// Select the history for later records and release its parsed form. The
+    /// decoder holding that form goes with it, so neither outlives its charge.
+    fn rebase(&mut self, history: &'a [u8]) {
+        if self.dictionary.take().is_some() {
+            self.decoder = verifying();
+        }
+        self.history = history;
+    }
+
     fn inflate(
         &mut self,
-        mut frame: &[u8],
+        frame: &[u8],
         length: usize,
         history: &[u8],
         at: usize,
@@ -254,59 +287,94 @@ impl<'a> Expansion<'a, '_> {
         if available < workspace {
             return Err(Code::Limit.at(at));
         }
+        if history.is_empty() && self.dictionary.take().is_some() {
+            self.decoder = verifying();
+        }
+        // Buffers kept from an earlier record can exceed this allowance where
+        // a new decoder stays within it. They are released before the output
+        // is reserved, and only a new decoder may refuse.
+        let mut kept = self.decoder.workspace_size();
+        if kept > available {
+            self.decoder = verifying();
+            kept = 0;
+        }
         let mut output = Vec::new();
         output
             .try_reserve_exact(length)
             .map_err(|_reserve| Code::Limit.at(at))?;
-        output.resize(length, 0);
-        let mut tail = output.as_mut_slice();
-        let mut decoder = FrameDecoder::new();
-        decoder.set_content_checksum(ContentChecksum::Verify);
-        let failure = |error: FrameDecoderError| match error {
-            FrameDecoderError::WindowSizeTooBig { .. }
-            | FrameDecoderError::OutputAllocationFailed { .. } => Code::Limit.at(at),
-            FrameDecoderError::FrameContentSizeMismatch { .. }
-            | FrameDecoderError::TargetTooSmall => Code::Length.at(at),
-            _ => Code::Codec.at(at),
-        };
-        if history.is_empty() {
-            decoder.init(&mut frame).map_err(failure)?;
-        } else {
-            let mut raw = Vec::new();
-            raw.try_reserve_exact(history.len())
-                .map_err(|_reserve| Code::Limit.at(at))?;
-            raw.extend_from_slice(history);
-            // Internal handle only. The wire forbids a dictionary ID field.
-            let dict = Dictionary::from_raw_content(1, raw)
-                .map_err(|_dict| Code::Prior.at(at))?
-                .into_handle();
-            decoder
-                .init_with_dict_handle(&mut frame, &dict)
-                .map_err(failure)?;
+        if kept != 0 {
+            match self.blocks(frame, &mut output, length, history, available, at) {
+                Err(error) if error.code == Code::Limit => {
+                    self.dictionary = None;
+                    self.decoder = verifying();
+                    output.clear();
+                }
+                result => return result.map(|()| output),
+            }
         }
+        self.blocks(frame, &mut output, length, history, available, at)?;
+        Ok(output)
+    }
+
+    /// Decode one frame into the reserved output with the current decoder.
+    fn blocks(
+        &mut self,
+        mut frame: &[u8],
+        output: &mut Vec<u8>,
+        length: usize,
+        history: &[u8],
+        available: usize,
+        at: usize,
+    ) -> Result<(), Error> {
+        if history.is_empty() {
+            self.decoder.init(&mut frame)
+        } else {
+            let dict = self.parsed(history, at)?;
+            self.decoder.init_with_dict_handle(&mut frame, &dict)
+        }
+        .map_err(|error| failure(&error, at))?;
         loop {
             checkpoint(self.stop, at)?;
-            let last = decoder
+            let last = self
+                .decoder
                 .decode_blocks(&mut frame, BlockDecodingStrategy::UptoBlocks(1))
-                .map_err(failure)?;
-            if decoder.workspace_size() > available {
+                .map_err(|error| failure(&error, at))?;
+            if self.decoder.workspace_size() > available {
                 return Err(Code::Limit.at(at));
             }
-            let (block, rest) = tail
-                .split_at_mut_checked(decoder.can_collect())
-                .ok_or_else(|| Code::Length.at(at))?;
-            decoder
-                .read_exact(block)
+            // The reserved capacity bounds every drained block.
+            if self.decoder.can_collect() > length - output.len() {
+                return Err(Code::Length.at(at));
+            }
+            self.decoder
+                .collect_to_writer(&mut *output)
                 .map_err(|_drain| Code::Codec.at(at))?;
-            tail = rest;
             if last {
                 break;
             }
         }
-        if !tail.is_empty() || !frame.is_empty() {
+        if output.len() != length || !frame.is_empty() {
             return Err(Code::Length.at(at));
         }
-        decoder.verify_content_checksum().map_err(failure)?;
-        Ok(output)
+        self.decoder
+            .verify_content_checksum()
+            .map_err(|error| failure(&error, at))
+    }
+
+    /// Parse the active history once for the consecutive records that use it.
+    fn parsed(&mut self, history: &[u8], at: usize) -> Result<DictionaryHandle, Error> {
+        if let Some(dict) = &self.dictionary {
+            return Ok(dict.clone());
+        }
+        let mut raw = Vec::new();
+        raw.try_reserve_exact(history.len())
+            .map_err(|_reserve| Code::Limit.at(at))?;
+        raw.extend_from_slice(history);
+        // Internal handle only. The wire forbids a dictionary ID field.
+        let dict = Dictionary::from_raw_content(1, raw)
+            .map_err(|_dict| Code::Prior.at(at))?
+            .into_handle();
+        self.dictionary = Some(dict.clone());
+        Ok(dict)
     }
 }

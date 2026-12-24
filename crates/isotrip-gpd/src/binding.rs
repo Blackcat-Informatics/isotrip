@@ -30,7 +30,11 @@ impl Engine<'_, '_> {
     /// Rejects invalid JSON, malformed fields, wrong mapping, invalid pins,
     /// forward references, resource exhaustion and cancellation.
     pub fn read_binding(&mut self, bytes: &[u8], slot: usize) -> Result<Binding> {
-        let wrapper = self.parse(bytes, None)?;
+        let mut wrapper = self.parse(bytes, None)?;
+        let fields = match &mut wrapper {
+            Json::Array(items) => items.as_mut_slice(),
+            _ => &mut [],
+        };
         let [
             Json::String(token),
             Json::String(key),
@@ -38,7 +42,7 @@ impl Engine<'_, '_> {
             Json::String(source_hash),
             Json::String(schema_hash),
             Json::String(schema),
-        ] = wrapper.as_array().map_or_default(Vec::as_slice)
+        ] = fields
         else {
             return Err(Error::Schema("expected six strings"));
         };
@@ -60,12 +64,13 @@ impl Engine<'_, '_> {
         {
             return Err(Error::Bind("binding digest"));
         }
+        // The parsed wrapper is dropped here, so its strings move out.
         Ok(Binding {
             key,
             profile,
-            source_hash: source_hash.clone(),
-            schema_hash: schema_hash.clone(),
-            schema: schema.clone(),
+            source_hash: std::mem::take(source_hash),
+            schema_hash: std::mem::take(schema_hash),
+            schema: std::mem::take(schema),
         })
     }
 

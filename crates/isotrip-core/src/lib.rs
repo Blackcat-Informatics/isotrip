@@ -17,6 +17,7 @@ impl Cancellation {
 
     /// Return whether cancellation has been requested.
     #[must_use]
+    #[inline]
     pub fn requested(&self) -> bool {
         self.0.load(Ordering::Relaxed)
     }
@@ -25,6 +26,7 @@ impl Cancellation {
     ///
     /// # Errors
     /// Returns [`Interrupt::Cancelled`] once the token is set.
+    #[inline]
     pub fn check(&self) -> Result<(), Interrupt> {
         if self.requested() {
             Err(Interrupt::Cancelled)
@@ -95,6 +97,7 @@ impl Budget<'_> {
     ///
     /// # Errors
     /// Returns the first of cancellation, item exhaustion or byte exhaustion.
+    #[inline]
     pub fn charge(&mut self, items: usize, bytes: usize) -> Result<(), Interrupt> {
         self.stop.check()?;
         self.remaining = Limits {

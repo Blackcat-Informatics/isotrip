@@ -3,17 +3,17 @@
 
 //! Check the primary before using any witness. Invert without the source.
 
+use super::document::{Fields, items, string, tuple, variant};
 use super::{
-    Adapter, COMPARE, Cancellation, Error, Profile, Projection, RDF, Result, Source, Syntax, Value,
-    climate,
-    contract::{Authority, Mapping, Method},
-    decode, digest, encode, ensure, hex, json, parse,
+    Adapter, COMPARE, Cancellation, Digest, Error, FILE, Profile, Projection, RDF, Result, Sha256,
+    Source, Syntax, Value, bounded, canonical, climate,
+    contract::{Authority, METHODS, Mapping, Method, pair, triple},
+    decode, digest, ensure, hex, parse,
 };
 use isotrip_columnar::{read, write};
-use serde::Deserialize;
+use purrdf_lex::json::Object;
 
-#[derive(Deserialize, Clone, Copy, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Action {
     Plan,
     Convert,
@@ -21,8 +21,13 @@ enum Action {
     Verify,
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+const ACTIONS: [(&str, Action); 4] = [
+    ("plan", Action::Plan),
+    ("convert", Action::Convert),
+    ("recover", Action::Recover),
+    ("verify", Action::Verify),
+];
+
 struct Command {
     op: String,
     action: Action,
@@ -40,9 +45,63 @@ struct Command {
     rows: Option<String>,
 }
 
+/// A `[[id, revision, digest], declaration]` store entry.
+fn entry(value: Value) -> Option<([String; 3], String)> {
+    let [key, data] = tuple(value)?;
+    Some((triple(key)?, string(data)?))
+}
+
+impl Command {
+    fn read(value: Value) -> Option<Self> {
+        let mut fields = Fields::of(value)?;
+        let command = Self {
+            op: fields.required("op", string)?,
+            action: fields.required("action", |v| variant(&v, &ACTIONS))?,
+            roots: fields.required("roots", |v| items(v, triple))?,
+            methods: fields.required("methods", |v| items(v, |m| variant(&m, &METHODS)))?,
+            store: fields.required("store", |v| items(v, entry))?,
+            contract: fields.required("contract", string)?,
+            source: fields.optional("source", string)?,
+            primary: fields.optional("primary", string)?,
+            witness: fields.optional("witness", string)?,
+            projection: fields.optional("projection", string)?,
+            realization: fields.optional("realization", string)?,
+            commitment: fields.optional("commitment", string)?,
+            rdf: fields.optional("rdf", string)?,
+            rows: fields.optional("rows", string)?,
+        };
+        fields.close()?;
+        Some(command)
+    }
+}
+
+/// A delivered file and its SHA-256, computed once per operation.
+struct Hashed {
+    bytes: Vec<u8>,
+    digest: Digest,
+}
+
+impl Hashed {
+    fn new(bytes: Vec<u8>) -> Self {
+        Self {
+            digest: Sha256::digest(&bytes),
+            bytes,
+        }
+    }
+}
+
 struct Delivery {
-    primary: Vec<u8>,
-    witness: Option<Vec<u8>>,
+    primary: Hashed,
+    witness: Option<Hashed>,
+}
+
+/// The digests of a delivery's primary and witness.
+fn seals(delivery: Option<&Delivery>) -> (Option<&Digest>, Option<&Digest>) {
+    let witness = delivery.and_then(|d| d.witness.as_ref());
+    (
+        delivery.map(|d| &d.primary.digest),
+        witness.map(|w| &w.digest),
+    )
 }
 
 fn compare(left: &Projection, right: &Projection, stop: &Cancellation) -> Result<()> {
@@ -53,8 +112,18 @@ fn adapter(stop: &Cancellation) -> Adapter<'_> {
     Adapter { limits: RDF, stop }
 }
 
-fn reopen(profile: &Profile, bytes: &[u8], stop: &Cancellation) -> Result<Projection> {
-    let source = Source::from_bytes(profile.codec(), bytes);
+/// Reopen `bytes`, whose SHA-256 is `digest`, under `profile`.
+fn reopen(
+    profile: &Profile,
+    bytes: &[u8],
+    digest: Digest,
+    stop: &Cancellation,
+) -> Result<Projection> {
+    let source = Source {
+        bytes,
+        digest,
+        codec: profile.codec(),
+    };
     Ok(read(profile, source, false, stop)?)
 }
 
@@ -92,7 +161,7 @@ impl Mapping {
             let rdf = adapter(stop).write(view.dataset(), Syntax::TriG)?;
             let mapped = graph(to, &rdf, stop)?;
             compare(view, &mapped, stop)?;
-            let primary = write(to, mapped.rows(), false, stop)?;
+            let primary = Hashed::new(write(to, mapped.rows(), false, stop)?);
             Ok((
                 Delivery {
                     primary,
@@ -101,10 +170,14 @@ impl Mapping {
                 Some(rdf),
             ))
         } else {
-            let primary = climate::flat(view, stop)?;
+            let primary = Hashed::new(climate::flat(view, stop)?);
             let evidence = match self.method() {
-                Some(Method::Residual) => climate::residual(view, stop)?,
-                Some(Method::Archival) => source.to_vec(),
+                Some(Method::Residual) => Hashed::new(climate::residual(view, stop)?),
+                // `source` is the input `Mapping::source` opened under `input`.
+                Some(Method::Archival) => Hashed {
+                    bytes: source.to_vec(),
+                    digest: self.input,
+                },
                 _ => return Err(Error::Schema),
             };
             Ok((
@@ -117,32 +190,51 @@ impl Mapping {
         }
     }
 
-    fn forward(&self, source: &Projection, primary: &[u8], stop: &Cancellation) -> Result<()> {
+    /// Check the delivered `primary` against `source`. Returns the reopened
+    /// primary of a profile carrier for [`Self::inverse`].
+    fn forward(
+        &self,
+        source: &Projection,
+        primary: &Hashed,
+        stop: &Cancellation,
+    ) -> Result<Option<Projection>> {
         if let Some(to) = &self.to {
-            compare(source, &reopen(to, primary, stop)?, stop)
+            let delivered = reopen(to, &primary.bytes, primary.digest, stop)?;
+            compare(source, &delivered, stop)?;
+            Ok(Some(delivered))
         } else {
-            climate::check(primary, source, stop)
+            climate::check(&primary.bytes, source, stop)?;
+            Ok(None)
         }
     }
 
-    fn inverse(&self, delivery: &Delivery, stop: &Cancellation) -> Result<(Vec<u8>, Projection)> {
+    /// Recover the source from `delivery` alone. `delivered` is the primary
+    /// [`Self::forward`] reopened, if it ran.
+    fn inverse(
+        &self,
+        delivery: &Delivery,
+        delivered: Option<Projection>,
+        stop: &Cancellation,
+    ) -> Result<(Vec<u8>, Projection)> {
         let primary = &delivery.primary;
         if let Some(to) = &self.to {
             ensure(delivery.witness.is_none())?;
-            let delivered = reopen(to, primary, stop)?;
+            let delivered =
+                delivered.map_or_else(|| reopen(to, &primary.bytes, primary.digest, stop), Ok)?;
             let rdf = adapter(stop).write(delivered.dataset(), Syntax::TriG)?;
             let inverse = graph(&self.from, &rdf, stop)?;
             compare(&delivered, &inverse, stop)?;
             let recovered = write(&self.from, inverse.rows(), false, stop)?;
-            let readback = reopen(&self.from, &recovered, stop)?;
+            let readback = reopen(&self.from, &recovered, Sha256::digest(&recovered), stop)?;
             compare(&inverse, &readback, stop)?;
             Ok((recovered, readback))
         } else {
-            let witness = delivery.witness.as_deref().ok_or(Error::Evidence)?;
+            let witness = delivery.witness.as_ref().ok_or(Error::Evidence)?;
             climate::recover(
                 &self.from,
-                primary,
-                witness,
+                &primary.bytes,
+                &witness.bytes,
+                &witness.digest,
                 self.method() == Some(Method::Archival),
                 &self.input,
                 stop,
@@ -150,42 +242,48 @@ impl Mapping {
         }
     }
 
-    fn convert(&self, view: &Projection, source: &[u8], stop: &Cancellation) -> Result<Value> {
-        let mut reply = json!({"status":"refused","primary":null,"witness":null});
+    fn convert(&self, view: &Projection, source: &[u8], stop: &Cancellation) -> Result<Object> {
+        let mut reply = Object::new()
+            .with("status", "refused")
+            .with("primary", Value::Null)
+            .with("witness", Value::Null);
         let files = if self.method().is_some() {
             let (delivery, rdf) = self.produce(view, source, stop)?;
-            self.forward(view, &delivery.primary, stop)?;
-            let (_, returned) = self.inverse(&delivery, stop)?;
+            let delivered = self.forward(view, &delivery.primary, stop)?;
+            let (_, returned) = self.inverse(&delivery, delivered, stop)?;
             compare(view, &returned, stop)?;
             ensure(view.same_authority(&returned))?;
-            reply["status"] = json!("committed");
-            reply["primary"] = json!(hex::encode(&delivery.primary));
-            reply["witness"] = json!(delivery.witness.as_deref().map(hex::encode));
+            reply.insert("status", "committed");
+            reply.insert("primary", hex::encode(&delivery.primary.bytes));
+            let witness = delivery.witness.as_ref().map(|w| hex::encode(&w.bytes));
+            reply.insert("witness", witness);
             if let Some(rdf) = rdf {
-                reply["rdf"] = json!(hex::encode(&rdf));
-                reply["rows"] = json!(hex::encode(&super::logical::rows(view, stop)?));
+                reply.insert("rdf", hex::encode(&rdf));
+                reply.insert("rows", hex::encode(&super::logical::rows(view, stop)?));
             }
             Some(delivery)
         } else {
-            reply["error"] = json!("E_LOSS");
+            reply.insert("error", "E_LOSS");
             None
         };
-        let (projection, realization) = self.documents(
-            view,
-            files.as_ref().map(|d| d.primary.as_slice()),
-            files.as_ref().and_then(|d| d.witness.as_deref()),
-        )?;
-        reply["projection"] = json!(hex::encode(&projection));
-        reply["realization"] = json!(hex::encode(&realization));
-        reply["commitment"] = json!(digest(&realization));
+        let (primary, witness) = seals(files.as_ref());
+        let (projection, realization) = self.documents(view, primary, witness)?;
+        reply.insert("projection", hex::encode(&projection));
+        reply.insert("realization", hex::encode(&realization));
+        reply.insert("commitment", digest(&realization));
         Ok(reply)
     }
 }
 
+/// The ledgers and delivery a `verify` or `recover` command supplies.
 struct Documents {
-    forecast: Vec<u8>,
-    projected: Value,
-    realized: Value,
+    /// The hex SHA-256 of the forecast.
+    projection: String,
+    /// The forecast and the report as compact JSON with sorted members. Equal
+    /// text is equal JSON for a ledger, which holds no number and no nested
+    /// object, so the check against the expected ledgers stays semantic.
+    projected: String,
+    realized: String,
     delivery: Option<Delivery>,
 }
 
@@ -200,21 +298,23 @@ impl Documents {
         if cmd.action == Action::Recover || cmd.commitment.is_some() {
             ensure(cmd.commitment.as_deref() == Some(&digest(&report)))?;
         }
-        let projected: Value = parse(&forecast, stop)?;
-        let realized: Value = parse(&report, stop)?;
+        let projected = parse(&forecast, stop)?;
+        let realized = parse(&report, stop)?;
+        let projection = digest(&forecast);
         ensure(
             realized["request"] == map.request
                 && projected["request"] == map.request
-                && realized["projection"] == digest(&forecast),
+                && realized["projection"] == projection,
         )?;
         let delivery = if let Some(method) = map.method() {
-            let primary = required(cmd.primary.as_deref())?;
-            ensure(realized["primary"] == digest(&primary))?;
+            let primary = Hashed::new(required(cmd.primary.as_deref())?);
+            ensure(realized["primary"] == hex::encode(&primary.digest))?;
             let witness = cmd.witness.as_deref().map(decode).transpose()?;
+            let witness = witness.map(Hashed::new);
             ensure(
                 method.witness().is_some() == witness.is_some()
                     && realized["witness"]
-                        == json!(method.witness().zip(witness.as_deref().map(digest))),
+                        == pair(method.witness(), witness.as_ref().map(|w| &w.digest)),
             )?;
             Some(Delivery { primary, witness })
         } else {
@@ -222,23 +322,18 @@ impl Documents {
             None
         };
         Ok(Self {
-            forecast,
-            projected,
-            realized,
+            projection,
+            projected: canonical(projected),
+            realized: canonical(realized),
             delivery,
         })
     }
 
     fn verify(&self, map: &Mapping, view: &Projection) -> Result<()> {
+        let (primary, witness) = seals(self.delivery.as_ref());
         ensure(
             self.projected == map.projection(view)?
-                && self.realized
-                    == map.realization(
-                        view,
-                        &self.forecast,
-                        self.delivery.as_ref().map(|d| d.primary.as_slice()),
-                        self.delivery.as_ref().and_then(|d| d.witness.as_deref()),
-                    )?,
+                && self.realized == map.realization(view, &self.projection, primary, witness)?,
         )
     }
 }
@@ -247,7 +342,7 @@ fn verify(cmd: &Command, map: &Mapping, view: &Projection, stop: &Cancellation) 
     let docs = Documents::read(cmd, map, stop)?;
     docs.verify(map, view)?;
     if let Some(delivery) = &docs.delivery {
-        map.forward(view, &delivery.primary, stop)?;
+        let delivered = map.forward(view, &delivery.primary, stop)?;
         if map.to.is_some() {
             let rdf = required(cmd.rdf.as_deref())?;
             ensure(rdf == adapter(stop).write(view.dataset(), Syntax::TriG)?)?;
@@ -256,13 +351,13 @@ fn verify(cmd: &Command, map: &Mapping, view: &Projection, stop: &Cancellation) 
         } else {
             ensure(cmd.rows.is_none() && cmd.rdf.is_none())?;
         }
-        let (_, returned) = map.inverse(delivery, stop)?;
+        let (_, returned) = map.inverse(delivery, delivered, stop)?;
         ensure(view.same_authority(&returned))?;
         compare(view, &returned, stop)?;
     } else {
         ensure(cmd.rows.is_none() && cmd.rdf.is_none())?;
     }
-    Ok(json!({"status":"verified"}))
+    Ok(Object::new().with("status", "verified").into())
 }
 
 fn evidence(error: Error) -> Error {
@@ -276,13 +371,16 @@ fn recover(cmd: &Command, map: &Mapping, stop: &Cancellation) -> Result<Value> {
     ensure(cmd.source.is_none() && cmd.rows.is_none() && cmd.rdf.is_none())?;
     let docs = Documents::read(cmd, map, stop)?;
     let delivery = docs.delivery.as_ref().ok_or(Error::Evidence)?;
-    let (source, returned) = map.inverse(delivery, stop)?;
+    let (source, returned) = map.inverse(delivery, None, stop)?;
     docs.verify(map, &returned)?;
-    Ok(json!({"status":"recovered","source":hex::encode(&source)}))
+    Ok(Object::new()
+        .with("status", "recovered")
+        .with("source", hex::encode(&source))
+        .into())
 }
 
 pub(super) fn run(bytes: &[u8], stop: &Cancellation) -> Result<Value> {
-    let mut cmd: Command = super::object(bytes, stop)?;
+    let mut cmd = Command::read(super::object(bytes, stop)?).ok_or(Error::Schema)?;
     if cmd.op != "profile" {
         return Err(Error::Schema);
     }
@@ -312,13 +410,23 @@ pub(super) fn run(bytes: &[u8], stop: &Cancellation) -> Result<Value> {
         return Err(Error::Schema);
     }
     let mut reply = if cmd.action == Action::Plan {
-        let projected = encode(&map.projection(&view)?)?;
-        json!({"status": if map.method().is_some(){"planned"}else{"refused"},
-           "error":map.method().is_none().then_some("E_LOSS"),
-           "projection":hex::encode(&projected),"method":map.method()})
+        let projected = bounded(map.projection(&view)?, FILE)?;
+        let method = map.method();
+        Object::new()
+            .with(
+                "status",
+                if method.is_some() {
+                    "planned"
+                } else {
+                    "refused"
+                },
+            )
+            .with("error", method.is_none().then_some("E_LOSS"))
+            .with("projection", hex::encode(&projected))
+            .with("method", method.map(Method::name))
     } else {
         map.convert(&view, &source, stop)?
     };
-    reply["contract"] = json!(cmd.contract);
-    Ok(reply)
+    reply.insert("contract", cmd.contract);
+    Ok(reply.into())
 }

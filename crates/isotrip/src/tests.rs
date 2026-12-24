@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
 use super::*;
-use serde_json::{Value, json};
 use std::error::Error;
 use std::fs::read;
 
@@ -19,9 +18,25 @@ fn context<'a>(stop: &'a Cancellation, store: &'a PriorStore) -> Context<'a> {
 }
 
 fn request(route: &str, from: &str, to: &str, scope: &str, equality: &str) -> Value {
-    json!({"revision":"0.3","id":"example","route":route,"from":from,"to":to,"scope":scope,
-        "requested":equality,"recover":equality,"methods":["intrinsic"],"allowLoss":[],
-        "input":null,"dependencies":[],"pins":{}})
+    Object::new()
+        .with("revision", "0.3")
+        .with("id", "example")
+        .with("route", route)
+        .with("from", from)
+        .with("to", to)
+        .with("scope", scope)
+        .with("requested", equality)
+        .with("recover", equality)
+        .with("methods", Value::array(["intrinsic"]))
+        .with("allowLoss", Value::Array(Vec::new()))
+        .with("input", Value::Null)
+        .with("dependencies", Value::Array(Vec::new()))
+        .with("pins", Object::new())
+        .into()
+}
+
+fn tree(bytes: &[u8]) -> std::result::Result<Value, json::Error> {
+    json::read_slice(bytes, json::Limits::DEFAULT)
 }
 
 fn committed(
@@ -129,19 +144,19 @@ fn reject_invalid_controls_missing_authority_and_cancellation() -> Check {
     assert!(ctx.plan(duplicate.as_bytes(), CSV).is_err());
     let positional = br#"["0.3","x","csv-matrix-1","csv-rect","json-matrix","document","view","source",["residual"],[],null,[],{}]"#;
     assert!(ctx.plan(positional, CSV).is_err());
-    let mut unknown: Value = serde_json::from_slice(&control)?;
-    unknown["parameters"] = json!({"ignored":true});
+    let mut unknown = tree(&control)?;
+    unknown["parameters"] = Object::new().with("ignored", true).into();
     assert_eq!(
-        ctx.plan(&ctx.json(&unknown)?, CSV)?
+        ctx.plan(&ctx.json(unknown.clone())?, CSV)?
             .error
             .ok_or("parameter")?
             .code,
         "E_ROUTE"
     );
-    unknown["parameters"] = json!({});
-    unknown["allowLoss"] = json!(["csv-syntex"]);
+    unknown["parameters"] = Object::new().into();
+    unknown["allowLoss"] = Value::array(["csv-syntex"]);
     assert_eq!(
-        ctx.plan(&ctx.json(&unknown)?, CSV)?
+        ctx.plan(&ctx.json(unknown)?, CSV)?
             .error
             .ok_or("waiver")?
             .code,
@@ -175,23 +190,23 @@ fn typed_csv_unit_and_json_representative() -> Check {
     let ctx = context(&stop, &store);
     let input = kit("wire-00-02/gpd/spelling.itp")?;
     let value = kit("wire-00-02/gpd/spelling.values.json")?;
-    let tree: Value = serde_json::from_slice(&value)?;
+    let typed = tree(&value)?;
     for format in ["itp-s", "itp-a"] {
         let mut export = request("gpd-values", "itp-a", "gpd-values", "asset/1", "typed");
-        export["pins"] = json!({"1":tree[1]});
-        let result = committed(&ctx, &ctx.json(&export)?, &input)?;
+        export["pins"] = Object::new().with("1", typed[1].clone()).into();
+        let result = committed(&ctx, &ctx.json(export.clone())?, &input)?;
         assert_eq!(result.primary.as_deref(), Some(value.as_slice()));
         let mut import = request("gpd-values", "gpd-values", format, "asset/1", "typed");
         import["pins"] = export["pins"].clone();
-        let delivered = committed(&ctx, &ctx.json(&import)?, &value)?;
+        let delivered = committed(&ctx, &ctx.json(import)?, &value)?;
         let primary = delivered.primary.ok_or("missing")?;
-        export["from"] = json!(format);
+        export["from"] = format.into();
         assert_eq!(
-            committed(&ctx, &ctx.json(&export)?, &primary)?.primary,
+            committed(&ctx, &ctx.json(export.clone())?, &primary)?.primary,
             result.primary
         );
-        export["pins"]["1"] = json!("0".repeat(64));
-        let bad = ctx.convert(&ctx.json(&export)?, &primary)?;
+        export["pins"]["1"] = "0".repeat(64).into();
+        let bad = ctx.convert(&ctx.json(export)?, &primary)?;
         assert_eq!(bad.plan.error.ok_or("missing error")?.code, "E_BIND");
     }
     Ok(())
@@ -204,26 +219,27 @@ fn file_copy_lift_extract_and_compact_refusal() -> Check {
     let ctx = context(&stop, &store);
     for mode in ["itp-a", "itp-s"] {
         let mut lift = request("itp-lift-1", "asset-02", mode, "asset/1", "source");
-        lift["parameters"] = json!({"media":"text/csv"});
-        let file = committed(&ctx, &ctx.json(&lift)?, CSV)?
+        lift["parameters"] = Object::new().with("media", "text/csv").into();
+        let file = committed(&ctx, &ctx.json(lift)?, CSV)?
             .primary
             .ok_or("file")?;
         let copy = request("itp-copy-1", mode, mode, "file", "wire");
         assert_eq!(
-            committed(&ctx, &ctx.json(&copy)?, &file)?.primary.as_ref(),
+            committed(&ctx, &ctx.json(copy)?, &file)?.primary.as_ref(),
             Some(&file)
         );
         let extract = request("itp-extract-1", mode, "asset-02", "asset/1", "source");
         assert_eq!(
-            committed(&ctx, &ctx.json(&extract)?, &file)?
+            committed(&ctx, &ctx.json(extract)?, &file)?
                 .primary
                 .as_deref(),
             Some(CSV)
         );
         let compact = request("itp-repack-1", mode, "itp-c", "unit", "unit");
-        let refusal = ctx.convert(&ctx.json(&compact)?, &file)?;
+        let compact = ctx.json(compact)?;
+        let refusal = ctx.convert(&compact, &file)?;
         assert!(refusal.primary.is_none());
-        ctx.verify(&ctx.json(&compact)?, &file, refusal.artifacts())?;
+        ctx.verify(&compact, &file, refusal.artifacts())?;
     }
     Ok(())
 }
@@ -246,10 +262,10 @@ fn repack_chain_checks_order_and_reopens_units() -> Check {
     ] {
         leg.primary = Some(product.clone());
         leg.report = kit(&format!("examples/{name}.report.json"))?;
-        let mut doc: Value = serde_json::from_slice(&leg.realization)?;
-        doc["primary"] = json!(ctx.hash(product)?);
-        doc["report"] = json!(ctx.hash(&leg.report)?);
-        leg.realization = ctx.json(&doc)?;
+        let mut doc = tree(&leg.realization)?;
+        doc["primary"] = ctx.hash(product)?.into();
+        doc["report"] = ctx.hash(&leg.report)?.into();
+        leg.realization = ctx.json(doc)?;
     }
     let mut steps = [
         Step {
@@ -299,17 +315,17 @@ fn native_dataset_endpoints_and_empty_graph_refusal() -> Check {
             .chain(routes::FILES)
         {
             let control = request("rdf-dataset-1", from, to, "explicit", "dataset");
-            let product = committed(&ctx, &ctx.json(&control)?, source)?
+            let product = committed(&ctx, &ctx.json(control)?, source)?
                 .primary
                 .ok_or("primary")?;
             if routes::FILES.contains(&to) {
                 let reverse = request("rdf-dataset-1", to, from, "explicit", "dataset");
-                committed(&ctx, &ctx.json(&reverse)?, &product)?;
+                committed(&ctx, &ctx.json(reverse)?, &product)?;
             }
         }
     }
     let control = request("rdf-dataset-1", "trig12", "nquads12", "explicit", "dataset");
-    let denied = ctx.convert(&ctx.json(&control)?, b"<https://g> {}")?;
+    let denied = ctx.convert(&ctx.json(control)?, b"<https://g> {}")?;
     assert_eq!(denied.plan.error.ok_or("graph loss")?.code, "E_LOSS");
     Ok(())
 }
@@ -327,17 +343,21 @@ fn csv_chain_retains_first_loss_and_requires_outer_waiver() -> Check {
         "document",
         "view",
     );
-    middle["id"] = json!("back");
-    let second = ctx.json(&middle)?;
+    middle["id"] = "back".into();
+    let second = ctx.json(middle)?;
     let third = kit("examples/intrinsic.request.json")?;
     let a = committed(&ctx, &first, CSV)?;
     let b = committed(&ctx, &second, a.primary.as_deref().ok_or("matrix")?)?;
     let c = committed(&ctx, &third, b.primary.as_deref().ok_or("csv")?)?;
-    let mut outer: Value = serde_json::from_slice(&first)?;
-    outer["id"] = json!("path");
-    outer["methods"] = json!(["intrinsic", "irreversible"]);
-    outer["parameters"] =
-        json!({"via":[ctx.commit(&first)?,ctx.commit(&second)?,ctx.commit(&third)?]});
+    let mut outer = tree(&first)?;
+    outer["id"] = "path".into();
+    outer["methods"] = Value::array(["intrinsic", "irreversible"]);
+    let via = Value::array([
+        ctx.commit(&first)?,
+        ctx.commit(&second)?,
+        ctx.commit(&third)?,
+    ]);
+    outer["parameters"] = Object::new().with("via", via).into();
     let steps = [
         Step {
             control: &first,
@@ -352,12 +372,12 @@ fn csv_chain_retains_first_loss_and_requires_outer_waiver() -> Check {
             artifacts: c.artifacts(),
         },
     ];
-    let chain = ctx.compose(&ctx.json(&outer)?, CSV, &steps)?;
-    let report: Value = serde_json::from_slice(&chain.exchange.report)?;
+    let chain = ctx.compose(&ctx.json(outer.clone())?, CSV, &steps)?;
+    let report = tree(&chain.exchange.report)?;
     assert_eq!(report["losses"][0]["step"], "0");
     assert_eq!(report["recovery"], "irreversible");
-    outer["allowLoss"] = json!([]);
-    assert!(ctx.compose(&ctx.json(&outer)?, CSV, &steps).is_err());
+    outer["allowLoss"] = Value::Array(Vec::new());
+    assert!(ctx.compose(&ctx.json(outer)?, CSV, &steps).is_err());
     Ok(())
 }
 
@@ -368,10 +388,10 @@ fn receiver_budget_limits_candidates_before_selection() -> Check {
     let mut ctx = context(&stop, &store);
     ctx.limits.bytes = 8192;
     let source = format!("a\n{}", "\"b\"\r\n".repeat(500));
-    let mut request: Value = serde_json::from_slice(&kit("examples/residual.request.json")?)?;
+    let mut request = tree(&kit("examples/residual.request.json")?)?;
     request["input"] = Value::Null;
-    request["methods"] = json!(["archival", "residual"]);
-    let control = ctx.json(&request)?;
+    request["methods"] = Value::array(["archival", "residual"]);
+    let control = ctx.json(request)?;
     let delivered = committed(&ctx, &control, source.as_bytes())?;
     assert_eq!(delivered.plan.method, Some(Method::Archival));
     ctx.limits.items = 600;
@@ -381,6 +401,43 @@ fn receiver_budget_limits_candidates_before_selection() -> Check {
             .ok_or("item limit")?
             .code,
         "E_LIMIT"
+    );
+    Ok(())
+}
+
+#[test]
+fn controls_keep_their_number_range_and_variant_spellings() -> Check {
+    let stop = Cancellation::default();
+    let store = PriorStore::new();
+    let ctx = context(&stop, &store);
+    let source = b"<https://s> <https://p> \"ok\" .\n";
+    let control = request("rdf-dataset-1", "nquads12", "trig12", "explicit", "dataset");
+    let text = String::from_utf8(ctx.json(control)?)?;
+    let with = |from: &str, to: &str| text.replacen(from, to, 1).into_bytes();
+    let code = |bytes: &[u8]| match ctx.plan(bytes, source) {
+        Ok(plan) => plan.error.map_or_else(String::new, |e| e.code),
+        Err(e) => e.code,
+    };
+    for (base, expected) in [
+        ("1", "E_CONTEXT"),
+        ("1.7976931348623157e308", "E_CONTEXT"),
+        ("1e400", "E_ROUTE"),
+        ("-1e309", "E_ROUTE"),
+        ("1e-400", "E_CONTEXT"),
+    ] {
+        let spelled = with(
+            r#""pins":{}"#,
+            &format!(r#""pins":{{}},"parameters":{{"base":{base}}}"#),
+        );
+        assert_eq!(code(&spelled), expected, "{base}");
+    }
+    assert_eq!(
+        code(&with(r#"["intrinsic"]"#, r#"[{"intrinsic":null}]"#)),
+        ""
+    );
+    assert_eq!(
+        code(&with(r#"["intrinsic"]"#, r#"[{"intrinsic":1}]"#)),
+        "E_ROUTE"
     );
     Ok(())
 }

@@ -433,6 +433,69 @@ fn prior_cannot_leak_across_reset_even_for_independent_content() {
     }
 }
 
+/// One multi-segment Zstandard frame of `count` run-length blocks, each
+/// regenerating `block` octets.
+fn runs(window: u8, block: usize, count: usize) -> Vec<u8> {
+    let total = u32::try_from(block * count).expect("content size");
+    let size = u32::try_from(block).expect("block size");
+    let mut frame = vec![0x28, 0xb5, 0x2f, 0xfd, 0x80, window];
+    frame.extend(total.to_le_bytes());
+    for index in 0..count {
+        let last = u32::from(index + 1 == count);
+        frame.extend(&((size << 3) | 2 | last).to_le_bytes()[..3]);
+        frame.push(b'r');
+    }
+    frame
+}
+
+#[test]
+fn buffers_kept_from_a_wide_window_cannot_refuse_a_later_record() {
+    let stop = Cancellation::default();
+    let store = PriorStore::new();
+    // Window descriptors 0x59 and 0x28 declare these two sizes.
+    let wide = (2 << 20) + (256 << 10);
+    let narrow = 32 << 10;
+    // The first record fills its window, so the decoder holds at least that
+    // much afterwards. The scratch allows it three windows and 2 MiB, plus
+    // 4 KiB for the record slots. The second record's length leaves exactly
+    // three narrow windows, 2 MiB and what the slots did not use, which is
+    // less than one wide window.
+    let length = 3 * (wide - narrow);
+    let limits = FrameLimits {
+        wire: Limits {
+            items: 16,
+            bytes: 4096,
+        },
+        raw_record: length,
+        raw_total: wide + length,
+        scratch: wide + 3 * wide + (2 << 20) + 4096,
+        window: wide,
+        ..LIMITS
+    };
+    let frames = [
+        runs(0x59, 128 << 10, wide / (128 << 10)),
+        runs(0x28, narrow, length / narrow),
+    ];
+    let record = |raw_length, stored| Record {
+        kind: 0x10,
+        key: 0,
+        codec: 1,
+        raw_length,
+        stored,
+    };
+    let records = vec![record(wide, &frames[0]), record(length, &frames[1])];
+    let bytes = encode(&Envelope::Archive(records), limits, &stop).expect("frame");
+    let Payloads::Archive(records) =
+        unpack(&bytes, Mode::Archive, None, &store, limits, &stop).expect("expand")
+    else {
+        panic!("mode")
+    };
+    for (payload, expected) in records.iter().zip([wide, length]) {
+        assert_eq!(payload.bytes.len(), expected);
+        assert!(payload.bytes.iter().all(|&octet| octet == b'r'));
+    }
+}
+
 #[test]
 fn compact_checks_content_even_with_a_recomputed_commitment() {
     let stop = Cancellation::default();

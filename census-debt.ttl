@@ -1,22 +1,18 @@
 VERSION "1.2"
-BASE <https://blackcatinformatics.ca/.well-known/genid/raf-report/4e819bcc8911d0d6cfc8e359f53e46fff57bf5a090032c226d3d9d5a083493fa>
+BASE <https://blackcatinformatics.ca/.well-known/genid/raf-report/faea946047219ca1c1f89b1de2e35847fd6a0a4e26565de663d47d5e0a9eeb0c>
 <> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://blackcatinformatics.ca/raf/report/1#DebtRecord> .
 <> <https://blackcatinformatics.ca/raf/report/1#excludeDir> "bindings" .
 <> <https://blackcatinformatics.ca/raf/report/1#normalForm> "1"^^<http://www.w3.org/2001/XMLSchema#integer> .
 <> <https://blackcatinformatics.ca/raf/report/1#reportForm> "6"^^<http://www.w3.org/2001/XMLSchema#integer> .
-<#debt/body/isotrip::Buffer::flush,isotrip_rdf::write::Staging::flush> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://blackcatinformatics.ca/raf/report/1#BodyDebt> .
-<#debt/body/isotrip::Buffer::flush,isotrip_rdf::write::Staging::flush> <https://blackcatinformatics.ca/raf/report/1#memberSymbol> "isotrip::Buffer::flush" .
-<#debt/body/isotrip::Buffer::flush,isotrip_rdf::write::Staging::flush> <https://blackcatinformatics.ca/raf/report/1#memberSymbol> "isotrip_rdf::write::Staging::flush" .
-<#debt/body/isotrip::Progress::advance,isotrip_exchange::Progress::advance,isotrip_profile::limits::Observer::advance> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://blackcatinformatics.ca/raf/report/1#BodyDebt> .
-<#debt/body/isotrip::Progress::advance,isotrip_exchange::Progress::advance,isotrip_profile::limits::Observer::advance> <https://blackcatinformatics.ca/raf/report/1#memberSymbol> "isotrip::Progress::advance" .
-<#debt/body/isotrip::Progress::advance,isotrip_exchange::Progress::advance,isotrip_profile::limits::Observer::advance> <https://blackcatinformatics.ca/raf/report/1#memberSymbol> "isotrip_exchange::Progress::advance" .
-<#debt/body/isotrip::Progress::advance,isotrip_exchange::Progress::advance,isotrip_profile::limits::Observer::advance> <https://blackcatinformatics.ca/raf/report/1#memberSymbol> "isotrip_profile::limits::Observer::advance" .
 <#debt/body/isotrip::control::Feature::key,isotrip_json::profile::Profile::name,isotrip_mime::profile::Profile::name,isotrip_toml::profile::Profile::name,isotrip_yaml::profile::Profile::name> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://blackcatinformatics.ca/raf/report/1#BodyDebt> .
 <#debt/body/isotrip::control::Feature::key,isotrip_json::profile::Profile::name,isotrip_mime::profile::Profile::name,isotrip_toml::profile::Profile::name,isotrip_yaml::profile::Profile::name> <https://blackcatinformatics.ca/raf/report/1#memberSymbol> "isotrip::control::Feature::key" .
 <#debt/body/isotrip::control::Feature::key,isotrip_json::profile::Profile::name,isotrip_mime::profile::Profile::name,isotrip_toml::profile::Profile::name,isotrip_yaml::profile::Profile::name> <https://blackcatinformatics.ca/raf/report/1#memberSymbol> "isotrip_json::profile::Profile::name" .
 <#debt/body/isotrip::control::Feature::key,isotrip_json::profile::Profile::name,isotrip_mime::profile::Profile::name,isotrip_toml::profile::Profile::name,isotrip_yaml::profile::Profile::name> <https://blackcatinformatics.ca/raf/report/1#memberSymbol> "isotrip_mime::profile::Profile::name" .
 <#debt/body/isotrip::control::Feature::key,isotrip_json::profile::Profile::name,isotrip_mime::profile::Profile::name,isotrip_toml::profile::Profile::name,isotrip_yaml::profile::Profile::name> <https://blackcatinformatics.ca/raf/report/1#memberSymbol> "isotrip_toml::profile::Profile::name" .
 <#debt/body/isotrip::control::Feature::key,isotrip_json::profile::Profile::name,isotrip_mime::profile::Profile::name,isotrip_toml::profile::Profile::name,isotrip_yaml::profile::Profile::name> <https://blackcatinformatics.ca/raf/report/1#memberSymbol> "isotrip_yaml::profile::Profile::name" .
+<#debt/body/isotrip_exchange::Progress::advance,isotrip_profile::limits::Observer::advance> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://blackcatinformatics.ca/raf/report/1#BodyDebt> .
+<#debt/body/isotrip_exchange::Progress::advance,isotrip_profile::limits::Observer::advance> <https://blackcatinformatics.ca/raf/report/1#memberSymbol> "isotrip_exchange::Progress::advance" .
+<#debt/body/isotrip_exchange::Progress::advance,isotrip_profile::limits::Observer::advance> <https://blackcatinformatics.ca/raf/report/1#memberSymbol> "isotrip_profile::limits::Observer::advance" .
 <#debt/body/isotrip_gpd::domain::Declaration::text,isotrip_json::model::Document::text,isotrip_ledger::occurrence::LossPointerError::text,isotrip_toml::model::Document::text> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://blackcatinformatics.ca/raf/report/1#BodyDebt> .
 <#debt/body/isotrip_gpd::domain::Declaration::text,isotrip_json::model::Document::text,isotrip_ledger::occurrence::LossPointerError::text,isotrip_toml::model::Document::text> <https://blackcatinformatics.ca/raf/report/1#memberSymbol> "isotrip_gpd::domain::Declaration::text" .
 <#debt/body/isotrip_gpd::domain::Declaration::text,isotrip_json::model::Document::text,isotrip_ledger::occurrence::LossPointerError::text,isotrip_toml::model::Document::text> <https://blackcatinformatics.ca/raf/report/1#memberSymbol> "isotrip_json::model::Document::text" .

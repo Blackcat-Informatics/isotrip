@@ -6,19 +6,19 @@
 
 mod climate;
 mod contract;
+pub mod document;
 mod exchange;
 mod logical;
 #[cfg(test)]
 mod tests;
 
+use document::Refusal;
 use isotrip_core::{Cancellation, Interrupt, Limits};
 use isotrip_model::{ComparisonError, ComparisonLimits};
-use isotrip_profile::{Amounts, Pin, Profile, Projection, Quantity, Source};
+use isotrip_profile::{Amounts, Digest, Pin, Profile, Projection, Quantity, Source};
 use isotrip_rdf::{Adapter, RdfLimits, Syntax};
 use purrdf_hash::{hex, sha2::Sha256};
-use purrdf_lex::json;
-use serde::{Serialize, de::DeserializeOwned};
-use serde_json::{Value, json};
+use purrdf_lex::json::{self, Object, Value};
 
 const FILE: usize = 1 << 20;
 const COMMAND: usize = 16 << 20;
@@ -165,12 +165,44 @@ fn decode(text: &str) -> Result<Vec<u8>> {
     hex::decode_canonical(text).map_err(|_bad| Error::Evidence)
 }
 
-fn encode<T: Serialize + ?Sized>(value: &T) -> Result<Vec<u8>> {
-    let bytes = serde_json::to_vec(value).map_err(|_bad| Error::Evidence)?;
-    if bytes.len() > FILE {
+fn encode(value: Value, limit: usize) -> Result<Vec<u8>> {
+    bounded(canonical(value), limit)
+}
+
+/// The compact text of `value` with every object's members in name order.
+fn canonical(mut value: Value) -> String {
+    value.sort_keys();
+    let mut text = String::with_capacity(extent(&value));
+    json::write_into(&mut text, &value, json::Format::COMPACT);
+    text
+}
+
+/// The bytes of `text`, refused with [`Error::Limit`] past `limit`.
+fn bounded(text: String, limit: usize) -> Result<Vec<u8>> {
+    if text.len() > limit {
         return Err(Error::Limit);
     }
-    Ok(bytes)
+    Ok(text.into_bytes())
+}
+
+/// The compact length of `value` when it is a string, `null` or a non-empty
+/// object of such members with nothing to escape, as every reply is; less
+/// than the length of any other value.
+fn extent(value: &Value) -> usize {
+    let scalar = |value: &Value| match value {
+        Value::Null => 4,
+        Value::String(text) => text.len() + 2,
+        _ => 0,
+    };
+    match value {
+        Value::Object(object) => {
+            let members = object
+                .iter()
+                .map(|(name, member)| name.len() + 4 + scalar(member));
+            members.sum::<usize>() + 1
+        }
+        other => scalar(other),
+    }
 }
 
 struct Progress<'a>(&'a Cancellation);
@@ -181,9 +213,9 @@ impl json::ReadObserver for Progress<'_> {
     }
 }
 
-// Serde also accepts positional arrays for named Rust structs. The command
-// and ledger grammars require JSON objects with explicit member names.
-fn object<T: DeserializeOwned>(bytes: &[u8], stop: &Cancellation) -> Result<T> {
+// The command and ledger grammars require JSON objects with explicit member
+// names, never positional arrays.
+fn object(bytes: &[u8], stop: &Cancellation) -> Result<Value> {
     stop.check()?;
     if bytes.len() > COMMAND {
         return Err(Error::Limit);
@@ -194,39 +226,27 @@ fn object<T: DeserializeOwned>(bytes: &[u8], stop: &Cancellation) -> Result<T> {
     parse(bytes, stop)
 }
 
-fn parse<T: DeserializeOwned>(bytes: &[u8], stop: &Cancellation) -> Result<T> {
+fn parse(bytes: &[u8], stop: &Cancellation) -> Result<Value> {
     stop.check()?;
     if bytes.len() > COMMAND {
         return Err(Error::Limit);
     }
     let text = str::from_utf8(bytes).map_err(|_utf8| Error::Schema)?;
-    let mut progress = Progress(stop);
-    let mut reader = json::Reader::new_observed(
-        text,
-        json::Limits {
-            max_depth: 32,
-            max_values: 1 << 18,
-            max_string_bytes: COMMAND,
-            unique_members: true,
-        },
-        &mut progress,
-    );
-    reader
-        .read_value()
-        .and_then(|_| reader.finish())
-        .map_err(|e| match e.kind() {
-            json::ErrorKind::Depth { .. }
-            | json::ErrorKind::Values { .. }
-            | json::ErrorKind::StringBytes { .. }
-            | json::ErrorKind::Storage(_) => Error::Limit,
-            json::ErrorKind::Interrupted => Error::Interrupted(Interrupt::Cancelled),
-            _ => Error::Schema,
-        })?;
-    stop.check()?;
-    serde_json::from_slice(bytes).map_err(|_bad| Error::Schema)
+    let limits = json::Limits {
+        max_depth: 32,
+        max_values: 1 << 18,
+        max_string_bytes: COMMAND,
+        unique_members: true,
+    };
+    document::read(text, limits, stop).map_err(|refusal| match refusal {
+        Refusal::Limit => Error::Limit,
+        Refusal::Cancelled => Error::Interrupted(Interrupt::Cancelled),
+        Refusal::Invalid => Error::Schema,
+    })
 }
 
 /// Supported directions, return methods and inclusive per-operation limits.
+/// Every object lists its members in name order.
 #[must_use]
 pub fn discover() -> Value {
     use Quantity::{
@@ -234,7 +254,7 @@ pub fn discover() -> Value {
         Evaluations, Facts, Fields, Input, Lookups, Path, Pins, Product, Quads, Rows, Scratch,
         Text, Values, Work,
     };
-    let mut amounts = json!({});
+    let mut amounts = Object::new();
     let limits = Amounts::default();
     for key in [
         DeclarationBytes,
@@ -261,17 +281,36 @@ pub fn discover() -> Value {
         Work,
         Product,
     ] {
-        amounts[format!("{key:?}")] = json!(limits[key]);
+        amounts.insert(format!("{key:?}"), limits[key]);
     }
-    json!({
-        "op":"profile","actions":["plan","convert","verify","recover"],
-        "directions":{"arrow-parquet-1":["intrinsic"],"parquet-arrow-1":["intrinsic"],
-           "climate-flat-1":["residual","archival"]},
-        "limits":{"file":FILE,"command":COMMAND,"profile":amounts,
-          "jsonDepth":32,"jsonValues":1 << 18,"modelBytes":MODEL.bytes,"modelItems":MODEL.items,
-          "labelBytes":COMPARE.label_bytes,"credit":COMPARE.credit,
-          "parserMemory":RDF.parser_memory,"parserWork":RDF.parser_work}
-    })
+    let directions = Object::new()
+        .with("arrow-parquet-1", Value::array(["intrinsic"]))
+        .with("parquet-arrow-1", Value::array(["intrinsic"]))
+        .with("climate-flat-1", Value::array(["residual", "archival"]));
+    let bounds = Object::new()
+        .with("file", FILE)
+        .with("command", COMMAND)
+        .with("profile", amounts)
+        .with("jsonDepth", 32)
+        .with("jsonValues", 1 << 18)
+        .with("modelBytes", MODEL.bytes)
+        .with("modelItems", MODEL.items)
+        .with("labelBytes", COMPARE.label_bytes)
+        .with("credit", COMPARE.credit)
+        .with("parserMemory", RDF.parser_memory)
+        .with("parserWork", RDF.parser_work);
+    let mut reply = Value::from(
+        Object::new()
+            .with("op", "profile")
+            .with(
+                "actions",
+                Value::array(["plan", "convert", "verify", "recover"]),
+            )
+            .with("directions", directions)
+            .with("limits", bounds),
+    );
+    reply.sort_keys();
+    reply
 }
 
 /// Evaluate one portable profile command. Supply receiver-selected roots,
@@ -280,10 +319,7 @@ pub fn discover() -> Value {
 #[must_use]
 pub fn execute(command: &[u8], stop: &Cancellation) -> Vec<u8> {
     let response = exchange::run(command, stop).and_then(|reply| {
-        let bytes = serde_json::to_vec(&reply).map_err(|_bad| Error::Evidence)?;
-        if bytes.len() > COMMAND {
-            return Err(Error::Limit);
-        }
+        let bytes = encode(reply, COMMAND)?;
         stop.check()?;
         Ok(bytes)
     });
@@ -295,9 +331,11 @@ pub fn execute(command: &[u8], stop: &Cancellation) -> Vec<u8> {
             } else {
                 e.code()
             };
-            json!({"status":"error","error":{"code":code,"detail":e.to_string()}})
-                .to_string()
-                .into_bytes()
+            let error = Object::new()
+                .with("code", code)
+                .with("detail", e.to_string());
+            let reply = Object::new().with("error", error).with("status", "error");
+            json::write_compact(&reply.into()).into_bytes()
         }
     }
 }

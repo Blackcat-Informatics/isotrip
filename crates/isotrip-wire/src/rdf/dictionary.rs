@@ -10,7 +10,7 @@ use purrdf_core::{
     langtag,
     vocab::rdf,
 };
-use std::num::NonZeroU64;
+use std::{fmt::NumBuffer, num::NonZeroU64};
 
 use super::{Buffers, Entry, Located, RdfReader, Role, Weight, native, storage};
 use crate::{Code, Decoder, Error};
@@ -73,7 +73,9 @@ impl RdfReader<'_> {
                     let z = input.u()?;
                     let half = i64::from_le_bytes((z >> 1).to_le_bytes());
                     let integer = if z % 2 == 0 { half } else { !half };
-                    self.literal(&integer.to_string(), XSD_INTEGER, None, None, at, mem)?
+                    let mut digits = NumBuffer::new();
+                    let lexical = integer.format_into(&mut digits);
+                    self.literal(lexical, XSD_INTEGER, None, None, at, mem)?
                 }
                 7 => self.literal(input.t(usize::MAX)?, XSD_STRING, None, None, at, mem)?,
                 _ => return Err(Code::Term.at(at)),

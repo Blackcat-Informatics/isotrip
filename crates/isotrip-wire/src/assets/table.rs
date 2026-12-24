@@ -8,7 +8,7 @@ use super::{
     AssetLimits, Cancellation, Code, Decoder, Error, append, checkpoint, cursor, debit,
     map::TablePart, storage, verify,
 };
-use std::borrow::Cow;
+use std::fmt::NumBuffer;
 
 struct Cell<'a> {
     quoted: bool,
@@ -25,23 +25,29 @@ enum Value<'a> {
 }
 
 impl Value<'_> {
-    fn text(&self) -> Cow<'_, str> {
+    /// The cell's text, rendered into `scratch` when it is a coded number.
+    fn text<'s>(&'s self, scratch: &'s mut String) -> &'s str {
         match *self {
-            Self::Text(text) => Cow::Borrowed(text),
+            Self::Text(text) => text,
             Self::Fixed {
                 coefficient,
                 width,
                 scale,
             } => {
-                let digits = usize::from(width) + usize::from(scale);
-                let mut text = format!("{:0digits$}", coefficient.unsigned_abs());
-                if scale != 0 {
-                    text.insert(text.len() - usize::from(scale), '.');
-                }
+                let mut digits = NumBuffer::new();
+                let magnitude = coefficient.unsigned_abs().format_into(&mut digits);
+                let padding =
+                    (usize::from(width) + usize::from(scale)).saturating_sub(magnitude.len());
+                scratch.clear();
                 if coefficient < 0 {
-                    text.insert(0, '-');
+                    scratch.push('-');
                 }
-                Cow::Owned(text)
+                scratch.extend(std::iter::repeat_n('0', padding));
+                scratch.push_str(magnitude);
+                if scale != 0 {
+                    scratch.insert(scratch.len() - usize::from(scale), '.');
+                }
+                scratch
             }
         }
     }
@@ -80,6 +86,7 @@ fn overrides<'a>(input: &mut Decoder<'a, '_>, fields: &mut [Cell<'a>]) -> Result
         return Err(Code::Table.at(count_at));
     }
     let mut next = 0;
+    let mut scratch = String::new();
     for _ in 0..count {
         let at = input.offset();
         let row = usize::try_from(input.u()?).map_err(|_row| Code::Table.at(at))?;
@@ -90,8 +97,8 @@ fn overrides<'a>(input: &mut Decoder<'a, '_>, fields: &mut [Cell<'a>]) -> Result
         let at = input.offset();
         let spelling = input.t(usize::MAX)?;
         let field = &mut fields[row];
-        let prediction = field.value.text();
-        if spelling == prediction || normalized(spelling) != normalized(&prediction) {
+        let prediction = field.value.text(&mut scratch);
+        if spelling == prediction || normalized(spelling) != normalized(prediction) {
             return Err(Code::Table.at(at));
         }
         field.value = Value::Text(spelling);
@@ -132,7 +139,8 @@ fn column<'a>(
         let quoted = flags[i / 8] & (1 << (i % 8)) != 0;
         let value = if tag == 0 {
             let text = input.t(usize::MAX)?;
-            if !quoted && text.contains([',', '"', '\r', '\n']) {
+            let special = |hit: bool, b: u8| hit | matches!(b, b',' | b'"' | b'\r' | b'\n');
+            if !quoted && text.bytes().fold(false, special) {
                 return Err(Code::Table.at(at + i / 8));
             }
             Value::Text(text)
@@ -210,6 +218,7 @@ impl<'a> Matrix<'a> {
         stop: &Cancellation,
     ) -> Result<(), Error> {
         let mut remaining = length;
+        let mut scratch = String::new();
         let mut emit = |bytes: &[u8]| {
             remaining = remaining
                 .checked_sub(bytes.len())
@@ -223,7 +232,7 @@ impl<'a> Matrix<'a> {
                     emit(b",")?;
                 }
                 let cell = &self.cells[j * self.rows + i];
-                let text = cell.value.text();
+                let text = cell.value.text(&mut scratch);
                 if cell.quoted {
                     emit(b"\"")?;
                     for (k, chunk) in text.split('"').enumerate() {
@@ -260,6 +269,7 @@ impl<'a> Matrix<'a> {
         let text = str::from_utf8(bytes).map_err(|_utf8| Code::Profile.at(at))?;
         let mut reader = limits.reader(text, key, self.width, at)?;
         let mut rows = reader.records();
+        let mut scratch = String::new();
         for i in 0..self.rows {
             checkpoint(stop, at)?;
             let row = rows
@@ -270,7 +280,7 @@ impl<'a> Matrix<'a> {
                 || row
                     .iter()
                     .enumerate()
-                    .any(|(j, t)| self.cells[j * self.rows + i].value.text() != t)
+                    .any(|(j, t)| self.cells[j * self.rows + i].value.text(&mut scratch) != t)
             {
                 return Err(Code::Profile.at(at));
             }
@@ -321,6 +331,9 @@ impl AssetLimits {
         debit(&mut local.scratch, storage::<Cell<'_>>(count, at)?, at)?;
         let matrix = Matrix::parse(input, rows, width, stop)?;
         let start = source.len();
+        source
+            .try_reserve_exact(length)
+            .map_err(|_reserve| Code::Limit.at(at))?;
         matrix.render(source, length, at, stop)?;
         let bytes = &source[start..];
         verify(bytes, digest, digest_at, stop)?;

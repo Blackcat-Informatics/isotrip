@@ -7,7 +7,8 @@
 
 `Limits::start` borrows a cancellation token. `Budget::charge` checks that
 token and both remaining counts without allocating. A refused charge leaves
-both counts intact.
+both counts intact. The compiler can inline `Budget::charge` and both
+`Cancellation` checks into callers in other crates.
 
 ## Opt-in
 

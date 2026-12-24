@@ -248,6 +248,8 @@ impl Adapter<'_> {
         budget.charge(data.named_graphs().count(), 0)?;
         // The syntax terminal also accepts tags that fail BCP 47 well-formedness.
         let terms = u32::try_from(data.term_count()).map_err(|_overflow| Interrupt::Items)?;
+        // A row subject can be a triple term only if the dictionary holds one.
+        let mut triples = false;
         for index in 0..terms {
             self.stop.check()?;
             let id = TermId::from_index(index).map_err(|_overflow| Interrupt::Items)?;
@@ -261,8 +263,12 @@ impl Adapter<'_> {
                 TermRef::Triple { s, .. } if matches!(data.resolve(s), TermRef::Triple { .. }) => {
                     return Err(Error::Term("quoted subject is a triple term"));
                 }
+                TermRef::Triple { .. } => triples = true,
                 _ => {}
             }
+        }
+        if !triples {
+            return Ok(());
         }
         for q in data
             .quads()

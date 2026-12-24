@@ -19,9 +19,19 @@ fn string(values: &mut Vec<u8>, text: &str) -> Result<()> {
 fn page(col: &Column<'_>, i: usize, rows: &[Row], meter: &mut Meter<'_>) -> Result<(i32, Vec<u8>)> {
     let list = matches!(col.kind, Kind::List);
     let max = maximum(col);
-    let mut repeats = Vec::new();
-    let mut definitions = Vec::new();
-    let mut values = Vec::new();
+    let count = rows
+        .iter()
+        .map(|row| match &row[i] {
+            Cell::List(elements) if !elements.is_empty() => elements.len(),
+            _ => 1,
+        })
+        .sum::<usize>();
+    let mut repeats = Vec::with_capacity(if list { count } else { 0 });
+    let mut definitions = Vec::with_capacity(count);
+    // The level streams lead the page and their size follows from the level
+    // count, so the values are written after them in place.
+    let span = 4 + count * 2;
+    let mut body = vec![0; (usize::from(list) + usize::from(max != 0)) * span];
     for row in rows {
         meter.stop.check()?;
         let cell = &row[i];
@@ -34,7 +44,7 @@ fn page(col: &Column<'_>, i: usize, rows: &[Row], meter: &mut Meter<'_>) -> Resu
                 definitions.push(max - u8::from(v.is_none()));
                 if let Some(s) = v {
                     meter.charge(Quantity::Product, 4 + s.len())?;
-                    string(&mut values, s)?;
+                    string(&mut body, s)?;
                 }
             }
             continue;
@@ -48,31 +58,30 @@ fn page(col: &Column<'_>, i: usize, rows: &[Row], meter: &mut Meter<'_>) -> Resu
             Cell::Text(s) => {
                 definitions.push(max);
                 meter.charge(Quantity::Product, 4 + s.len())?;
-                string(&mut values, s)?;
+                string(&mut body, s)?;
             }
             Cell::Scaled(v) => {
                 definitions.push(max);
                 meter.charge(Quantity::Product, size_of_val(v))?;
-                values.extend(v.to_le_bytes());
+                body.extend(v.to_le_bytes());
             }
             Cell::Utc(ms) => {
                 definitions.push(max);
                 meter.charge(Quantity::Product, size_of_val(ms))?;
-                values.extend(ms.to_le_bytes());
+                body.extend(ms.to_le_bytes());
             }
         }
     }
-    let mut out = Vec::new();
+    let (repeated, defined) = body.split_at_mut(if list { span } else { 0 });
     if list {
         meter.charge(Quantity::Product, 4 + repeats.len() * 2)?;
-        levels::write(&repeats, &mut out)?;
+        levels::write(&repeats, repeated)?;
     }
     if max != 0 {
         meter.charge(Quantity::Product, 4 + definitions.len() * 2)?;
-        levels::write(&definitions, &mut out)?;
+        levels::write(&definitions, &mut defined[..span])?;
     }
-    out.append(&mut values);
-    Ok((short(definitions.len())?, out))
+    Ok((short(definitions.len())?, body))
 }
 
 fn group(
@@ -89,10 +98,8 @@ fn group(
         let len = short(body.len())?;
         let data = DataPageHeader::new(count, Encoding::PLAIN, Encoding::RLE, Encoding::RLE, None);
         let header = PageHeader::new(PageType::DATA_PAGE, len, len, None, data, None, None, None);
-        let mut encoded = Vec::new();
-        header.write_to_out_protocol(&mut TCompactOutputProtocol::new(&mut encoded))?;
-        meter.charge(Quantity::Product, encoded.len())?;
-        out.extend_from_slice(&encoded);
+        header.write_to_out_protocol(&mut TCompactOutputProtocol::new(&mut *out))?;
+        meter.charge(Quantity::Product, out.len() - start)?;
         out.extend_from_slice(&body);
         let n = i64::from(short(out.len() - start)?);
         let meta = ColumnMetaData::new(
@@ -149,6 +156,7 @@ pub(crate) fn write(columns: Columns<'_>, rows: &[Row], meter: &mut Meter<'_>) -
     let mut footer = Vec::new();
     metadata.write_to_out_protocol(&mut TCompactOutputProtocol::new(&mut footer))?;
     meter.charge(Quantity::Product, footer.len())?;
+    out.reserve_exact(footer.len() + 8);
     out.extend_from_slice(&footer);
     let length = u32::try_from(footer.len()).map_err(|_range| Error::Limit(Quantity::Scratch))?;
     out.extend(length.to_le_bytes());

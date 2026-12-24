@@ -120,6 +120,14 @@ pub(super) struct Scratch {
     pub(super) peak: usize,
 }
 
+/// Decimal digits of one magnitude, without a sign.
+pub(super) const fn digit_count(magnitude: u64) -> usize {
+    match magnitude.checked_ilog10() {
+        Some(exponent) => exponent as usize + 1,
+        None => 1,
+    }
+}
+
 impl Admission for Scratch {
     fn resize(&mut self, live: usize) -> std::result::Result<(), StorageError> {
         self.ceiling.resize(live)?;
@@ -222,6 +230,10 @@ impl<'s> Meter<'s> {
             Quantity::Digits,
             n.bytes().filter(u8::is_ascii_digit).count(),
         )
+    }
+
+    pub(super) fn number(&mut self, magnitude: u64) -> Result<()> {
+        self.peak(Quantity::Digits, digit_count(magnitude))
     }
 
     pub(super) fn verify(&self, bytes: &[u8], digest: &[u8; 32]) -> Result<()> {

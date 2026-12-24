@@ -5,7 +5,7 @@
 
 use super::{Cancellation, Code, Context, Method, Observations, PriorStore, Result};
 use crate::routes::{ASSETS, FILES, NATIVE};
-use serde_json::{Value, json};
+use purrdf_lex::json::{Object, Value};
 
 impl<'a> Context<'a> {
     /// Select the portable preset with explicit caller permissions and prior store.
@@ -36,7 +36,8 @@ impl<'a> Context<'a> {
     /// Returns cancellation or a result exceeding the configured byte budget.
     pub fn discover(&self) -> Result<Vec<u8>> {
         let mut routes = Vec::new();
-        let mut add = |route: &str, from: &str, to: &str| routes.push(json!([route, from, to]));
+        let mut add =
+            |route: &str, from: &str, to: &str| routes.push(Value::array([route, from, to]));
         add("csv-matrix-1", "csv-rect", "json-matrix");
         add("matrix-csv-1", "json-matrix", "csv-rect");
         add("matrix-arrow", "json-matrix", "arrow-matrix-1");
@@ -66,16 +67,33 @@ impl<'a> Context<'a> {
                 add("rdf-dataset-1", from.token(), to.token());
             }
         }
-        self.json(&json!({"build":env!("CARGO_PKG_VERSION"),"revision":"0.3",
-            "roles":["reader","writer","converter","verifier","predicate-1"],
-            "routes":routes,"profile":isotrip_exchange::discover(),"methods":self.methods,"waivers":self.waivers,
-            "dependencies":["prior"],"ledger":"isotrip-ledger-1",
-            "limits":{"items":self.limits.items.to_string(),"document":self.limits.bytes.to_string(),
-            "workspace":self.file.workspace.to_string(),"wire":self.file.frame.wire.bytes.to_string(),
-            "raw":self.file.frame.raw_total.to_string(),"terms":self.file.rdf.terms.to_string(),
-            "digits":self.file.unit.bounds.digits.to_string(),"depth":self.file.unit.bounds.depth.to_string(),
-            "comparison":self.file.comparison.credit.to_string(),"native":self.rdf.input.to_string()}
-        }))
+        let limits = Object::new()
+            .with("items", self.limits.items.to_string())
+            .with("document", self.limits.bytes.to_string())
+            .with("workspace", self.file.workspace.to_string())
+            .with("wire", self.file.frame.wire.bytes.to_string())
+            .with("raw", self.file.frame.raw_total.to_string())
+            .with("terms", self.file.rdf.terms.to_string())
+            .with("digits", self.file.unit.bounds.digits.to_string())
+            .with("depth", self.file.unit.bounds.depth.to_string())
+            .with("comparison", self.file.comparison.credit.to_string())
+            .with("native", self.rdf.input.to_string());
+        let roles = ["reader", "writer", "converter", "verifier", "predicate-1"];
+        let reply = Object::new()
+            .with("build", env!("CARGO_PKG_VERSION"))
+            .with("revision", "0.3")
+            .with("roles", Value::array(roles))
+            .with("routes", routes)
+            .with("profile", isotrip_exchange::discover())
+            .with(
+                "methods",
+                Value::array(self.methods.iter().map(|m| m.name())),
+            )
+            .with("waivers", Value::array(self.waivers.iter().copied()))
+            .with("dependencies", Value::array(["prior"]))
+            .with("ledger", "isotrip-ledger-1")
+            .with("limits", limits);
+        self.json(reply.into())
     }
 
     /// Inspect the complete selected file without delivering any projection.
@@ -92,12 +110,24 @@ impl<'a> Context<'a> {
         }
         let mut facts = Observations::default();
         let unit = self.open(c, &c.from, bytes, &mut facts)?;
-        let assets:Vec<Value>=unit.assets().iter().map(|a|json!({
-            "profile":a.profile.to_string(),"media":a.media,"bytes":a.source.len().to_string()
-        })).collect();
-        self.json(&json!({"status":"complete","verified":["unit"],"omitted":[],
-            "input":request.input,"assets":assets,"dependencies":facts.dependencies,"types":facts.types,
-            "explicit":unit.explicit().rdf_row_count().to_string(),
-            "expanded":unit.expanded().rdf_row_count().to_string()}))
+        let assets = unit.assets().iter().map(|a| {
+            Value::from(
+                Object::new()
+                    .with("profile", a.profile.to_string())
+                    .with("media", a.media.as_str())
+                    .with("bytes", a.source.len().to_string()),
+            )
+        });
+        let reply = Object::new()
+            .with("status", "complete")
+            .with("verified", Value::array(["unit"]))
+            .with("omitted", Value::Array(Vec::new()))
+            .with("input", request.input.as_str())
+            .with("assets", Value::array(assets))
+            .with("dependencies", Value::array(facts.dependencies.iter()))
+            .with("types", facts.types.clone())
+            .with("explicit", unit.explicit().rdf_row_count().to_string())
+            .with("expanded", unit.expanded().rdf_row_count().to_string());
+        self.json(reply.into())
     }
 }

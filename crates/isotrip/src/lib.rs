@@ -21,9 +21,13 @@ mod routes;
 mod transfer;
 
 use control::{Control, ORDER, Observations};
-use ledger::Gap;
-use purrdf_lex::json;
-use serde::{Serialize, de::DeserializeOwned};
+use isotrip_exchange::document::{self, Refusal};
+use ledger::{Digests, Gap};
+use purrdf_hash::hex;
+use purrdf_lex::allocation::{Memory, Resident};
+use purrdf_lex::json::{self, Object, Value};
+use purrdf_lex::json_escape::JsonEscapes;
+use std::borrow::Cow;
 
 pub use control::Method;
 pub use isotrip_model::{Cancellation, ComparisonLimits, Limits};
@@ -31,8 +35,7 @@ pub use isotrip_wire::{FileLimits, PriorStore};
 pub use transfer::{Artifacts, Exchange, Plan};
 
 /// Diagnostic bound to a malformed control or unsuccessful attempt.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Failure {
     /// Stable Core or binary refusal code.
     pub code: String,
@@ -49,6 +52,31 @@ impl std::fmt::Display for Failure {
 }
 
 impl std::error::Error for Failure {}
+
+impl Failure {
+    /// The members `code`, `record` and `offset`, in that order.
+    fn value(&self) -> Value {
+        Object::new()
+            .with("code", self.code.as_str())
+            .with("record", self.record.as_deref())
+            .with("offset", self.offset.as_deref())
+            .into()
+    }
+}
+
+/// The file commitment for the SHA-256 digest `hex`.
+fn commitment(hex: &str) -> String {
+    format!("file-sha256:{hex}")
+}
+
+fn refused(refusal: Refusal, invalid: Code) -> Failure {
+    match refusal {
+        Refusal::Limit => Code::Limit,
+        Refusal::Cancelled => Code::Cancel,
+        Refusal::Invalid => invalid,
+    }
+    .into()
+}
 
 #[derive(Debug, Clone, Copy)]
 enum Code {
@@ -117,29 +145,31 @@ pub struct Context<'a> {
 
 struct Request<'a> {
     bytes: &'a [u8],
+    source: &'a [u8],
     control: Control,
+    /// The file commitment of `source`.
     input: String,
 }
 
-struct Witness {
+struct Witness<'a> {
     role: &'static str,
     format: &'static str,
-    bytes: Vec<u8>,
+    bytes: Cow<'a, [u8]>,
 }
 
-impl Witness {
+impl<'a> Witness<'a> {
     fn residual(format: &'static str, bytes: Vec<u8>) -> Self {
         Self {
             role: "residual",
             format,
-            bytes,
+            bytes: bytes.into(),
         }
     }
-    fn archive(format: &'static str, bytes: Vec<u8>) -> Self {
+    fn archive(format: &'static str, bytes: &'a [u8]) -> Self {
         Self {
             role: "archive",
             format,
-            bytes,
+            bytes: bytes.into(),
         }
     }
 }
@@ -147,20 +177,22 @@ impl Witness {
 struct Delivery<'a> {
     method: Method,
     primary: &'a [u8],
-    witness: Option<&'a Witness>,
+    witness: Option<&'a Witness<'a>>,
 }
 
-struct Recipe {
-    primary: Vec<u8>,
-    witness: Option<Witness>,
+/// Products and facts of one evaluation. A product equal to a caller's bytes
+/// borrows them.
+struct Recipe<'a> {
+    primary: Cow<'a, [u8]>,
+    witness: Option<Witness<'a>>,
     method: Option<Method>,
     gaps: Vec<Gap>,
     facts: Observations,
     failure: Option<Failure>,
 }
 
-impl Recipe {
-    fn new(primary: Vec<u8>, method: Option<Method>) -> Self {
+impl<'a> Recipe<'a> {
+    fn new(primary: Cow<'a, [u8]>, method: Option<Method>) -> Self {
         Self {
             primary,
             witness: None,
@@ -172,34 +204,136 @@ impl Recipe {
     }
 }
 
-struct Buffer<'a> {
-    bytes: Vec<u8>,
-    ceiling: usize,
-    stop: &'a Cancellation,
+type Written = std::result::Result<(), json::WriteError>;
+
+/// A bounded JSON destination. Each append is refused before the text would
+/// exceed `limit` bytes.
+struct Sink<'o, 'r> {
+    out: &'o mut String,
+    limit: u64,
+    memory: &'o mut Memory<'r, Resident>,
 }
 
-impl std::io::Write for Buffer<'_> {
-    fn write(&mut self, chunk: &[u8]) -> std::io::Result<usize> {
-        if self.stop.requested() || chunk.len() > self.ceiling - self.bytes.len() {
-            return Err(std::io::Error::other("output refused"));
+/// A member value that [`Sink::object`] writes in place.
+enum Field<'a> {
+    Null,
+    Text(&'a str),
+    /// Bytes as a lowercase hexadecimal string.
+    Hex(&'a [u8]),
+    /// Compact, members as built.
+    Value(&'a Value),
+    With(&'a dyn Fn(&mut Sink<'_, '_>) -> Written),
+}
+
+impl<'a> From<Option<&'a str>> for Field<'a> {
+    fn from(text: Option<&'a str>) -> Self {
+        text.map_or(Self::Null, Self::Text)
+    }
+}
+
+impl Field<'_> {
+    /// Bytes to reserve for the value: a lower bound, exact without escapes
+    /// and nested documents.
+    fn reserve(&self) -> usize {
+        match self {
+            Self::Null => 4,
+            Self::Text(text) => text.len() + 2,
+            Self::Hex(bytes) => bytes.len().saturating_mul(2).saturating_add(2),
+            Self::Value(_) | Self::With(_) => 0,
         }
-        self.bytes
-            .try_reserve(chunk.len())
-            .map_err(std::io::Error::other)?;
-        self.bytes.extend_from_slice(chunk);
-        Ok(chunk.len())
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
     }
 }
 
-struct Progress<'a>(&'a Cancellation);
+/// The value in `slot`, made on first use.
+fn once<T>(slot: &mut Option<T>, make: impl FnOnce() -> Result<T>) -> Result<&T> {
+    let value = match slot.take() {
+        Some(value) => value,
+        None => make()?,
+    };
+    Ok(slot.insert(value))
+}
 
-impl json::ReadObserver for Progress<'_> {
-    fn advance(&mut self, _bytes: usize) -> bool {
-        !self.0.requested()
+impl Sink<'_, '_> {
+    /// Append JSON text as is.
+    fn piece(&mut self, text: &str) -> Written {
+        json::append_fragment(self.out, text, Some(self.limit), self.memory)
+    }
+
+    /// Append `text` as a JSON string with the writer's short escapes.
+    fn text(&mut self, text: &str) -> Written {
+        json::append_string(
+            self.out,
+            text,
+            JsonEscapes::ShortForms,
+            Some(self.limit),
+            self.memory,
+        )
+    }
+
+    /// Append `bytes` as a JSON string of lowercase hexadecimal digits.
+    fn hex(&mut self, bytes: &[u8]) -> Written {
+        self.piece("\"")?;
+        if self.out.len() as u64 + 2 * bytes.len() as u64 > self.limit {
+            return Err(json::WriteError::Bytes { limit: self.limit });
+        }
+        hex::encode_into(bytes, self.out);
+        self.piece("\"")
+    }
+
+    /// Append `value` in the given layout, members as built.
+    fn value(&mut self, value: &Value, format: json::Format<'_>) -> Written {
+        json::write_into_bounded_with_memory(self.out, value, format, self.limit, self.memory)
+    }
+
+    /// Append the decimal spelling of `n` as a JSON string.
+    fn ordinal(&mut self, n: usize) -> Written {
+        const DIGITS: [&str; 10] = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
+        let mut place = 1;
+        while n / place >= 10 {
+            place *= 10;
+        }
+        self.piece("\"")?;
+        while place > 0 {
+            self.piece(DIGITS[n / place % 10])?;
+            place /= 10;
+        }
+        self.piece("\"")
+    }
+
+    /// Append `[`, each item written by `each` and separated by commas, then `]`.
+    fn list<T>(
+        &mut self,
+        items: impl IntoIterator<Item = T>,
+        mut each: impl FnMut(&mut Self, T) -> Written,
+    ) -> Written {
+        self.piece("[")?;
+        for (i, item) in items.into_iter().enumerate() {
+            if i != 0 {
+                self.piece(",")?;
+            }
+            each(self, item)?;
+        }
+        self.piece("]")
+    }
+
+    /// Append a compact object with `members` in the given order.
+    fn object(&mut self, members: &[(&str, Field<'_>)]) -> Written {
+        self.piece("{")?;
+        for (i, (name, field)) in members.iter().enumerate() {
+            if i != 0 {
+                self.piece(",")?;
+            }
+            self.text(name)?;
+            self.piece(":")?;
+            match field {
+                Field::Null => self.piece("null"),
+                Field::Text(text) => self.text(text),
+                Field::Hex(bytes) => self.hex(bytes),
+                Field::Value(value) => self.value(value, json::Format::COMPACT),
+                Field::With(write) => write(self),
+            }?;
+        }
+        self.piece("}")
     }
 }
 
@@ -216,72 +350,81 @@ impl Context<'_> {
         Ok(())
     }
 
-    fn validate_json(&self, bytes: &[u8], invalid: Code) -> Result<()> {
-        self.input(bytes)?;
-        let text = std::str::from_utf8(bytes).map_err(|_utf8| Code::Utf8)?;
-        let limits = json::Limits {
+    fn reading(&self) -> json::Limits {
+        json::Limits {
             unique_members: true,
             max_depth: 64,
             max_values: self.limits.items as u64,
             ..json::Limits::DEFAULT
-        };
-        let mut progress = Progress(self.stop);
-        let mut reader = json::Reader::new_observed(text, limits, &mut progress);
-        reader
-            .read_value()
-            .and_then(|_| reader.finish())
-            .map_err(|error| match error.kind() {
-                json::ErrorKind::Interrupted => Code::Cancel,
-                json::ErrorKind::Depth { .. }
-                | json::ErrorKind::Values { .. }
-                | json::ErrorKind::StringBytes { .. }
-                | json::ErrorKind::Storage(_) => Code::Limit,
-                _ => invalid,
-            })?;
-        self.check()
-    }
-
-    fn parse<T: DeserializeOwned>(&self, bytes: &[u8], invalid: Code) -> Result<T> {
-        self.validate_json(bytes, invalid)?;
-        let value = serde_json::from_slice(bytes).map_err(|_value| invalid)?;
-        self.check()?;
-        Ok(value)
-    }
-
-    fn serialize<T: Serialize + ?Sized>(&self, value: &T, pretty: bool) -> Result<Vec<u8>> {
-        use std::io::Write;
-        self.check()?;
-        let mut output = Buffer {
-            bytes: Vec::new(),
-            ceiling: self.limits.bytes,
-            stop: self.stop,
-        };
-        let result = if pretty {
-            serde_json::to_writer_pretty(&mut output, value)
-        } else {
-            serde_json::to_writer(&mut output, value)
-        };
-        self.check()?;
-        result.map_err(|e| {
-            if e.is_io() {
-                Code::Limit
-            } else {
-                Code::Evidence
-            }
-        })?;
-        if pretty {
-            output.write_all(b"\n").map_err(|_limit| Code::Limit)?;
         }
-        self.validate_json(&output.bytes, Code::Evidence)?;
-        Ok(output.bytes)
     }
 
-    fn json<T: Serialize + ?Sized>(&self, value: &T) -> Result<Vec<u8>> {
-        self.serialize(value, false)
+    fn text<'b>(&self, bytes: &'b [u8]) -> Result<&'b str> {
+        self.input(bytes)?;
+        std::str::from_utf8(bytes).map_err(|_utf8| Code::Utf8.into())
     }
 
-    fn pretty<T: Serialize + ?Sized>(&self, value: &T) -> Result<Vec<u8>> {
-        self.serialize(value, true)
+    fn validate_json(&self, bytes: &[u8], invalid: Code) -> Result<()> {
+        let text = self.text(bytes)?;
+        document::check(text, self.reading(), self.stop)
+            .map_err(|refusal| refused(refusal, invalid))
+    }
+
+    /// Read one bounded document and decode it with `decode`; `None` is `invalid`.
+    fn parse<T>(
+        &self,
+        bytes: &[u8],
+        invalid: Code,
+        decode: impl FnOnce(Value) -> Option<T>,
+    ) -> Result<T> {
+        let text = self.text(bytes)?;
+        let value = document::read(text, self.reading(), self.stop)
+            .map_err(|refusal| refused(refusal, invalid))?;
+        let decoded = decode(value).ok_or(invalid)?;
+        self.check()?;
+        Ok(decoded)
+    }
+
+    /// Append the output of `write` under the byte limit, then check it reads back.
+    fn serialize(
+        &self,
+        pretty: bool,
+        write: impl FnOnce(&mut Sink<'_, '_>) -> Written,
+    ) -> Result<Vec<u8>> {
+        self.check()?;
+        let mut out = String::new();
+        let mut resident = Resident;
+        let written = write(&mut Sink {
+            out: &mut out,
+            limit: self.limits.bytes as u64,
+            memory: &mut Memory::new(&mut resident),
+        });
+        self.check()?;
+        written.map_err(|_refused| Code::Limit)?;
+        if pretty {
+            if self.stop.requested() || out.len() >= self.limits.bytes {
+                return Err(Code::Limit.into());
+            }
+            out.push('\n');
+        }
+        self.validate_json(out.as_bytes(), Code::Evidence)?;
+        Ok(out.into_bytes())
+    }
+
+    /// `value` in the given layout, members as built.
+    fn written(&self, value: &Value, pretty: bool) -> Result<Vec<u8>> {
+        let format = if pretty {
+            json::Format::PRETTY
+        } else {
+            json::Format::COMPACT
+        };
+        self.serialize(pretty, |sink| sink.value(value, format))
+    }
+
+    /// Compact `value` with every object in name order.
+    fn json(&self, mut value: Value) -> Result<Vec<u8>> {
+        value.sort_keys();
+        self.written(&value, false)
     }
 
     fn hash(&self, bytes: &[u8]) -> Result<String> {
@@ -290,7 +433,7 @@ impl Context<'_> {
     }
 
     fn commit(&self, bytes: &[u8]) -> Result<String> {
-        Ok(format!("file-sha256:{}", self.hash(bytes)?))
+        self.hash(bytes).map(|hex| commitment(&hex))
     }
 
     fn control(&self, bytes: &[u8]) -> Result<Control> {
@@ -298,16 +441,26 @@ impl Context<'_> {
         if !bytes.trim_ascii_start().starts_with(b"{") {
             return Err(Code::Route.into());
         }
-        let control: Control = self.parse(bytes, Code::Route)?;
+        let control = self.parse(bytes, Code::Route, Control::read)?;
         control.validate()?;
         Ok(control)
     }
 
-    fn request<'a>(&self, bytes: &'a [u8], source: &[u8]) -> Result<Request<'a>> {
+    /// The SHA-256 of a product. A product equal to the source has the digest
+    /// its commitment states.
+    fn seal(&self, request: &Request<'_>, product: &[u8]) -> Result<String> {
+        match request.input.strip_prefix("file-sha256:") {
+            Some(hex) if product == request.source => Ok(hex.to_owned()),
+            _ => self.hash(product),
+        }
+    }
+
+    fn request<'a>(&self, bytes: &'a [u8], source: &'a [u8]) -> Result<Request<'a>> {
         let control = self.control(bytes)?;
         let input = self.commit(source)?;
         Ok(Request {
             bytes,
+            source,
             control,
             input,
         })

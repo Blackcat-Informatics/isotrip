@@ -3,9 +3,10 @@
 
 //! Storage-level cells retain the exact coefficient and signed epoch count.
 
-use super::{Code, Json, Meter, Quantity, Result};
+use super::{Code, Json, Meter, Quantity, Result, limits::digit_count};
 use isotrip_gpd::{Bounds, Domain, Engine, Error as GpdError, Limits};
 use purrdf_xsd::rfc3339;
+use std::{fmt::NumBuffer, ops::RangeInclusive, sync::OnceLock};
 
 /// Effective registered type. An outer nullable wrapper belongs to the field.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -75,8 +76,8 @@ fn atom(domain: Domain, meter: &mut Meter<'_>) -> Result<Kind> {
             if low < -99_999_999 || high > 99_999_999 {
                 return Err(fail());
             }
-            meter.digits(&low.to_string())?;
-            meter.digits(&high.to_string())?;
+            meter.number(low.unsigned_abs().into())?;
+            meter.number(high.unsigned_abs().into())?;
             Ok(Kind::Scaled { scale, low, high })
         }
         Domain::Utc => Ok(Kind::Utc),
@@ -130,59 +131,82 @@ pub(super) fn utc(text: &str) -> Option<i64> {
     seconds.checked_mul(1000)
 }
 
+/// The first and last instants [`utc`] reads, in Unix milliseconds: the
+/// four-digit years 0001 through 9999.
+fn instants() -> Option<RangeInclusive<i64>> {
+    static ENDS: OnceLock<Option<(i64, i64)>> = OnceLock::new();
+    let ends = ENDS.get_or_init(|| utc("0001-01-01T00:00:00Z").zip(utc("9999-12-31T23:59:59Z")));
+    ends.map(|(first, last)| first..=last)
+}
+
+/// Whether the count is a whole second that [`utc`] can read back.
+fn whole_second(ms: i64) -> bool {
+    ms % 1000 == 0 && instants().is_some_and(|range| range.contains(&ms))
+}
+
 pub(super) fn timestamp(ms: i64) -> Option<String> {
-    if ms % 1000 != 0 {
+    if !whole_second(ms) {
         return None;
     }
-    rfc3339::format(ms / 1000, 0)
-        .ok()
-        .filter(|s| isotrip_gpd::utc(s))
+    rfc3339::format(ms / 1000, 0).ok()
+}
+
+/// Whether text that parses as an integer has no plus sign, leading zero or
+/// negative zero.
+pub(super) fn canonical(text: &str) -> bool {
+    matches!(
+        text.as_bytes(),
+        [b'0'] | [b'1'..=b'9', ..] | [b'-', b'1'..=b'9', ..]
+    )
 }
 
 pub(super) fn coefficient(text: &str, meter: &mut Meter<'_>, code: Code) -> Result<i32> {
     meter.digits(text)?;
     text.parse::<i32>()
         .ok()
-        .filter(|n| n.to_string() == text)
+        .filter(|_| canonical(text))
         .ok_or_else(|| meter.error(code, "expected canonical coefficient"))
 }
 
-pub(super) fn decimal(n: i32, scale: u8) -> String {
-    if scale == 0 {
-        return format!("{n}.0");
-    }
+/// Append the canonical decimal, with at least one fractional digit.
+pub(super) fn push_decimal(out: &mut String, n: i32, scale: u8) {
     let factor = 10_u32.pow(u32::from(scale));
-    let sign = if n < 0 { "-" } else { "" };
     let magnitude = n.unsigned_abs();
-    format!(
-        "{sign}{}.{:0width$}",
-        magnitude / factor,
-        magnitude % factor,
-        width = usize::from(scale)
-    )
+    let mut buffer = NumBuffer::new();
+    if n < 0 {
+        out.push('-');
+    }
+    out.push_str((magnitude / factor).format_into(&mut buffer));
+    out.push('.');
+    let fraction = (magnitude % factor).format_into(&mut buffer);
+    for _ in fraction.len()..usize::from(scale) {
+        out.push('0');
+    }
+    out.push_str(fraction);
 }
 
 impl Field {
-    pub(super) fn cell(&self, value: &Json, meter: &mut Meter<'_>, code: Code) -> Result<Cell> {
+    /// Check one tree value and move its text into the cell.
+    pub(super) fn cell(&self, value: &mut Json, meter: &mut Meter<'_>, code: Code) -> Result<Cell> {
         let invalid = || meter.error(code, "invalid tree cell");
         let cell = match (value, &self.kind) {
             (Json::Null, _) => Cell::Null,
             (Json::String(s), Kind::Text | Kind::Enum(_)) => {
                 meter.reserve(1, s.len())?;
-                Cell::Text(s.clone())
+                Cell::Text(std::mem::take(s))
             }
             (Json::String(s), Kind::Scaled { .. }) => Cell::Scaled(coefficient(s, meter, code)?),
             (Json::String(s), Kind::Utc) => Cell::Utc(utc(s).ok_or_else(invalid)?),
             (Json::Array(values), Kind::List) => {
                 meter.reserve(values.len(), size_of::<Option<String>>())?;
-                let mut items = Vec::new();
+                let mut items = Vec::with_capacity(values.len());
                 for v in values {
                     meter.poll()?;
                     items.push(match v {
                         Json::Null => None,
                         Json::String(s) => {
                             meter.reserve(1, s.len())?;
-                            Some(s.clone())
+                            Some(std::mem::take(s))
                         }
                         _ => return Err(meter.error(code, "expected text list item")),
                     });
@@ -204,13 +228,17 @@ impl Field {
                 labels.contains(label)
             }
             (Cell::Scaled(n), Kind::Scaled { scale, low, high }) => {
-                meter.digits(&n.to_string())?;
-                meter.digits(&decimal(*n, *scale))?;
+                // The decimal spelling never has fewer digits than the coefficient.
+                let whole = n.unsigned_abs() / 10_u32.pow(u32::from(*scale));
+                meter.peak(
+                    Quantity::Digits,
+                    digit_count(whole.into()) + usize::from(*scale).max(1),
+                )?;
                 (low..=high).contains(&n)
             }
             (Cell::Utc(ms), Kind::Utc) => {
-                meter.digits(&ms.to_string())?;
-                timestamp(*ms).is_some()
+                meter.number(ms.unsigned_abs())?;
+                whole_second(*ms)
             }
             _ => false,
         };
@@ -234,7 +262,9 @@ impl Field {
             (Kind::Scaled { scale, low, high }, Cell::Scaled(n))
                 if *scale <= 8 && (low..=high).contains(&n) =>
             {
-                Ok(decimal(*n, *scale))
+                let mut text = String::new();
+                push_decimal(&mut text, *n, *scale);
+                Ok(text)
             }
             (Kind::List, Cell::List(items)) => Ok(items
                 .iter()

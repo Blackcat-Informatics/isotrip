@@ -196,6 +196,9 @@ impl AssetLimits {
                 .ok_or_else(|| Code::Limit.at(at))?;
             debit(&mut self.cells, cells, at)?;
         }
+        source
+            .try_reserve_exact(length)
+            .map_err(|_reserve| Code::Limit.at(at))?;
         for (i, body) in parts.iter().enumerate() {
             self.part(&index, i, *body, source, stop)
                 .map_err(|error| error.in_record(index.first + i))?;

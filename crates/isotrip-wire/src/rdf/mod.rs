@@ -295,7 +295,7 @@ impl<'a> RdfReader<'a> {
         };
         let subject = self.resolve(s, Role::Name)?;
         if let Some(pages) = &mut self.pages {
-            pages.check(self.builder.resolve(subject), graph, s.at, self.stop)?;
+            pages.check(&self.builder, subject, graph, s.at, self.stop)?;
         }
         let s = subject;
         let p = self.resolve(p, Role::Predicate)?;
