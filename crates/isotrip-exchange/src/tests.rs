@@ -326,7 +326,12 @@ fn numbers_take_their_admitted_spelling_or_are_refused() {
         ("-9223372036854775809", "-9.223372036854776e+18"),
         ("-0", "-0.0"),
         ("1E2", "100.0"),
-        ("0.10000000000000000555", "0.1"),
+        ("0.1000000000000000000000000055", "0.1"),
+        ("123456789012345678901234567890.5", "1.2345678901234568e+29"),
+        ("2.5e-324", "5e-324"),
+        ("1e-400", "0.0"),
+        ("1e-99999999999", "0.0"),
+        ("0e99999999999", "0.0"),
     ] {
         let value = read(written);
         let Ok(Value::Number(number)) = &value else {
@@ -334,5 +339,7 @@ fn numbers_take_their_admitted_spelling_or_are_refused() {
         };
         assert_eq!(number.lexeme(), admitted, "{written}");
     }
-    assert_eq!(read("1e400").err(), Some(Refusal::Invalid));
+    for refused in ["1e400", "1e99999999999"] {
+        assert_eq!(read(refused).err(), Some(Refusal::Invalid), "{refused}");
+    }
 }
