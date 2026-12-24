@@ -53,18 +53,30 @@ resolution, and runs the inference again where the export did.
 
 Depend on [`isotrip-rdfs`](../../crates/isotrip-rdfs/src/lib.rs) for RDFS
 `subPropertyOf` inference through the `PurRDF` engine. Its answer is the
-closure of the statements in the default graph of the schema. Two
-inclusions that follow from the axiomatic triples of RDFS alone are
-outside it, and a schema that needs one states it:
+closure of the statements in the default graph of the schema. RDFS entails
+two kinds of inclusion that the answer lacks, and a schema that needs one
+states it:
 
-- `rdfs:isDefinedBy` below `rdfs:seeAlso`.
-- A container membership property such as `rdf:_1` below `rdfs:member`,
-  unless the schema types the property as `rdfs:ContainerMembershipProperty`.
+- `rdfs:isDefinedBy` below `rdfs:seeAlso`. Every inclusion that follows from
+  it is present.
+- Every inclusion that depends on the axioms of a container membership
+  property such as `rdf:_1`, unless the schema types the property as
+  `rdfs:ContainerMembershipProperty`. For an untyped property the answer
+  holds only the inclusions that the schema states or that follow from
+  stated ones. A predicate that only an axiom relates to a field neither
+  matches the field nor makes it ambiguous.
 
-A schema whose ontology header imports a document that the schema does not
-hold gives an incomplete inference. Merge the document into the schema or
-remove the import. An `owl:imports` statement about a node that heads no
-ontology is data.
+The closure covers the schema together with every document that it
+imports. An import is an `owl:imports` statement about one of these nodes:
+an ontology header, a SHACL shapes graph, a node whose `owl:versionIRI`
+names one of the two, or the IRI under which a document is supplied. The
+schema holds a document when it holds the `owl:Ontology` header, the shapes
+graph declaration or the `owl:versionIRI` of that name, and `Rdfs::import`
+supplies a document under its IRI. The evaluator reads no file and no
+network location. An import of a document that neither holds gives an
+incomplete inference: supply the document, merge it into the schema or
+remove the import. A supplied document that the schema does not import is
+refused. An `owl:imports` statement about any other node is data.
 The evaluator holds the cancellation token of its engine as a shared
 pointer, so the engine can stop a running closure. An engine with another
 token needs its own evaluator.
@@ -88,7 +100,7 @@ let resolution = Resolution {
         limits: isotrip_rdfs::LIMITS,
     }),
 };
-engine.mapped(&unit, &resolution, &fields, &target, preset)?;
+let product = engine.mapped(&unit, &resolution, &fields, &target, preset)?;
 engine.recover_mapped(&product, &resolution, &fields, &target)?;
 ```
 

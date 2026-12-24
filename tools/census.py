@@ -169,7 +169,7 @@ def check_copies(present, shrink, debt=DEBT):
     """Refuse a new match. Record removed and relocated matches when shrinking.
 
     A relocated match keeps its fingerprint or integer and its provider symbol,
-    and its earlier file and local symbol no longer hold it.
+    and its earlier file and local symbol hold one occurrence fewer.
     """
     recorded = Counter(debt.read_text(encoding="utf-8").splitlines())
     growth = present - recorded

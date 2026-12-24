@@ -150,42 +150,60 @@ fn limits_and_cancellation_reach_the_evaluator() -> Result<(), Error> {
     Ok(())
 }
 
-/// An ontology header that imports a document the schema does not hold gives
-/// no answer. The same statement about a node that heads no ontology is data.
-/// An evaluator serves only the engine whose token it holds.
+/// A schema answers over the documents it imports: one that it holds, or one
+/// that the evaluator supplies. An import that neither holds gives no answer,
+/// and neither does a supplied document that the schema does not import. The
+/// same statement about a node that heads no ontology is data. An evaluator
+/// serves only the engine whose token it holds.
 #[test]
 fn unloaded_imports_and_foreign_tokens_are_refused() -> Result<(), Error> {
     const OWL: &str = "http://www.w3.org/2002/07/owl#";
     let stop = token();
     let engine = Engine::new(&stop);
     let rdfs = Rdfs::new(Arc::clone(&stop));
-    let statements = format!(
+    let answer = |rdfs: &Rdfs, text: &str, token: &Cancellation| {
+        read(&engine, "ttl", text).map(|schema| {
+            rdfs.subproperties(
+                schema.explicit(),
+                &predicates(&["urn:p"]),
+                &["urn:label"],
+                LIMITS,
+                token,
+            )
+        })
+    };
+    let found = BTreeSet::from([(0, 0)]);
+    let data = format!(
         "{PREFIX}<urn:o> <{OWL}imports> <urn:other> . <urn:p> r:subPropertyOf <urn:label> ."
     );
-    let data = read(&engine, "ttl", &statements)?;
-    let answer = rdfs.subproperties(
-        data.explicit(),
-        &predicates(&["urn:p"]),
-        &["urn:label"],
-        LIMITS,
-        &stop,
-    );
-    assert!(matches!(answer, Ok(pairs) if pairs == BTreeSet::from([(0, 0)])));
-    let schema = read(
-        &engine,
-        "ttl",
-        &format!("{statements} <urn:o> a <{OWL}Ontology> ."),
-    )?;
-    let refused = rdfs
-        .subproperties(schema.explicit(), &[], &[], LIMITS, &stop)
-        .expect_err("unloaded import");
+    assert!(matches!(answer(&rdfs, &data, &stop)?, Ok(pairs) if pairs == found));
+    let header = format!("{data} <urn:o> a <{OWL}Ontology> .");
+    let refused = answer(&rdfs, &header, &stop)?.expect_err("unloaded import");
     assert_eq!(
         refused.to_string(),
-        "inference incomplete: the closure stops at ontology-import-unresolved"
+        "inference incomplete: no document for the import of <urn:other>: neither the schema nor \
+         the evaluator holds it"
     );
-    let foreign = Cancellation::default();
+    let merged = format!("{header} <urn:other> a <{OWL}Ontology> .");
+    assert!(matches!(answer(&rdfs, &merged, &stop)?, Ok(pairs) if pairs == found));
+    let importing = format!(
+        "{PREFIX}<urn:o> a <{OWL}Ontology> ; <{OWL}imports> <urn:other> . \
+         <urn:p> r:subPropertyOf <urn:mid> ."
+    );
+    let document = read(
+        &engine,
+        "ttl",
+        &format!("{PREFIX}<urn:mid> r:subPropertyOf <urn:label> ."),
+    )?;
+    let supplied =
+        Rdfs::new(Arc::clone(&stop)).import("urn:other", Arc::clone(document.explicit()))?;
+    assert!(matches!(answer(&supplied, &importing, &stop)?, Ok(pairs) if pairs == found));
     assert!(matches!(
-        rdfs.subproperties(schema.explicit(), &[], &[], LIMITS, &foreign),
+        answer(&supplied, &data, &stop)?,
+        Err(InferenceError::Unavailable(_))
+    ));
+    assert!(matches!(
+        answer(&rdfs, &merged, &Cancellation::default())?,
         Err(InferenceError::Unavailable(_))
     ));
     Ok(())

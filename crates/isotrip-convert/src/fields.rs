@@ -15,14 +15,14 @@ const MOST: usize = 1024;
 pub struct Field {
     /// Output name. Names must be unique and nonempty.
     pub name: String,
-    /// Absolute IRI of an accepted predicate or superproperty.
+    /// IRI of an accepted predicate or superproperty, compared as written.
     pub property: String,
 }
 
 /// A caller's statement that one field reads one source predicate.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Binding {
-    /// Absolute IRI of the source predicate.
+    /// IRI of the source predicate, compared as written.
     pub source: String,
     /// Name of the declared [`Field`] that reads the predicate.
     pub field: String,
@@ -186,7 +186,8 @@ fn infer(
 /// # Errors
 /// Reject a malformed declaration: no fields, more than 1024 fields, predicates
 /// or bindings, an empty or repeated field name, a binding that names no field
-/// or a bound field, or a malformed IRI. Reject a field with no correspondence
+/// or a bound field, or an IRI that the RDF model refuses. Reject a field with
+/// no correspondence
 /// and a field with several inferred candidates. Return [`InferenceError`] when
 /// the requested inference fails or `stop` is set around it.
 pub fn correspond(
