@@ -4,9 +4,33 @@
 # Package releases
 
 The [release workflow](../.github/workflows/release.yml) runs only on
-manual dispatch. It ships the Rust libraries, the WebAssembly package
-and one Linux x86-64 wheel for CPython 3.11 and later. The CLI and C
-library participate in parity checks. The C ABI has its own version.
+manual dispatch. It ships one version to four destinations.
+
+| Destination | Source | Contents |
+| --- | --- | --- |
+| crates.io | `crates/` | The Rust libraries |
+| npm | `bindings/js` | The WebAssembly package |
+| PyPI | `bindings/python` | One Linux x86-64 wheel for CPython 3.11 and later |
+| GitHub release | The tagged commit | The `isotrip` command for each platform, the bill of materials and `SHA256SUMS`. The `all` target adds the crate archives, the npm archive and the wheel |
+
+The C library participates in parity checks and is not distributed. The
+C ABI has its own version.
+
+## Command targets
+
+| Platform | Runs on | Version checked in the workflow |
+| --- | --- | --- |
+| `x86_64-unknown-linux-musl` | Linux on x86-64, statically linked | Yes |
+| `aarch64-unknown-linux-musl` | Linux on 64-bit ARM, statically linked | Yes |
+| `aarch64-apple-darwin` | macOS on Apple silicon | Yes |
+| `x86_64-apple-darwin` | macOS on Intel | No |
+| `wasm32-wasip1` | A WASI runtime | Yes, under Node |
+
+Each archive is named `isotrip-<version>-<platform>.tar.gz`. It holds the
+program, the three license texts and the
+[command README](../bindings/cli/README.md). The macOS programs are
+unsigned. WASI has no interrupt signal, so that program omits the
+interrupt handler.
 
 ## Configure trusted publishing
 
@@ -38,7 +62,9 @@ these exact values.
   pending publisher for `isotrip` before the first release. For an
   existing project, use its Publishing settings.
 
-Only publication jobs request OpenID Connect tokens. Keep registry
+Only the registry publication jobs request an OpenID Connect token for a
+registry. The attestation job requests one to sign attestations. Only
+the GitHub release job can write repository contents. Keep registry
 credentials out of GitHub secrets.
 
 ## Rehearse
@@ -72,7 +98,57 @@ share one comparison budget across both inputs.
 
 The [binding checks](../bindings/README.md#build-and-install) exercise
 the installed wheel and npm tarball against Rust. npm and uv rehearse
-uploads. A rehearsal never tests live publisher credentials.
+uploads. The `all` and `github` targets also build the command for every
+platform. A rehearsal attests and verifies the files of the selected
+target. It publishes nothing and never tests live publisher credentials.
+
+Build, run and archive the command for one installed Rust target. The
+archive goes to `target/command/`. Node runs the WASI program.
+
+```sh
+python3 -B tools/release.py command --target x86_64-unknown-linux-musl --run
+```
+
+## Bill of materials and attestations
+
+The workflow describes the source tree in an SPDX 2.3 document,
+`isotrip.spdx.json`. One job collects the files of the selected target
+and stops if a file is missing or unexpected. `SHA256SUMS` lists their
+digests.
+
+| Target | Attested files |
+| --- | --- |
+| `all` | Crate archives, npm archive, wheel, command archives and bill of materials |
+| `bindings` | npm archive, wheel and bill of materials |
+| `rust` | Crate archives and bill of materials |
+| `github` | Command archives and bill of materials |
+
+Each split target attests the files that it alone releases, so a package
+name and version has one set of bytes.
+
+The job records two GitHub attestations for each file: build provenance
+and the bill of materials. It verifies both against the release workflow
+and the dispatched commit. A rehearsal records attestations too, for the
+commit it ran on. Every publication job depends on this job and uses its
+files.
+
+Verify a downloaded file with the GitHub CLI.
+
+```sh
+file=isotrip-0.2.0-x86_64-unknown-linux-musl.tar.gz
+gh attestation verify "$file" \
+  --repo Blackcat-Informatics/isotrip \
+  --signer-workflow Blackcat-Informatics/isotrip/.github/workflows/release.yml
+```
+
+Add `--predicate-type https://spdx.dev/Document/v2.3` to verify the bill
+of materials attestation and `--format json` to read the document. Add
+`--source-ref refs/tags/v0.2.0` to require the release tag and reject a
+rehearsal. With `SHA256SUMS` in the same directory, check the digests.
+
+```sh
+sha256sum --check --ignore-missing SHA256SUMS
+```
 
 ## Publish and recover
 
@@ -83,16 +159,28 @@ Pushing a tag alone has no effect.
 
 | Target | Tag | Publication order |
 | --- | --- | --- |
-| `all` | `v<version>` | Rust, then npm and PyPI |
+| `all` | `v<version>` | Rust, then npm and PyPI, then the GitHub release |
 | `bindings` | `v<version>` | npm and PyPI from the locked dependencies |
 | `rust` | `v<version>-rust` | Rust only, after the registry dependencies are available |
+| `github` | `v<version>` | GitHub release only, with the command archives |
 
 Use the split targets when the bindings qualify ahead of their Rust
 registry dependencies. The Rust follow-up also runs binding parity
 checks on its own commit. It never republishes the bindings.
 
-Cargo publishes in dependency order and checks registry checksums
-against the verified crates. npm and PyPI upload the tested archives. If interrupted, wait for registry
+`all` publishes the same files to the registries and the GitHub release.
+The `bindings` and `rust` targets create no GitHub release. After them,
+the `github` target releases the command archives, the bill of materials
+and `SHA256SUMS` from the `v<version>` tag. It attaches no registry
+package: the registries hold those files, and the runs that published
+them hold their attestations. The job requires an existing tag and fails
+if the release exists.
+
+The crates.io job packages the crates again and publishes only when
+every digest is in `SHA256SUMS`. Cargo publishes in dependency order.
+A crate the registry already holds at this version must be the attested
+file, or the job stops. npm and PyPI upload the attested archives.
+If interrupted, wait for registry
 index updates, then rerun failed jobs on the same run. Cargo skips
 only identical, available versions. Investigate any checksum mismatch
 or yanked version. For an ambiguous host upload, check the registry
