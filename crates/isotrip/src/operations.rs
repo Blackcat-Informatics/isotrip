@@ -4,8 +4,35 @@
 //! Receiver-selected presets and bounded inspection.
 
 use super::{Cancellation, Code, Context, Method, Observations, PriorStore, Result};
+use crate::convert::Direction;
 use crate::routes::{ASSETS, FILES, NATIVE};
 use purrdf_lex::json::{Object, Value};
+
+/// Each physical direction that a `transcode` request can execute, and
+/// whether the request must declare a binding in `roots` and `store`.
+fn columnar(stop: &Cancellation) -> Vec<Value> {
+    crate::engine(stop)
+        .routes()
+        .into_iter()
+        .map(|route| {
+            let direction = match route.direction {
+                Direction::Read => "read",
+                Direction::Write => "write",
+            };
+            let binding = if route.binding_required {
+                "required"
+            } else {
+                "optional"
+            };
+            Value::from(
+                Object::new()
+                    .with("format", route.format.name())
+                    .with("direction", direction)
+                    .with("binding", binding),
+            )
+        })
+        .collect()
+}
 
 impl<'a> Context<'a> {
     /// Select the portable preset with explicit caller permissions and prior store.
@@ -30,6 +57,9 @@ impl<'a> Context<'a> {
     }
 
     /// Describe the current build, directed formats and receiver budget.
+    /// The `columnar` member lists each physical direction that a
+    /// `transcode` request can execute, and whether the request must declare
+    /// a binding in its `roots` and `store` members.
     /// Selections still require complete instance admission.
     ///
     /// # Errors
@@ -84,6 +114,7 @@ impl<'a> Context<'a> {
             .with("revision", "0.3")
             .with("roles", Value::array(roles))
             .with("routes", routes)
+            .with("columnar", Value::array(columnar(self.stop)))
             .with("profile", isotrip_exchange::discover())
             .with(
                 "methods",

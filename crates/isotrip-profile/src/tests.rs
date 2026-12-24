@@ -520,3 +520,33 @@ fn inverse_charges_include_both_ground_statement_sets() {
         (Phase::Inverse, Some(Quantity::Work))
     );
 }
+
+/// INVARIANT: a spelling becomes a cell only when the field's type holds its
+/// exact value, so no digit is rounded and no label is invented.
+#[test]
+fn parse_cell_keeps_decimals_exact_and_refuses_inexact_spellings() {
+    let field = |kind| Field {
+        name: "v".into(),
+        predicate: "urn:test:v".into(),
+        distinction: "Datatype".into(),
+        nullable: false,
+        kind,
+    };
+    let scaled = field(Kind::Scaled {
+        scale: 2,
+        low: -999,
+        high: 999,
+    });
+    for (text, cell) in [("1.5", 150), ("-1.50", -150), ("7", 700), ("0.05", 5)] {
+        assert_eq!(scaled.parse_cell(text), Ok(Cell::Scaled(cell)));
+    }
+    for text in ["1.505", "1e2", "+1", "", ".5", "1.", "10", "-10.00"] {
+        assert!(scaled.parse_cell(text).is_err(), "{text:?} is not exact");
+    }
+    let label = field(Kind::Enum(vec!["A".into()]));
+    assert!(label.parse_cell("A").is_ok() && label.parse_cell("B").is_err());
+    let when = field(Kind::Utc);
+    assert_eq!(when.parse_cell("1970-01-01T00:00:01Z"), Ok(Cell::Utc(1000)));
+    assert!(when.parse_cell("1970-01-01T00:00:01.5Z").is_err());
+    assert!(field(Kind::List).parse_cell("x").is_err());
+}

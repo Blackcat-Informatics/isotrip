@@ -92,7 +92,7 @@ fn convert(
     File::open(source)?
         .take((8 << 20) + 1)
         .read_to_end(&mut bytes)?;
-    let product = isotrip::transcode(from, to, &bytes, stop)?;
+    let product = isotrip::transcode(from, to, &bytes, &[], stop)?;
     let mut files = Vec::new();
     if let Some(path) = ledger {
         let report = match path.extension().and_then(|ext| ext.to_str()) {

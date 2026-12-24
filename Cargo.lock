@@ -93,6 +93,7 @@ dependencies = [
  "isotrip-mime",
  "isotrip-model",
  "isotrip-org",
+ "isotrip-profile",
  "isotrip-rdf",
  "isotrip-toml",
  "isotrip-value",

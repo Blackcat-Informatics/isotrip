@@ -148,6 +148,27 @@ impl Error {
             _ => self.to_string(),
         }
     }
+
+    /// The code a reply reports: `E_CANCEL` once cancellation is requested,
+    /// otherwise [`Error::code`].
+    fn reported(&self, stop: &Cancellation) -> String {
+        if stop.requested() {
+            "E_CANCEL".into()
+        } else {
+            self.code()
+        }
+    }
+}
+
+/// A refused declaration of physical bindings, reported as the profile
+/// command reports the same failure.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BindingRefusal {
+    /// The code of the failure, such as `E_SCHEMA`, `E_BIND`, `E_LIMIT` or
+    /// `E_CANCEL`.
+    pub code: String,
+    /// The diagnostic that accompanies the code.
+    pub detail: String,
 }
 
 fn ensure(valid: bool) -> Result<()> {
@@ -313,6 +334,35 @@ pub fn discover() -> Value {
     reply
 }
 
+/// Compile declared physical bindings from the `roots` and `store` members
+/// of a command, in the shapes of the profile command. `roots` is an array of
+/// `[id, revision, digest]` pins and `store` an array of
+/// `[[id, revision, digest], declaration]` entries with each declaration in
+/// lowercase hexadecimal. Each root compiles with every registered binding
+/// direction and the default limits, and the profiles follow root order.
+///
+/// # Errors
+/// Returns a [`BindingRefusal`] with the code of the profile command for a
+/// malformed member, a repeated store pin, a declaration whose digest differs
+/// from its pin, an oversized declaration, a cancellation and every failure
+/// of [`Profile::compile`].
+pub fn bindings(
+    roots: Value,
+    store: Value,
+    stop: &Cancellation,
+) -> std::result::Result<Vec<Profile>, BindingRefusal> {
+    declared(roots, store, stop).map_err(|error| BindingRefusal {
+        code: error.reported(stop),
+        detail: error.to_string(),
+    })
+}
+
+fn declared(roots: Value, store: Value, stop: &Cancellation) -> Result<Vec<Profile>> {
+    let roots = document::items(roots, contract::triple).ok_or(Error::Schema)?;
+    let store = document::items(store, exchange::entry).ok_or(Error::Schema)?;
+    contract::compile(roots, store, stop)
+}
+
 /// Evaluate one portable profile command. Supply receiver-selected roots,
 /// trusted declarations and method permissions independently of the ledger.
 /// An error returns only a diagnostic. A refused plan has no delivered files.
@@ -326,13 +376,8 @@ pub fn execute(command: &[u8], stop: &Cancellation) -> Vec<u8> {
     match response {
         Ok(bytes) => bytes,
         Err(e) => {
-            let code = if stop.requested() {
-                "E_CANCEL".into()
-            } else {
-                e.code()
-            };
             let error = Object::new()
-                .with("code", code)
+                .with("code", e.reported(stop))
                 .with("detail", e.to_string());
             let reply = Object::new().with("error", error).with("status", "error");
             json::write_compact(&reply.into()).into_bytes()

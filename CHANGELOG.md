@@ -9,6 +9,21 @@
   and explicitly bound predicates without a reasoner. `correspond`, `mapped`
   and `recover_mapped` take a `Resolution` in place of a schema dataset.
   RDFS inference is opt-in through the `isotrip-rdfs` package.
+- [Typed files](docs/capabilities/README.md#typed-files) take part in
+  ordinary conversion. The engine reads and writes Parquet and Arrow IPC
+  under a declared physical binding, and `mapped` writes either from a
+  field mapping. A host supplies each physical direction separately
+  through `Physical`. `Engine::routes` lists them with the pins of the
+  engine's bindings, and discovery lists them with their need for a
+  binding. `isotrip::transcode` takes compiled bindings, and the
+  `transcode` command declares them in `roots` and `store` members in the
+  shapes of the profile command. A target binding that does not hold the
+  source columns exactly returns `Refusal::Schema`. Each ledger step
+  names its operation: `original`, `projection` or `typed`. The isotrip
+  loss profile, `isotrip_ledger::isotrip_profile`, registers
+  `decimal-spelling-normalized` and the losses of a typed file beside the
+  builtin registry. `ParquetReader`, `ParquetCell`, `with_parquet_reader`
+  and `parquet_records` are removed.
 
 ## Edition 0.3 working draft
 

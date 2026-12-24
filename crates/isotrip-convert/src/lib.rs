@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
 //! Conversion through shared RDF 1.2 datasets and checked isotrip units.
+mod columnar;
 mod documents;
 mod fields;
 mod limits;
@@ -9,6 +10,10 @@ mod plan;
 mod records;
 mod report;
 
+pub use columnar::{
+    Codec, Direction, Physical, Pin, Profile, Refusal, Route, Typed, TypedInferer, TypedReader,
+    TypedWriter,
+};
 pub use fields::{
     Binding, Field, Inference, InferenceError, InferenceLimits, Resolution, Semantics, correspond,
 };
@@ -21,7 +26,7 @@ use isotrip_wire::{Mode, PriorStore, Reader, write_unit};
 pub use limits::portable_limits;
 pub use plan::{Encoding, Endpoint, Format, Preset};
 use purrdf_core::RdfDataset;
-pub use report::{Ledger, Step};
+pub use report::{Ledger, Operation, Step};
 use std::sync::Arc;
 
 /// A failed admission, unsupported correspondence or verification error.
@@ -41,45 +46,27 @@ pub struct Product {
     policy: Preset,
 }
 
-/// A physical cell whose readable projection can lose type information.
-#[derive(Debug)]
-pub enum ParquetCell {
-    /// A scalar in its checked lexical representation.
-    Scalar(String),
-    /// An absent cell.
-    Null,
-    /// A list rendered for display.
-    List(String),
-}
-
-/// A checked columnar adapter. The first row contains the column names.
-pub type ParquetReader =
-    fn(&[u8], &Cancellation) -> std::result::Result<Vec<Vec<ParquetCell>>, Error>;
-
 /// Portable conversions use a shared cancellation signal.
 #[derive(Debug)]
 pub struct Engine<'a> {
     /// Cancellation is sticky across stages.
     pub stop: &'a Cancellation,
-    parquet: Option<ParquetReader>,
+    physical: Physical,
+    bindings: Vec<&'a Profile>,
 }
 
 impl<'a> Engine<'a> {
-    /// Use the portable document codecs and no physical columnar reader.
+    /// Use the portable document codecs. The engine has no physical columnar
+    /// function and no declared binding until
+    /// [`with_physical`](Self::with_physical) and
+    /// [`with_binding`](Self::with_binding) supply them.
     #[must_use]
     pub const fn new(stop: &'a Cancellation) -> Self {
         Self {
             stop,
-            parquet: None,
+            physical: Physical::new(),
+            bindings: Vec::new(),
         }
-    }
-
-    /// Supply a trusted physical reader. It must verify the input and return
-    /// the column names followed by rectangular rows in source order.
-    #[must_use]
-    pub const fn with_parquet_reader(mut self, reader: ParquetReader) -> Self {
-        self.parquet = Some(reader);
-        self
     }
 
     fn adapter(&self) -> Adapter<'_> {
@@ -109,11 +96,7 @@ impl<'a> Engine<'a> {
         check_size(bytes)?;
         let limits = portable_limits().2;
         match format {
-            Format::Parquet => self.parquet_records(
-                bytes,
-                &self.parquet_rows(bytes, None)?,
-                purrdf_core::RdfDatasetBuilder::new().freeze()?,
-            ),
+            Format::Parquet | Format::Arrow => self.admit(format, bytes),
             Format::Itp => Ok(Reader {
                 mode: Mode::from_header(bytes).ok_or("invalid isotrip header")?,
                 expected: None,
@@ -187,22 +170,7 @@ impl<'a> Engine<'a> {
         let mut step = Step::new("unit", target.format.name(), preset);
         let primary = match target.format {
             Format::Itp => self.archive(unit)?,
-            Format::Parquet => {
-                let [original, _] = unit.assets() else {
-                    return Err("missing Parquet source cover".into());
-                };
-                if original.media != Format::Parquet.media()
-                    || !units_equal(
-                        unit,
-                        &self.read(Format::Parquet, &original.source)?,
-                        limits.comparison,
-                        self.stop,
-                    )?
-                {
-                    return Err("Parquet source cover does not reproduce the unit".into());
-                }
-                original.source.clone()
-            }
+            Format::Parquet | Format::Arrow => self.typed_export(unit, target.format, &mut step)?,
             Format::Rdf(syntax) => {
                 if !unit.assets().is_empty() {
                     step.assets(unit.assets().len());
@@ -236,6 +204,19 @@ impl<'a> Engine<'a> {
         unit: &Unit,
         target: &Endpoint,
         preset: Preset,
+        step: Step,
+        primary: Vec<u8>,
+    ) -> Result<Product> {
+        self.publish_with(|| self.archive(unit), target, preset, step, primary)
+    }
+
+    /// Finish a step. `archive` builds the recovery archive and runs only when
+    /// the preset and the realized losses call for one.
+    fn publish_with(
+        &self,
+        archive: impl FnOnce() -> Result<Vec<u8>>,
+        target: &Endpoint,
+        preset: Preset,
         mut step: Step,
         primary: Vec<u8>,
     ) -> Result<Product> {
@@ -246,7 +227,7 @@ impl<'a> Engine<'a> {
             return Err("strict conversion would lose information".into());
         }
         let witness = if preset == Preset::Archive || (preset == Preset::Sidecar && lossy) {
-            Some(self.archive(unit)?)
+            Some(archive()?)
         } else {
             None
         };
@@ -274,6 +255,7 @@ impl<'a> Engine<'a> {
     ) -> Result<Product> {
         let mut ledger = Ledger::default();
         self.stop.check()?;
+        self.preflight(source.format, target.format)?;
         let bytes = source.decode(bytes, &mut ledger, self.stop)?;
         if source.format == Format::Bytes && target.format == Format::Bytes {
             let bytes = bytes.into_owned();
@@ -304,6 +286,12 @@ impl<'a> Engine<'a> {
                 admission,
                 policy: preset,
             });
+        }
+        if source.format.codec().is_some()
+            && target.format.codec().is_some()
+            && source.format != target.format
+        {
+            return self.transfer(ledger, &bytes, source.format, target, preset);
         }
         let unit = self.read(source.format, &bytes)?;
         ledger.exact(source.format.name(), "unit", &bytes)?;

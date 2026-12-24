@@ -95,6 +95,126 @@ engine.recover_mapped(&product, &resolution, &fields, &target)?;
 `correspond` takes the resolution, the source predicates, the fields and
 the cancellation token.
 
+## Typed files
+
+Parquet and Arrow IPC files cross the
+[document engine](../../crates/isotrip-convert/src/columnar.rs) as typed
+rows. A host supplies each direction of each codec as a separate function
+of `Physical`. `reading` and `writing` work under a declared physical
+binding. `inferring` also lets a read admit a file that carries its own
+schema. That schema has no semantic authority and yields no RDF dataset.
+`isotrip::engine` supplies all of them, with inference for Parquet only.
+`Engine::new` supplies none.
+
+A declared physical binding is a compiled, pinned profile given to
+`Engine::with_binding`. An engine holds at most one for each codec. It
+fixes the schema, the authorized directions and the limits. An Arrow IPC
+read always needs one. `Engine::routes` lists each supplied direction,
+whether it needs a binding and the pins of the binding the engine holds.
+
+`isotrip::transcode` takes compiled bindings. The `transcode` command
+declares them in two optional members in the shapes of the profile
+command: `roots` lists the pins to compile, and `store` maps each pin to
+its declaration in lowercase hexadecimal. Give both or neither. A pin
+that does not match its declaration, an unknown pin or a second binding
+for one codec refuses the request. The `columnar` member of discovery
+lists each direction of the build and whether it needs a binding, which
+a command supplies through these members.
+
+| Request | Ledger operation | Result |
+| --- | --- | --- |
+| The admitted file's own format | `original` | The admitted bytes, after the file is reopened and its unit compares equal |
+| CSV or JSON | `projection` | Readable records of the reopened rows |
+| The other typed format, or `mapped` to a typed target | `typed` | A new file under the target binding, reopened and compared row by row |
+
+Only `original` returns the source bytes. A new typed file never claims
+them, however closely its table matches. Its step records the source file
+and its readable records as asset losses, each assertion of the unit's
+dataset as `unmapped-assertion` and each empty graph, as a readable
+projection does. The sidecar and archive presets carry the source file,
+so recovery returns it byte for byte.
+
+Between two typed formats `convert` decodes the input once and writes the
+target from its rows. No CSV or JSON document stands between the two
+files. The sidecar and archive presets also spell the rows as readable
+records, which the archive holds beside the source file. An export of an
+admitted unit to the other typed format decodes the source file again and
+refuses the unit unless the decoded rows spell its readable records
+exactly.
+
+The target binding must hold the source columns exactly: the same names
+in the same order, each of the same kind and, for a decimal, the same
+scale. Otherwise the request returns `Refusal::Schema` with the first
+column that differs. Nullability, enumeration labels and decimal
+intervals are checked value by value when the target file is written.
+The target binding declares the meaning of its columns. The comparison
+covers count, names, order, kind and scale, and does not compare the
+predicate of a column.
+
+An archive whose source asset is a typed file returns that file through
+`original` without a binding for the write direction. Converting an
+archive to the other typed format needs both directions.
+
+A readable projection records the omitted schema once. It records each
+null and each list at its one-based cell number in row order, excluding
+the header. A null is an empty field, and list elements are joined with
+a comma and a space. JSON records keep row order.
+
+`mapped` to a typed target reads each value as the type of its column.
+The field names and their order must equal the binding's columns. An
+absent value is a null in a nullable column. A decimal whose spelling
+differs from its column's spelling at the declared scale is recorded at
+its cell as `decimal-spelling-normalized`. Fewer fractional digits than
+the scale, extra leading zeros and a negative zero each differ. A value
+the type cannot hold exactly refuses the file.
+
+The isotrip loss profile, `isotrip_ledger::isotrip_profile`, registers
+`decimal-spelling-normalized` and the losses of a typed file for the
+pairs `unit` to `parquet` and `unit` to `arrow`, on top of the builtin
+registry. The engine checks and renders every ledger in that profile.
+
+These requests return an error and no product:
+
+| Request | Error |
+| --- | --- |
+| A direction the host does not supply | `Refusal::Unsupplied`, before any physical file is decoded. An archive source is opened first |
+| A direction that needs a binding and has none | `Refusal::Unbound` |
+| A binding that does not authorize the direction | `Refusal::Incompatible` |
+| A second binding for one codec | `Refusal::Duplicate` |
+| Mapping fields that differ from the binding's columns | `Refusal::Fields` |
+| Source columns that the target binding does not hold exactly | `Refusal::Schema` with the first column that differs |
+| A value the target type cannot hold | `Refusal::Value` with its column and zero-based record |
+| A typed target for a unit without a typed source file and without a field mapping, such as CSV to Arrow IPC | `Refusal::Cover` |
+| A pin whose declaration has another digest | `Profile::compile` refuses the binding |
+| A file schema, logical value, batch or limit that the binding refuses | The physical function's error |
+
+A route between typed files calls no `Inference`. The workspace check
+refuses a reasoner or a physical codec among the dependencies of the
+document engine.
+
+Run the PyArrow observer from the repository root to check these routes
+independently of the Rust codecs.
+
+```sh
+cargo build --locked --release -p isotrip --example typed_conversion
+uv run --script conformance/conversion.py target/release/examples/typed_conversion
+```
+
+The [observer](../../conformance/conversion.py) writes a Parquet file and
+an Arrow IPC stream with a row group or batch for each row, and a TriG
+source. It reads every product with PyArrow or Python alone. It compares
+the values and their order. It compares the restored Parquet file byte for
+byte, and checks the operation and loss cells of each ledger.
+
+### Migrate callers of the Parquet hook
+
+`ParquetReader`, `ParquetCell`, `Engine::with_parquet_reader` and
+`Engine::parquet_records` are removed. A host that embeds the standalone
+engine builds a `Physical` with `reading`, `inferring` and `writing`
+functions that return `Typed` rows, and passes it to `with_physical`.
+Admit a file with `Engine::read` and a typed format. A binding given to
+`with_binding` replaces the dataset previously passed to `parquet_records`.
+
 ## Decision and commit boundaries
 
 1. Discovery lists options. The caller selects an exact route and direction.

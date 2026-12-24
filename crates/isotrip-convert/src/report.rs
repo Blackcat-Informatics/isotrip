@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
 use super::{Preset, Result};
-use isotrip_ledger::{LossEntry, LossLedger, LossProfile, LossSite, LossSubject};
+use isotrip_ledger::{LossEntry, LossLedger, LossSite, LossSubject, isotrip_profile};
 use isotrip_wire::Hex;
 use purrdf_hash::sha2::Sha256;
 use std::{fmt::Write as _, sync::Arc};
@@ -11,11 +11,41 @@ pub(super) use isotrip_ledger::conversion::{
     ASSET, DATATYPE, DIRECTION, EMPTY, IDENTITY, LANGUAGE, LIST, MISSING, NULL, SCHEMA, TERM,
     TRIPLE, UNMAPPED,
 };
+pub(super) use isotrip_ledger::{SCALE, TYPED_FILE};
 
 fn digest(bytes: &[u8]) -> String {
     let mut h = Sha256::new();
     h.update(bytes);
     Hex(&h.finalize()).to_string()
+}
+
+/// What a step delivers. Only [`Operation::Original`] claims byte equality
+/// with an admitted file, and only after the delivered bytes are compared.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Operation {
+    /// A byte-level admission or encoding step.
+    Exact,
+    /// The admitted file's own bytes, delivered after the source was reopened
+    /// and matched the unit. A matching table alone never selects it.
+    Original,
+    /// A readable or encoded view derived from the unit. It promises no
+    /// bytes of any admitted file.
+    Projection,
+    /// A newly bound typed file. Its rows are the promise; its bytes are new.
+    Typed,
+}
+
+impl Operation {
+    /// Stable identifier in the rendered report.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Exact => "exact",
+            Self::Original => "original",
+            Self::Projection => "projection",
+            Self::Typed => "typed",
+        }
+    }
 }
 
 /// One transition. The step index in the ledger identifies its original location.
@@ -27,6 +57,8 @@ pub struct Step {
     pub to: &'static str,
     /// Explicit permission policy.
     pub preset: Preset,
+    /// What this step delivers.
+    pub operation: Operation,
     /// Potential losses, unique by machine code.
     pub contract: LossLedger,
     /// Predicted occurrences. An absent projection means unknown.
@@ -47,6 +79,7 @@ impl Step {
             from,
             to,
             preset,
+            operation: Operation::Projection,
             contract: LossLedger::new(),
             projected: None,
             realized: Arc::default(),
@@ -109,8 +142,13 @@ impl Step {
     pub(super) fn finish(&mut self, primary: &[u8], witness: Option<&[u8]>) -> Result<()> {
         let projected = self.projected.get_or_insert_default();
         if !self.contract.is_empty() {
-            isotrip_ledger::check_ledger_sound(&self.contract, self.from, self.to)
-                .map_err(isotrip_ledger::LossSoundnessError::into_owned)?;
+            isotrip_ledger::check_ledger_sound_in(
+                isotrip_profile(),
+                &self.contract,
+                self.from,
+                self.to,
+            )
+            .map_err(isotrip_ledger::LossSoundnessError::into_owned)?;
         }
         for loss in projected.entries() {
             if !self
@@ -147,6 +185,7 @@ impl Ledger {
         data: &[u8],
     ) -> Result<()> {
         let mut step = Step::new(from, to, Preset::Strict);
+        step.operation = Operation::Exact;
         step.finish(data, None)?;
         self.steps.push(step);
         Ok(())
@@ -162,28 +201,29 @@ impl Ledger {
         self.steps.iter().map(|s| s.realized.entries().len()).sum()
     }
     /// Render the typed occurrence schema inside an ordered conversion report.
+    /// Each step is checked and rendered in the isotrip loss profile.
     /// # Errors
-    /// Reject occurrences outside the shared registry.
+    /// Reject occurrences outside the isotrip loss profile.
     pub fn json(&self) -> Result<String> {
         let mut out = String::from(r#"{"version":1,"steps":["#);
-        let profile = LossProfile::builtin();
+        let profile = isotrip_profile();
         for (i, s) in self.steps.iter().enumerate() {
-            isotrip_ledger::check_ledger_sound_in(&profile, &s.realized, s.from, s.to)
+            isotrip_ledger::check_ledger_sound_in(profile, &s.realized, s.from, s.to)
                 .map_err(isotrip_ledger::LossSoundnessError::into_owned)?;
             if i > 0 {
                 out.push(',');
             }
-            let realized = s.realized.render_json_in(&profile);
+            let realized = s.realized.render_json_in(profile);
             let render = |ledger: &Arc<LossLedger>| {
                 if Arc::ptr_eq(ledger, &s.realized) {
                     std::borrow::Cow::Borrowed(realized.as_str())
                 } else {
-                    std::borrow::Cow::Owned(ledger.render_json_in(&profile))
+                    std::borrow::Cow::Owned(ledger.render_json_in(profile))
                 }
             };
             let projected = s.projected.as_ref().map_or("null".into(), render);
             let returned = render(&s.returned);
-            let contract = s.contract.render_json_in(&profile);
+            let contract = s.contract.render_json_in(profile);
             let witness = s
                 .witness
                 .as_ref()
@@ -191,8 +231,12 @@ impl Ledger {
             out.reserve(projected.len() + realized.len() + returned.len() + contract.len() + 320);
             write!(
                 out,
-                r#"{{"from":"{}","to":"{}","preset":"{:?}","primary":"{}","witness":{witness},"contract":{contract},"projected":{projected},"realized":{realized},"returned":{returned}}}"#,
-                s.from, s.to, s.preset, s.primary
+                r#"{{"from":"{}","to":"{}","preset":"{:?}","operation":"{}","primary":"{}","witness":{witness},"contract":{contract},"projected":{projected},"realized":{realized},"returned":{returned}}}"#,
+                s.from,
+                s.to,
+                s.preset,
+                s.operation.name(),
+                s.primary
             )?;
         }
         out.push_str("]}");

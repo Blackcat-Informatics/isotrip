@@ -18,6 +18,16 @@ class ReasonerIsolation(unittest.TestCase):
                 check.check_reasoner_free("isotrip", f"isotrip v0.1.0\n{name} v5.1.3 (*)\n")
 
 
+class CodecIsolation(unittest.TestCase):
+    def test_document_engine_admits_no_physical_codec(self):
+        check.check_codec_free(
+            "isotrip-convert", "isotrip-convert v0.1.0\nisotrip-profile v0.1.0\npurrdf-core v5.1.3\n"
+        )
+        for name in ("isotrip-columnar", "polars-arrow-format", "parquet-format-safe"):
+            with self.assertRaisesRegex(SystemExit, f"isotrip-convert must not depend on {name}"):
+                check.check_codec_free("isotrip-convert", f"isotrip-convert v0.1.0\n{name} v0.2.1 (*)\n")
+
+
 class OptimizationGuides(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()

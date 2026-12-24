@@ -22,6 +22,7 @@ isotrip-markdown.workspace = true
 isotrip-mime.workspace = true
 isotrip-model.workspace = true
 isotrip-org.workspace = true
+isotrip-profile.workspace = true
 isotrip-rdf.workspace = true
 isotrip-toml.workspace = true
 isotrip-value.workspace = true

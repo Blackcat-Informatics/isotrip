@@ -4,8 +4,8 @@
 //! Stable byte-oriented boundary shared by file and foreign hosts.
 use super::control::methods;
 use super::{
-    Artifacts, Cancellation, Code, Context, Exchange, Field, Method, ORDER, PriorStore, Result,
-    Sink, Step,
+    Artifacts, Cancellation, Code, Context, Exchange, Failure, Field, Method, ORDER, PriorStore,
+    Result, Sink, Step,
 };
 use isotrip_exchange::document::{self, Fields, items, members, string, strings};
 use purrdf_hash::hex;
@@ -91,6 +91,8 @@ enum Command {
         from: String,
         to: String,
         source: String,
+        roots: Option<Value>,
+        store: Option<Value>,
     },
     Inspect {
         control: String,
@@ -145,6 +147,8 @@ impl Command {
                 from: text("from")?,
                 to: text("to")?,
                 source: text("source")?,
+                roots: fields.optional("roots", Some)?,
+                store: fields.optional("store", Some)?,
             },
             "inspect" => Self::Inspect {
                 control: text("control")?,
@@ -264,8 +268,25 @@ impl Context<'_> {
         self.delivery(&chain.exchange, Some(&chain.steps))
     }
 
-    fn transcode_reply(&self, from: &str, to: &str, source: &str) -> Result<Vec<u8>> {
-        let converted = crate::transcode(from, to, &decode(source)?, self.stop)
+    /// Convert under the declared bindings of `roots` and `store`, which take
+    /// the shapes, checks and refusal codes of the profile command. Both
+    /// members are present or both are absent.
+    fn transcode_reply(
+        &self,
+        (from, to, source): (&str, &str, &str),
+        declared: (Option<Value>, Option<Value>),
+    ) -> Result<Vec<u8>> {
+        let bindings = match declared {
+            (None, None) => Vec::new(),
+            (Some(roots), Some(store)) => isotrip_exchange::bindings(roots, store, self.stop)
+                .map_err(|refused| Failure {
+                    code: refused.code,
+                    record: None,
+                    offset: None,
+                })?,
+            _ => return Err(Code::Bind.into()),
+        };
+        let converted = crate::transcode(from, to, &decode(source)?, &bindings, self.stop)
             .map_err(|_failure| Code::Route)?;
         let text = converted
             .ledger
@@ -289,7 +310,13 @@ impl Context<'_> {
     fn dispatch(&self, command: Command) -> Result<Vec<u8>> {
         match command {
             Command::Discover => self.discover(),
-            Command::Transcode { from, to, source } => self.transcode_reply(&from, &to, &source),
+            Command::Transcode {
+                from,
+                to,
+                source,
+                roots,
+                store,
+            } => self.transcode_reply((&from, &to, &source), (roots, store)),
             Command::Inspect { control, source } => {
                 self.inspect(&decode(&control)?, &decode(&source)?)
             }

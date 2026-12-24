@@ -100,7 +100,11 @@ Flat JSON objects and arrays of objects with the same ordered, unique
 keys map to CSV columns. Other JSON inputs use the RDF assertion view.
 
 The `transcode` host operation accepts `from`, `to` and a lowercase
-hexadecimal `source`. The file CLI uses the same operation on raw bytes.
+hexadecimal `source`. Optional `roots` and `store` members declare the
+bindings of a typed file, as the
+[typed file contract](../docs/capabilities/README.md#typed-files)
+describes. The file CLI uses the same operation on raw bytes and
+declares no binding.
 Run these examples from the repository root with fresh output paths.
 
 ```sh
@@ -140,9 +144,11 @@ JSON, YAML, TOML, Markdown, Org and MIME use checked source covers.
 The `itp` route carries the source and its projection together. Matching
 document exports verify the cover and recover the original bytes.
 `parquet_unit` accepts a pinned profile or infers names and types from
-the physical schema. Use `isotrip::engine` for physical Parquet support.
-`Engine::new` has no physical reader. Supply one with `with_parquet_reader`
-when embedding the standalone engine. The reader accepts self-contained uncompressed
+the physical schema. `isotrip::engine` reads and writes Parquet and Arrow
+IPC. `Engine::new` has no physical function. An embedding host passes its
+functions to `with_physical` and declares a binding with `with_binding`.
+The [typed file contract](../docs/capabilities/README.md#typed-files)
+lists the operations and refusals. The reader accepts self-contained uncompressed
 PLAIN V1 and V2 data pages with the columnar binding's text, decimal, UTC and
 nullable text list types. The readable view uses empty fields for
 nulls and joins list values with a comma and space. The original file

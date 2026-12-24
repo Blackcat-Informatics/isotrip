@@ -11,6 +11,7 @@
 | Radio Field Codec | [Field comparisons](../crates/isotrip-radio/README.md) |
 | Native RDF | [Syntax pairs](../adapters/README.md#native-rdf-12) |
 | Arrow IPC and Parquet | [Columnar readers and writers](../adapters/columnar.md#reproduce-the-checks) |
+| Typed file conversion | [PyArrow observer of conversion](#observe-typed-file-conversion) |
 | Converter and verifier | [Operations and counts](../docs/capabilities/README.md#measured-exchange-coverage) |
 | Host parity and the C ABI | [Package checks](../bindings/README.md) |
 | Semantic preservation | [Profiled exchange and climate evidence](../examples/profile-exchange.md) |
@@ -36,6 +37,23 @@ The package is never published. It is a separate workspace with its own
 lockfile, so the libraries never depend on the PurRDF document crates.
 The lockfile records the version of each isotrip document crate. Refresh it
 when the release version changes.
+
+## Observe typed file conversion
+
+The [conversion observer](conversion.py) writes a Parquet file and an
+Arrow IPC stream with PyArrow, and a TriG source. It runs the
+[producer example](../crates/isotrip/examples/typed_conversion.rs) on
+them and reads every product with PyArrow or Python alone. It compares
+values, their order, the restored Parquet file and the loss cells of each
+ledger. Run it by hand from the repository root.
+
+```sh
+cargo build --locked --release -p isotrip --example typed_conversion
+uv run --script conformance/conversion.py target/release/examples/typed_conversion
+```
+
+The [typed file contract](../docs/capabilities/README.md#typed-files)
+states what it checks.
 
 ## Run the dataset subset
 

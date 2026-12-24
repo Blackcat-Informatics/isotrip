@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
-use super::{Engine, Format, Result, Step, Unit, check_size, portable_limits, report};
+use super::columnar::typed_format;
+use super::{Engine, Format, Result, Step, Unit, portable_limits, report};
 use isotrip_value::{
     Compound, Encode, Event, InputLimits, ModelError, ModelPath, OrderedMap, ValueWriter,
     json::Json,
@@ -249,7 +250,7 @@ fn object_losses(
     Ok(())
 }
 
-fn overlay_losses(overlay: &RdfDataset, step: &mut Step) {
+pub(super) fn overlay_losses(overlay: &RdfDataset, step: &mut Step) {
     let mut seen = HashSet::new();
     let mut empty = overlay
         .named_graphs()
@@ -343,7 +344,7 @@ impl Engine<'_> {
         }
         if let [original, records] = unit.assets()
             && original.profile == 0
-            && original.media == "application/vnd.apache.parquet"
+            && typed_format(&original.media).is_some()
             && records.profile == 2
         {
             step.permit(&[
@@ -355,10 +356,10 @@ impl Engine<'_> {
                 report::LIST,
             ]);
             overlay_losses(unit.explicit(), step);
-            let checked = self.parquet_rows(&original.source, Some(step))?;
+            let checked = self.reread(original, step)?;
             let verified = csv(&checked)?;
             if verified != records.source {
-                return Err("Parquet record projection does not match the source file".into());
+                return Err("typed record projection does not match the source file".into());
             }
             step.assets(unit.assets().len());
             if format == Format::Csv {
@@ -397,10 +398,19 @@ impl Engine<'_> {
     /// Fields resolve over the unit's predicates as [`correspond`](super::correspond)
     /// states, before any row is built. Columns follow the declaration order.
     /// Repeated values require a separate aggregation policy and are refused.
+    ///
+    /// A CSV or JSON target receives readable text, with an absent value as an
+    /// empty string. A Parquet or Arrow target is a newly bound typed file: the
+    /// engine's declared binding for that codec fixes the column types, and
+    /// the fields must name its columns in order. Each value is read as its
+    /// column's type, an absent value is a null in a nullable column, and a
+    /// value that the type cannot hold exactly is refused.
     /// # Errors
     /// Reject ambiguous values, invalid declarations, unresolved fields, incompatible
     /// targets and strict losses. A requested inference that fails or is cancelled
-    /// returns [`InferenceError`](super::InferenceError) and no product.
+    /// returns [`InferenceError`](super::InferenceError) and no product. A typed
+    /// target also returns a [`Refusal`](super::Refusal) for an unsupplied
+    /// direction, a missing or mismatched binding and an unsupported value.
     pub fn mapped(
         &self,
         unit: &Unit,
@@ -410,6 +420,9 @@ impl Engine<'_> {
         preset: super::Preset,
     ) -> Result<super::Product> {
         self.stop.check()?;
+        if target.format.codec().is_some() {
+            self.writer(target.format)?;
+        }
         Unit::validate(
             unit.explicit(),
             unit.assets(),
@@ -419,23 +432,37 @@ impl Engine<'_> {
         let data = unit.expanded();
         let predicates = properties(data);
         let mapping = super::correspond(resolution, &predicates, fields, self.stop)?;
+        let typed = target.format.codec().is_some();
         let mut step = Step::new("unit", target.format.name(), preset);
-        step.permit(&[
-            report::ASSET,
-            report::TERM,
-            report::DATATYPE,
-            report::LANGUAGE,
-            report::DIRECTION,
-            report::TRIPLE,
-            report::EMPTY,
-            report::SCHEMA,
-            report::UNMAPPED,
-            report::MISSING,
-            report::IDENTITY,
-        ]);
-        step.record(report::SCHEMA, "schema", 1);
+        step.permit(if typed {
+            report::TYPED_FILE
+        } else {
+            TEXT_LOSSES
+        });
+        if !typed {
+            step.record(report::SCHEMA, "schema", 1);
+        }
         step.assets(unit.assets().len());
         let assertions = self.assertions(data, &mut step)?;
+        let groups = self.group(&assertions, &mapping, &predicates, fields.len(), &mut step)?;
+        let primary = match target.format {
+            Format::Csv | Format::Json => mapped_text(target.format, fields, groups, &mut step)?,
+            format if typed => self.mapped_file(format, fields, &groups, &mut step)?,
+            _ => return Err("expected a CSV, JSON, Parquet or Arrow target".into()),
+        };
+        self.publish(unit, target, preset, step, primary)
+    }
+
+    /// Collect the object of each selected assertion by subject and graph.
+    /// A record holds one value for each mapped field in declaration order.
+    fn group<'r>(
+        &self,
+        assertions: &'r [Vec<Cow<'_, str>>],
+        mapping: &[usize],
+        predicates: &[String],
+        width: usize,
+        step: &mut Step,
+    ) -> Result<Vec<Vec<Option<&'r str>>>> {
         let mut groups = std::collections::BTreeMap::new();
         let mut cells = portable_limits().0.items;
         for (index, row) in assertions.iter().enumerate().skip(1) {
@@ -447,12 +474,12 @@ impl Engine<'_> {
                 }
                 selected = true;
                 if !groups.contains_key(&(&row[0], &row[1])) {
-                    cells = cells.checked_sub(fields.len()).ok_or("mapped cell limit")?;
+                    cells = cells.checked_sub(width).ok_or("mapped cell limit")?;
                     step.record(report::IDENTITY, "record", groups.len() + 1);
                 }
                 let values = groups
                     .entry((&row[0], &row[1]))
-                    .or_insert_with(|| vec![None; fields.len()]);
+                    .or_insert_with(|| vec![None; width]);
                 if values[column].replace(&*row[3]).is_some() {
                     return Err("multiple values for one mapped field".into());
                 }
@@ -461,108 +488,47 @@ impl Engine<'_> {
                 step.record(report::UNMAPPED, "assertion", index);
             }
         }
-        for (i, values) in groups.values().enumerate() {
-            for (j, cell) in values.iter().enumerate() {
-                if cell.is_none() {
-                    step.record(report::MISSING, "cell", i * fields.len() + j + 1);
-                }
-            }
-        }
-        let mut rows: Vec<Vec<&str>> = vec![fields.iter().map(|f| f.name.as_str()).collect()];
-        rows.extend(
-            groups
-                .into_values()
-                .map(|v| v.into_iter().map(Option::unwrap_or_default).collect()),
-        );
-        let primary = match target.format {
-            Format::Csv => csv(&rows)?,
-            Format::Json => json(&rows, portable_limits().0.bytes)?,
-            _ => return Err("expected a CSV or JSON target".into()),
-        };
-        self.publish(unit, target, preset, step, primary)
+        Ok(groups.into_values().collect())
     }
 }
 
-impl Engine<'_> {
-    pub(super) fn parquet_rows(
-        &self,
-        bytes: &[u8],
-        mut evidence: Option<&mut Step>,
-    ) -> Result<Rows> {
-        let reader = self
-            .parquet
-            .ok_or("Parquet conversion requires a physical reader")?;
-        let table = reader(bytes, self.stop)?;
-        let width = table.first().ok_or("missing Parquet header")?.len();
-        if width == 0 {
-            return Err("empty Parquet schema".into());
-        }
-        if let Some(step) = evidence.as_mut() {
-            step.record(report::SCHEMA, "schema", 1);
-        }
-        let mut result = Vec::with_capacity(table.len());
-        let mut index = 0;
-        for (i, row) in table.into_iter().enumerate() {
-            self.stop.check()?;
-            if row.len() != width {
-                return Err("Parquet row width mismatch".into());
-            }
-            let mut values = Vec::with_capacity(width);
-            for cell in row {
-                if i != 0 {
-                    index += 1;
-                }
-                let (text, loss) = match cell {
-                    super::ParquetCell::Scalar(value) => (value, None),
-                    super::ParquetCell::Null => (String::new(), Some(report::NULL)),
-                    super::ParquetCell::List(value) => (value, Some(report::LIST)),
-                };
-                if let Some(definition) = loss {
-                    if i == 0 {
-                        return Err("invalid Parquet header".into());
-                    }
-                    if let Some(step) = evidence.as_mut() {
-                        step.record(definition, "cell", index);
-                    }
-                }
-                values.push(text);
-            }
-            result.push(values);
-        }
-        Ok(result)
-    }
+/// Losses a readable mapped record can realize.
+const TEXT_LOSSES: &[(&str, &str)] = &[
+    report::ASSET,
+    report::TERM,
+    report::DATATYPE,
+    report::LANGUAGE,
+    report::DIRECTION,
+    report::TRIPLE,
+    report::EMPTY,
+    report::SCHEMA,
+    report::UNMAPPED,
+    report::MISSING,
+    report::IDENTITY,
+];
 
-    /// Carry the verified Parquet bytes and their readable row view in one unit.
-    /// The supplied dataset contains any independently checked semantic projection.
-    /// # Errors
-    /// Reject ragged records, unrepresentable CSV, invalid datasets and exhausted limits.
-    pub fn parquet_records(
-        &self,
-        source: &[u8],
-        rows: &[Vec<String>],
-        data: std::sync::Arc<RdfDataset>,
-    ) -> Result<Unit> {
-        use isotrip_model::Asset;
-        check_size(source)?;
-        let assets = vec![
-            Asset {
-                profile: 0,
-                media: "application/vnd.apache.parquet".into(),
-                source: source.to_vec(),
-            },
-            Asset {
-                profile: 2,
-                media: "text/csv".into(),
-                source: csv(rows)?,
-            },
-        ];
-        Ok(Unit::attach(
-            data,
-            assets,
-            portable_limits().2.unit,
-            self.stop,
-        )?)
+/// Write mapped records as readable text. An absent value is an empty string
+/// and a loss at its one-based cell number.
+fn mapped_text(
+    format: Format,
+    fields: &[super::Field],
+    groups: Vec<Vec<Option<&str>>>,
+    step: &mut Step,
+) -> Result<Vec<u8>> {
+    for (i, values) in groups.iter().enumerate() {
+        for (j, cell) in values.iter().enumerate() {
+            if cell.is_none() {
+                step.record(report::MISSING, "cell", i * fields.len() + j + 1);
+            }
+        }
     }
+    let mut rows: Vec<Vec<&str>> = vec![fields.iter().map(|f| f.name.as_str()).collect()];
+    rows.extend(
+        groups
+            .into_iter()
+            .map(|v| v.into_iter().map(Option::unwrap_or_default).collect()),
+    );
+    tabular(&rows, format)
 }
 
 fn properties(data: &RdfDataset) -> Vec<String> {

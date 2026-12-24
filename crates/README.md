@@ -26,8 +26,9 @@ Use [`isotrip-convert`](isotrip-convert/src/lib.rs) for
 [document and dataset conversions](../integrations/README.md#document-conversion).
 It shares the [loss registry](isotrip-ledger/src/lib.rs) and the
 [Rust value model](isotrip-value/src/lib.rs) with its consumers.
-The host supplies a physical Parquet reader. The portable engine
-can operate without the columnar package.
+It reads declared physical bindings through `isotrip-profile`. The host
+supplies each physical Parquet and Arrow IPC direction separately. The
+document engine depends on no physical codec.
 [`isotrip-rdfs`](isotrip-rdfs/src/lib.rs) adds
 [RDFS inference for field mappings](../docs/capabilities/README.md#field-mappings).
 Ordinary conversion does not depend on it or on a reasoner.
@@ -41,7 +42,7 @@ flowchart TD
     RDFS[isotrip-rdfs] --> Convert
     API --> Convert[isotrip-convert]
     Convert --> Ledger[isotrip-ledger]
-    Convert --> Wire & RDF & Model & Value
+    Convert --> Wire & RDF & Model & Value & Profile
     Convert --> JSON[isotrip-json]
     Convert --> TOML[isotrip-toml]
     Convert --> YAML[isotrip-yaml]
