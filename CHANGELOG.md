@@ -8,7 +8,8 @@
 - [Field mappings](docs/capabilities/README.md#field-mappings) resolve exact
   and explicitly bound predicates without a reasoner. `correspond`, `mapped`
   and `recover_mapped` take a `Resolution` in place of a schema dataset.
-  RDFS inference is opt-in through the `isotrip-rdfs` package.
+  RDFS inference is opt-in through the `isotrip-rdfs` package, which closes a
+  schema together with the documents that it imports.
 - [Borrowed dataset views](docs/capabilities/README.md#borrowed-dataset-views)
   such as pack readers and composites export through `Engine::export_view`
   and `Engine::mapped_view` with a `Carrier`. `Engine::freeze` keeps one
