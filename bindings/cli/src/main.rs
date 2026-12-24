@@ -3,6 +3,10 @@
 
 //! Run one file command and publish its complete reply to a new file.
 #![forbid(unsafe_code)]
+#![expect(
+    clippy::disallowed_methods,
+    reason = "the binary owns the process streams and has no console"
+)]
 
 use isotrip::Cancellation;
 use std::{
@@ -16,12 +20,22 @@ use tempfile::NamedTempFile;
 
 fn main() -> Result<(), isotrip::convert::Error> {
     let args: Vec<_> = env::args_os().skip(1).collect();
+    if let [option] = args.as_slice()
+        && option == "--version"
+    {
+        writeln!(
+            std::io::stdout().lock(),
+            "isotrip {}",
+            env!("CARGO_PKG_VERSION")
+        )?;
+        return Ok(());
+    }
     let stop = Arc::new(Cancellation::default());
     if let [op, rest @ ..] = args.as_slice()
         && op == "convert"
     {
-        let signal = Arc::clone(&stop);
-        ctrlc::set_handler(move || signal.cancel())?;
+        #[cfg(not(target_os = "wasi"))]
+        cancel_on_interrupt(&stop)?;
         return convert(rest, &stop);
     }
     let (source, target) = match args.as_slice() {
@@ -30,11 +44,11 @@ fn main() -> Result<(), isotrip::convert::Error> {
             stop.cancel();
             (source, target)
         }
-        _ => return Err("usage: isotrip [--cancel] COMMAND.json REPLY.json".into()),
+        _ => return Err("usage: isotrip --version | [--cancel] COMMAND.json REPLY.json".into()),
     };
     let pre_cancelled = stop.requested();
-    let signal = Arc::clone(&stop);
-    ctrlc::set_handler(move || signal.cancel())?;
+    #[cfg(not(target_os = "wasi"))]
+    cancel_on_interrupt(&stop)?;
     let mut bytes = Vec::new();
     File::open(source)?
         .take(64 * 1024 * 1024 + 1)
@@ -51,6 +65,13 @@ fn main() -> Result<(), isotrip::convert::Error> {
     }
     stage.persist_noclobber(target)?;
     Ok(())
+}
+
+/// Requests cancellation when the user interrupts the process.
+#[cfg(not(target_os = "wasi"))]
+fn cancel_on_interrupt(stop: &Arc<Cancellation>) -> Result<(), ctrlc::Error> {
+    let signal = Arc::clone(stop);
+    ctrlc::set_handler(move || signal.cancel())
 }
 
 fn convert(
