@@ -20,7 +20,7 @@ use crate::{Bounds, JsonError, Kind, Value};
 #[expect(
     clippy::expect_used,
     clippy::unwrap_in_result,
-    reason = "Invariant: writing into a String, the profile bounds the total value count below u32::MAX."
+    reason = "Invariant: the profile bounds the total value count below u32::MAX."
 )]
 pub(crate) fn parse(
     text: &str,
@@ -35,20 +35,14 @@ pub(crate) fn parse(
     let mut values: Vec<Value> = Vec::with_capacity(occurrences.len());
     let mut pointer_bytes = 0_u64;
     for occurrence in occurrences {
-        let mut path = match occurrence.parent {
-            Some(parent) => values[parent].path.clone(),
-            None => String::new(),
-        };
-        if occurrence.parent.is_some() {
-            match &occurrence.key {
-                Some(key) => {
-                    let name = unescape(&text[key.clone()], key.start)?;
-                    json_pointer::push_token(&mut path, &name);
-                }
-                // Writing to String is infallible and avoids a temporary index string.
-                None => write!(path, "/{}", occurrence.ordinal).expect("writing into a String"),
+        let path = match (occurrence.parent, &occurrence.key) {
+            (Some(parent), Some(key)) => {
+                let name = unescape(&text[key.clone()], key.start)?;
+                member_path(&values[parent].path, &name)
             }
-        }
+            (Some(parent), None) => element_path(&values[parent].path, occurrence.ordinal),
+            (None, _) => String::new(),
+        };
         pointer_bytes += path.len() as u64;
         if pointer_bytes > bounds.max_pointer_bytes {
             return Err(JsonError::Limit {
@@ -79,6 +73,33 @@ pub(crate) fn parse(
         runs.push(at..text.len());
     }
     Ok((values, runs))
+}
+
+/// The pointer of an object member: the parent's pointer and the escaped name,
+/// in one allocation of the final length.
+fn member_path(parent: &str, name: &str) -> String {
+    let escapes = name
+        .bytes()
+        .filter(|byte| matches!(byte, b'~' | b'/'))
+        .count();
+    let mut path = String::with_capacity(parent.len() + 1 + name.len() + escapes);
+    path.push_str(parent);
+    json_pointer::push_token(&mut path, name);
+    path
+}
+
+/// The pointer of an array element: the parent's pointer and the ordinal, in one
+/// allocation of the final length.
+#[expect(
+    clippy::expect_used,
+    reason = "Invariant: writing into a String is infallible."
+)]
+fn element_path(parent: &str, ordinal: usize) -> String {
+    let digits = ordinal.checked_ilog10().map_or(1, |log| log as usize + 1);
+    let mut path = String::with_capacity(parent.len() + 1 + digits);
+    path.push_str(parent);
+    write!(path, "/{ordinal}").expect("writing into a String");
+    path
 }
 
 const fn kind(kind: lex::Kind) -> Kind {

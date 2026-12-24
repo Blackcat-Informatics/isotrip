@@ -3,74 +3,247 @@
 
 //! Occurrence-preserving projection directly into the production RDF IR.
 
-use std::{ops::Range, sync::Arc};
-
-use purrdf_core::{
-    datatype::XSD_HEX_BINARY,
-    ir::{RdfDataset, RdfDatasetBuilder, TermValue},
+use std::{
+    fmt::{Arguments, Display, Write},
+    ops::Range,
+    sync::Arc,
 };
 
-use crate::{Document, MimeError, Profile, Vocabulary};
+use purrdf_core::{
+    datatype::{XSD_HEX_BINARY, XSD_INTEGER, XSD_STRING},
+    ir::{RdfDataset, RdfDatasetBuilder, TermId},
+    vocab::rdf::TYPE,
+};
+use purrdf_lex::allocation::{Memory, Resident, StorageError};
 
+use crate::{Document, MimeError, Profile, Vocabulary, profile::TERMS};
+
+/// Statement emission in first-use term order: a predicate is interned before
+/// its object, and a vocabulary term only when a statement needs it.
 struct Writer<'a> {
     builder: RdfDatasetBuilder,
+    memory: Memory<'a, Resident>,
     vocabulary: &'a Vocabulary,
     document: &'a str,
+    root: TermId,
+    rdf_type: TermId,
+    terms: [Option<TermId>; TERMS.len()],
+    /// The IRI, number or digest being interned; bounded by one occurrence IRI.
+    text: String,
 }
 
-impl Writer<'_> {
-    #[expect(
-        clippy::expect_used,
-        clippy::unwrap_in_result,
-        reason = "Invariant: projection creates no triple-term predicate."
-    )]
-    fn fact(&mut self, subject: &str, predicate: &str, object: TermValue) -> Result<(), MimeError> {
-        let subject = self.builder.intern_iri(subject)?;
-        let predicate = self.builder.intern_iri(predicate)?;
-        let object = self.builder.intern_owned_term(
-            &object
-                .into_rdf_term()
-                .expect("projection creates no triple-term predicate"),
-        )?;
-        self.builder.push_quad(subject, predicate, object, None)?;
+impl<'a> Writer<'a> {
+    fn new(
+        document: &'a str,
+        vocabulary: &'a Vocabulary,
+        resident: &'a mut Resident,
+    ) -> Result<Self, MimeError> {
+        let mut builder = RdfDatasetBuilder::new();
+        let mut memory = Memory::new(resident);
+        let root = builder.intern_iri_with_memory(document, &mut memory)?;
+        let rdf_type = builder.intern_iri_with_memory(TYPE, &mut memory)?;
+        Ok(Self {
+            builder,
+            memory,
+            vocabulary,
+            document,
+            root,
+            rdf_type,
+            terms: [None; TERMS.len()],
+            text: String::new(),
+        })
+    }
+
+    fn term(&mut self, local: &str) -> Result<TermId, MimeError> {
+        let slot = TERMS.iter().position(|name| *name == local);
+        if let Some(known) = slot.and_then(|slot| self.terms[slot]) {
+            return Ok(known);
+        }
+        let iri = self.vocabulary.term(local)?;
+        let id = self.builder.intern_iri_with_memory(iri, &mut self.memory)?;
+        if let Some(slot) = slot {
+            self.terms[slot] = Some(id);
+        }
+        Ok(id)
+    }
+
+    fn render(&mut self, value: Arguments<'_>) -> Result<(), StorageError> {
+        self.text.clear();
+        self.text
+            .write_fmt(value)
+            .map_err(|_failed| StorageError::FormattingFailed)
+    }
+
+    /// Intern the occurrence at `path` below the document.
+    fn node(&mut self, path: Arguments<'_>) -> Result<TermId, MimeError> {
+        let document = self.document;
+        self.render(format_args!("{document}/{path}"))?;
+        Ok(self
+            .builder
+            .intern_iri_with_memory(&self.text, &mut self.memory)?)
+    }
+
+    fn push(
+        &mut self,
+        subject: TermId,
+        predicate: TermId,
+        object: TermId,
+    ) -> Result<(), MimeError> {
+        self.builder
+            .push_quad_with_memory(subject, predicate, object, None, &mut self.memory)?;
         Ok(())
     }
 
-    fn field(&mut self, subject: &str, field: &str, object: TermValue) -> Result<(), MimeError> {
-        self.fact(subject, self.vocabulary.iri(field), object)
+    /// Relate a subject to a term that an earlier statement interned.
+    fn link(&mut self, subject: TermId, field: &str, object: TermId) -> Result<(), MimeError> {
+        let predicate = self.term(field)?;
+        self.push(subject, predicate, object)
     }
 
-    fn number(&mut self, subject: &str, field: &str, value: usize) -> Result<(), MimeError> {
-        self.field(subject, field, TermValue::integer(value as i128))
+    fn part(&mut self, subject: TermId, field: &str, index: usize) -> Result<(), MimeError> {
+        let predicate = self.term(field)?;
+        let object = self.node(format_args!("part/{index}"))?;
+        self.push(subject, predicate, object)
     }
 
-    fn bytes(&mut self, subject: &str, field: &str, value: &[u8]) -> Result<(), MimeError> {
-        self.field(
-            subject,
-            field,
-            TermValue::typed_literal(purrdf_hash::hex::encode(value), XSD_HEX_BINARY),
+    fn literal(
+        &mut self,
+        subject: TermId,
+        field: &str,
+        lexical: &str,
+        datatype: &str,
+    ) -> Result<(), MimeError> {
+        let predicate = self.term(field)?;
+        let object = self.typed(lexical, datatype)?;
+        self.push(subject, predicate, object)
+    }
+
+    fn typed(&mut self, lexical: &str, datatype: &str) -> Result<TermId, StorageError> {
+        self.builder.intern_literal_parts_with_memory(
+            lexical,
+            Some(datatype),
+            None,
+            None,
+            &mut self.memory,
         )
     }
 
-    fn range(&mut self, subject: &str, range: &Range<usize>) -> Result<(), MimeError> {
+    /// State a short computed value through the shared text buffer.
+    fn rendered(
+        &mut self,
+        subject: TermId,
+        field: &str,
+        value: &impl Display,
+        datatype: &str,
+    ) -> Result<(), MimeError> {
+        self.render(format_args!("{value}"))?;
+        let text = std::mem::take(&mut self.text);
+        self.literal(subject, field, &text, datatype)?;
+        self.text = text;
+        Ok(())
+    }
+
+    fn number(&mut self, subject: TermId, field: &str, value: usize) -> Result<(), MimeError> {
+        self.rendered(subject, field, &value, XSD_INTEGER)
+    }
+
+    fn bytes(&mut self, subject: TermId, field: &str, value: &[u8]) -> Result<(), MimeError> {
+        let digits = purrdf_hash::hex::encode(value);
+        let predicate = self.term(field)?;
+        let object = self.typed(&digits, XSD_HEX_BINARY)?;
+        // The digits of a long line are released before the row table grows.
+        drop(digits);
+        self.push(subject, predicate, object)
+    }
+
+    fn range(&mut self, subject: TermId, range: &Range<usize>) -> Result<(), MimeError> {
         self.number(subject, "byteStart", range.start)?;
         self.number(subject, "byteEnd", range.end)
     }
 
-    fn occurrence(&mut self, subject: &str, class: &str, ordinal: usize) -> Result<(), MimeError> {
-        self.fact(
-            subject,
-            purrdf_core::vocab::rdf::TYPE,
-            TermValue::iri(self.vocabulary.iri(class)),
-        )?;
-        self.field(subject, "document", TermValue::iri(self.document))?;
+    /// Intern an occurrence and state its class, document and order.
+    fn occurrence(
+        &mut self,
+        path: Arguments<'_>,
+        class: &str,
+        ordinal: usize,
+    ) -> Result<TermId, MimeError> {
+        let subject = self.node(path)?;
+        let class = self.term(class)?;
+        self.push(subject, self.rdf_type, class)?;
+        self.link(subject, "document", self.root)?;
         self.number(subject, "ordinal", ordinal)?;
-        self.field(self.document, "occurrence", TermValue::iri(subject))
+        self.link(self.root, "occurrence", subject)?;
+        Ok(subject)
     }
-}
 
-pub(crate) fn node(document: &str, kind: &str, ordinal: usize) -> String {
-    format!("{document}/{kind}/{ordinal}")
+    fn parts(&mut self, document: &Document<'_>) -> Result<(), MimeError> {
+        for (index, part) in document.parts.iter().enumerate() {
+            let subject = self.occurrence(format_args!("part/{index}"), "Part", part.ordinal)?;
+            self.range(subject, &part.span)?;
+            self.number(subject, "bodyStart", part.body.start)?;
+            self.number(subject, "bodyEnd", part.body.end)?;
+            self.number(subject, "depth", part.depth)?;
+            let encoding = &part.transfer_encoding;
+            self.literal(subject, "transferEncoding", encoding.name(), XSD_STRING)?;
+            if let crate::TransferEncoding::Unknown(token) = encoding {
+                self.bytes(subject, "value", token)?;
+            }
+            if let Some(parent) = part.parent {
+                self.part(subject, "parent", parent)?;
+            }
+            for child in &part.children {
+                self.part(subject, "child", *child)?;
+            }
+            if let Some(media) = &part.media_type {
+                let token = [media.main.as_slice(), b"/", &media.sub].concat();
+                self.bytes(subject, "mediaType", &token)?;
+                drop(token);
+                for (ordinal, (name, value)) in media.parameters.iter().enumerate() {
+                    let parameter = self.occurrence(
+                        format_args!("part/{index}/parameter/{ordinal}"),
+                        "Parameter",
+                        ordinal,
+                    )?;
+                    self.link(subject, "parameter", parameter)?;
+                    self.link(parameter, "part", subject)?;
+                    self.bytes(parameter, "parameterName", name)?;
+                    self.bytes(parameter, "parameterValue", value)?;
+                }
+            }
+            // A malformed transfer has a typed source problem, never a fabricated
+            // decoded-content identity. Explicit decoding returns its exact refusal.
+            if let Ok(digest) = document.decoded_digest(index) {
+                self.rendered(subject, "decodedDigest", &digest, XSD_STRING)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn headers(&mut self, document: &Document<'_>) -> Result<(), MimeError> {
+        let source = document.source.bytes;
+        for (index, header) in document.headers.iter().enumerate() {
+            let subject =
+                self.occurrence(format_args!("header/{index}"), "Header", header.ordinal)?;
+            self.range(subject, &header.span)?;
+            self.part(subject, "part", header.part)?;
+            if let Some(name) = &header.name {
+                self.bytes(subject, "name", &source[name.clone()])?;
+            }
+            self.bytes(subject, "value", &header.value(source))?;
+            for (ordinal, range) in header.segments.iter().enumerate() {
+                let segment = self.occurrence(
+                    format_args!("header/{index}/segment/{ordinal}"),
+                    "Segment",
+                    ordinal,
+                )?;
+                self.link(subject, "segment", segment)?;
+                self.link(segment, "related", subject)?;
+                self.range(segment, range)?;
+            }
+        }
+        Ok(())
+    }
 }
 
 /// Project every occurrence, physical byte-cover span and typed defect into a
@@ -79,148 +252,45 @@ pub(crate) fn node(document: &str, kind: &str, ordinal: usize) -> String {
 ///
 /// # Errors
 /// Refuses a changed profile or an RDF construction failure.
-#[expect(
-    clippy::too_many_lines,
-    reason = "Keep the ordered statement emission together with their shared cursor and error positions."
-)]
 pub fn project(document: &Document<'_>, profile: &Profile) -> Result<Arc<RdfDataset>, MimeError> {
     if document.profile_id != profile.identity() {
         return Err(MimeError::ProfileMismatch);
     }
-    let mut writer = Writer {
-        builder: RdfDatasetBuilder::new(),
-        vocabulary: profile.vocabulary(),
-        document: document.id(),
-    };
-    let id = document.id();
-    writer.fact(
-        id,
-        purrdf_core::vocab::rdf::TYPE,
-        TermValue::iri(profile.vocabulary().iri("Document")),
-    )?;
-    writer.field(id, "source", TermValue::iri(document.source.id))?;
-    writer.field(
-        id,
-        "sourceDigest",
-        TermValue::simple_literal(document.cover.source_digest().to_hex()),
-    )?;
-    writer.field(
-        id,
-        "profile",
-        TermValue::simple_literal(profile.identity().to_hex()),
-    )?;
-    writer.number(id, "byteLength", document.source.bytes.len())?;
+    let mut resident = Resident;
+    let mut writer = Writer::new(document.id(), profile.vocabulary(), &mut resident)?;
+    let root = writer.root;
+    let class = writer.term("Document")?;
+    writer.push(root, writer.rdf_type, class)?;
+    let predicate = writer.term("source")?;
+    let source = writer
+        .builder
+        .intern_iri_with_memory(document.source.id, &mut writer.memory)?;
+    writer.push(root, predicate, source)?;
+    let digest = document.cover.source_digest();
+    writer.rendered(root, "sourceDigest", &digest, XSD_STRING)?;
+    writer.rendered(root, "profile", &profile.identity(), XSD_STRING)?;
+    writer.number(root, "byteLength", document.source.bytes.len())?;
 
     for (index, span) in document.cover.spans().iter().enumerate() {
-        let subject = node(id, "span", index);
-        writer.occurrence(&subject, "Span", index)?;
-        writer.field(
-            &subject,
-            "byteStart",
-            TermValue::integer(i128::from(span.byte_start)),
-        )?;
-        writer.field(
-            &subject,
-            "byteEnd",
-            TermValue::integer(i128::from(span.byte_end)),
-        )?;
-        writer.bytes(&subject, "verbatim", span.bytes)?;
+        let subject = writer.occurrence(format_args!("span/{index}"), "Span", index)?;
+        writer.rendered(subject, "byteStart", &span.byte_start, XSD_INTEGER)?;
+        writer.rendered(subject, "byteEnd", &span.byte_end, XSD_INTEGER)?;
+        writer.bytes(subject, "verbatim", span.bytes)?;
     }
-    for (index, part) in document.parts.iter().enumerate() {
-        let subject = node(id, "part", index);
-        writer.occurrence(&subject, "Part", part.ordinal)?;
-        writer.range(&subject, &part.span)?;
-        writer.number(&subject, "bodyStart", part.body.start)?;
-        writer.number(&subject, "bodyEnd", part.body.end)?;
-        writer.number(&subject, "depth", part.depth)?;
-        writer.field(
-            &subject,
-            "transferEncoding",
-            TermValue::simple_literal(part.transfer_encoding.name()),
-        )?;
-        if let crate::TransferEncoding::Unknown(token) = &part.transfer_encoding {
-            writer.bytes(&subject, "value", token)?;
-        }
-        if let Some(parent) = part.parent {
-            writer.field(&subject, "parent", TermValue::iri(node(id, "part", parent)))?;
-        }
-        for child in &part.children {
-            writer.field(&subject, "child", TermValue::iri(node(id, "part", *child)))?;
-        }
-        if let Some(media) = &part.media_type {
-            let mut token = media.main.clone();
-            token.push(b'/');
-            token.extend_from_slice(&media.sub);
-            writer.bytes(&subject, "mediaType", &token)?;
-            for (ordinal, (name, value)) in media.parameters.iter().enumerate() {
-                let parameter = format!("{subject}/parameter/{ordinal}");
-                writer.occurrence(&parameter, "Parameter", ordinal)?;
-                writer.field(&subject, "parameter", TermValue::iri(&parameter))?;
-                writer.field(&parameter, "part", TermValue::iri(&subject))?;
-                writer.bytes(&parameter, "parameterName", name)?;
-                writer.bytes(&parameter, "parameterValue", value)?;
-            }
-        }
-        // A malformed transfer has a typed source problem, never a fabricated
-        // decoded-content identity. Explicit decoding returns its exact refusal.
-        if let Ok(digest) = document.decoded_digest(index) {
-            writer.field(
-                &subject,
-                "decodedDigest",
-                TermValue::simple_literal(digest.to_hex()),
-            )?;
-        }
-    }
-    for (index, header) in document.headers.iter().enumerate() {
-        let subject = node(id, "header", index);
-        writer.occurrence(&subject, "Header", header.ordinal)?;
-        writer.range(&subject, &header.span)?;
-        writer.field(
-            &subject,
-            "part",
-            TermValue::iri(node(id, "part", header.part)),
-        )?;
-        if let Some(name) = &header.name {
-            writer.bytes(&subject, "name", &document.source.bytes[name.clone()])?;
-        }
-        writer.bytes(&subject, "value", &header.unfolded(document.source.bytes))?;
-        for (ordinal, range) in header.segments.iter().enumerate() {
-            let segment = format!("{subject}/segment/{ordinal}");
-            writer.occurrence(&segment, "Segment", ordinal)?;
-            writer.field(&subject, "segment", TermValue::iri(&segment))?;
-            writer.field(&segment, "related", TermValue::iri(&subject))?;
-            writer.range(&segment, range)?;
-        }
-    }
+    writer.parts(document)?;
+    writer.headers(document)?;
     for (index, structure) in document.structures.iter().enumerate() {
-        let subject = node(id, "structure", index);
-        writer.occurrence(&subject, "Structure", index)?;
-        writer.range(&subject, &structure.span)?;
-        writer.field(
-            &subject,
-            "part",
-            TermValue::iri(node(id, "part", structure.part)),
-        )?;
-        writer.field(
-            &subject,
-            "kind",
-            TermValue::simple_literal(structure.kind.name()),
-        )?;
+        let subject = writer.occurrence(format_args!("structure/{index}"), "Structure", index)?;
+        writer.range(subject, &structure.span)?;
+        writer.part(subject, "part", structure.part)?;
+        writer.literal(subject, "kind", structure.kind.name(), XSD_STRING)?;
     }
     for (index, problem) in document.problems.iter().enumerate() {
-        let subject = node(id, "problem", index);
-        writer.occurrence(&subject, "Problem", index)?;
-        writer.range(&subject, &problem.span)?;
-        writer.field(
-            &subject,
-            "part",
-            TermValue::iri(node(id, "part", problem.part)),
-        )?;
-        writer.field(
-            &subject,
-            "kind",
-            TermValue::simple_literal(problem.kind.name()),
-        )?;
+        let subject = writer.occurrence(format_args!("problem/{index}"), "Problem", index)?;
+        writer.range(subject, &problem.span)?;
+        writer.part(subject, "part", problem.part)?;
+        writer.literal(subject, "kind", problem.kind.name(), XSD_STRING)?;
     }
+    drop(writer.text);
     Ok(writer.builder.freeze()?)
 }

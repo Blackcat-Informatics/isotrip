@@ -15,7 +15,21 @@ use std::ops::Range;
 
 type Parsed = (Vec<Node>, Vec<Statement>, Vec<Key>);
 
-pub(crate) fn parse_bytes(input: &[u8], bounds: Bounds) -> Result<(&str, Parsed), TomlError> {
+/// Which authored occurrences the parser returns. Both modes apply the same
+/// charges and limits.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Retain {
+    /// Nodes, statements and key tokens.
+    Source,
+    /// Nodes alone; the statement and key lists are empty.
+    Nodes,
+}
+
+pub(crate) fn parse_bytes(
+    input: &[u8],
+    bounds: Bounds,
+    retain: Retain,
+) -> Result<(&str, Parsed), TomlError> {
     if input.len() as u64 > bounds.max_source_bytes {
         return Err(TomlError::Limit {
             location: Location {
@@ -30,14 +44,15 @@ pub(crate) fn parse_bytes(input: &[u8], bounds: Bounds) -> Result<(&str, Parsed)
     let text = std::str::from_utf8(input).map_err(|error| TomlError::Utf8 {
         at: error.valid_up_to(),
     })?;
-    Ok((text, parse(text, bounds)?))
+    Ok((text, parse(text, bounds, retain)?))
 }
 
-fn parse(text: &str, bounds: Bounds) -> Result<Parsed, TomlError> {
+fn parse(text: &str, bounds: Bounds, retain: Retain) -> Result<Parsed, TomlError> {
     let mut reader = Reader {
         text,
         at: 0,
         bounds,
+        retain,
         nodes: Vec::new(),
         statements: Vec::new(),
         keys: Vec::new(),
@@ -46,6 +61,7 @@ fn parse(text: &str, bounds: Bounds) -> Result<Parsed, TomlError> {
     };
     reader.add(None, None, Kind::Table(TableOrigin::Root), 0..text.len())?;
     let mut current = 0;
+    let mut statements = 0_u64;
     loop {
         reader.space(true)?;
         if reader.peek().is_none() {
@@ -75,15 +91,18 @@ fn parse(text: &str, bounds: Bounds) -> Result<Parsed, TomlError> {
             keys.len(),
             keys.iter().map(|k| k.decoded.len()).sum(),
         ))?;
-        if reader.statements.len() as u64 >= u64::from(bounds.max_nodes) {
+        if statements >= u64::from(bounds.max_nodes) {
             return reader.limit("statements", u64::from(bounds.max_nodes));
         }
-        reader.statements.push(Statement {
-            span: start..reader.at,
-            keys,
-            node,
-            header,
-        });
+        statements += 1;
+        if retain == Retain::Source {
+            reader.statements.push(Statement {
+                span: start..reader.at,
+                keys,
+                node,
+                header,
+            });
+        }
         reader.horizontal();
         if reader.peek() == Some(b'#') {
             reader.comment()?;
@@ -98,14 +117,15 @@ struct Reader<'a> {
     text: &'a str,
     at: usize,
     bounds: Bounds,
+    retain: Retain,
     nodes: Vec<Node>,
     statements: Vec<Statement>,
     keys: Vec<Key>,
-    names: BTreeMap<(usize, Cow<'static, str>), usize>,
+    names: BTreeMap<(usize, Cow<'a, str>), usize>,
     retained: u64,
 }
 
-impl Reader<'_> {
+impl<'a> Reader<'a> {
     #[expect(
         clippy::string_slice,
         reason = "The cursor advances by complete scalars or ASCII punctuation."
@@ -178,11 +198,6 @@ impl Reader<'_> {
             self.fail("LF or CRLF after a statement")
         }
     }
-    #[expect(
-        clippy::string_slice,
-        reason = "The cursor advances by complete scalars or ASCII punctuation."
-    )]
-    #[expect(clippy::expect_used, reason = "Invariant: peek found a UTF-8 scalar.")]
     fn comment(&mut self) -> Result<(), TomlError> {
         while let Some(byte) = self.peek() {
             if byte == b'\n'
@@ -193,11 +208,8 @@ impl Reader<'_> {
             if byte < 0x20 && byte != b'\t' || byte == 0x7f {
                 return self.fail("no control characters in comments");
             }
-            let character = self.text[self.at..]
-                .chars()
-                .next()
-                .expect("peek found a UTF-8 scalar");
-            self.at += character.len_utf8();
+            // Every stop is an ASCII byte or the end, so it is a scalar boundary.
+            self.at += 1;
         }
         Ok(())
     }
@@ -245,7 +257,9 @@ impl Reader<'_> {
                 decoded,
                 span: start..self.at,
             };
-            self.keys.push(key.clone());
+            if self.retain == Retain::Source {
+                self.keys.push(key.clone());
+            }
             keys.push(key);
             self.horizontal();
             if !self.eat(b'.') {
@@ -253,14 +267,50 @@ impl Reader<'_> {
             }
         }
     }
+    /// Append the source text up to the next quote, escape or control byte.
+    /// The refusal is at the first scalar that exceeds the model allowance.
     #[expect(
         clippy::string_slice,
-        reason = "The cursor advances by complete scalars or ASCII punctuation."
+        reason = "The run starts at a scalar and ends at an ASCII byte or the end."
     )]
-    #[expect(
-        clippy::expect_used,
-        reason = "Invariant: string called at a quote, peek found a scalar."
-    )]
+    fn run(&mut self, quote: u8, multiline: bool, result: &mut String) -> Result<(), TomlError> {
+        let rest = &self.text[self.at..];
+        let stop = rest.bytes().position(|byte| {
+            byte == quote
+                || byte == b'\\' && quote == b'"'
+                || byte < 0x20 && byte != b'\t'
+                || byte == 0x7f
+        });
+        let run = &rest[..stop.unwrap_or(rest.len())];
+        let required = result.len() + run.len();
+        let allowance = self.bounds.max_model_bytes.saturating_sub(self.retained);
+        if required as u64 > allowance {
+            self.at += run
+                .char_indices()
+                .map(|(at, scalar)| at + scalar.len_utf8())
+                .find(|end| (result.len() + end) as u64 > allowance)
+                .unwrap_or(run.len());
+            return self.limit("model bytes", self.bounds.max_model_bytes);
+        }
+        if required > result.capacity() {
+            // A run that ends a single-line string is its last text. Otherwise
+            // round up, so later growth stays amortized.
+            let last = !multiline && rest.as_bytes().get(run.len()) == Some(&quote);
+            let capacity = if last {
+                required
+            } else {
+                required
+                    .max(8)
+                    .checked_next_power_of_two()
+                    .unwrap_or(required)
+            };
+            result.reserve_exact(capacity - result.len());
+        }
+        result.push_str(run);
+        self.at += run.len();
+        Ok(())
+    }
+    #[expect(clippy::expect_used, reason = "Invariant: string called at a quote.")]
     #[expect(
         clippy::too_many_lines,
         reason = "Keep the grammar transitions together with their shared cursor and error positions."
@@ -381,12 +431,7 @@ impl Reader<'_> {
                 if byte < 0x20 && byte != b'\t' || byte == 0x7f {
                     return self.fail("an escaped string control character");
                 }
-                let scalar = self.text[self.at..]
-                    .chars()
-                    .next()
-                    .expect("peek found a scalar");
-                self.at += scalar.len_utf8();
-                result.push(scalar);
+                self.run(quote, multiline, &mut result)?;
             }
             if result.len() as u64 > self.bounds.max_model_bytes.saturating_sub(self.retained) {
                 return self.limit("model bytes", self.bounds.max_model_bytes);
@@ -412,14 +457,18 @@ impl Reader<'_> {
         if depth > self.bounds.max_depth {
             return self.limit("depth", u64::from(self.bounds.max_depth));
         }
-        let mut path = parent.map_or_else(String::new, |p| self.nodes[p].path.clone());
+        let ordinal = parent.map_or(0, |parent| self.nodes[parent].children.len());
+        let mut path = String::new();
         if let Some(parent) = parent {
-            if let Some(key) = &key {
-                purrdf_lex::json_pointer::push_token(&mut path, &key.decoded);
+            let above = &self.nodes[parent].path;
+            let name = key.as_ref().map(|key| key.decoded.as_str());
+            path.reserve_exact(cost::path_len(above.len(), name, ordinal));
+            path.push_str(above);
+            if let Some(name) = name {
+                purrdf_lex::json_pointer::push_token(&mut path, name);
             } else {
                 use std::fmt::Write as _;
-                write!(path, "/{}", self.nodes[parent].children.len())
-                    .expect("writing into String");
+                write!(path, "/{ordinal}").expect("writing into String");
             }
         }
         let scalar_bytes = match &kind {
@@ -432,7 +481,6 @@ impl Reader<'_> {
             ) => s.len(),
             _ => 0,
         };
-        let ordinal = parent.map_or(0, |parent| self.nodes[parent].children.len());
         debug_assert_eq!(
             path.len(),
             parent.map_or(0, |p| cost::path_len(
@@ -450,9 +498,9 @@ impl Reader<'_> {
         let index = self.nodes.len();
         if let Some(parent) = parent {
             if let Some(key) = &key {
-                let name = Memory::new(&mut Resident).string(&key.decoded)?;
+                let name = self.name(key)?;
                 let std::collections::btree_map::Entry::Vacant(entry) =
-                    self.names.entry((parent, Cow::Owned(name)))
+                    self.names.entry((parent, name))
                 else {
                     return self.fail("a key or table may only be defined once");
                 };
@@ -472,6 +520,26 @@ impl Reader<'_> {
             sealed: false,
         });
         Ok(index)
+    }
+    /// The name-index entry of a key, borrowed when the source spells the
+    /// decoded text itself, between quotes or bare.
+    #[expect(
+        clippy::string_slice,
+        reason = "A key span covers one complete source token."
+    )]
+    fn name(&self, key: &Key) -> Result<Cow<'a, str>, StorageError> {
+        let token = &self.text[key.span.clone()];
+        let spelled = token
+            .strip_prefix(['"', '\''])
+            .and_then(|rest| rest.strip_suffix(['"', '\'']))
+            .unwrap_or(token);
+        if spelled == key.decoded {
+            Ok(Cow::Borrowed(spelled))
+        } else {
+            Memory::new(&mut Resident)
+                .string(&key.decoded)
+                .map(Cow::Owned)
+        }
     }
     fn child(&self, parent: usize, key: &Key) -> Option<usize> {
         self.names
@@ -688,6 +756,15 @@ fn has_temporal_prefix(bytes: &[u8], digits: usize, separator: u8) -> bool {
     bytes.get(digits) == Some(&separator) && bytes[..digits].iter().all(u8::is_ascii_digit)
 }
 
+/// Digits without their group separators.
+fn ungrouped(digits: &str) -> Cow<'_, str> {
+    if digits.contains('_') {
+        Cow::Owned(digits.replace('_', ""))
+    } else {
+        Cow::Borrowed(digits)
+    }
+}
+
 fn digit_group(text: &str, radix: u32) -> bool {
     !text.is_empty()
         && text
@@ -720,7 +797,7 @@ fn atom(raw: &str) -> Option<Scalar> {
             if !digit_group(digits, radix) {
                 return None;
             }
-            return i64::from_str_radix(&digits.replace('_', ""), radix)
+            return i64::from_str_radix(&ungrouped(digits), radix)
                 .ok()
                 .map(Scalar::Integer);
         }
@@ -743,7 +820,7 @@ fn atom(raw: &str) -> Option<Scalar> {
     {
         return None;
     }
-    let normalized = raw.replace('_', "");
+    let normalized = ungrouped(raw);
     if fraction.is_none() && exponent.is_none() {
         return normalized.parse().ok().map(Scalar::Integer);
     }

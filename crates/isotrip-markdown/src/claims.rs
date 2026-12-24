@@ -26,14 +26,17 @@
 //! spelling. Two lines per citation node on every document is the price,
 //! and it is stated plainly here because it is paid on every document.
 //!
-//! Every term this module writes goes through `purrdf-core`'s canonical
-//! writers ([`emit_term`]), so the crate's escaping is the kernel's
-//! escaping by construction rather than by resemblance.
+//! Every term this module writes goes through the canonical writers:
+//! `purrdf-core`'s [`emit_term`], and for the subject and predicate of a
+//! line the IRI writer it uses ([`write_iri_for`]). The crate's escaping is
+//! the kernel's escaping by construction rather than by resemblance.
 
 use std::collections::BTreeMap;
 
 use purrdf_core::embedding::ChunkingContractId;
 use purrdf_core::{ContentDigest, RdfLiteral, RdfTerm, RdfTriple, emit_term};
+use purrdf_lex::iri_escape::Carrier;
+use purrdf_lex::term_syntax::write_iri_for;
 
 use crate::identity::{SECTION_KIND, UNIT_KIND, citation_iri, node_iri_of_digest, structure_iri};
 use crate::model::{Document, Section, Span, Unit};
@@ -341,30 +344,33 @@ fn section_claim(
     let span = s.span();
     let heading_span = s.heading_span();
     let heading_line = &source[heading_span.range()];
-    let mut lines = vec![
-        triple(me, crate::RDF_TYPE, &iri(class)),
-        triple(me, &v.in_document, &iri(document_id)),
-        triple(me, &v.level, &integer(u64::from(s.level()))),
-        triple(me, &v.ordinal, &integer(s.ordinal())),
-        // The heading's words, as the one plain literal of the section:
-        // a chapter title is the densest content a document carries,
-        // and a plain-literal index that cannot answer for it would
-        // report absence for text the graph holds. The marks, the
-        // whitespace and the newline stay in the typed verbatim line
-        // below, so the index sees the words and not a byte of
-        // structure.
-        triple(me, &v.heading, &literal(s.heading())),
-        triple(me, &v.byte_start, &integer(span.start)),
-        triple(me, &v.byte_end, &integer(span.end)),
-        // The heading line itself, byte for byte — the marks, the
-        // leading spaces, the `\r` of a CRLF document — over its own
-        // span, which is the section's identity span. Typed, never
-        // plain: the words a search index sees stay exactly one plain
-        // literal per unit, and a heading line is not a unit.
-        triple(me, &v.verbatim, &typed(heading_line, &v.dt_verbatim)),
-        triple(me, &v.verbatim_start, &integer(heading_span.start)),
-        triple(me, &v.verbatim_end, &integer(heading_span.end)),
-    ];
+    let mut lines = {
+        let (heading_start, heading_end) = (integer(heading_span.start), integer(heading_span.end));
+        vec![
+            triple(me, crate::RDF_TYPE, &iri(class)),
+            triple(me, &v.in_document, &iri(document_id)),
+            triple(me, &v.level, &integer(u64::from(s.level()))),
+            triple(me, &v.ordinal, &integer(s.ordinal())),
+            // The heading's words, as the one plain literal of the section:
+            // a chapter title is the densest content a document carries,
+            // and a plain-literal index that cannot answer for it would
+            // report absence for text the graph holds. The marks, the
+            // whitespace and the newline stay in the typed verbatim line
+            // below, so the index sees the words and not a byte of
+            // structure.
+            triple(me, &v.heading, &literal(s.heading())),
+            triple(me, &v.byte_start, &integer(span.start)),
+            triple(me, &v.byte_end, &integer(span.end)),
+            // The heading line itself, byte for byte — the marks, the
+            // leading spaces, the `\r` of a CRLF document — over its own
+            // span, which is the section's identity span. Typed, never
+            // plain: the words a search index sees stay exactly one plain
+            // literal per unit, and a heading line is not a unit.
+            triple(me, &v.verbatim, &typed(heading_line, &v.dt_verbatim)),
+            triple(me, &v.verbatim_start, &heading_start),
+            triple(me, &v.verbatim_end, &heading_end),
+        ]
+    };
     if let Some(p) = s.parent() {
         lines.push(triple(me, &v.parent, &iri(&iris[p])));
     }
@@ -383,15 +389,18 @@ fn section_claim(
 /// literal quotes — so a decoder reads every verbatim literal by one
 /// rule, whatever node carries it, and never dispatches on a class.
 fn structure_claim(document_id: &str, v: &Vocabulary, me: &str, span: Span, text: &str) -> Claim {
-    let lines = vec![
-        triple(me, crate::RDF_TYPE, &iri(&v.structure_class)),
-        triple(me, &v.in_document, &iri(document_id)),
-        triple(me, &v.byte_start, &integer(span.start)),
-        triple(me, &v.byte_end, &integer(span.end)),
-        triple(me, &v.verbatim, &typed(text, &v.dt_verbatim)),
-        triple(me, &v.verbatim_start, &integer(span.start)),
-        triple(me, &v.verbatim_end, &integer(span.end)),
-    ];
+    let lines = {
+        let (start, end) = (integer(span.start), integer(span.end));
+        vec![
+            triple(me, crate::RDF_TYPE, &iri(&v.structure_class)),
+            triple(me, &v.in_document, &iri(document_id)),
+            triple(me, &v.byte_start, &start),
+            triple(me, &v.byte_end, &end),
+            triple(me, &v.verbatim, &typed(text, &v.dt_verbatim)),
+            triple(me, &v.verbatim_start, &start),
+            triple(me, &v.verbatim_end, &end),
+        ]
+    };
     claim(
         lines,
         me.to_owned(),
@@ -498,7 +507,9 @@ fn claim(
 /// One N-Triples line, its object already rendered.
 ///
 /// **The predicate position is an IRI position**, so it is written by
-/// [`iri`] exactly as the subject is. Every predicate this module writes
+/// [`write_iri_for`] exactly as the subject is: the writer [`emit_term`]
+/// spells an IRI with, appending straight to the line so that neither term
+/// is held beside it. Every predicate this module writes
 /// is a validated absolute IRI — a vocabulary field
 /// [`Vocabulary::validate`](crate::Vocabulary::validate) answered for, or
 /// one of the standard's own constants — so the canonical writer escapes
@@ -512,7 +523,16 @@ fn claim(
 /// is a rendering that is provably the identity; the cost of keeping two
 /// is a defect that cannot be seen.
 fn triple(subject: &str, predicate: &str, object: &str) -> String {
-    format!("{} {} {object} .", iri(subject), iri(predicate))
+    // An admitted IRI needs no escape, so each is spelled as itself between
+    // `<` and `>`, and the line is reserved at its final length.
+    let mut line = String::with_capacity(subject.len() + predicate.len() + object.len() + 8);
+    write_iri_for(subject, Carrier::Xml, &mut line);
+    line.push(' ');
+    write_iri_for(predicate, Carrier::Xml, &mut line);
+    for part in [" ", object, " ."] {
+        line.push_str(part);
+    }
+    line
 }
 
 fn iri(value: &str) -> String {
@@ -531,9 +551,9 @@ fn literal(value: &str) -> String {
 
 /// A datatyped literal **term**, for a position that needs the term
 /// rather than its rendering — the object of a triple term.
-fn typed_term(value: &str, datatype: &str) -> RdfTerm {
+fn typed_term(value: impl Into<String>, datatype: &str) -> RdfTerm {
     RdfTerm::Literal(RdfLiteral {
-        lexical_form: value.to_owned(),
+        lexical_form: value.into(),
         datatype: Some(datatype.to_owned()),
         language: None,
         direction: None,
@@ -545,7 +565,7 @@ fn typed(value: &str, datatype: &str) -> String {
 }
 
 fn integer(value: u64) -> String {
-    typed(&value.to_string(), crate::XSD_INTEGER)
+    emit_term(&typed_term(value.to_string(), crate::XSD_INTEGER))
 }
 
 /// Characters that cannot appear inside an N-Triples IRI reference: the

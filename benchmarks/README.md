@@ -40,13 +40,13 @@ digests across builds before comparing allocation counts.
 These release measurements on Linux x86-64 use rustc 1.103.0-nightly
 (`47a8f579a`), native CPU settings and the same inputs before and after the
 engine reads validated CSV records in place and the allocation reductions on
-the Parquet path. All eight digests agree.
+the Parquet path and in the record writers. All eight digests agree.
 
 | Operation | Allocation calls before | Allocation calls after | Requested bytes before | Requested bytes after |
 | --- | ---: | ---: | ---: | ---: |
-| RDF to CSV | 15,433 | 15,433 | 2,742,783 | 2,742,783 |
-| RDF to JSON | 33,877 | 33,877 | 5,177,333 | 5,177,333 |
-| CSV to JSON | 56,522 | 26,807 | 7,374,824 | 5,539,004 |
+| RDF to CSV | 15,433 | 12,353 | 2,742,783 | 2,724,383 |
+| RDF to JSON | 33,877 | 20,550 | 5,177,333 | 4,400,523 |
+| CSV to JSON | 56,522 | 18,608 | 7,374,824 | 4,804,138 |
 | Parquet to CSV | 306 | 217 | 33,579 | 29,098 |
 | RDF to CSV report | 29 | 29 | 5,533,981 | 5,533,981 |
 | RDF to JSON report | 29 | 29 | 5,552,420 | 5,552,420 |

@@ -140,7 +140,8 @@ pub fn analyze<'a>(
     profile: &Profile,
 ) -> Result<Document<'a>, TomlError> {
     BaseIri::parse(source.id)?;
-    let (text, (nodes, statements, keys)) = parse::parse_bytes(source.bytes, profile.bounds())?;
+    let (text, (nodes, statements, keys)) =
+        parse::parse_bytes(source.bytes, profile.bounds(), parse::Retain::Source)?;
     let digest = ContentDigest::of(source.bytes);
     let id = profile.document_id(source.id, digest);
     Ok(Document {

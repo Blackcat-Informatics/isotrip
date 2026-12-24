@@ -2,10 +2,14 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
 use super::{Engine, Format, Result, Step, Unit, check_size, portable_limits, report};
-use isotrip_value::{InputLimits, ModelPath, OrderedMap, json::Json};
+use isotrip_value::{
+    Compound, Encode, Event, InputLimits, ModelError, ModelPath, OrderedMap, ValueWriter,
+    json::Json,
+};
 use purrdf_core::csv::{Dialect, FieldWriter, StringRecord};
 use purrdf_core::sink::TextOut;
 use purrdf_core::{RdfDataset, TermId, TermRef, datatype::XSD_STRING};
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
 type Rows = Vec<Vec<String>>;
@@ -69,6 +73,47 @@ pub(super) fn csv(rows: &[Vec<impl AsRef<str>>]) -> Result<Vec<u8>> {
     Ok(out)
 }
 
+/// One record as a map from field name to the cell in the same column.
+/// `order` lists the columns in ascending name order, one for each distinct name,
+/// and every listed column exists in `fields` and `row`.
+struct Record<'a, F, V> {
+    order: &'a [usize],
+    fields: &'a [F],
+    row: &'a [V],
+}
+
+impl<F: AsRef<str>, V: AsRef<str>> Encode for Record<'_, F, V> {
+    fn encode(
+        &self,
+        path: &ModelPath<'_>,
+        writer: &mut dyn ValueWriter,
+    ) -> std::result::Result<(), ModelError> {
+        writer.write(
+            path,
+            Event::Begin {
+                kind: Compound::Map,
+                members: Some(self.order.len()),
+            },
+        )?;
+        for (index, &column) in self.order.iter().enumerate() {
+            let at = path.index(index);
+            self.fields[column].as_ref().encode(&at, writer)?;
+            self.row[column].as_ref().encode(&at, writer)?;
+        }
+        writer.write(path, Event::End)
+    }
+}
+
+/// The columns in ascending name order. The last column of a repeated name
+/// stands for that name.
+fn name_order(fields: &[impl AsRef<str>]) -> Vec<usize> {
+    let name = |column: usize| fields[column].as_ref();
+    let mut order: Vec<usize> = (0..fields.len()).collect();
+    order.sort_unstable_by(|&a, &b| name(a).cmp(name(b)).then(b.cmp(&a)));
+    order.dedup_by(|later, kept| name(*later) == name(*kept));
+    order
+}
+
 fn json(rows: &[Vec<impl AsRef<str>>], limit: usize) -> Result<Vec<u8>> {
     let (fields, body) = rows.split_first().ok_or("expected a header")?;
     // Bound repeated key comparisons before constructing the record maps.
@@ -79,36 +124,60 @@ fn json(rows: &[Vec<impl AsRef<str>>], limit: usize) -> Result<Vec<u8>> {
             .checked_sub(repeated)
             .ok_or("JSON header byte limit")?;
     }
-    let records = body
+    let order = if body.is_empty() {
+        Vec::new()
+    } else {
+        name_order(fields)
+    };
+    let records: Vec<_> = body
         .iter()
-        .map(|row| {
-            OrderedMap::from_entries(
-                &ModelPath::root(),
-                fields
-                    .iter()
-                    .map(AsRef::as_ref)
-                    .zip(row.iter().map(AsRef::as_ref)),
-            )
+        .map(|row| Record {
+            order: &order,
+            fields,
+            row,
         })
-        .collect::<std::result::Result<Vec<_>, _>>()?;
+        .collect();
     let codec = Json::default();
     let mut output = super::limits::Output::new(limit);
     isotrip_value::encode(&codec, &records, &mut output)?;
+    drop(records);
+    drop(order);
     let bytes = output.result?;
-    let checked: Vec<OrderedMap<String, String>> =
-        isotrip_value::decode(&codec, &bytes, InputLimits { max_bytes: limit })?;
+    check_json(&codec, &bytes, fields, body, limit)?;
+    Ok(bytes)
+}
+
+/// Reopen the encoded records and compare every field with its source cell.
+fn check_json(
+    codec: &Json,
+    bytes: &[u8],
+    fields: &[impl AsRef<str>],
+    body: &[Vec<impl AsRef<str>>],
+    limit: usize,
+) -> Result<()> {
+    let checked: Vec<OrderedMap<Cow<'_, str>, Cow<'_, str>>> =
+        isotrip_value::decode(codec, bytes, InputLimits { max_bytes: limit })?;
     if checked.len() != body.len()
         || checked.iter().zip(body).any(|(record, row)| {
             record.len() != fields.len()
                 || fields
                     .iter()
                     .zip(row)
-                    .any(|(k, v)| record.get(k.as_ref()).map(String::as_str) != Some(v.as_ref()))
+                    .any(|(k, v)| record.get(k.as_ref()).map(AsRef::as_ref) != Some(v.as_ref()))
         })
     {
         return Err("JSON forward check failed".into());
     }
-    Ok(bytes)
+    Ok(())
+}
+
+/// Write a header and its rows as CSV, or as JSON records for any other format.
+fn tabular(rows: &[Vec<impl AsRef<str>>], format: Format) -> Result<Vec<u8>> {
+    if format == Format::Csv {
+        csv(rows)
+    } else {
+        json(rows, portable_limits().0.bytes)
+    }
 }
 
 struct DisplayTerms<'a> {
@@ -117,24 +186,24 @@ struct DisplayTerms<'a> {
     remaining: usize,
 }
 
-impl DisplayTerms<'_> {
-    fn cell(&mut self, id: TermId, depth: usize) -> Result<String> {
+impl<'a> DisplayTerms<'a> {
+    fn cell(&mut self, id: TermId, depth: usize) -> Result<Cow<'a, str>> {
         if depth > 64 {
             return Err("nested triple term limit".into());
         }
         let text = match self.data.resolve(id) {
-            TermRef::Iri(iri) => iri.to_owned(),
+            TermRef::Iri(iri) => Cow::Borrowed(iri),
             TermRef::Blank { .. } => {
                 let next = self.blanks.len();
-                format!("_:b{}", self.blanks.entry(id).or_insert(next))
+                Cow::Owned(format!("_:b{}", self.blanks.entry(id).or_insert(next)))
             }
-            TermRef::Literal { lexical, .. } => lexical.to_owned(),
-            TermRef::Triple { s, p, o } => format!(
+            TermRef::Literal { lexical, .. } => Cow::Borrowed(lexical),
+            TermRef::Triple { s, p, o } => Cow::Owned(format!(
                 "<<( {} {} {} )>>",
                 self.cell(s, depth + 1)?,
                 self.cell(p, depth + 1)?,
                 self.cell(o, depth + 1)?
-            ),
+            )),
         };
         self.remaining = self
             .remaining
@@ -203,7 +272,11 @@ fn overlay_losses(overlay: &RdfDataset, step: &mut Step) {
 }
 
 impl Engine<'_> {
-    fn assertions(&self, data: &RdfDataset, step: &mut Step) -> Result<Rows> {
+    fn assertions<'d>(
+        &self,
+        data: &'d RdfDataset,
+        step: &mut Step,
+    ) -> Result<Vec<Vec<Cow<'d, str>>>> {
         let mut terms = DisplayTerms {
             data,
             blanks: HashMap::new(),
@@ -215,7 +288,7 @@ impl Engine<'_> {
             .collect::<std::collections::BTreeSet<_>>();
         let mut rows = vec![
             ["graph", "subject", "predicate", "object"]
-                .map(String::from)
+                .map(Cow::Borrowed)
                 .to_vec(),
         ];
         for q in data
@@ -268,7 +341,7 @@ impl Engine<'_> {
             step.assets(1);
             return csv(&rows);
         }
-        let rows = if let [original, records] = unit.assets()
+        if let [original, records] = unit.assets()
             && original.profile == 0
             && original.media == "application/vnd.apache.parquet"
             && records.profile == 2
@@ -287,18 +360,21 @@ impl Engine<'_> {
             if verified != records.source {
                 return Err("Parquet record projection does not match the source file".into());
             }
+            step.assets(unit.assets().len());
             if format == Format::Csv {
-                step.assets(unit.assets().len());
                 return Ok(verified);
             }
-            checked
+            drop(verified);
+            json(&checked, portable_limits().0.bytes)
         } else if let [asset] = unit.assets()
             && asset.profile == 2
             && unit.explicit().rdf_row_count() == 0
             && unit.explicit().named_graphs().next().is_none()
         {
             step.permit(&[report::ASSET]);
-            parse_csv(&asset.source)?
+            let rows = parse_csv(&asset.source)?;
+            step.assets(unit.assets().len());
+            tabular(&rows, format)
         } else {
             step.permit(&[
                 report::ASSET,
@@ -309,13 +385,9 @@ impl Engine<'_> {
                 report::TRIPLE,
                 report::EMPTY,
             ]);
-            self.assertions(unit.expanded(), step)?
-        };
-        step.assets(unit.assets().len());
-        if format == Format::Csv {
-            csv(&rows)
-        } else {
-            json(&rows, portable_limits().0.bytes)
+            let rows = self.assertions(unit.expanded(), step)?;
+            step.assets(unit.assets().len());
+            tabular(&rows, format)
         }
     }
 }
@@ -377,7 +449,7 @@ impl Engine<'_> {
                 let values = groups
                     .entry((&row[0], &row[1]))
                     .or_insert_with(|| vec![None; fields.len()]);
-                if values[column].replace(row[3].as_str()).is_some() {
+                if values[column].replace(&*row[3]).is_some() {
                     return Err("multiple values for one mapped field".into());
                 }
             }
@@ -517,7 +589,9 @@ fn json_records(bytes: &[u8]) -> Result<Option<Rows>> {
     let mut names = Vec::new();
     let mut rows = Vec::new();
     let mut record = None;
-    let mut fields = std::collections::BTreeSet::new();
+    // Names stay in their escaped pointer form, which is injective, until every
+    // record has matched them.
+    let mut first = std::collections::BTreeSet::new();
     for (index, value) in doc.values().iter().enumerate() {
         match value.kind() {
             Kind::Array if index == 0 => continue,
@@ -525,28 +599,24 @@ fn json_records(bytes: &[u8]) -> Result<Option<Rows>> {
                 if index == 0
                     || value.parent() == Some(0) && doc.values()[0].kind() == Kind::Array =>
             {
-                if record.is_some() && fields.len() != names.len() {
+                if record.is_some() && rows.last().map(Vec::len) != Some(names.len()) {
                     return Ok(None);
                 }
                 record = Some(index);
-                fields.clear();
                 rows.push(Vec::new());
                 continue;
             }
             kind if kind.is_scalar() && record.is_some() && value.parent() == record => {}
             _ => return Ok(None),
         }
-        let key = value
-            .path()
-            .rsplit('/')
-            .next()
-            .ok_or("missing JSON key")?
-            .replace("~1", "/")
-            .replace("~0", "~");
-        if key.is_empty() || !fields.insert(key.clone()) {
+        let key = value.path().rsplit('/').next().ok_or("missing JSON key")?;
+        if key.is_empty() {
             return Ok(None);
         }
         if rows.len() == 1 {
+            if !first.insert(key) {
+                return Ok(None);
+            }
             names.push(key);
         } else if names.get(value.ordinal()) != Some(&key) {
             return Ok(None);
@@ -567,10 +637,15 @@ fn json_records(bytes: &[u8]) -> Result<Option<Rows>> {
         };
         rows.last_mut().ok_or("missing record")?.push(text);
     }
-    if names.is_empty() || fields.len() != names.len() {
+    if names.is_empty() || rows.last().map(Vec::len) != Some(names.len()) {
         return Ok(None);
     }
-    rows.insert(0, names);
+    drop(first);
+    let header = names
+        .into_iter()
+        .map(|name| name.replace("~1", "/").replace("~0", "~"))
+        .collect();
+    rows.insert(0, header);
     Ok(Some(rows))
 }
 
@@ -599,6 +674,12 @@ mod tests {
                 .to_string()
                 .contains("header byte limit")
         );
+        // A repeated field name writes its last column, then fails verification.
+        // An output refusal takes precedence.
+        for (limit, verified) in [(11, true), (10, false)] {
+            let refused = json(&[vec!["a", "a"], vec!["1", "2"]], limit).expect_err("repeated");
+            assert_eq!(refused.to_string() == "JSON forward check failed", verified);
+        }
         Ok(())
     }
 }

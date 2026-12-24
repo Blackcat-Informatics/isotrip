@@ -127,15 +127,15 @@ impl From<ReconstructError> for DecodeError {
 
 /// One node's text-bearing facts, gathered before the rules read them.
 #[derive(Default)]
-struct NodeFacts {
-    in_document: Option<String>,
-    text: Option<String>,
-    verbatim: Option<String>,
+struct NodeFacts<'a> {
+    in_document: Option<&'a str>,
+    text: Option<&'a str>,
+    verbatim: Option<&'a str>,
     byte_start: Option<u64>,
     byte_end: Option<u64>,
     verbatim_start: Option<u64>,
     verbatim_end: Option<u64>,
-    continues: Option<String>,
+    continues: Option<&'a str>,
 }
 
 /// The document back from its graph: the specification's two
@@ -175,8 +175,9 @@ pub fn decode_document(
     document_id: &str,
 ) -> Result<String, DecodeError> {
     let mut byte_length: Option<u64> = None;
-    let mut source_digest: Option<String> = None;
-    let mut nodes: std::collections::BTreeMap<&str, NodeFacts> = std::collections::BTreeMap::new();
+    let mut source_digest: Option<&str> = None;
+    let mut nodes: std::collections::BTreeMap<&str, NodeFacts<'_>> =
+        std::collections::BTreeMap::new();
 
     for quad in dataset {
         let TermRef::Iri(subject) = quad.s else {
@@ -192,7 +193,7 @@ pub fn decode_document(
                 language: None,
                 ..
             } if matches!(dataset.resolve(datatype), TermRef::Iri(iri) if iri == datatype_iri) => {
-                Some(lexical.to_owned())
+                Some(lexical)
             }
             _ => None,
         };
@@ -226,11 +227,11 @@ pub fn decode_document(
         } else if predicate == vocabulary.continues
             && let TermRef::Iri(piece) = quad.o
         {
-            node.continues = Some(piece.to_owned());
+            node.continues = Some(piece);
         } else if predicate == vocabulary.in_document
             && let TermRef::Iri(owner) = quad.o
         {
-            node.in_document = Some(owner.to_owned());
+            node.in_document = Some(owner);
         }
     }
 
@@ -243,7 +244,9 @@ pub fn decode_document(
     let source_digest = stated
         .strip_prefix("sha256:")
         .and_then(purrdf_core::ContentDigest::from_hex)
-        .ok_or(DecodeError::MalformedSourceDigest { stated })?;
+        .ok_or_else(|| DecodeError::MalformedSourceDigest {
+            stated: stated.to_owned(),
+        })?;
 
     // Only the named document's own nodes enter the cover: a dataset
     // may hold several documents' claims — the merge the identities
@@ -251,10 +254,10 @@ pub fn decode_document(
     // emission states the document it belongs to. A node claiming no
     // document, or another's, contributes nothing here, exactly as any
     // other extra triple does.
-    let mine = |node: &&NodeFacts| node.in_document.as_deref() == Some(document_id);
+    let mine = |node: &&NodeFacts<'_>| node.in_document == Some(document_id);
     let mut spans: Vec<VerbatimSpan<'_>> = Vec::new();
     for (subject, node) in nodes.iter().filter(|(_, node)| mine(node)) {
-        if let Some(text) = &node.verbatim {
+        if let Some(text) = node.verbatim {
             spans.push(VerbatimSpan {
                 byte_start: require(node.verbatim_start, subject, "verbatimStart")?,
                 byte_end: require(node.verbatim_end, subject, "verbatimEnd")?,
@@ -262,17 +265,17 @@ pub fn decode_document(
                 continues: None,
             });
         }
-        if let Some(text) = &node.text {
-            let continues = match &node.continues {
+        if let Some(text) = node.text {
+            let continues = match node.continues {
                 None => None,
                 Some(piece) => {
                     let it = nodes
-                        .get(piece.as_str())
+                        .get(piece)
                         .filter(|p| mine(p))
                         .filter(|p| p.byte_start.is_some() && p.byte_end.is_some())
                         .ok_or_else(|| DecodeError::UnknownContinuedPiece {
                             subject: (*subject).to_owned(),
-                            piece: piece.clone(),
+                            piece: piece.to_owned(),
                         })?;
                     Some((
                         it.byte_start.expect("filtered present"),

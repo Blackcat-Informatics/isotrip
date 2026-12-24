@@ -47,6 +47,16 @@ impl isotrip_value::Sink for Output {
     }
 }
 
+/// Count the bytes of an encoding without retaining them.
+pub(super) struct Extent(pub(super) usize);
+
+impl isotrip_value::Sink for Extent {
+    fn write_some(&mut self, chunk: &[u8]) -> std::io::Result<usize> {
+        self.0 = self.0.saturating_add(chunk.len());
+        Ok(chunk.len())
+    }
+}
+
 impl purrdf_core::sink::TextOut for Output {
     fn push_str(&mut self, text: &str) {
         self.append(text.as_bytes());

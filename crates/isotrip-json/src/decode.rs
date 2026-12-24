@@ -13,7 +13,7 @@ use crate::{
     JsonError, Kind, Profile, SourceDocument, analyze,
     error::metadata,
     profile::{RDF_TYPE, TERMS, XSD_INTEGER, XSD_STRING},
-    project::{structure_id, value_id},
+    project::{ID_ROOM, structure_id, value_id},
 };
 
 /// Decode one explicitly selected RDF document under the expected profile.
@@ -86,7 +86,8 @@ pub fn decode_document(
         return Err(metadata(document, "complete occurrence set"));
     }
     for (index, value) in model.values.iter().enumerate() {
-        let id = value_id(document, index);
+        let mut buffer = [0; ID_ROOM];
+        let id = value_id(&mut buffer, document, index);
         let facts = node(&nodes, &id)?;
         facts.expect_iri("type", profile.vocabulary().iri("Value"))?;
         facts.expect_number("occurrence", index)?;
@@ -103,13 +104,16 @@ pub fn decode_document(
             return Err(metadata(&id, "path"));
         }
         match value.parent {
-            Some(parent) => facts.expect_iri("parent", &value_id(document, parent))?,
+            Some(parent) => {
+                let mut buffer = [0; ID_ROOM];
+                facts.expect_iri("parent", &value_id(&mut buffer, document, parent))?;
+            }
             None => facts.expect_iri("parent", document)?,
         }
     }
     for (index, run) in model.runs.iter().enumerate() {
-        let id = structure_id(document, index);
-        let facts = node(&nodes, &id)?;
+        let mut buffer = [0; ID_ROOM];
+        let facts = node(&nodes, &structure_id(&mut buffer, document, index))?;
         facts.expect_iri("type", profile.vocabulary().iri("Structure"))?;
         facts.expect_number("byteStart", run.start)?;
         facts.expect_number("byteEnd", run.end)?;

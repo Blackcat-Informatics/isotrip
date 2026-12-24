@@ -205,15 +205,24 @@ impl Ledger {
     /// # Errors
     /// Reject conflicting registry definitions or JSON encoding failures.
     pub fn trig(&self) -> Result<String> {
-        let mut literal = Vec::new();
-        isotrip_value::encode(
-            &isotrip_value::json::Json::default(),
-            &self.json()?,
-            &mut literal,
-        )?;
-        Ok(format!(
-            "<urn:isotrip:ledger> {{ <urn:isotrip:conversion> <urn:isotrip:evidence> {}^^<http://www.w3.org/1999/02/22-rdf-syntax-ns#JSON> . }}\n",
-            String::from_utf8(literal)?
-        ))
+        const PREFIX: &[u8] =
+            b"<urn:isotrip:ledger> { <urn:isotrip:conversion> <urn:isotrip:evidence> ";
+        const SUFFIX: &[u8] = b"^^<http://www.w3.org/1999/02/22-rdf-syntax-ns#JSON> . }\n";
+        let codec = isotrip_value::json::Json::default();
+        let json = self.json()?;
+        // Measure the escaped literal, then write the statement once at that size.
+        let mut extent = super::limits::Extent(0);
+        isotrip_value::encode(&codec, &json, &mut extent)?;
+        let mut statement = Vec::new();
+        statement.reserve_exact(
+            extent
+                .0
+                .saturating_add(PREFIX.len())
+                .saturating_add(SUFFIX.len()),
+        );
+        statement.extend_from_slice(PREFIX);
+        isotrip_value::encode(&codec, &json, &mut statement)?;
+        statement.extend_from_slice(SUFFIX);
+        Ok(String::from_utf8(statement)?)
     }
 }
