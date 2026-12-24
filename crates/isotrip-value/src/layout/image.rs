@@ -519,13 +519,10 @@ impl<B: AsRef<[u8]>> StateImage<B> {
     /// Start a patch bound to this image's layout and epoch.
     ///
     /// # Errors
-    /// Returns a storage refusal if the shared owner count is exhausted.
+    /// Returns [`AccessError::Shared`] if the shared owner count is exhausted.
     pub fn patch<'v>(&self) -> Result<Patch<'v>, AccessError> {
         Ok(Patch {
-            layout: self
-                .layout
-                .try_clone()
-                .map_err(|_invalid| StorageError::SizeOverflow)?,
+            layout: self.layout.try_clone().map_err(AccessError::Shared)?,
             epoch: self.epoch,
             writes: Vec::new(),
         })
@@ -537,8 +534,9 @@ impl<B: AsRef<[u8]>> StateImage<B> {
     ///
     /// # Errors
     /// Returns [`AccessError::Incompatible`] when one identifier changes its
-    /// kind, dictionary or table, an exhausted epoch sequence or a storage
-    /// refusal. The source image is unchanged.
+    /// kind, dictionary or table, [`AccessError::Shared`] if the shared owner
+    /// count is exhausted, an exhausted epoch sequence or a storage refusal.
+    /// The source image is unchanged.
     pub fn relayout(
         &self,
         target: &SharedLayout,
@@ -549,9 +547,7 @@ impl<B: AsRef<[u8]>> StateImage<B> {
             .checked_add(1)
             .ok_or(AccessError::Storage(StorageError::SizeOverflow))?;
         let mut next = StateImage::new(
-            target
-                .try_clone()
-                .map_err(|_invalid| StorageError::SizeOverflow)?,
+            target.try_clone().map_err(AccessError::Shared)?,
             self.epoch.instance,
         )?;
         next.epoch.sequence = sequence;

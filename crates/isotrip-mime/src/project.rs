@@ -213,7 +213,7 @@ impl<'a> Writer<'a> {
             }
             // A malformed transfer has a typed source problem, never a fabricated
             // decoded-content identity. Explicit decoding returns its exact refusal.
-            if let Ok(digest) = document.decoded_digest(index) {
+            if let Ok(digest) = document.decoded_digest(part) {
                 self.rendered(subject, "decodedDigest", &digest, XSD_STRING)?;
             }
         }
@@ -254,7 +254,10 @@ impl<'a> Writer<'a> {
 /// Refuses a changed profile or an RDF construction failure.
 pub fn project(document: &Document<'_>, profile: &Profile) -> Result<Arc<RdfDataset>, MimeError> {
     if document.profile_id != profile.identity() {
-        return Err(MimeError::ProfileMismatch);
+        return Err(MimeError::ProfileMismatch {
+            expected: profile.identity(),
+            actual: document.profile_id,
+        });
     }
     let mut resident = Resident;
     let mut writer = Writer::new(document.id(), profile.vocabulary(), &mut resident)?;

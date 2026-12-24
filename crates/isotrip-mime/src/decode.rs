@@ -232,7 +232,10 @@ pub fn decode_document(
     if purrdf_hash::hex::decode_32_canonical(declared_profile).as_ref()
         != Some(profile.identity().as_bytes())
     {
-        return Err(MimeError::ProfileMismatch);
+        return Err(MimeError::DeclaredProfile {
+            expected: profile.identity(),
+            declared: declared_profile.to_owned(),
+        });
     }
     let digest = selection.literal(document, "sourceDigest", XSD_STRING)?;
     let digest =
@@ -339,7 +342,8 @@ mod tests {
     }
 
     /// Only the lowercase digest the projection writes names the profile. Any
-    /// other spelling is another profile, refused before the rows are compared.
+    /// other spelling is another profile, refused before the rows are compared,
+    /// and the refusal keeps that spelling.
     #[test]
     fn a_profile_digest_in_another_case_is_a_profile_mismatch() {
         let profile = profile();
@@ -373,7 +377,8 @@ mod tests {
         let forged = forged.freeze().unwrap();
         assert!(matches!(
             decode_document(&forged, model.id(), &profile),
-            Err(MimeError::ProfileMismatch)
+            Err(MimeError::DeclaredProfile { expected, declared })
+                if expected == profile.identity() && declared == upper
         ));
     }
 }

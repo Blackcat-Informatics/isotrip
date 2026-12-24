@@ -326,6 +326,7 @@ enum Detail {
     Float32(u32),
     Float64(u64),
     Count { declared: usize, actual: usize },
+    Excess { declared: usize },
     Depth { limit: usize, attempted: u128 },
 }
 
@@ -333,6 +334,7 @@ impl StructuredError for Detail {
     purrdf_hash::error_visit! {
         Float32(bits) => "model-nonfinite-f32" { "value" => Value(ErrorValue::Float32Bits(*bits)) },
         Float64(bits) => "model-nonfinite-f64" { "value" => Value(ErrorValue::Float64Bits(*bits)) },
+        Excess{declared}=>"model-excess-members"{"declared"=>Unsigned(*declared as u128),"minimum"=>Unsigned(*declared as u128 + 1)},
         Count { declared, actual } => "model-member-count" { "declared" => Unsigned(*declared as u128), "actual" => Unsigned(*actual as u128) },
         Depth { limit, attempted } => "model-depth" { "limit" => Unsigned(*limit as u128), "attempted" => Unsigned(*attempted) },
     }
@@ -379,6 +381,29 @@ impl ModelError {
             path: path.capture(),
             kind: ModelErrorKind::Mismatch { expected },
         }
+    }
+
+    /// Validate the count at a compound value's closing boundary.
+    ///
+    /// # Errors
+    /// Returns the declared and observed member counts when they differ.
+    #[doc(hidden)]
+    pub fn check_count(
+        path: &ModelPath<'_>,
+        expected: &'static str,
+        members: Option<usize>,
+        actual: usize,
+    ) -> Result<(), Self> {
+        if let Some(declared) = members
+            && declared != actual
+        {
+            return Err(Self::detailed(
+                path,
+                expected,
+                Detail::Count { declared, actual },
+            ));
+        }
+        Ok(())
     }
 
     #[cold]
@@ -650,6 +675,10 @@ impl<W: std::io::Write + ?Sized> Sink for W {
     }
 }
 
+// Derived code names this crate by its external path.
+#[cfg(test)]
+extern crate self as isotrip_value;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -713,5 +742,131 @@ mod tests {
         );
         let error = ModelError::mismatch(&labels, "map");
         assert_eq!(error.to_string(), "at .labels: value is not a map");
+    }
+
+    /// Replays prepared events, including shapes no shipped codec produces.
+    struct Script(
+        std::collections::VecDeque<Event<'static>>,
+        DocumentAccount<Resident>,
+    );
+
+    impl DocumentStorage for Script {
+        type Admission = Resident;
+
+        fn document_memory<T, E>(
+            &mut self,
+            body: impl FnOnce(&mut Memory<'_, Resident>) -> Result<T, E>,
+        ) -> Result<T, E> {
+            self.1.document_memory(body)
+        }
+    }
+
+    impl<'de> ValueReader<'de> for Script {
+        fn read(
+            &mut self,
+            _: &ModelPath<'_>,
+            _: ReadHint,
+        ) -> Result<Option<Event<'de>>, ModelError> {
+            Ok(self.0.pop_front())
+        }
+    }
+
+    #[derive(Debug, crate::Model)]
+    struct Pair(bool, bool);
+
+    /// A short count states what arrived, an extra member states only that the
+    /// declared count was passed, and a missing terminator states no count.
+    #[test]
+    fn decoded_member_count_preserves_the_observed_boundary() {
+        fn read<T: Decode<'static>>(
+            kind: Compound<'static>,
+            declared: usize,
+            scalars: &[bool],
+            end: bool,
+        ) -> Result<(), ModelError> {
+            let mut events = std::collections::VecDeque::from([Event::Begin {
+                kind,
+                members: Some(declared),
+            }]);
+            events.extend(
+                scalars
+                    .iter()
+                    .map(|&value| Event::Scalar(Scalar::Bool(value))),
+            );
+            if end {
+                events.push_back(Event::End);
+            }
+            let mut script = Script(events, DocumentAccount::new(Resident));
+            T::decode(&ModelPath::root(), &mut script).map(drop)
+        }
+        fn detail(error: &ModelError) -> Option<&Detail> {
+            error.path.as_ref().unwrap().detail.as_deref()
+        }
+        let list = |declared, end| read::<Vec<bool>>(Compound::Sequence, declared, &[true], end);
+        let map = |declared, end| {
+            read::<OrderedMap<bool, bool>>(Compound::Map, declared, &[true, false], end)
+        };
+        for decode in [
+            &list as &dyn Fn(usize, bool) -> Result<(), ModelError>,
+            &map,
+        ] {
+            decode(1, true).unwrap();
+            assert!(detail(&decode(1, false).unwrap_err()).is_none());
+            assert!(matches!(
+                detail(&decode(0, true).unwrap_err()),
+                Some(Detail::Excess { declared: 0 })
+            ));
+            assert!(matches!(
+                detail(&decode(2, true).unwrap_err()),
+                Some(Detail::Count {
+                    declared: 2,
+                    actual: 1
+                })
+            ));
+        }
+        // Derived positional models check the count at the same boundary.
+        let pair = |declared| read::<Pair>(Compound::Tuple, declared, &[true, false], true);
+        pair(2).unwrap();
+        assert!(matches!(
+            detail(&pair(3).unwrap_err()),
+            Some(Detail::Count {
+                declared: 3,
+                actual: 2
+            })
+        ));
+    }
+
+    /// A record checks the count at the same boundary as a sequence.
+    #[test]
+    fn a_record_states_its_member_count_at_the_observed_boundary() {
+        fn detail(error: &ModelError) -> Option<&Detail> {
+            error.path.as_ref().unwrap().detail.as_deref()
+        }
+        let record = |declared| {
+            let events = std::collections::VecDeque::from([
+                Event::Field("first".into()),
+                Event::Field("second".into()),
+                Event::End,
+            ]);
+            let mut script = Script(events, DocumentAccount::new(Resident));
+            crate::record::read_record_fields(
+                &ModelPath::root(),
+                &mut script,
+                Some(declared),
+                |_, _| Ok(()),
+            )
+        };
+        record(2).unwrap();
+        assert!(matches!(
+            detail(&record(1).unwrap_err()),
+            Some(Detail::Excess { declared: 1 })
+        ));
+        assert!(matches!(
+            detail(&record(3).unwrap_err()),
+            Some(Detail::Count {
+                declared: 3,
+                actual: 2
+            })
+        ));
     }
 }
