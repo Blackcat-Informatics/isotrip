@@ -34,6 +34,9 @@ impl Read for Input<'_> {
 fn controlled(error: &ParseControlError<Interrupt>) -> Error {
     let failure = match error {
         ParseControlError::Control(stop) => return Error::Interrupted(*stop),
+        ParseControlError::Native(NativeParseError::Position { .. }) => {
+            return Error::Interrupted(Interrupt::Items);
+        }
         ParseControlError::Native(native) => native,
     };
     match failure {
@@ -41,7 +44,6 @@ fn controlled(error: &ParseControlError<Interrupt>) -> Error {
         NativeParseError::Storage(refusal) => Error::Storage(*refusal),
         NativeParseError::Utf8 { cause, .. } => Error::Utf8(*cause),
         NativeParseError::Base { cause } => Error::Base(cause.clone()),
-        NativeParseError::Position { .. } => Error::Interrupted(Interrupt::Items),
         NativeParseError::Lexical {
             cause,
             line,
@@ -60,10 +62,16 @@ fn controlled(error: &ParseControlError<Interrupt>) -> Error {
         NativeParseError::SourceAssociation(cause) => Error::diagnostic(
             RdfDiagnostic::from_native_cause("native-source-association", *cause),
         ),
-        NativeParseError::UnsupportedFormat(_) => Error::diagnostic(RdfDiagnostic::error(
-            "native-control-format",
-            failure.to_string(),
-        )),
+        // The compatible PurRDF releases differ in the refusals they declare.
+        // One without its own arm keeps the parser's text and any position in it.
+        _ => {
+            let code = if matches!(failure, NativeParseError::UnsupportedFormat(_)) {
+                "native-control-format"
+            } else {
+                "native-parse"
+            };
+            Error::diagnostic(RdfDiagnostic::error(code, failure.to_string()))
+        }
     }
 }
 

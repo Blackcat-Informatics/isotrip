@@ -1284,7 +1284,6 @@ crates/isotrip-value/src/collection.rs	isotrip_value::collection::OrderedMap::it
 crates/isotrip-value/src/collection.rs	isotrip_value::collection::OrderedMap::len	body/6eb52c9fd2a7044963763801b557bda5c063ca48477ddc0c34636d99424524ad	purrdf_core::hash::table::map::HashMap::len
 crates/isotrip-value/src/collection.rs	isotrip_value::collection::OrderedMap::len	body/6eb52c9fd2a7044963763801b557bda5c063ca48477ddc0c34636d99424524ad	purrdf_model::collection::OrderedMap::len
 crates/isotrip-value/src/collection.rs	isotrip_value::collection::OrderedMap::len	body/6eb52c9fd2a7044963763801b557bda5c063ca48477ddc0c34636d99424524ad	purrdf_sparql_eval::workspace::ordered::AdmittedOrderedMap::len
-crates/isotrip-value/src/collection.rs	isotrip_value::collection::decode_entries	body/4c022bc5c8ef9994be427d062ba849f5fbe4101418a3ea99ef9bf2ff3fac163b	purrdf_model::collection::decode_entries
 crates/isotrip-value/src/collection.rs	isotrip_value::collection::encode_entries	body/a74cd082b0ae7fcb26754ded3dda2942075796debe335d987f7f5e321cb787e0	purrdf_model::collection::encode_entries
 crates/isotrip-value/src/collection.rs	isotrip_value::collection::map_description	body/b5fb6f3302788dd088b49728ae7bc4c7e9a34528593ca1a14462205f9ac2aa40	purrdf_model::collection::map_description
 crates/isotrip-value/src/collection.rs	isotrip_value::collection::repeated_key	body/ce6abba0c5739b0a0cbeda95e5fc4b195cb12f796a1ac6b271bcefd2347dd37d	purrdf_model::collection::repeated_key
@@ -1577,8 +1576,6 @@ crates/isotrip-value/src/layout/compile.rs	isotrip_value::layout::compile::progr
 crates/isotrip-value/src/layout/compile.rs	isotrip_value::layout::compile::single_against_run	body/73c7d17721efe83b929b5c16d9dca6fac005cb374c0b0bcadc4a15c647157b12	purrdf_model::layout::compile::single_against_run
 crates/isotrip-value/src/layout/compile.rs	isotrip_value::layout::compile::slot_number	body/207e33bbfdafe5febdcc5c25c8c7976021de5598587adc84cc58b887be697fca	purrdf_model::layout::compile::slot_number
 crates/isotrip-value/src/layout/compile.rs	isotrip_value::layout::compile::slot_number	shim/207e33bbfdafe5febdcc5c25c8c7976021de5598587adc84cc58b887be697fca	purrdf_model::layout::compile::slot_number
-crates/isotrip-value/src/layout/error.rs	isotrip_value::layout::error::AccessError::fmt	body/08a50264f153a34dfced6ac8703868b5c9cbfbacc05932c0e8bb6e8eb9cee68a	purrdf_model::layout::error::AccessError::fmt
-crates/isotrip-value/src/layout/error.rs	isotrip_value::layout::error::LayoutError::fmt	body/00fb9d7b61a6935d5c13a157c7c67b653aa1e87d9d74ae4abc0b3c5f372e6e19	purrdf_model::layout::error::LayoutError::fmt
 crates/isotrip-value/src/layout/error.rs	isotrip_value::layout::error::Occupant::fmt	body/9153d7599647f8d9c0267f256c5025f7c1d4b62bbe9f5452580e0deb870a6398	purrdf_model::layout::error::Occupant::fmt
 crates/isotrip-value/src/layout/image.rs	isotrip_value::layout::compile::Layout::read_parts	body/6b3dbf9be1da00af55eb946965f32d5e010fe2ba2157f2a8b5f87e27b291d500	purrdf_model::layout::compile::Layout::read_parts
 crates/isotrip-value/src/layout/image.rs	isotrip_value::layout::image::Patch::epoch	body/a0ed6482aff01968a396ab7efb671a206190bf2dd99dcbb0eb056414ea4cec64	purrdf_geo_kernel::operation::geometry::curve::OperationImageCurve::exact_epoch
@@ -1743,7 +1740,6 @@ crates/isotrip-value/src/primitive.rs	isotrip_value::primitive::scalar	body/3ca9
 crates/isotrip-value/src/primitive.rs	isotrip_value::value::Decode::decode	body/8cd27f803fa504ebd1091975c4ee0ccf2e1717d72247c3661676c3d8a68e75e8	purrdf_model::value::Decode::decode
 crates/isotrip-value/src/primitive.rs	isotrip_value::value::Decode::decode	body/aa7b09494b91b69c206ee8051b94662678b3117fb137b342028dd9d04592f0b8	purrdf_model::value::Decode::decode
 crates/isotrip-value/src/primitive.rs	isotrip_value::value::Decode::decode	body/d91a0229ad4124f981bb1e0e5baaa45a472b9de5f164584ab28963140106ddbf	purrdf_model::value::Decode::decode
-crates/isotrip-value/src/primitive.rs	isotrip_value::value::Decode::decode	body/eb2207a08940569e5ca7a0d918f30e5985f77d24127b59f3af85a6f1dc718dc2	purrdf_model::value::Decode::decode
 crates/isotrip-value/src/primitive.rs	isotrip_value::value::Encode::encode	body/80cfc84ae4c5068b8a4632876491db514a94e7a892085dc5f90de3dd303b2bc9	purrdf_model::value::Encode::encode
 crates/isotrip-value/src/primitive.rs	isotrip_value::value::Encode::encode	body/afadd7d0aec3b896cc1b5de5693797864669a4e7a3e24614326e423f0db501a4	purrdf_model::value::Encode::encode
 crates/isotrip-value/src/primitive.rs	isotrip_value::value::Encode::encode	body/b6b1af108ce55f9c1c76ccbec38baa32d8a5077f1a63c9a0a206be1ab3d4ab9c	purrdf_model::value::Encode::encode
@@ -1758,7 +1754,6 @@ crates/isotrip-value/src/record.rs	isotrip_value::record::decode_record	body/c39
 crates/isotrip-value/src/record.rs	isotrip_value::record::read_field	body/39c1d54692bc4412de5777471af8a22cc299f1608013d1f235fae1433f60bcad	purrdf_model::record::read_field
 crates/isotrip-value/src/record.rs	isotrip_value::record::read_model_end	body/4be04bfc30b7ba7b43232b24a4ffd3e9acc94a9bb2d09ba81caaa4f0c7fd8331	purrdf_model::record::read_model_end
 crates/isotrip-value/src/record.rs	isotrip_value::record::read_position	body/22e10e2797933d4496bc29e98675730934ad28439fc8e8e500c75b966e218311	purrdf_model::record::read_position
-crates/isotrip-value/src/record.rs	isotrip_value::record::read_record_fields	body/5505a6210e286a9440922ccc031c70b7125d143f48848868c2601635d3b6d339	purrdf_model::record::read_record_fields
 crates/isotrip-value/src/stream.rs	isotrip_value::stream::Failure::fmt	body/36bee6b73ef5d03286378c33ffe290016160fccb273d587a7a887b4a024ebaa1	purrdf_model::stream::Failure::fmt
 crates/isotrip-value/src/stream.rs	isotrip_value::stream::Payload::write_some	body/d3420edd769c46172da7930433b7194a2b6d15aee4331a24370a442681dddb4c	purrdf_model::stream::Payload::write_some
 crates/isotrip-value/src/stream.rs	isotrip_value::stream::Reader::filled	body/7e8e3085ca8992f3743f12d79d29a2646ea1014fc31facf0749ffbcec71d1d0e	purrdf_model::stream::Reader::filled

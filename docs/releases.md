@@ -71,6 +71,8 @@ credentials out of GitHub secrets.
 
 Set the same three-part version in the root workspace, internal
 dependency pins, CLI, Python and JavaScript manifests and lockfiles.
+Refresh `conformance/identity/Cargo.lock`, which records the version of
+each document crate.
 Run `python3 -B tools/release.py check` to check package identities.
 Dispatch the rehearsal on the merged commit.
 
@@ -91,8 +93,11 @@ CARGO_BUILD_BUILD_DIR="${CARGO_BUILD_DIR_ROOT:?Set a Cargo cache root}/isotrip-r
   python3 -B tools/release.py rust
 ```
 
-The Rust workspace and bindings use the same crates.io release of
-PurRDF. Keep the workspace pins and both Cargo lockfiles in sync.
+The Rust workspace requires each PurRDF crate as `5.1.3`, which admits
+every later 5.x release. The workspace lockfile and the bindings
+lockfile select one PurRDF release. Keep them in sync. The lockfile of the
+[identity comparison](../conformance/README.md#compare-document-identities)
+stays on PurRDF 5.1.3.
 The dataset comparator requires `LabellingCapacity::with_credit` to
 share one comparison budget across both inputs.
 
@@ -186,3 +191,27 @@ only identical, available versions. Investigate any checksum mismatch
 or yanked version. For an ambiguous host upload, check the registry
 digest against the saved artifact before retrying. Never move a
 release tag or replace a published version.
+
+## Publish with PurRDF
+
+The document crates of PurRDF become thin crates over `isotrip-json`,
+`isotrip-toml`, `isotrip-yaml`, `isotrip-org`, `isotrip-markdown`,
+`isotrip-mime`, `isotrip-value` and `isotrip-derive`. Those isotrip
+crates require other PurRDF crates. A registry accepts a package only
+after its dependencies, and one dependency graph holds one 5.x release
+of a crate. The two projects therefore publish in this order.
+
+1. PurRDF registers the loss rows of the `unit` source and the `itp`
+   codec in `purrdf-core`, on its 5.1 line and on its next release line.
+2. PurRDF publishes a release with those rows.
+3. isotrip publishes a release in which `isotrip-ledger` re-exports the
+   loss registry of `purrdf-core`. Its PurRDF requirement admits the 5.1
+   line and the next release line.
+4. PurRDF publishes the thin crates in its next release line only.
+
+Until step 2, `isotrip-ledger` keeps its own registry. Before step 3,
+build and test isotrip against both PurRDF lines. Widen the requirement
+if the next release line is not a 5.x release. The
+[identity comparison](../conformance/README.md#compare-document-identities)
+shows that each isotrip crate mints the identities of the PurRDF crate
+it replaces.

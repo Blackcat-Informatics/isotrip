@@ -41,6 +41,7 @@ check: precommit portable
 test: export RUSTFLAGS = -D warnings
 test: conformance
 	cargo test --locked --workspace --release
+	cargo test --locked --release --manifest-path conformance/identity/Cargo.toml --target-dir target/identity
 
 conformance:
 	@python3 -B -m unittest discover -s conformance

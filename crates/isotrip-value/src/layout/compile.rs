@@ -439,11 +439,10 @@ impl Layout {
     /// Compile a declaration for use by state images and patches.
     ///
     /// # Errors
-    /// Return the validation error from [`Self::compile`] or a storage
-    /// refusal if the shared owner cannot be allocated.
+    /// Return the validation error from [`Self::compile`], or
+    /// [`LayoutError::Shared`] if the shared owner cannot be allocated.
     pub fn compile_shared(spec: LayoutSpec) -> Result<super::SharedLayout, LayoutError> {
-        super::SharedLayout::try_new(Self::compile(spec)?)
-            .map_err(|_invalid| LayoutError::Storage(StorageError::AllocationFailed))
+        super::SharedLayout::try_new(Self::compile(spec)?).map_err(LayoutError::Shared)
     }
 
     /// Compile a declaration and require the identities a release pinned.

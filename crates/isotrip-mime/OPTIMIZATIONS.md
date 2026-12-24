@@ -9,6 +9,10 @@
 transfer-decoded bytes incrementally without retaining the whole decoded
 attachment.
 
+A failed transfer decode stores the decoder's own cause inline. Validation and
+projection borrow an unsupported transfer declaration. Only a refusal returned
+by `decoded_attachment` copies the token, so that it can outlive the document.
+
 ## Opt-in
 
 Set `Limits` for source bytes, line bytes, headers, parts and depth. The root

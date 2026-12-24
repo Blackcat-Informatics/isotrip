@@ -15,6 +15,28 @@
 | Host parity and the C ABI | [Package checks](../bindings/README.md) |
 | Semantic preservation | [Profiled exchange and climate evidence](../examples/profile-exchange.md) |
 
+## Compare document identities
+
+The [identity comparison](identity/tests/identity.rs) sends the same inputs
+through each document crate and through the published PurRDF crate it
+replaces. Profile and document identities, projections, attachments, claims
+and layout pins must be equal. `make test` runs it. To run it alone, use
+this command.
+
+```sh
+cargo test --locked --release --manifest-path conformance/identity/Cargo.toml --target-dir target/identity
+```
+
+The other side is PurRDF 5.1.3 from the registry. The package pins those
+crates exactly, and the pins do not move with the PurRDF requirement of the
+libraries. A PurRDF release whose document crates build on the isotrip
+crates would compare isotrip with itself.
+
+The package is never published. It is a separate workspace with its own
+lockfile, so the libraries never depend on the PurRDF document crates.
+The lockfile records the version of each isotrip document crate. Refresh it
+when the release version changes.
+
 ## Run the dataset subset
 
 From the repository root, install the [pinned dependency](requirements.txt)
