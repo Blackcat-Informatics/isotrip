@@ -7,17 +7,20 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: Registries to qualify and optionally publish
+        description: Destinations to qualify and optionally publish
         type: choice
-        options: [all, bindings, rust]
+        options: [all, bindings, rust, github]
         default: all
       publish:
-        description: Publish this release tag to the selected registries
+        description: Publish this release tag to the selected destinations
         type: boolean
         default: false
 
 permissions:
   contents: read
+
+env:
+  RELEASE_TARGET: ${{ inputs.target }}
 
 concurrency:
   group: package-release
@@ -25,8 +28,6 @@ concurrency:
 
 jobs:
   source:
-    env:
-      RELEASE_TARGET: ${{ inputs.target }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -38,9 +39,22 @@ jobs:
         run: python3 -B tools/release.py check
       - if: inputs.publish
         run: python3 -B tools/release.py check --publish
+      - name: Describe the source tree
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          path: .
+          format: spdx-json
+          output-file: ${{ runner.temp }}/isotrip.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: file-sbom
+          path: ${{ runner.temp }}/isotrip.spdx.json
+          if-no-files-found: error
 
   rust:
-    if: inputs.target != 'bindings'
+    if: inputs.target == 'all' || inputs.target == 'rust'
     needs: source
     runs-on: ubuntu-24.04
     steps:
@@ -51,7 +65,7 @@ jobs:
       - run: python3 -B tools/release.py rust
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: crates
+          name: file-crates
           path: target/package/tmp-crate/*.crate
           if-no-files-found: error
 
@@ -88,22 +102,111 @@ jobs:
           echo "$PWD/generators" >> "$GITHUB_PATH"
       - run: sh bindings/build.sh
       - run: sh bindings/check.sh
-      - if: inputs.target != 'rust'
+      - if: inputs.target == 'all' || inputs.target == 'bindings'
         run: npm publish --dry-run --ignore-scripts --access public ./target/hosts/*.tgz
-      - if: inputs.target != 'rust'
+      - if: inputs.target == 'all' || inputs.target == 'bindings'
         run: uv publish --dry-run --trusted-publishing never target/hosts/wheels/*.whl
-      - if: inputs.target != 'rust'
+      - if: inputs.target == 'all' || inputs.target == 'bindings'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: bindings
+          name: file-bindings
           path: |
             target/hosts/*.tgz
             target/hosts/wheels/*.whl
           if-no-files-found: error
 
+  command:
+    if: inputs.target == 'all' || inputs.target == 'github'
+    needs: source
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-unknown-linux-musl, os: ubuntu-24.04, run: true }
+          - { target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm, run: true }
+          - { target: aarch64-apple-darwin, os: macos-15, run: true }
+          - { target: x86_64-apple-darwin, os: macos-15, run: false }
+          - { target: wasm32-wasip1, os: ubuntu-24.04, run: true }
+    runs-on: ${{ matrix.os }}
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+      # Node runs the WASI program for its version check.
+      - if: startsWith(matrix.target, 'wasm32-')
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: rustup show active-toolchain
+      - run: rustup target add "$TARGET"
+      - name: Build and archive the command
+        run: python3 -B tools/release.py command --target "$TARGET" ${{ matrix.run && '--run' || '' }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: file-command-${{ matrix.target }}
+          path: target/command/*.tar.gz
+          if-no-files-found: error
+
+  # A target skips the jobs it does not need. The collection step requires
+  # every file of the selected target and refuses any other.
+  attest:
+    needs: [source, rust, hosts, command]
+    if: ${{ !cancelled() && !failure() && needs.hosts.result == 'success' }}
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: file-*
+          path: target/incoming
+      - name: Collect the release files
+        run: python3 -B tools/release.py collect
+      - name: Attest build provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: target/verified/SHA256SUMS
+      - name: Attest the bill of materials
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: target/verified/SHA256SUMS
+          sbom-path: target/verified/isotrip.spdx.json
+      - name: Verify the attestations
+        working-directory: target/verified
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for file in *; do
+            [ "$file" = SHA256SUMS ] && continue
+            for predicate in https://slsa.dev/provenance/v1 https://spdx.dev/Document/v2.3; do
+              gh attestation verify "$file" --repo "$GITHUB_REPOSITORY" \
+                --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+                --source-digest "$GITHUB_SHA" --predicate-type "$predicate" > /dev/null
+            done
+            echo "verified $file"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: target/verified/
+          if-no-files-found: error
+
   crates-io:
-    if: inputs.publish && inputs.target != 'bindings'
-    needs: [rust, hosts]
+    needs: attest
+    if: >-
+      !cancelled() && inputs.publish && needs.attest.result == 'success' &&
+      (inputs.target == 'all' || inputs.target == 'rust')
     environment: release
     permissions:
       contents: read
@@ -116,20 +219,21 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: crates
+          name: release
           path: target/verified
       - run: rustup show active-toolchain
+      - name: Package the crates for comparison with the attested files
+        run: python3 -B tools/release.py rust
       - uses: rust-lang/crates-io-auth-action@c6f97d42243bad5fab37ca0427f495c86d5b1a18 # v1.0.5
         id: auth
       - run: python3 -B tools/release.py rust --publish
         env:
-          RELEASE_TARGET: ${{ inputs.target }}
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
 
   npm:
-    needs: [hosts, crates-io]
+    needs: [attest, crates-io]
     if: >-
-      !cancelled() && inputs.publish && needs.hosts.result == 'success' &&
+      !cancelled() && inputs.publish && needs.attest.result == 'success' &&
       (inputs.target == 'bindings' ||
        (inputs.target == 'all' && needs.crates-io.result == 'success'))
     environment: release
@@ -140,17 +244,21 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: bindings
+          name: release
+          path: release
+      - name: Check the attested digests
+        working-directory: release
+        run: sha256sum --check --strict SHA256SUMS
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '24'
           package-manager-cache: false
-      - run: npm publish --ignore-scripts --access public --provenance ./*.tgz
+      - run: npm publish --ignore-scripts --access public --provenance ./release/*.tgz
 
   pypi:
-    needs: [hosts, crates-io]
+    needs: [attest, crates-io]
     if: >-
-      !cancelled() && inputs.publish && needs.hosts.result == 'success' &&
+      !cancelled() && inputs.publish && needs.attest.result == 'success' &&
       (inputs.target == 'bindings' ||
        (inputs.target == 'all' && needs.crates-io.result == 'success'))
     environment: release
@@ -160,7 +268,38 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: bindings
+          name: release
+          path: release
+      - name: Check the attested digests
+        working-directory: release
+        run: sha256sum --check --strict SHA256SUMS
+      - run: mkdir wheels && mv release/*.whl wheels/
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
         with:
           packages-dir: wheels/
+
+  github:
+    needs: [attest, crates-io, npm, pypi]
+    if: >-
+      !cancelled() && inputs.publish && needs.attest.result == 'success' &&
+      (inputs.target == 'github' ||
+       (inputs.target == 'all' && needs.crates-io.result == 'success' &&
+        needs.npm.result == 'success' && needs.pypi.result == 'success'))
+    environment: release
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+      - name: Check the attested digests
+        working-directory: release
+        run: sha256sum --check --strict SHA256SUMS
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "isotrip ${GITHUB_REF_NAME#v}" --generate-notes release/*

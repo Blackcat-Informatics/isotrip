@@ -43,7 +43,7 @@ lowercase hexadecimal. Keep null distinct from an empty byte string.
 Numeric spellings and diagnostic positions remain strings. Pick the
 methods, waivers and any priors locally. Never execute an untrusted
 command as a grant of permissions. Discovery returns the available
-routes and resource ceilings.
+routes and resource ceilings. `isotrip --version` prints the release version.
 
 ```sh
 printf '%s' '{"op":"discover"}' > command.json
