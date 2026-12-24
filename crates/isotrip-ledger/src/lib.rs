@@ -12,6 +12,10 @@ mod completeness;
 pub mod conversion;
 mod occurrence;
 mod profile;
+
+#[cfg(test)]
+mod matrix_tests;
+
 pub use completeness::LossCompletenessError;
 pub use occurrence::{
     LossDetail, LossGraphName, LossPathStep, LossPointerError, LossSite, LossSubject, LossTerm,
