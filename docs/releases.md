@@ -16,6 +16,16 @@ manual dispatch. It ships one version to four destinations.
 The C library participates in parity checks and is not distributed. The
 C ABI has its own version.
 
+## Choose the version
+
+The Rust crates, the npm package and the wheel share one three-part
+version. While it is below 1.0, a change that breaks a caller of a public
+item raises the second number. Any other release raises the third.
+A removed or changed public item, a removed trait implementation and a
+changed variant or field of a public type each break a caller. A new
+variant of a `#[non_exhaustive]` type does not. State each break and each
+change of behavior in the [changelog](../CHANGELOG.md).
+
 ## Command targets
 
 | Platform | Runs on | Version checked in the workflow |
