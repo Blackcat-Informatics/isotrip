@@ -164,7 +164,9 @@ pub fn citation_iri(
     unit_node: &str,
     reified: &[String],
 ) -> String {
-    let mut content = Vec::new();
+    // Each field is framed behind its eight-byte length.
+    let reified_bytes: usize = reified.iter().map(|term| 8 + term.len()).sum();
+    let mut content = Vec::with_capacity(16 + row_line.len() + unit_node.len() + reified_bytes);
     frame_le(&mut content, row_line);
     frame_le(&mut content, unit_node.as_bytes());
     for term in reified {
@@ -247,21 +249,31 @@ pub(crate) fn node_iri_of_digest(
     byte_end: u64,
     digest: &ContentDigest,
 ) -> String {
-    let mut preimage = Vec::new();
-    frame_le(&mut preimage, kind.as_bytes());
-    frame_le(&mut preimage, source_id.as_bytes());
-    frame_le(&mut preimage, contract.as_bytes());
-    frame_le(&mut preimage, &byte_start.to_le_bytes());
-    frame_le(&mut preimage, &byte_end.to_le_bytes());
-    frame_le(&mut preimage, crate::DIGEST_ALGORITHM.as_bytes());
-    frame_le(&mut preimage, digest.as_bytes());
-    format!(
-        "{}{}:{}:{}",
-        vocabulary.node_base,
+    let (start, end) = (byte_start.to_le_bytes(), byte_end.to_le_bytes());
+    let fields: [&[u8]; 7] = [
+        kind.as_bytes(),
+        source_id.as_bytes(),
+        contract.as_bytes(),
+        &start,
+        &end,
+        crate::DIGEST_ALGORITHM.as_bytes(),
+        digest.as_bytes(),
+    ];
+    // Each field is framed behind its eight-byte length.
+    let mut preimage = Vec::with_capacity(fields.iter().map(|field| 8 + field.len()).sum());
+    for field in fields {
+        frame_le(&mut preimage, field);
+    }
+    let hex = ContentDigest::of(&preimage).to_hex();
+    let parts = [
+        vocabulary.node_base.as_str(),
         kind.as_str(),
+        ":",
         crate::DIGEST_ALGORITHM,
-        ContentDigest::of(&preimage).to_hex()
-    )
+        ":",
+        &hex,
+    ];
+    parts.concat()
 }
 
 #[cfg(test)]

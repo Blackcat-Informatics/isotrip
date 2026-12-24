@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Blackcat Informatics Inc.
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
-use super::{Document, GraphFault, OrgError, Profile, analyze, bounded_append};
+use super::{Document, GraphFault, Kind, OrgError, Profile, analyze, bounded_append};
 use purrdf_core::{
     ContentDigest, DatasetView, GraphMatch, TermRef,
     cover::{VerbatimSpan, reconstruct_with_memory},
@@ -10,7 +10,7 @@ use purrdf_core::{
 };
 use purrdf_lex::allocation::{Memory, Resident};
 use purrdf_xsd::datatype::{XSD_INTEGER, XSD_STRING};
-use std::sync::Arc;
+use std::{fmt, sync::Arc};
 
 fn literal(
     builder: &mut RdfDatasetBuilder,
@@ -25,17 +25,91 @@ fn literal(
     Ok(())
 }
 
-/// Intern a canonical XSD integer without allocating outside the account.
+/// Text spelled on the stack, so a short spelling holds no storage once it
+/// is interned.
+struct Scratch {
+    bytes: [u8; Self::ROOM],
+    len: usize,
+}
+
+impl Scratch {
+    const ROOM: usize = 192;
+
+    const fn new() -> Self {
+        Self {
+            bytes: [0; Self::ROOM],
+            len: 0,
+        }
+    }
+
+    /// Spell `value`, or return `None` when it needs more room.
+    fn spell(&mut self, value: fmt::Arguments<'_>) -> Option<&str> {
+        self.len = 0;
+        fmt::Write::write_fmt(self, value).ok()?;
+        str::from_utf8(self.bytes.get(..self.len)?).ok()
+    }
+}
+
+impl fmt::Write for Scratch {
+    fn write_str(&mut self, text: &str) -> fmt::Result {
+        let end = self.len.checked_add(text.len()).ok_or(fmt::Error)?;
+        self.bytes
+            .get_mut(self.len..end)
+            .ok_or(fmt::Error)?
+            .copy_from_slice(text.as_bytes());
+        self.len = end;
+        Ok(())
+    }
+}
+
+/// Spell `value` and intern it through `intern`. A spelling longer than the
+/// scratch is rendered into accounted storage and released before returning.
+fn spelled<T>(
+    scratch: &mut Scratch,
+    memory: &mut Memory<'_, Resident>,
+    value: fmt::Arguments<'_>,
+    intern: impl FnOnce(&str, &mut Memory<'_, Resident>) -> Result<T, OrgError>,
+) -> Result<T, OrgError> {
+    if let Some(text) = scratch.spell(value) {
+        return intern(text, memory);
+    }
+    let text = memory.format(&value)?;
+    let interned = intern(&text, memory);
+    memory.release_string(text)?;
+    interned
+}
+
+/// Intern a canonical XSD integer.
 fn integer(
     builder: &mut RdfDatasetBuilder,
     value: usize,
+    scratch: &mut Scratch,
     memory: &mut Memory<'_, Resident>,
 ) -> Result<TermId, OrgError> {
-    let text = memory.format(&value)?;
-    let term =
-        builder.intern_literal_parts_with_memory(&text, Some(XSD_INTEGER), None, None, memory);
-    memory.release_string(text)?;
-    Ok(term?)
+    spelled(scratch, memory, format_args!("{value}"), |text, memory| {
+        Ok(
+            builder.intern_literal_parts_with_memory(
+                text,
+                Some(XSD_INTEGER),
+                None,
+                None,
+                memory,
+            )?,
+        )
+    })
+}
+
+/// Intern the IRI `base` followed by `local`.
+fn namespaced(
+    builder: &mut RdfDatasetBuilder,
+    base: &str,
+    local: &str,
+    memory: &mut Memory<'_, Resident>,
+) -> Result<TermId, OrgError> {
+    let iri = memory.format(&format_args!("{base}{local}"))?;
+    let id = builder.intern_iri(&iri)?;
+    memory.release_string(iri)?;
+    Ok(id)
 }
 
 /// Project one document into a self-contained RDF 1.2 default graph.
@@ -55,12 +129,7 @@ pub fn project(doc: &Document<'_>, profile: &Profile<'_>) -> Result<Arc<RdfDatas
     let mut memory = Memory::new(&mut resident);
     let root = builder.intern_iri(doc.id())?;
     let source = builder.intern_iri(doc.source)?;
-    let mut term = |local: &str| -> Result<TermId, OrgError> {
-        let iri = memory.format(&format_args!("{}{local}", profile.base))?;
-        let id = builder.intern_iri(&iri)?;
-        memory.release_string(iri)?;
-        Ok(id)
-    };
+    let mut term = |local: &str| namespaced(&mut builder, profile.base, local, &mut memory);
     let class = term("Document")?;
     let origin = term("source")?;
     let length = term("byteLength")?;
@@ -80,16 +149,29 @@ pub fn project(doc: &Document<'_>, profile: &Profile<'_>) -> Result<Arc<RdfDatas
         literal(&mut builder, root, p, &hex, &mut memory)?;
         memory.release_string(hex)?;
     }
-    let size = integer(&mut builder, doc.text.len(), &mut memory)?;
+    let mut scratch = Scratch::new();
+    let size = integer(&mut builder, doc.text.len(), &mut scratch, &mut memory)?;
     builder.push_quad(root, length, size, None)?;
     let mut ids = Vec::new();
+    // Each class is interned at its first use.
+    let mut classes = [None; Kind::Blank as usize + 1];
     for (index, node) in doc.nodes.iter().enumerate() {
-        let iri = memory.format(&format_args!("{}#{index}", doc.id()))?;
-        let subject = builder.intern_iri(&iri)?;
-        memory.release_string(iri)?;
-        let iri = memory.format(&format_args!("{}{}", profile.base, node.kind.name()))?;
-        let kind = builder.intern_iri(&iri)?;
-        memory.release_string(iri)?;
+        let subject = spelled(
+            &mut scratch,
+            &mut memory,
+            format_args!("{}#{index}", doc.id()),
+            |text, _| Ok(builder.intern_iri(text)?),
+        )?;
+        let class = &mut classes[node.kind as usize];
+        let kind = match *class {
+            Some(kind) => kind,
+            None => *class.insert(namespaced(
+                &mut builder,
+                profile.base,
+                node.kind.name(),
+                &mut memory,
+            )?),
+        };
         builder.push_quad(subject, ty, kind, None)?;
         builder.push_quad(subject, parent, node.parent.map_or(root, |i| ids[i]), None)?;
         memory.push(&mut ids, subject)?;
@@ -98,7 +180,7 @@ pub fn project(doc: &Document<'_>, profile: &Profile<'_>) -> Result<Arc<RdfDatas
             (start, node.span.start),
             (end, node.span.end),
         ] {
-            let number = integer(&mut builder, n, &mut memory)?;
+            let number = integer(&mut builder, n, &mut scratch, &mut memory)?;
             builder.push_quad(subject, p, number, None)?;
         }
         literal(
@@ -170,14 +252,14 @@ impl<'a> Reader<'a> {
         self.get(s, self.local(memory, local)?, local)
     }
 
-    fn text(
+    /// The lexical form of `term` as a plain literal of datatype `ty`.
+    fn lexical(
         &self,
-        memory: &mut Memory<'_, Resident>,
-        s: TermId,
+        term: TermRef<'a>,
         local: &'static str,
         ty: &str,
     ) -> Result<&'a str, OrgError> {
-        match self.field(memory, s, local)? {
+        match term {
             TermRef::Literal {
                 lexical,
                 datatype,
@@ -190,24 +272,52 @@ impl<'a> Reader<'a> {
         }
     }
 
+    fn text(
+        &self,
+        memory: &mut Memory<'_, Resident>,
+        s: TermId,
+        local: &'static str,
+        ty: &str,
+    ) -> Result<&'a str, OrgError> {
+        self.lexical(self.field(memory, s, local)?, local, ty)
+    }
+
     fn number(
         &self,
         memory: &mut Memory<'_, Resident>,
         s: TermId,
         local: &'static str,
     ) -> Result<u32, OrgError> {
-        let text = self.text(memory, s, local, XSD_INTEGER)?;
-        let value = text
-            .parse::<u32>()
-            .map_err(|cause| OrgError::Integer(local, cause))?;
-        let canonical = memory.format(&value)?;
-        let same = text == canonical;
-        memory.release_string(canonical)?;
-        if !same {
-            return Err(OrgError::Graph(GraphFault::NoncanonicalInteger(local)));
-        }
-        Ok(value)
+        canonical(self.text(memory, s, local, XSD_INTEGER)?, local)
     }
+
+    /// [`Self::number`] for a predicate read on many subjects: `predicate` keeps
+    /// the term resolved at its first use.
+    fn repeated_number(
+        &self,
+        memory: &mut Memory<'_, Resident>,
+        s: TermId,
+        predicate: &mut Option<TermId>,
+        local: &'static str,
+    ) -> Result<u32, OrgError> {
+        let p = match *predicate {
+            Some(p) => p,
+            None => *predicate.insert(self.local(memory, local)?),
+        };
+        let text = self.lexical(self.get(s, p, local)?, local, XSD_INTEGER)?;
+        canonical(text, local)
+    }
+}
+
+/// An unsigned integer in its canonical spelling: no sign and no leading zero.
+fn canonical(text: &str, local: &'static str) -> Result<u32, OrgError> {
+    let value = text
+        .parse::<u32>()
+        .map_err(|cause| OrgError::Integer(local, cause))?;
+    if text.starts_with('+') || (text.len() > 1 && text.starts_with('0')) {
+        return Err(OrgError::Graph(GraphFault::NoncanonicalInteger(local)));
+    }
+    Ok(value)
 }
 
 fn compare(data: &RdfDataset, expected: &RdfDataset) -> Result<(), OrgError> {
@@ -286,21 +396,22 @@ pub fn decode_document(
     };
     let mut spans = Vec::new();
     let mut remaining = length as usize;
+    let (mut starts, mut ends) = (None, None);
     for q in data.quads().filter(|q| Some(q.p) == verbatim) {
         if spans.len() >= profile.limits.nodes as usize {
             return Err(OrgError::Limit("nodes", profile.limits.nodes as usize));
         }
-        let text = reader.text(&mut memory, q.s, "verbatim", XSD_STRING)?;
+        let text = reader.lexical(reader.get(q.s, q.p, "verbatim")?, "verbatim", XSD_STRING)?;
         remaining = remaining
             .checked_sub(text.len())
             .ok_or(OrgError::Graph(GraphFault::ExcessCover))?;
-        let byte_start = u64::from(reader.number(&mut memory, q.s, "byteStart")?);
-        let byte_end = u64::from(reader.number(&mut memory, q.s, "byteEnd")?);
+        let byte_start = reader.repeated_number(&mut memory, q.s, &mut starts, "byteStart")?;
+        let byte_end = reader.repeated_number(&mut memory, q.s, &mut ends, "byteEnd")?;
         memory.push(
             &mut spans,
             VerbatimSpan {
-                byte_start,
-                byte_end,
+                byte_start: u64::from(byte_start),
+                byte_end: u64::from(byte_end),
                 text,
                 continues: None,
             },

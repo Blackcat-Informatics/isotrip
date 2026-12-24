@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc. <paudley@blackcatinformatics.ca>
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
-use std::ops::Range;
+use std::{borrow::Cow, ops::Range};
 
 use purrdf_core::{ContentDigest, content_store::ContentHasher, cover::ByteCover};
 
@@ -47,6 +47,15 @@ impl Header {
             bytes.extend_from_slice(&source[segment.clone()]);
         }
         bytes
+    }
+
+    /// The unfolded value, borrowed from the source when no fold splits it.
+    pub(crate) fn value<'a>(&self, source: &'a [u8]) -> Cow<'a, [u8]> {
+        if let [segment] = self.segments.as_slice() {
+            Cow::Borrowed(&source[segment.clone()])
+        } else {
+            Cow::Owned(self.unfolded(source))
+        }
     }
 
     pub(crate) fn named(&self, source: &[u8], name: &[u8]) -> bool {

@@ -43,7 +43,11 @@ impl Engine<'_> {
             }
             _ => return Err("Rust value codec must be json, toml or yaml".into()),
         }
-        self.read(format, &bytes.result?)
+        let mut source = bytes.result?;
+        self.stop.check()?;
+        check_size(&source)?;
+        source.shrink_to_fit();
+        self.cover(format, source)
     }
 
     pub(super) fn document(&self, format: Format, bytes: &[u8]) -> Result<Arc<RdfDataset>> {

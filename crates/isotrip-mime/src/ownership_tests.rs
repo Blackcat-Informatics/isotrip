@@ -27,7 +27,7 @@ fn take_work() -> (usize, usize) {
     ANALYSIS_WORK.with(|work| work.replace((0, 0)))
 }
 
-fn profile() -> Profile {
+pub(crate) fn profile() -> Profile {
     Profile::new(
         "original",
         Vocabulary::under("https://example.org/mime#").unwrap(),

@@ -1,12 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc. <paudley@blackcatinformatics.ca>
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
-use std::sync::Arc;
+use std::{borrow::Cow, fmt, io::Write as _, sync::Arc};
 
-use purrdf_core::{
-    RdfLiteral,
-    ir::{RdfDataset, RdfDatasetBuilder, TermId},
-};
+use purrdf_core::ir::{RdfDataset, RdfDatasetBuilder, TermId};
+use purrdf_lex::allocation::{Memory, Resident};
 
 use crate::profile::{RDF_TYPE, TERMS, XSD_INTEGER};
 use crate::{Document, JsonError, Profile, SourceDocument, analyze};
@@ -43,7 +41,12 @@ pub fn project(document: &Document<'_>, profile: &Profile) -> Result<Arc<RdfData
     writer.number(root, "byteLength", document.text.len())?;
     writer.string(root, "profile", &profile.identity().to_hex())?;
     let value_ids: Vec<_> = (0..document.values.len())
-        .map(|index| writer.builder.intern_iri(&value_id(document.id(), index)))
+        .map(|index| {
+            let mut buffer = [0; ID_ROOM];
+            writer
+                .builder
+                .intern_iri(&value_id(&mut buffer, document.id(), index))
+        })
         .collect::<Result<_, _>>()?;
     for (index, value) in document.values.iter().enumerate() {
         let node = value_ids[index];
@@ -67,9 +70,10 @@ pub fn project(document: &Document<'_>, profile: &Profile) -> Result<Arc<RdfData
         }
     }
     for (index, run) in document.runs.iter().enumerate() {
+        let mut buffer = [0; ID_ROOM];
         let node = writer
             .builder
-            .intern_iri(&structure_id(document.id(), index))?;
+            .intern_iri(&structure_id(&mut buffer, document.id(), index))?;
         writer.class(node, "Structure")?;
         writer.link(node, "document", root)?;
         writer.number(node, "byteStart", run.start)?;
@@ -84,11 +88,29 @@ pub fn project(document: &Document<'_>, profile: &Profile) -> Result<Arc<RdfData
     writer.builder.freeze().map_err(JsonError::Rdf)
 }
 
-pub(crate) fn value_id(document: &str, index: usize) -> String {
-    format!("{document}#v{index}")
+/// Room for a node identifier spelled on the stack.
+pub(crate) const ID_ROOM: usize = 192;
+
+/// Spell `value` in `room`, allocating only when it does not fit.
+fn spell<'r>(room: &'r mut [u8], value: fmt::Arguments<'_>) -> Cow<'r, str> {
+    let size = room.len();
+    let mut rest = &mut *room;
+    let fits = rest.write_fmt(value).is_ok();
+    let len = size - rest.len();
+    match str::from_utf8(&room[..len]) {
+        Ok(text) if fits => Cow::Borrowed(text),
+        _ => Cow::Owned(value.to_string()),
+    }
 }
-pub(crate) fn structure_id(document: &str, index: usize) -> String {
-    format!("{document}#s{index}")
+
+/// The node identifier `{document}#v{index}`.
+pub(crate) fn value_id<'r>(room: &'r mut [u8], document: &str, index: usize) -> Cow<'r, str> {
+    spell(room, format_args!("{document}#v{index}"))
+}
+
+/// The node identifier `{document}#s{index}`.
+pub(crate) fn structure_id<'r>(room: &'r mut [u8], document: &str, index: usize) -> Cow<'r, str> {
+    spell(room, format_args!("{document}#s{index}"))
 }
 
 struct Writer<'a> {
@@ -145,7 +167,13 @@ impl<'a> Writer<'a> {
     }
 
     fn string(&mut self, subject: TermId, predicate: &str, value: &str) -> Result<(), JsonError> {
-        let object = self.builder.intern_literal(RdfLiteral::simple(value))?;
+        let object = self.builder.intern_literal_parts_with_memory(
+            value,
+            None,
+            None,
+            None,
+            &mut Memory::new(&mut Resident),
+        )?;
         self.link(subject, predicate, object)
     }
 
@@ -156,16 +184,27 @@ impl<'a> Writer<'a> {
         value: &str,
         datatype: &str,
     ) -> Result<(), JsonError> {
-        let object = self
-            .builder
-            .intern_literal(RdfLiteral::typed(value, self.vocabulary.iri(datatype)))?;
+        let object = self.builder.intern_literal_parts_with_memory(
+            value,
+            Some(self.vocabulary.iri(datatype)),
+            None,
+            None,
+            &mut Memory::new(&mut Resident),
+        )?;
         self.link(subject, predicate, object)
     }
 
     fn number(&mut self, subject: TermId, predicate: &str, value: usize) -> Result<(), JsonError> {
-        let object = self
-            .builder
-            .intern_literal(RdfLiteral::typed(value.to_string(), XSD_INTEGER))?;
+        // The decimal digits of the largest `usize`.
+        let mut buffer = [0; usize::MAX.ilog10() as usize + 1];
+        let digits = spell(&mut buffer, format_args!("{value}"));
+        let object = self.builder.intern_literal_parts_with_memory(
+            &digits,
+            Some(XSD_INTEGER),
+            None,
+            None,
+            &mut Memory::new(&mut Resident),
+        )?;
         self.link(subject, predicate, object)
     }
 }

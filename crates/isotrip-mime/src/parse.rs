@@ -4,7 +4,7 @@
 //! Iterative, original-byte MIME structure. Invalid input becomes typed data;
 //! only invalid source/profile or the caller's declared resource policy refuses.
 
-use std::ops::Range;
+use std::{borrow::Cow, ops::Range};
 
 use purrdf_core::{BaseIri, cover::CoverBuilder};
 
@@ -137,8 +137,8 @@ pub fn analyze<'a>(
     Ok(document)
 }
 
-fn problem(document: &mut Document<'_>, part: usize, span: Range<usize>, kind: ProblemKind) {
-    document.problems.push(Problem { part, span, kind });
+fn problem(problems: &mut Vec<Problem>, part: usize, span: Range<usize>, kind: ProblemKind) {
+    problems.push(Problem { part, span, kind });
 }
 
 #[expect(
@@ -158,7 +158,7 @@ fn parse_headers(
         let physical = line(source, at, range.end);
         if physical.end - physical.content_end == 1 && source[physical.content_end] == b'\n' {
             problem(
-                document,
+                &mut document.problems,
                 part,
                 physical.content_end..physical.end,
                 ProblemKind::BareLf,
@@ -171,7 +171,7 @@ fn parse_headers(
         for (offset, byte) in payload.iter().enumerate() {
             if *byte == b'\r' {
                 problem(
-                    document,
+                    &mut document.problems,
                     part,
                     at + offset..at + offset + 1,
                     ProblemKind::BareCr,
@@ -180,7 +180,7 @@ fn parse_headers(
         }
         if payload.iter().any(|byte| *byte >= 128) {
             problem(
-                document,
+                &mut document.problems,
                 part,
                 at..physical.content_end,
                 ProblemKind::NonAsciiHeader,
@@ -198,7 +198,12 @@ fn parse_headers(
                 at = physical.end;
                 continue;
             }
-            problem(document, part, at..physical.end, ProblemKind::OrphanFold);
+            problem(
+                &mut document.problems,
+                part,
+                at..physical.end,
+                ProblemKind::OrphanFold,
+            );
         }
         Limits::check(limits.headers, document.headers.len() as u64 + 1, "headers")?;
         let colon = purrdf_lex::scan::find_byte(payload, b':');
@@ -211,7 +216,12 @@ fn parse_headers(
             })
             .map(|length| at..at + length);
         if name.is_none() {
-            problem(document, part, at..physical.end, ProblemKind::InvalidHeader);
+            problem(
+                &mut document.problems,
+                part,
+                at..physical.end,
+                ProblemKind::InvalidHeader,
+            );
         }
         let value_start = name.as_ref().map_or(at, |name| name.end + 1);
         let index = document.headers.len();
@@ -226,7 +236,7 @@ fn parse_headers(
         at = physical.end;
     }
     problem(
-        document,
+        &mut document.problems,
         part,
         range.end..range.end,
         ProblemKind::MissingHeaderSeparator,
@@ -234,18 +244,18 @@ fn parse_headers(
     Ok((headers, range.end..range.end))
 }
 
-fn header_values(
-    document: &Document<'_>,
+fn header_values<'a>(
+    document: &Document<'a>,
     headers: &[usize],
     name: &[u8],
-) -> Vec<(Range<usize>, Vec<u8>)> {
+) -> Vec<(Range<usize>, Cow<'a, [u8]>)> {
     headers
         .iter()
         .filter_map(|index| {
             let header = &document.headers[*index];
             header
                 .named(document.source.bytes, name)
-                .then(|| (header.span.clone(), header.unfolded(document.source.bytes)))
+                .then(|| (header.span.clone(), header.value(document.source.bytes)))
         })
         .collect()
 }
@@ -282,7 +292,7 @@ fn declared_type(
         let current = parse_media_type(value);
         if current.is_none() {
             problem(
-                document,
+                &mut document.problems,
                 part,
                 span.clone(),
                 ProblemKind::InvalidContentType,
@@ -299,14 +309,14 @@ fn declared_type(
     if values.len() > 1 {
         let extent = values[0].0.start..values.last().expect("nonempty declarations").0.end;
         problem(
-            document,
+            &mut document.problems,
             part,
             extent.clone(),
             ProblemKind::DuplicateStructuralHeader,
         );
         if conflict {
             problem(
-                document,
+                &mut document.problems,
                 part,
                 extent,
                 ProblemKind::ConflictingStructuralHeaders,
@@ -340,12 +350,12 @@ fn declared_encoding(
             Some(b"quoted-printable") => TransferEncoding::QuotedPrintable,
             _ => {
                 problem(
-                    document,
+                    &mut document.problems,
                     part,
                     span.clone(),
                     ProblemKind::InvalidTransferEncoding,
                 );
-                TransferEncoding::Unknown(value.clone())
+                TransferEncoding::Unknown(value.to_vec())
             }
         };
         if let Some(previous) = &encoding {
@@ -359,14 +369,14 @@ fn declared_encoding(
     if values.len() > 1 {
         let extent = values[0].0.start..values.last().expect("nonempty declarations").0.end;
         problem(
-            document,
+            &mut document.problems,
             part,
             extent.clone(),
             ProblemKind::DuplicateStructuralHeader,
         );
         if conflict {
             problem(
-                document,
+                &mut document.problems,
                 part,
                 extent,
                 ProblemKind::ConflictingStructuralHeaders,
@@ -383,46 +393,41 @@ fn declared_encoding(
     reason = "Keep the grammar transitions together with their shared cursor and error positions."
 )]
 fn child_ranges(document: &mut Document<'_>, part: usize) -> Vec<(Range<usize>, DefaultType)> {
+    let source = document.source.bytes;
     let entry = &document.parts[part];
-    let media = entry.media_type.clone();
+    let problems = &mut document.problems;
+    let media = entry.media_type.as_ref();
     let body = entry.body.clone();
-    let encoding = entry.transfer_encoding.clone();
+    let encoding = &entry.transfer_encoding;
     // Header encoded words are validated after all continuations have arrived.
-    for index in entry.headers.clone() {
+    for &index in &entry.headers {
         let header = &document.headers[index];
-        let name = header
-            .name
-            .as_ref()
-            .map(|range| &document.source.bytes[range.clone()]);
-        let words = transfer::encoded_words_valid(&header.unfolded(document.source.bytes), name);
+        let name = header.name.as_ref().map(|range| &source[range.clone()]);
+        let words = transfer::encoded_words_valid(&header.value(source), name);
         let long_word_line = words == Ok(true)
             && header
-                .raw(document.source.bytes)
+                .raw(source)
                 .split(|byte| *byte == b'\n')
                 .any(|line| line.strip_suffix(b"\r").unwrap_or(line).len() > 76);
         if words.is_err() || long_word_line {
             problem(
-                document,
+                problems,
                 part,
                 header.span.clone(),
                 ProblemKind::InvalidEncodedWord,
             );
         }
     }
-    let multipart = media
-        .as_ref()
-        .is_some_and(|value| value.main == b"multipart");
-    let message = media
-        .as_ref()
-        .is_some_and(|value| value.main == b"message" && value.sub == b"rfc822");
+    let multipart = media.is_some_and(|value| value.main == b"multipart");
+    let message = media.is_some_and(|value| value.main == b"message" && value.sub == b"rfc822");
     if matches!(
         encoding,
         TransferEncoding::SevenBit | TransferEncoding::EightBit
     ) {
-        let bytes = &document.source.bytes[body.clone()];
-        if transfer::validate_identity(bytes, encoding == TransferEncoding::SevenBit).is_err() {
+        let bytes = &source[body.clone()];
+        if transfer::validate_identity(bytes, *encoding == TransferEncoding::SevenBit).is_err() {
             problem(
-                document,
+                problems,
                 part,
                 body.clone(),
                 ProblemKind::InvalidTransferEncoding,
@@ -436,7 +441,7 @@ fn child_ranges(document: &mut Document<'_>, part: usize) -> Vec<(Range<usize>, 
             };
             if let Some(kind) = kind {
                 problem(
-                    document,
+                    problems,
                     part,
                     body.start + offset..body.start + offset + 1,
                     kind,
@@ -450,7 +455,7 @@ fn child_ranges(document: &mut Document<'_>, part: usize) -> Vec<(Range<usize>, 
             TransferEncoding::SevenBit | TransferEncoding::EightBit | TransferEncoding::Binary
         ) {
             problem(
-                document,
+                problems,
                 part,
                 body,
                 ProblemKind::UnsupportedContainerEncoding,
@@ -460,10 +465,10 @@ fn child_ranges(document: &mut Document<'_>, part: usize) -> Vec<(Range<usize>, 
     } else if !matches!(
         encoding,
         TransferEncoding::SevenBit | TransferEncoding::EightBit
-    ) && transfer::visit(&document.source.bytes[body.clone()], &encoding, |_| {}).is_err()
+    ) && transfer::visit(&source[body.clone()], encoding, |_| {}).is_err()
     {
         problem(
-            document,
+            problems,
             part,
             body.clone(),
             ProblemKind::InvalidTransferEncoding,
@@ -481,7 +486,7 @@ fn child_ranges(document: &mut Document<'_>, part: usize) -> Vec<(Range<usize>, 
         .iter()
         .filter(|(name, _)| name == b"boundary");
     let Some((_, boundary)) = boundaries.next() else {
-        problem(document, part, body, ProblemKind::MissingBoundary);
+        problem(problems, part, body, ProblemKind::MissingBoundary);
         return Vec::new();
     };
     // RFC2046 §5.1.1's 1..70 bchars syntax is a typed syntax observation,
@@ -510,7 +515,7 @@ fn child_ranges(document: &mut Document<'_>, part: usize) -> Vec<(Range<usize>, 
         })
         || boundaries.any(|(_, other)| other != boundary)
     {
-        problem(document, part, body, ProblemKind::InvalidContentType);
+        problem(problems, part, body, ProblemKind::InvalidContentType);
         return Vec::new();
     }
     let default_type = if media.sub == b"digest" {
@@ -518,7 +523,14 @@ fn child_ranges(document: &mut Document<'_>, part: usize) -> Vec<(Range<usize>, 
     } else {
         DefaultType::Text
     };
-    multipart_children(document, part, body, boundary, default_type)
+    multipart_children(
+        source,
+        part,
+        entry,
+        (boundary, default_type),
+        problems,
+        &mut document.structures,
+    )
 }
 
 #[expect(
@@ -526,14 +538,15 @@ fn child_ranges(document: &mut Document<'_>, part: usize) -> Vec<(Range<usize>, 
     reason = "Keep the grammar transitions together with their shared cursor and error positions."
 )]
 fn multipart_children(
-    document: &mut Document<'_>,
+    source: &[u8],
     part: usize,
-    body: Range<usize>,
-    boundary: &[u8],
-    default_type: DefaultType,
+    entry: &Part,
+    (boundary, default_type): (&[u8], DefaultType),
+    problems: &mut Vec<Problem>,
+    structures: &mut Vec<Structure>,
 ) -> Vec<(Range<usize>, DefaultType)> {
-    let source = document.source.bytes;
-    let binary = document.parts[part].transfer_encoding == TransferEncoding::Binary;
+    let body = entry.body.clone();
+    let binary = entry.transfer_encoding == TransferEncoding::Binary;
     let mut children = Vec::new();
     let mut at = body.start;
     let mut open: Option<usize> = None;
@@ -554,7 +567,7 @@ fn multipart_children(
                 && source[physical.content_end] == b'\n'
             {
                 problem(
-                    document,
+                    problems,
                     part,
                     physical.content_end..physical.end,
                     ProblemKind::BareLf,
@@ -562,7 +575,7 @@ fn multipart_children(
             }
             if closing.is_some() && !found {
                 problem(
-                    document,
+                    problems,
                     part,
                     physical.start..physical.end,
                     ProblemKind::MissingOpeningBoundary,
@@ -577,7 +590,7 @@ fn multipart_children(
                 boundary_start -= 1;
                 if binary {
                     problem(
-                        document,
+                        problems,
                         part,
                         boundary_start..physical.start,
                         ProblemKind::BareLf,
@@ -591,7 +604,7 @@ fn multipart_children(
                 // The parent owns the delimiter CRLF, not the preceding child.
                 children.push((start..boundary_start, default_type));
             } else if !found {
-                document.structures.push(Structure {
+                structures.push(Structure {
                     part,
                     span: body.start..boundary_start,
                     kind: StructureKind::Preamble,
@@ -603,13 +616,13 @@ fn multipart_children(
             } else {
                 StructureKind::Boundary
             };
-            document.structures.push(Structure {
+            structures.push(Structure {
                 part,
                 span: boundary_start..physical.end,
                 kind,
             });
             if closing.is_some() {
-                document.structures.push(Structure {
+                structures.push(Structure {
                     part,
                     span: physical.end..body.end,
                     kind: StructureKind::Epilogue,
@@ -619,7 +632,7 @@ fn multipart_children(
             open = Some(physical.end);
         } else if marker.is_some() {
             problem(
-                document,
+                problems,
                 part,
                 physical.start..physical.end,
                 ProblemKind::UnexpectedBoundary,
@@ -631,7 +644,7 @@ fn multipart_children(
         children.push((start..body.end, default_type));
     }
     problem(
-        document,
+        problems,
         part,
         body.clone(),
         if found {
@@ -641,7 +654,7 @@ fn multipart_children(
         },
     );
     if !found {
-        document.structures.push(Structure {
+        structures.push(Structure {
             part,
             span: body,
             kind: StructureKind::Preamble,

@@ -57,7 +57,7 @@ impl Codec for Toml {
     type Writer<'codec, 'out, S: Sink + ?Sized + 'out> = Writer<'out, S>;
 
     fn reader(&self, input: &[u8]) -> Result<Reader, ModelError> {
-        let (_, (nodes, _, _)) = parse::parse_bytes(input, self.bounds)
+        let (_, (nodes, _, _)) = parse::parse_bytes(input, self.bounds, parse::Retain::Nodes)
             .map_err(|cause| ModelError::malformed(&ModelPath::root(), "TOML document", cause))?;
         Ok(Reader::new(nodes, self.bounds.max_model_bytes))
     }

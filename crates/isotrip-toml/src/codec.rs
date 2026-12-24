@@ -5,98 +5,166 @@ use crate::{
     Document, Float, Kind, Profile, Scalar, SourceDocument, TableOrigin, TomlError, analyze,
 };
 use purrdf_core::{
-    BaseIri, ContentDigest, DatasetView, GraphMatch, RdfLiteral, TermRef,
+    BaseIri, ContentDigest, DatasetView, GraphMatch, TermRef,
     cover::{VerbatimSpan, reconstruct},
     ir::{QuadIds, RdfDataset, RdfDatasetBuilder, TermId},
 };
+use purrdf_lex::allocation::{Memory, Resident};
 use purrdf_xsd::datatype::{XSD_BOOLEAN, XSD_DOUBLE, XSD_INTEGER, XSD_STRING};
 use std::{
+    borrow::Cow,
     collections::{BTreeMap, BTreeSet},
+    fmt::{Display, Write as _},
+    io,
     ops::Range,
     sync::Arc,
 };
 
 #[derive(Clone, Copy)]
 enum Object<'a> {
-    Iri(&'a str),
+    Term(TermId),
+    /// An `xsd:string` literal.
     Text(&'a str),
+    /// A lexical form and its datatype IRI.
     Typed(&'a str, &'a str),
-    Integer(usize),
+    /// A lexical form and the vocabulary local name of its datatype.
+    Local(&'a str, &'static str),
+    /// A value whose display form is its lexical form, and its datatype IRI.
+    Shown(&'a dyn Display, &'a str),
 }
 
 struct Emitter {
     builder: RdfDatasetBuilder,
-    predicates: BTreeMap<&'static str, TermId>,
-    namespace: String,
+    terms: BTreeMap<&'static str, TermId>,
+    root: TermId,
+    /// The document IRI and `#`, then the current occurrence suffix.
+    occurrence: String,
+    occurrence_prefix: usize,
+    /// The vocabulary namespace, then the current datatype local name.
+    datatype: String,
+    datatype_prefix: usize,
+}
+
+/// Room for a displayed lexical form on the stack. It holds every integer,
+/// boolean and count, and the plain digits of every finite `f64`.
+const SHOWN_ROOM: usize = 352;
+
+/// The display spelling of `value` in `room`, when it fits.
+fn on_stack<'a>(value: &dyn Display, room: &'a mut [u8]) -> Option<&'a str> {
+    let size = room.len();
+    let mut rest = &mut *room;
+    io::Write::write_fmt(&mut rest, format_args!("{value}")).ok()?;
+    let len = size - rest.len();
+    str::from_utf8(room.get(..len)?).ok()
 }
 
 impl Emitter {
-    fn new(profile: &Profile) -> Result<Self, TomlError> {
+    fn new(profile: &Profile, document: &str) -> Result<Self, TomlError> {
         let mut builder = RdfDatasetBuilder::new();
-        let mut predicates = BTreeMap::new();
-        predicates.insert("type", builder.intern_iri(purrdf_core::vocab::rdf::TYPE)?);
+        let mut terms = BTreeMap::new();
+        terms.insert("type", builder.intern_iri(purrdf_core::vocab::rdf::TYPE)?);
         for &local in crate::profile::TERMS {
-            predicates.insert(
+            terms.insert(
                 local,
                 builder.intern_iri(&profile.vocabulary().term(local)?)?,
             );
         }
+        let root = builder.intern_iri(document)?;
+        // Reserve the longest suffix each buffer takes: a temporal datatype name,
+        // and a hash, a tag and the decimal digits of an index.
+        let namespace = profile.vocabulary().base();
+        let mut datatype = String::with_capacity(namespace.len() + "OffsetDateTime".len());
+        datatype.push_str(namespace);
+        let digits = usize::MAX.ilog10() as usize + 1;
+        let mut occurrence = String::with_capacity(document.len() + 2 + digits);
+        occurrence.push_str(document);
+        occurrence.push('#');
         Ok(Self {
             builder,
-            predicates,
-            namespace: profile.vocabulary().base().to_owned(),
+            terms,
+            root,
+            occurrence_prefix: occurrence.len(),
+            occurrence,
+            datatype_prefix: datatype.len(),
+            datatype,
         })
     }
     fn fact(
         &mut self,
-        subject: &str,
+        subject: TermId,
         predicate: &'static str,
         value: Object<'_>,
     ) -> Result<(), TomlError> {
-        let subject = self.builder.intern_iri(subject)?;
-        let object = match value {
-            Object::Iri(iri) => self.builder.intern_iri(iri)?,
-            Object::Text(text) => self.builder.intern_literal(RdfLiteral::simple(text))?,
-            Object::Typed(text, datatype) => self
-                .builder
-                .intern_literal(RdfLiteral::typed(text, datatype))?,
-            Object::Integer(number) => self
-                .builder
-                .intern_literal(RdfLiteral::typed(number.to_string(), XSD_INTEGER))?,
+        // A displayed value lives no longer than this statement.
+        let mut room = [0; SHOWN_ROOM];
+        let long;
+        let (lexical, datatype) = match value {
+            Object::Term(object) => {
+                self.builder
+                    .push_quad(subject, self.terms[predicate], object, None)?;
+                return Ok(());
+            }
+            Object::Text(text) => (text, XSD_STRING),
+            Object::Typed(text, datatype) => (text, datatype),
+            Object::Local(text, local) => {
+                self.datatype.truncate(self.datatype_prefix);
+                self.datatype.push_str(local);
+                (text, self.datatype.as_str())
+            }
+            Object::Shown(value, datatype) => {
+                let text = if let Some(text) = on_stack(value, &mut room) {
+                    text
+                } else {
+                    long = value.to_string();
+                    &long
+                };
+                (text, datatype)
+            }
         };
+        let object = self.builder.intern_literal_parts_with_memory(
+            lexical,
+            Some(datatype),
+            None,
+            None,
+            &mut Memory::new(&mut Resident),
+        )?;
         self.builder
-            .push_quad(subject, self.predicates[predicate], object, None)?;
+            .push_quad(subject, self.terms[predicate], object, None)?;
         Ok(())
     }
+    /// Intern the IRI of one numbered occurrence of this document.
+    #[expect(
+        clippy::expect_used,
+        clippy::unwrap_in_result,
+        reason = "Invariant: writing into String."
+    )]
+    fn occurrence(&mut self, tag: char, index: usize) -> Result<TermId, TomlError> {
+        self.occurrence.truncate(self.occurrence_prefix);
+        write!(self.occurrence, "{tag}{index}").expect("writing into String");
+        Ok(self.builder.intern_iri(&self.occurrence)?)
+    }
+    /// Intern one occurrence and state its class, document, index and span.
     fn describe(
         &mut self,
-        subject: &str,
-        class: &str,
-        document: &str,
+        tag: char,
+        class: &'static str,
         index: usize,
         span: &Range<usize>,
-    ) -> Result<(), TomlError> {
-        self.fact(
-            subject,
-            "type",
-            Object::Iri(&format!("{}{class}", self.namespace)),
-        )?;
-        self.fact(subject, "document", Object::Iri(document))?;
+    ) -> Result<TermId, TomlError> {
+        let subject = self.occurrence(tag, index)?;
+        self.fact(subject, "type", Object::Term(self.terms[class]))?;
+        self.fact(subject, "document", Object::Term(self.root))?;
         for (field, number) in [
             ("occurrence", index),
             ("byteStart", span.start),
             ("byteEnd", span.end),
         ] {
-            self.fact(subject, field, Object::Integer(number))?;
+            self.fact(subject, field, Object::Shown(&number, XSD_INTEGER))?;
         }
-        Ok(())
+        Ok(subject)
     }
-    fn verbatim(&mut self, subject: &str, text: &str) -> Result<(), TomlError> {
-        self.fact(
-            subject,
-            "verbatim",
-            Object::Typed(text, &format!("{}verbatimText", self.namespace)),
-        )
+    fn verbatim(&mut self, subject: TermId, text: &str) -> Result<(), TomlError> {
+        self.fact(subject, "verbatim", Object::Local(text, "verbatimText"))
     }
 }
 
@@ -114,46 +182,41 @@ pub fn encode(source: SourceDocument<'_>, profile: &Profile) -> Result<Arc<RdfDa
     clippy::string_slice,
     reason = "The cursor advances by complete scalars or ASCII punctuation."
 )]
-#[expect(clippy::expect_used, reason = "Invariant: temporal kind.")]
 #[expect(
     clippy::too_many_lines,
     reason = "Keep the codec transitions together with their shared cursor and error positions."
 )]
-/// # Panics
-/// Panics if an internal temporal value has no corresponding datatype.
 pub fn project(document: &Document<'_>, profile: &Profile) -> Result<Arc<RdfDataset>, TomlError> {
     if document.profile != profile.identity() {
         return Err(TomlError::Metadata("model/profile identity mismatch"));
     }
-    let mut emit = Emitter::new(profile)?;
-    let root = document.id();
-    emit.fact(
-        root,
-        "type",
-        Object::Iri(&profile.vocabulary().term("Document")?),
-    )?;
-    emit.fact(root, "source", Object::Iri(document.source.id))?;
+    let mut emit = Emitter::new(profile, document.id())?;
+    let root = emit.root;
+    emit.fact(root, "type", Object::Term(emit.terms["Document"]))?;
+    let source = emit.builder.intern_iri(document.source.id)?;
+    emit.fact(root, "source", Object::Term(source))?;
     emit.fact(
         root,
         "sourceDigest",
-        Object::Typed(
-            &format!("sha256:{}", document.digest.to_hex()),
-            &profile.vocabulary().term("digest")?,
-        ),
+        Object::Local(&format!("sha256:{}", document.digest.to_hex()), "digest"),
     )?;
-    emit.fact(root, "byteLength", Object::Integer(document.text.len()))?;
+    emit.fact(
+        root,
+        "byteLength",
+        Object::Shown(&document.text.len(), XSD_INTEGER),
+    )?;
     emit.fact(root, "profile", Object::Text(&profile.identity().to_hex()))?;
     for (index, node) in document.nodes.iter().enumerate() {
-        let id = format!("{root}#v{index}");
-        emit.describe(&id, "Value", root, index, &node.span)?;
-        emit.fact(&id, "path", Object::Text(&node.path))?;
-        emit.fact(&id, "ordinal", Object::Integer(node.ordinal))?;
-        let parent = node
-            .parent
-            .map_or_else(|| root.to_owned(), |parent| format!("{root}#v{parent}"));
-        emit.fact(&id, "parent", Object::Iri(&parent))?;
+        let id = emit.describe('v', "Value", index, &node.span)?;
+        emit.fact(id, "path", Object::Text(&node.path))?;
+        emit.fact(id, "ordinal", Object::Shown(&node.ordinal, XSD_INTEGER))?;
+        let parent = match node.parent {
+            Some(parent) => emit.occurrence('v', parent)?,
+            None => root,
+        };
+        emit.fact(id, "parent", Object::Term(parent))?;
         if let Some(key) = &node.key {
-            emit.fact(&id, "key", Object::Text(&key.decoded))?;
+            emit.fact(id, "key", Object::Text(&key.decoded))?;
         }
         let kind = match &node.kind {
             Kind::Table(origin) => match origin {
@@ -167,92 +230,72 @@ pub fn project(document: &Document<'_>, profile: &Profile) -> Result<Arc<RdfData
             Kind::Array => "array",
             Kind::ArrayOfTables => "array-of-tables",
             Kind::Scalar(value) => {
-                emit.verbatim(&id, &document.text[node.span.clone()])?;
-                let temporal_datatype = match value {
-                    Scalar::OffsetDateTime(_) => Some("OffsetDateTime"),
-                    Scalar::LocalDateTime(_) => Some("LocalDateTime"),
-                    Scalar::LocalDate(_) => Some("LocalDate"),
-                    Scalar::LocalTime(_) => Some("LocalTime"),
-                    _ => None,
-                }
-                .map(|local| profile.vocabulary().term(local))
-                .transpose()?;
-                let (kind, value, datatype) = match value {
-                    Scalar::String(text) => ("string", text.clone(), XSD_STRING),
-                    Scalar::Integer(integer) => ("integer", integer.to_string(), XSD_INTEGER),
-                    Scalar::Boolean(flag) => ("boolean", flag.to_string(), XSD_BOOLEAN),
+                emit.verbatim(id, &document.text[node.span.clone()])?;
+                let lexical;
+                let (kind, value) = match value {
+                    Scalar::String(text) => ("string", Object::Typed(text, XSD_STRING)),
+                    Scalar::Integer(integer) => ("integer", Object::Shown(integer, XSD_INTEGER)),
+                    Scalar::Boolean(flag) => ("boolean", Object::Shown(flag, XSD_BOOLEAN)),
                     Scalar::Float(float) => match float {
-                        Float::Finite(value) => ("float", value.to_string(), XSD_DOUBLE),
+                        Float::Finite(value) => ("float", Object::Shown(value, XSD_DOUBLE)),
                         Float::Infinity { negative } => (
                             "float",
-                            if *negative { "-INF" } else { "INF" }.to_owned(),
-                            XSD_DOUBLE,
+                            Object::Typed(if *negative { "-INF" } else { "INF" }, XSD_DOUBLE),
                         ),
                         Float::Nan { negative } => (
                             if *negative { "negative-nan" } else { "nan" },
-                            "NaN".to_owned(),
-                            XSD_DOUBLE,
+                            Object::Typed("NaN", XSD_DOUBLE),
                         ),
                     },
-                    Scalar::OffsetDateTime(text) => (
-                        "offset-date-time",
-                        temporal_lexical(text),
-                        temporal_datatype.as_deref().expect("temporal kind"),
-                    ),
-                    Scalar::LocalDateTime(text) => (
-                        "local-date-time",
-                        temporal_lexical(text),
-                        temporal_datatype.as_deref().expect("temporal kind"),
-                    ),
-                    Scalar::LocalDate(text) => (
-                        "local-date",
-                        text.clone(),
-                        temporal_datatype.as_deref().expect("temporal kind"),
-                    ),
-                    Scalar::LocalTime(text) => (
-                        "local-time",
-                        text.clone(),
-                        temporal_datatype.as_deref().expect("temporal kind"),
-                    ),
+                    Scalar::OffsetDateTime(text) => {
+                        lexical = temporal_lexical(text);
+                        (
+                            "offset-date-time",
+                            Object::Local(&lexical, "OffsetDateTime"),
+                        )
+                    }
+                    Scalar::LocalDateTime(text) => {
+                        lexical = temporal_lexical(text);
+                        ("local-date-time", Object::Local(&lexical, "LocalDateTime"))
+                    }
+                    Scalar::LocalDate(text) => ("local-date", Object::Local(text, "LocalDate")),
+                    Scalar::LocalTime(text) => ("local-time", Object::Local(text, "LocalTime")),
                 };
-                emit.fact(&id, "value", Object::Typed(&value, datatype))?;
+                emit.fact(id, "value", value)?;
                 kind
             }
         };
-        emit.fact(&id, "kind", Object::Text(kind))?;
+        emit.fact(id, "kind", Object::Text(kind))?;
         if !matches!(node.kind, Kind::Scalar(_)) {
-            emit.fact(&id, "size", Object::Integer(node.children.len()))?;
+            emit.fact(id, "size", Object::Shown(&node.children.len(), XSD_INTEGER))?;
         }
     }
     for (index, key) in document.keys.iter().enumerate() {
-        let id = format!("{root}#k{index}");
-        emit.describe(&id, "Key", root, index, &key.span)?;
-        emit.fact(&id, "key", Object::Text(&key.decoded))?;
+        let id = emit.describe('k', "Key", index, &key.span)?;
+        emit.fact(id, "key", Object::Text(&key.decoded))?;
     }
     for (index, statement) in document.statements.iter().enumerate() {
-        let id = format!("{root}#d{index}");
-        emit.describe(&id, "Statement", root, index, &statement.span)?;
-        emit.fact(
-            &id,
-            "node",
-            Object::Iri(&format!("{root}#v{}", statement.node)),
-        )?;
-        emit.fact(
-            &id,
-            "header",
-            Object::Typed(if statement.header { "true" } else { "false" }, XSD_BOOLEAN),
-        )?;
+        let id = emit.describe('d', "Statement", index, &statement.span)?;
+        let node = emit.occurrence('v', statement.node)?;
+        emit.fact(id, "node", Object::Term(node))?;
+        emit.fact(id, "header", Object::Shown(&statement.header, XSD_BOOLEAN))?;
     }
     for (index, span) in document.structure().enumerate() {
-        let id = format!("{root}#s{index}");
-        emit.describe(&id, "Structure", root, index, &span)?;
-        emit.verbatim(&id, &document.text[span])?;
+        let id = emit.describe('s', "Structure", index, &span)?;
+        emit.verbatim(id, &document.text[span])?;
     }
+    // Release the scratch text before the freeze allocates.
+    drop((emit.occurrence, emit.datatype));
     Ok(emit.builder.freeze()?)
 }
 
-fn temporal_lexical(text: &str) -> String {
-    text.replace(['t', ' '], "T").replace('z', "Z")
+/// The XSD spelling of a date and time, with upper-case `T` and `Z`.
+fn temporal_lexical(text: &str) -> Cow<'_, str> {
+    if text.contains(['t', ' ', 'z']) {
+        Cow::Owned(text.replace(['t', ' '], "T").replace('z', "Z"))
+    } else {
+        Cow::Borrowed(text)
+    }
 }
 
 fn required<'a>(
@@ -313,7 +356,8 @@ fn number(dataset: &RdfDataset, subject: TermId, predicate: &str) -> Result<u64,
     let value: u64 = raw
         .parse()
         .map_err(|_invalid| TomlError::Metadata("unsigned byte/count field"))?;
-    if raw != value.to_string() {
+    // The parser admits a plus sign and leading zeros.
+    if raw.starts_with('+') || raw.len() > 1 && raw.starts_with('0') {
         return Err(TomlError::Metadata("canonical integer spelling"));
     }
     Ok(value)
@@ -391,6 +435,8 @@ pub fn decode_document(
     let mut spans = Vec::new();
     let mut span_bytes = 0_u64;
     if let Some(predicate) = dataset.term_id_by_iri(&verbatim) {
+        let byte_start = vocabulary.term("byteStart")?;
+        let byte_end = vocabulary.term("byteEnd")?;
         let mut covered = BTreeSet::new();
         for row in dataset
             .quads()
@@ -409,8 +455,8 @@ pub fn decode_document(
                 return Err(TomlError::Metadata("cover admission"));
             }
             spans.push(VerbatimSpan {
-                byte_start: number(dataset, row.s, &vocabulary.term("byteStart")?)?,
-                byte_end: number(dataset, row.s, &vocabulary.term("byteEnd")?)?,
+                byte_start: number(dataset, row.s, &byte_start)?,
+                byte_end: number(dataset, row.s, &byte_end)?,
                 text,
                 continues: None,
             });
@@ -437,10 +483,22 @@ pub fn decode_document(
         .filter(|row| selected.contains(&row.s))
     {
         let translate = |id| {
-            expected
-                .as_ref()
-                .term_id_by_value(&dataset.term_value(id))
-                .ok_or(TomlError::Metadata("unexpected metadata term"))
+            match dataset.resolve(id) {
+                TermRef::Iri(iri) => expected.term_id_by_iri(iri),
+                TermRef::Literal {
+                    lexical,
+                    datatype,
+                    language,
+                    direction,
+                } => match dataset.resolve(datatype) {
+                    TermRef::Iri(datatype) => {
+                        expected.term_id_by_literal(lexical, datatype, language, direction)
+                    }
+                    _ => None,
+                },
+                _ => expected.as_ref().term_id_by_value(&dataset.term_value(id)),
+            }
+            .ok_or(TomlError::Metadata("unexpected metadata term"))
         };
         if row.g.is_some() {
             return Err(TomlError::Metadata("metadata must be in the default graph"));

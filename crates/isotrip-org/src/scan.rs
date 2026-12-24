@@ -347,9 +347,15 @@ fn is_keyword(rest: &str) -> bool {
         .split(class::is_syntax_space)
         .next()
         .unwrap_or_default();
+    // Once one search for `]:` fails, every later suffix lacks it too.
+    let mut unclosed = false;
     run.char_indices().skip(1).any(|(at, c)| match c {
         ':' => true,
-        '[' => rest[at + 1..].contains("]:"),
+        '[' if !unclosed => {
+            let closed = rest[at + 1..].contains("]:");
+            unclosed = !closed;
+            closed
+        }
         _ => false,
     })
 }

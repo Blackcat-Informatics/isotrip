@@ -125,24 +125,29 @@ impl<'a> Engine<'a> {
                 base: None,
             })?),
             Format::Bytes => Err("raw bytes require a byte target".into()),
-            _ => {
-                let asset = Asset {
-                    profile: if format == Format::Csv { 2 } else { 0 },
-                    media: format.media().to_owned(),
-                    source: bytes.to_vec(),
-                };
-                if format == Format::Csv {
-                    return Ok(Unit::attach(
-                        purrdf_core::RdfDatasetBuilder::new().freeze()?,
-                        vec![asset],
-                        limits.unit,
-                        self.stop,
-                    )?);
-                }
-                let data = self.document(format, bytes)?;
-                Ok(Unit::attach(data, vec![asset], limits.unit, self.stop)?)
-            }
+            _ => self.cover(format, bytes.to_vec()),
         }
+    }
+
+    /// Attach an admitted record or document source as the unit's only asset.
+    /// A document also supplies the unit's verified dataset.
+    fn cover(&self, format: Format, source: Vec<u8>) -> Result<Unit> {
+        let (profile, data) = if format == Format::Csv {
+            (2, purrdf_core::RdfDatasetBuilder::new().freeze()?)
+        } else {
+            (0, self.document(format, &source)?)
+        };
+        let asset = Asset {
+            profile,
+            media: format.media().to_owned(),
+            source,
+        };
+        Ok(Unit::attach(
+            data,
+            vec![asset],
+            portable_limits().2.unit,
+            self.stop,
+        )?)
     }
 
     /// Select the expanded RDF dataset and account for omitted source covers.

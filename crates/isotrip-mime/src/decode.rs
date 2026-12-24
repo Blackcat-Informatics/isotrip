@@ -6,122 +6,205 @@
 use std::collections::BTreeSet;
 
 use purrdf_core::{
-    ContentDigest,
+    ContentDigest, DatasetView, GraphMatch, TermRef,
     cover::{ByteSpan, reconstruct_bytes},
     datatype::{XSD_HEX_BINARY, XSD_INTEGER, XSD_STRING},
-    ir::{RdfDataset, TermValue},
+    ir::{RdfDataset, TermId},
 };
 
 use crate::{MimeError, Profile, SourceDocument, analyze, error::metadata, project};
 
-fn one(
-    dataset: &RdfDataset,
-    subject: &str,
-    predicate: &str,
-    field: &'static str,
-) -> Result<TermValue, MimeError> {
-    let mut values = dataset
-        .quads()
-        .filter(|quad| {
-            quad.g.is_none()
-                && dataset.term_value(quad.s).as_iri() == Some(subject)
-                && dataset.term_value(quad.p).as_iri() == Some(predicate)
-        })
-        .map(|quad| dataset.term_value(quad.o));
-    let value = values.next().ok_or_else(|| metadata(subject, field))?;
-    if values.next().is_some() {
-        return Err(metadata(subject, field));
-    }
-    Ok(value)
+/// Selected document rows of one dataset under the caller's vocabulary.
+#[derive(Clone, Copy)]
+struct Selection<'a> {
+    dataset: &'a RdfDataset,
+    document: &'a str,
+    profile: &'a Profile,
 }
 
-fn literal(
-    value: TermValue,
-    datatype: &str,
-    subject: &str,
-    field: &'static str,
-) -> Result<String, MimeError> {
-    match value {
-        TermValue::Literal {
-            lexical_form,
-            datatype: actual,
-            language: None,
-            direction: None,
-        } if actual == datatype => Ok(lexical_form),
-        _ => Err(metadata(subject, field)),
+impl<'a> Selection<'a> {
+    fn is_iri(self, id: TermId, iri: &str) -> bool {
+        matches!(self.dataset.resolve(id), TermRef::Iri(found) if found == iri)
     }
-}
 
-fn number(
-    dataset: &RdfDataset,
-    subject: &str,
-    profile: &Profile,
-    field: &'static str,
-) -> Result<u64, MimeError> {
-    let spelling = literal(
-        one(dataset, subject, profile.vocabulary().iri(field), field)?,
-        XSD_INTEGER,
-        subject,
-        field,
-    )?;
-    let value = spelling
-        .parse::<u64>()
-        .map_err(|_invalid| metadata(subject, field))?;
-    if value.to_string() != spelling {
-        return Err(metadata(subject, field));
-    }
-    Ok(value)
-}
-
-fn selected(
-    dataset: &RdfDataset,
-    document: &str,
-    profile: &Profile,
-) -> Result<BTreeSet<Vec<u8>>, MimeError> {
-    let prefix = format!("{document}/");
-    let mut statements = BTreeSet::new();
-    for quad in dataset.quads() {
-        let subject = dataset.term_value(quad.s);
-        let predicate = dataset.term_value(quad.p);
-        let object = dataset.term_value(quad.o);
-        let owned = subject
-            .as_iri()
-            .is_some_and(|iri| iri == document || iri.starts_with(&prefix));
-        let declares_membership = predicate.as_iri() == Some(profile.vocabulary().iri("document"))
-            && object.as_iri() == Some(document);
-        if !owned && !declares_membership {
-            continue;
+    /// The only default-graph value of `field`. The subject-predicate probe
+    /// searches the frozen row order, so it builds no index in the dataset.
+    fn one(self, subject: &str, field: &'static str) -> Result<TermRef<'a>, MimeError> {
+        let predicate = self.profile.vocabulary().iri(field);
+        let mut rows = self
+            .dataset
+            .term_id_by_iri(subject)
+            .zip(self.dataset.term_id_by_iri(predicate))
+            .into_iter()
+            .flat_map(|(subject, predicate)| {
+                DatasetView::quads_for_subject_predicate(
+                    self.dataset,
+                    subject,
+                    predicate,
+                    None,
+                    GraphMatch::Default,
+                )
+            });
+        match (rows.next(), rows.next()) {
+            (Some(row), None) => Ok(self.dataset.resolve(row.o)),
+            _ => Err(metadata(subject, field)),
         }
-        if quad.g.is_some() || !owned {
-            return Err(metadata(document, "document membership"));
-        }
-        let mut bytes = Vec::new();
-        subject.canonical_bytes(&mut bytes);
-        predicate.canonical_bytes(&mut bytes);
-        object.canonical_bytes(&mut bytes);
-        statements.insert(bytes);
     }
-    // Reification/annotation is outside the closed MIME representation, so an
-    // asserted extension cannot silently stand in for its occurrence metadata.
-    for (reifier, _) in dataset.reifiers() {
-        if dataset
-            .term_value(reifier)
-            .as_iri()
-            .is_some_and(|iri| iri == document || iri.starts_with(&prefix))
+
+    fn literal(
+        self,
+        subject: &str,
+        field: &'static str,
+        expected: &str,
+    ) -> Result<&'a str, MimeError> {
+        match self.one(subject, field)? {
+            TermRef::Literal {
+                lexical,
+                datatype,
+                language: None,
+                direction: None,
+            } if self.is_iri(datatype, expected) => Ok(lexical),
+            _ => Err(metadata(subject, field)),
+        }
+    }
+
+    fn number(self, subject: &str, field: &'static str) -> Result<u64, MimeError> {
+        let spelling = self.literal(subject, field, XSD_INTEGER)?;
+        // `u64` parsing admits a plus sign and leading zeros, which the
+        // canonical spelling excludes.
+        let canonical =
+            !spelling.starts_with('+') && (spelling == "0" || !spelling.starts_with('0'));
+        spelling
+            .parse()
+            .ok()
+            .filter(|_| canonical)
+            .ok_or_else(|| metadata(subject, field))
+    }
+
+    /// Reassemble the source from its span occurrences, read in IRI order.
+    fn covered_bytes(self, length: u64, digest: &ContentDigest) -> Result<Vec<u8>, MimeError> {
+        let prefix = format!("{}/span/", self.document);
+        let mut subjects = BTreeSet::new();
+        let mut previous = None;
+        for quad in self.dataset.quads() {
+            // Frozen rows are ordered by subject, so equal subjects are adjacent.
+            if previous.replace(quad.s) == Some(quad.s) {
+                continue;
+            }
+            if let TermRef::Iri(iri) = self.dataset.resolve(quad.s)
+                && iri.starts_with(&prefix)
+            {
+                subjects.insert(iri);
+            }
+        }
+        let mut payloads = Vec::new();
+        let mut ranges = Vec::new();
+        for subject in subjects {
+            let start = self.number(subject, "byteStart")?;
+            let end = self.number(subject, "byteEnd")?;
+            let spelling = self.literal(subject, "verbatim", XSD_HEX_BINARY)?;
+            let bytes = purrdf_hash::hex::decode_canonical(spelling)
+                .map_err(|_invalid| metadata(subject, "verbatim"))?;
+            payloads.push(bytes);
+            ranges.push((start, end));
+        }
+        let spans: Vec<_> = ranges
+            .iter()
+            .zip(&payloads)
+            .map(|(&(start, end), bytes)| ByteSpan {
+                byte_start: start,
+                byte_end: end,
+                bytes,
+                continues: None,
+            })
+            .collect();
+        Ok(reconstruct_bytes(length, digest, &spans)?)
+    }
+
+    fn owns(self, id: TermId) -> bool {
+        matches!(self.dataset.resolve(id), TermRef::Iri(iri)
+            if iri
+                .strip_prefix(self.document)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('/')))
+    }
+
+    /// Whether the projection states this row. The projection emits only IRIs
+    /// and literals without a language, so any other term has no counterpart.
+    fn projected(self, expected: &RdfDataset, row: [TermId; 3]) -> bool {
+        let [subject, predicate, object] = row.map(|id| match self.dataset.resolve(id) {
+            TermRef::Literal {
+                lexical,
+                datatype,
+                language: None,
+                direction: None,
+            } => {
+                let TermRef::Iri(datatype) = self.dataset.resolve(datatype) else {
+                    return None;
+                };
+                expected.term_id_by_literal(lexical, datatype, None, None)
+            }
+            TermRef::Iri(iri) => expected.term_id_by_iri(iri),
+            _ => None,
+        });
+        let (Some(subject), Some(predicate), Some(_)) = (subject, predicate, object) else {
+            return false;
+        };
+        DatasetView::quads_for_subject_predicate(
+            expected,
+            subject,
+            predicate,
+            object,
+            GraphMatch::Default,
+        )
+        .next()
+        .is_some()
+    }
+
+    /// Require the selected rows to be exactly the rows of `expected`, which
+    /// holds this document alone. Membership, reifier and annotation refusals
+    /// take precedence over a differing row.
+    fn verify(self, expected: &RdfDataset) -> Result<(), MimeError> {
+        let refuse = |field| Err(metadata(self.document, field));
+        let membership = self
+            .dataset
+            .term_id_by_iri(self.profile.vocabulary().iri("document"))
+            .zip(self.dataset.term_id_by_iri(self.document));
+        let mut matched = 0;
+        let mut differs = false;
+        for quad in self.dataset.quads() {
+            let owned = self.owns(quad.s);
+            if !owned && membership != Some((quad.p, quad.o)) {
+                continue;
+            }
+            if quad.g.is_some() || !owned {
+                return refuse("document membership");
+            }
+            differs = differs || !self.projected(expected, [quad.s, quad.p, quad.o]);
+            matched += 1;
+        }
+        // Reification/annotation is outside the closed MIME representation, so an
+        // asserted extension cannot silently stand in for its occurrence metadata.
+        if self
+            .dataset
+            .reifiers()
+            .any(|(reifier, _)| self.owns(reifier))
         {
-            return Err(metadata(document, "reifier"));
+            return refuse("reifier");
         }
-    }
-    for (subject, _, _) in dataset.annotations() {
-        if dataset
-            .term_value(subject)
-            .as_iri()
-            .is_some_and(|iri| iri == document || iri.starts_with(&prefix))
+        if self
+            .dataset
+            .annotations()
+            .any(|(subject, _, _)| self.owns(subject))
         {
-            return Err(metadata(document, "annotation"));
+            return refuse("annotation");
         }
+        // Rows are distinct in both datasets, so equal counts make the
+        // inclusion an equality.
+        if differs || matched != expected.quad_count() {
+            return refuse("occurrence metadata");
+        }
+        Ok(())
     }
-    Ok(statements)
 }
 
 /// Rebuild a selected message from RDF, prove its shared cover identity, then
@@ -131,84 +214,35 @@ fn selected(
 ///
 /// # Errors
 /// Returns typed metadata, profile, cover, caller-resource or RDF refusals.
-#[expect(
-    clippy::too_many_lines,
-    reason = "Keep the ordered cover checks together with their shared cursor and error positions."
-)]
 pub fn decode_document(
     dataset: &RdfDataset,
     document: &str,
     profile: &Profile,
 ) -> Result<Vec<u8>, MimeError> {
-    let vocabulary = profile.vocabulary();
-    let TermValue::Iri(source) = one(dataset, document, vocabulary.iri("source"), "source")? else {
+    let selection = Selection {
+        dataset,
+        document,
+        profile,
+    };
+    let TermRef::Iri(source) = selection.one(document, "source")? else {
         return Err(metadata(document, "source"));
     };
-    let declared_profile = literal(
-        one(dataset, document, vocabulary.iri("profile"), "profile")?,
-        XSD_STRING,
-        document,
-        "profile",
-    )?;
-    if declared_profile != profile.identity().to_hex() {
+    let declared_profile = selection.literal(document, "profile", XSD_STRING)?;
+    // Only the lowercase spelling names the profile.
+    if purrdf_hash::hex::decode_32_canonical(declared_profile).as_ref()
+        != Some(profile.identity().as_bytes())
+    {
         return Err(MimeError::ProfileMismatch);
     }
-    let digest = literal(
-        one(
-            dataset,
-            document,
-            vocabulary.iri("sourceDigest"),
-            "sourceDigest",
-        )?,
-        XSD_STRING,
-        document,
-        "sourceDigest",
-    )?;
+    let digest = selection.literal(document, "sourceDigest", XSD_STRING)?;
     let digest =
-        ContentDigest::from_hex(&digest).ok_or_else(|| metadata(document, "sourceDigest"))?;
-    let length = number(dataset, document, profile, "byteLength")?;
+        ContentDigest::from_hex(digest).ok_or_else(|| metadata(document, "sourceDigest"))?;
+    let length = selection.number(document, "byteLength")?;
     crate::Limits::check(profile.limits().source_bytes, length, "source bytes")?;
-    let prefix = format!("{document}/span/");
-    let mut subjects = BTreeSet::new();
-    for quad in dataset.quads() {
-        if let Some(subject) = dataset
-            .term_value(quad.s)
-            .as_iri()
-            .filter(|iri| iri.starts_with(&prefix))
-        {
-            subjects.insert(subject.to_owned());
-        }
-    }
-    let mut payloads = Vec::new();
-    let mut ranges = Vec::new();
-    for subject in subjects {
-        let start = number(dataset, &subject, profile, "byteStart")?;
-        let end = number(dataset, &subject, profile, "byteEnd")?;
-        let spelling = literal(
-            one(dataset, &subject, vocabulary.iri("verbatim"), "verbatim")?,
-            XSD_HEX_BINARY,
-            &subject,
-            "verbatim",
-        )?;
-        let bytes = purrdf_hash::hex::decode_canonical(&spelling)
-            .map_err(|_invalid| metadata(&subject, "verbatim"))?;
-        payloads.push(bytes);
-        ranges.push((start, end));
-    }
-    let spans: Vec<_> = ranges
-        .iter()
-        .zip(&payloads)
-        .map(|(&(start, end), bytes)| ByteSpan {
-            byte_start: start,
-            byte_end: end,
-            bytes,
-            continues: None,
-        })
-        .collect();
-    let bytes = reconstruct_bytes(length, &digest, &spans)?;
+    let bytes = selection.covered_bytes(length, &digest)?;
     let model = analyze(
         SourceDocument {
-            id: &source,
+            id: source,
             bytes: &bytes,
         },
         profile,
@@ -216,9 +250,130 @@ pub fn decode_document(
     if model.id() != document {
         return Err(metadata(document, "document identity"));
     }
-    let expected = project(&model, profile)?;
-    if selected(dataset, document, profile)? != selected(&expected, document, profile)? {
-        return Err(metadata(document, "occurrence metadata"));
-    }
+    selection.verify(project(&model, profile)?.as_ref())?;
     Ok(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use purrdf_core::{
+        RdfLiteral, TermRef,
+        ir::{RdfDataset, RdfDatasetBuilder, TermId},
+    };
+
+    use crate::{
+        MimeError, SourceDocument, analyze, decode_document, ownership_tests::profile, project,
+    };
+
+    const MESSAGE: &[u8] = b"Subject: test\r\n\r\nbody\r\n";
+
+    /// Copy one projected term, spelling a literal through `spell`.
+    fn copied(
+        from: &RdfDataset,
+        to: &mut RdfDatasetBuilder,
+        id: TermId,
+        spell: &dyn Fn(&str) -> String,
+    ) -> TermId {
+        match from.resolve(id) {
+            TermRef::Iri(iri) => to.intern_iri(iri).unwrap(),
+            TermRef::Literal {
+                lexical, datatype, ..
+            } => {
+                let TermRef::Iri(datatype) = from.resolve(datatype) else {
+                    panic!("a literal datatype is an IRI");
+                };
+                to.intern_literal(RdfLiteral::typed(spell(lexical), datatype))
+                    .unwrap()
+            }
+            _ => panic!("the projection holds IRIs and literals"),
+        }
+    }
+
+    /// The selected rows are exactly the rows the projection states. One row
+    /// more or one row fewer is refused as occurrence metadata.
+    #[test]
+    fn an_extra_or_a_missing_row_is_refused_as_occurrence_metadata() {
+        let profile = profile();
+        let source = SourceDocument {
+            id: "urn:example:message",
+            bytes: MESSAGE,
+        };
+        let model = analyze(source, &profile).unwrap();
+        let projected = project(&model, &profile).unwrap();
+        let rows: Vec<_> = projected.quads().collect();
+        // A row the cover checks do not read: neither the document's nor a span's.
+        let unread = rows
+            .iter()
+            .position(|row| {
+                matches!(projected.resolve(row.s), TermRef::Iri(iri)
+                    if iri != model.id() && !iri.contains("/span/"))
+            })
+            .unwrap();
+        for (missing, extra) in [(Some(unread), false), (None, true)] {
+            let mut forged = RdfDatasetBuilder::new();
+            for (index, row) in rows.iter().enumerate() {
+                if missing == Some(index) {
+                    continue;
+                }
+                let [s, p, o] = [row.s, row.p, row.o]
+                    .map(|id| copied(&projected, &mut forged, id, &|text| text.to_owned()));
+                forged.push_quad(s, p, o, None).unwrap();
+            }
+            if extra {
+                let document = forged.intern_iri(model.id()).unwrap();
+                let other = forged.intern_iri("https://example.org/other").unwrap();
+                forged.push_quad(document, other, document, None).unwrap();
+            }
+            let refused = decode_document(&forged.freeze().unwrap(), model.id(), &profile);
+            assert!(
+                matches!(
+                    refused,
+                    Err(MimeError::Metadata {
+                        field: "occurrence metadata",
+                        ..
+                    })
+                ),
+                "{refused:?}"
+            );
+        }
+    }
+
+    /// Only the lowercase digest the projection writes names the profile. Any
+    /// other spelling is another profile, refused before the rows are compared.
+    #[test]
+    fn a_profile_digest_in_another_case_is_a_profile_mismatch() {
+        let profile = profile();
+        let source = SourceDocument {
+            id: "urn:example:message",
+            bytes: MESSAGE,
+        };
+        let model = analyze(source, &profile).unwrap();
+        let projected = project(&model, &profile).unwrap();
+        assert_eq!(
+            decode_document(&projected, model.id(), &profile).unwrap(),
+            MESSAGE
+        );
+
+        let written = profile.identity().to_hex();
+        let upper = written.to_uppercase();
+        assert_ne!(written, upper);
+        let spell = |text: &str| {
+            if text == written {
+                upper.clone()
+            } else {
+                text.to_owned()
+            }
+        };
+        let mut forged = RdfDatasetBuilder::new();
+        for quad in projected.quads() {
+            let [s, p, o] =
+                [quad.s, quad.p, quad.o].map(|id| copied(&projected, &mut forged, id, &spell));
+            forged.push_quad(s, p, o, None).unwrap();
+        }
+        let forged = forged.freeze().unwrap();
+        assert!(matches!(
+            decode_document(&forged, model.id(), &profile),
+            Err(MimeError::ProfileMismatch)
+        ));
+    }
 }
