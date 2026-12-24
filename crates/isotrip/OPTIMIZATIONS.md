@@ -32,3 +32,7 @@ JSON or TriG builds a complete string.
 `execute` accepts the portable command protocol and returns a complete reply.
 Direct Rust calls avoid the command envelope. The protocol also carries
 receiver permissions and evidence for operations that require them.
+
+Within one comparison, `convert`, `verify` and `compose` open the primary once
+and reuse it for recovery. They open the source for each check and release it
+before recovery starts, which limits peak memory at the cost of a second read.

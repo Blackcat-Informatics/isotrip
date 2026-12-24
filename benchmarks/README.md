@@ -38,19 +38,20 @@ that ledger. Each output must equal the warm run. Compare both SHA-256
 digests across builds before comparing allocation counts.
 
 These release measurements on Linux x86-64 use rustc 1.103.0-nightly
-(`47a8f579a`), native CPU settings and the same inputs before and after
-sharing loss entries and streaming the CSV check. All eight digests agree.
+(`47a8f579a`), native CPU settings and the same inputs before and after the
+engine reads validated CSV records in place and the allocation reductions on
+the Parquet path. All eight digests agree.
 
 | Operation | Allocation calls before | Allocation calls after | Requested bytes before | Requested bytes after |
 | --- | ---: | ---: | ---: | ---: |
-| RDF to CSV | 38,999 | 15,433 | 4,773,914 | 2,742,783 |
-| RDF to JSON | 59,476 | 33,877 | 7,156,213 | 5,177,333 |
-| CSV to JSON | 62,671 | 56,522 | 7,520,798 | 7,374,824 |
-| Parquet to CSV | 396 | 306 | 39,535 | 33,579 |
-| RDF to CSV report | 27,789 | 29 | 38,240,529 | 5,533,981 |
-| RDF to JSON report | 27,789 | 29 | 38,366,593 | 5,552,420 |
-| CSV to JSON report | 75 | 15 | 20,562 | 4,217 |
-| Parquet to CSV report | 152 | 20 | 134,337 | 23,543 |
+| RDF to CSV | 15,433 | 15,433 | 2,742,783 | 2,742,783 |
+| RDF to JSON | 33,877 | 33,877 | 5,177,333 | 5,177,333 |
+| CSV to JSON | 56,522 | 26,807 | 7,374,824 | 5,539,004 |
+| Parquet to CSV | 306 | 217 | 33,579 | 29,098 |
+| RDF to CSV report | 29 | 29 | 5,533,981 | 5,533,981 |
+| RDF to JSON report | 29 | 29 | 5,552,420 | 5,552,420 |
+| CSV to JSON report | 15 | 15 | 4,217 | 4,217 |
+| Parquet to CSV report | 20 | 20 | 23,543 | 23,543 |
 
 The windows exclude initial parsing, warm-up, probe output and digest
 comparison. Requested bytes include repeated allocations. Use the separate

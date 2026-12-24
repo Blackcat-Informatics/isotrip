@@ -3,7 +3,7 @@
 
 //! Archive and Stream explicit datasets. Asset records follow this prefix.
 
-use purrdf_core::{RdfDataset, TermId, TermRef};
+use purrdf_core::{RdfDataset, RdfDatasetBuilder, TermId, TermRef};
 use std::{collections::BTreeMap, sync::Arc};
 
 use super::{
@@ -19,6 +19,8 @@ pub(super) struct Pages {
     // A declaration outside the first bucket is legal only if some page
     // contains a quad in this graph. Keep the first suspect position.
     graphs: BTreeMap<usize, Option<(usize, usize)>>,
+    // The subject whose hash already placed it on the current page.
+    verified: Option<TermId>,
 }
 
 impl Pages {
@@ -32,19 +34,23 @@ impl Pages {
 
     pub(super) fn check(
         &mut self,
-        subject: TermRef<'_>,
+        builder: &RdfDatasetBuilder,
+        subject: TermId,
         graph: Option<TermId>,
         at: usize,
         stop: &Cancellation,
     ) -> Result<(), Error> {
-        let TermRef::Iri(iri) = subject else {
-            return Err(Code::Page.at(at));
-        };
-        let digest = hash(&[iri.as_bytes()], stop)?;
-        let mut first = [0; 8];
-        first.copy_from_slice(&digest[..8]);
-        if u64::from_be_bytes(first) % self.count != self.current as u64 {
-            return Err(Code::Page.at(at));
+        if self.verified != Some(subject) {
+            let TermRef::Iri(iri) = builder.resolve(subject) else {
+                return Err(Code::Page.at(at));
+            };
+            let digest = hash(&[iri.as_bytes()], stop)?;
+            let mut first = [0; 8];
+            first.copy_from_slice(&digest[..8]);
+            if u64::from_be_bytes(first) % self.count != self.current as u64 {
+                return Err(Code::Page.at(at));
+            }
+            self.verified = Some(subject);
         }
         if let Some(g) = graph {
             self.graphs.insert(g.index(), None);
@@ -91,6 +97,7 @@ impl RdfReader<'_> {
             count: records.len() as u64,
             current: 0,
             graphs: BTreeMap::new(),
+            verified: None,
         });
         for (i, body) in records.iter().enumerate() {
             if body.record.kind != 0x14 || body.record.key != i as u64 + 1 {
@@ -98,6 +105,7 @@ impl RdfReader<'_> {
             }
             if let Some(state) = &mut self.pages {
                 state.current = i;
+                state.verified = None;
             }
             self = self.reset().record(records, i, RdfBody::Batch)?;
         }

@@ -27,7 +27,8 @@ pub struct PredicateIndex {
     root: [u8; 32],
     data: Arc<RdfDataset>,
     ids: Vec<Entry>,
-    numbers: BTreeMap<usize, u64>,
+    // Wire ID by term index. Zero marks a term with no wire ID.
+    numbers: Vec<u64>,
     relations: BTreeMap<(u64, u64), Relation>,
     iris: usize,
 }
@@ -77,7 +78,7 @@ impl<'a> PredicateView<'a> {
         let TermRef::Triple { s, p, o } = self.term(id)? else {
             return None;
         };
-        Some([s, p, o].map(|part| self.0.numbers[&part.index()]))
+        Some([s, p, o].map(|part| self.0.numbers[part.index()]))
     }
 
     /// Iterate named graphs including those with no explicit assertions.
@@ -86,7 +87,7 @@ impl<'a> PredicateView<'a> {
         self.0
             .data
             .named_graphs()
-            .map(|id| self.0.numbers[&id.index()])
+            .map(|id| self.0.numbers[id.index()])
     }
 
     /// Select the explicit relation at one graph and predicate ID.
@@ -99,7 +100,7 @@ impl<'a> PredicateView<'a> {
 
 pub(super) struct Builder {
     iris: usize,
-    numbers: BTreeMap<usize, u64>,
+    numbers: Vec<u64>,
     relations: BTreeMap<(u64, u64), Relation>,
 }
 
@@ -109,14 +110,21 @@ impl Builder {
         iris: usize,
         records: &[Payload<'_>],
     ) -> Result<Self, Error> {
-        let mut numbers = BTreeMap::new();
+        let terms = reader.builder.term_count();
+        let mut numbers = Vec::new();
+        numbers
+            .try_reserve_exact(terms)
+            .map_err(|_capacity| Code::Limit.at(reader.end))?;
+        numbers.resize(terms, 0);
         for (i, entry) in reader.ids.iter().enumerate() {
             checkpoint(reader.stop, reader.end)?;
             let iri = matches!(reader.builder.resolve(entry.id), TermRef::Iri(_));
-            if iri != (i < iris) || numbers.insert(entry.id.index(), i as u64 + 1).is_some() {
+            let number = &mut numbers[entry.id.index()];
+            if iri != (i < iris) || *number != 0 {
                 let index = usize::from(i >= iris);
                 return Err(Code::Layout.at(records[index].offset).in_record(index));
             }
+            *number = i as u64 + 1;
         }
         Ok(Self {
             iris,

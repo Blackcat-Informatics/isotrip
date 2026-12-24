@@ -4,7 +4,7 @@
 //! Bounded composition with independent verification at each join.
 
 use super::{Artifacts, Code, Context, Control, Exchange, Method, Recipe, Result};
-use serde_json::{Value, json};
+use purrdf_lex::json::{Object, Value};
 use std::collections::BTreeSet;
 
 /// An ordered handoff, including the evidence files at this step.
@@ -101,22 +101,28 @@ impl Context<'_> {
         ledgers: &mut Vec<Value>,
     ) -> Result<()> {
         let a = step.artifacts;
-        reports.push(json!({"request":self.commit(step.control)?,"report":self.commit(a.report)?}));
-        ledgers.push(json!([
-            self.hash(a.contract)?,
-            self.hash(a.projection)?,
-            self.hash(a.realization)?
-        ]));
+        let request = self.commit(step.control)?;
+        let report = self.commit(a.report)?;
+        reports.push(
+            Object::new()
+                .with("request", request)
+                .with("report", report)
+                .into(),
+        );
+        let contract = self.hash(a.contract)?;
+        let projection = self.hash(a.projection)?;
+        let realization = self.hash(a.realization)?;
+        ledgers.push(Value::array([contract, projection, realization]));
         Ok(())
     }
 
-    fn check_path(
+    fn check_path<'a>(
         &self,
         c: &Control,
         via: &[Value],
-        source: &[u8],
-        steps: &[Step<'_>],
-        recipe: &mut Recipe,
+        source: &'a [u8],
+        steps: &[Step<'a>],
+        recipe: &mut Recipe<'a>,
     ) -> Result<()> {
         let mut ids = BTreeSet::from([c.id.clone()]);
         let mut format = c.from.clone();
@@ -145,14 +151,13 @@ impl Context<'_> {
             if !ids.insert(inner.id) {
                 return Err(Code::Chain.into());
             }
-            self.verify(step.control, current, a)
+            let method = self
+                .verified(step.control, current, a)
                 .map_err(|e| match e.code.as_str() {
                     "E_LIMIT" | "E_CANCEL" => e,
                     _ => Code::Chain.into(),
-                })?;
-            let report: Value = self.parse(a.report, Code::Chain)?;
-            let method: Method =
-                serde_json::from_value(report["recovery"].clone()).map_err(|_error| Code::Chain)?;
+                })?
+                .ok_or(Code::Chain)?;
             if (i == 0 && Some(method) != recipe.method)
                 || (i > 0 && method != Method::Intrinsic)
                 || !c.methods.contains(&method)
@@ -161,7 +166,7 @@ impl Context<'_> {
             }
             if let Some(witness) = a.witness {
                 let target = recipe.witness.as_mut().ok_or(Code::Chain)?;
-                target.bytes = witness.to_vec();
+                target.bytes = witness.into();
             }
             format = inner.to;
             current = primary;
@@ -169,7 +174,7 @@ impl Context<'_> {
         if format != c.to {
             return Err(Code::Chain.into());
         }
-        recipe.primary = current.to_vec();
+        recipe.primary = current.into();
         for loss in &mut recipe.facts.losses {
             loss.step = Some("0".to_owned());
         }
@@ -195,12 +200,12 @@ impl Context<'_> {
         if via.len() < 2 || via.len() != steps.len() {
             return Err(Code::Chain.into());
         }
-        let mut recipe = self.evaluate(&request, source);
+        let mut recipe = self.evaluate(&request);
         if recipe.failure.is_some() {
             return Err(Code::Chain.into());
         }
         self.check_path(&request.control, via, source, steps, &mut recipe)?;
-        let plan = self.forecast(&request, &recipe)?;
+        let (plan, mut digests) = self.forecast(&request, &recipe)?;
         let delivery = recipe.delivery()?;
         self.compare(&request.control, source, &delivery)?;
         let mut reports = Vec::new();
@@ -208,22 +213,23 @@ impl Context<'_> {
         for step in steps {
             self.step_evidence(step, &mut reports, &mut ledgers)?;
         }
-        let triples = self.json(&ledgers)?;
-        let raw = self.report(&request, &recipe.facts, &Ok(delivery))?;
-        let mut report: Value = self.parse(&raw, Code::Evidence)?;
-        report["steps"] = Value::Array(reports);
-        let report = self.pretty(&report)?;
-        let raw = self.realize(&plan, &recipe, &report)?;
-        let mut realization: Value = self.parse(&raw, Code::Evidence)?;
-        realization["steps"] = Value::String(self.hash(&triples)?);
-        let realization = self.json(&realization)?;
+        let triples = self.json(Value::Array(ledgers))?;
+        let mut report =
+            self.report_document(&request, &recipe.facts, &Ok(delivery), &mut digests)?;
+        report.insert("steps", reports);
+        let mut report = Value::from(report);
+        report.sort_keys();
+        let report = self.written(&report, true)?;
+        let steps = self.hash(&triples)?;
+        let realization =
+            self.realize(&recipe, &plan.projection, &report, &digests, Some(&steps))?;
         self.check()?;
         let exchange = Exchange {
             plan,
             report,
             realization,
-            primary: Some(recipe.primary),
-            witness: recipe.witness.map(|w| w.bytes),
+            primary: Some(recipe.primary.into_owned()),
+            witness: recipe.witness.map(|w| w.bytes.into_owned()),
         };
         Ok(Chain {
             exchange,

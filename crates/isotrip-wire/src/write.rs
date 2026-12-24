@@ -18,6 +18,19 @@ fn output(max: usize, stop: &Cancellation) -> Encoder<'_> {
     )
 }
 
+/// Stored bytes plus an allowance per record for its fields, digest and
+/// directory entry.
+fn estimate(value: &Envelope<'_>) -> usize {
+    match value {
+        Envelope::Compact(data) => data.len().saturating_add(96),
+        Envelope::Stream(records) | Envelope::Archive(records) => {
+            records.iter().fold(96, |sum: usize, record| {
+                sum.saturating_add(record.stored.len()).saturating_add(96)
+            })
+        }
+    }
+}
+
 /// Encode one physical envelope. Supply already encoded bodies. As for
 /// [`crate::decode`], payload semantics and decompression are outside this
 /// contract. Include exactly one terminal END in a Stream.
@@ -33,6 +46,11 @@ pub fn encode(
 ) -> Result<Vec<u8>, Error> {
     let mut admission = Admission::new(limits, stop);
     let mut writer = output(limits.wire.bytes, stop);
+    // A capacity hint within the wire limit. Each write still reserves and
+    // refuses on its own, so a declined hint changes no verdict.
+    let _hint = writer
+        .bytes
+        .try_reserve(estimate(value).min(limits.wire.bytes));
     match value {
         Envelope::Compact(data) => {
             writer.put(&Mode::Compact.header())?;

@@ -317,6 +317,30 @@ fn unrelated_profile_preserves_negative_seconds_ordered_lists_and_empty_graphs()
     );
 }
 
+/// The admitted UTC range is years 0001 through 9999.
+#[test]
+fn utc_cells_end_at_the_registered_years() {
+    let stop = Cancellation::default();
+    let profile = other(OTHER, &stop).expect("profile");
+    let first = value::utc("0001-01-01T00:00:00Z").expect("first instant");
+    let last = value::utc("9999-12-31T23:59:59Z").expect("last instant");
+    for (ms, valid) in [
+        (first - 1000, false),
+        (first, true),
+        (last, true),
+        (last + 1000, false),
+    ] {
+        let row = vec![
+            Cell::Text("x".into()),
+            Cell::Scaled(0),
+            Cell::Null,
+            Cell::Utc(ms),
+        ];
+        let result = profile.validate_output(vec![row], 0, false, &stop);
+        assert_eq!(result.is_ok(), valid, "{ms}");
+    }
+}
+
 #[test]
 fn closed_grammar_and_static_contradictions_fail_at_compilation() {
     let stop = Cancellation::default();

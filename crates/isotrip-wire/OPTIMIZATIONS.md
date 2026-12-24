@@ -9,6 +9,12 @@
 uncompressed data and owns decompressed payloads. `Reader::open` validates the
 complete file before exposing the unit.
 
+One decompressor expands every compressed record of an envelope, and a prior's
+history is parsed once for the consecutive records that use it. Buffers kept
+between records stay within the scratch available to the record being
+expanded. Each payload is reserved at its declared length and filled once.
+`encode` reserves its output from the stored sizes, within the wire limit.
+
 ## Opt-in
 
 Set `Reader::predicate` for Archive inputs that must support predicate

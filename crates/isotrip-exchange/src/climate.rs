@@ -3,13 +3,17 @@
 
 //! The climate contract operates on logical JSON evidence under one fixed root.
 
-use super::logical::{instant, tree};
+use super::document::{items, string, tuple};
+use super::logical::{array, instant, tree};
 use super::{
-    Cancellation, Error, Profile, Projection, Result, Sha256, Source, Value, encode, ensure, json,
-    parse,
+    Cancellation, Digest, Error, FILE, Profile, Projection, Result, Sha256, Source, Value, bounded,
+    ensure, parse,
 };
-use isotrip_profile::{Cell, Row};
+use isotrip_profile::Cell;
+use purrdf_lex::json;
+use purrdf_lex::json_escape::{JsonEscapes, push_string};
 use std::collections::BTreeSet;
+use std::fmt::Write as _;
 
 // The mapping is defined against this exact revision of the Parquet profile.
 const ROOT_SHA256: &str = "94dbad2757ee9ef715b8365f43ef87ebb07559ed6e16da4bc846312b880efaeb";
@@ -48,47 +52,50 @@ pub(super) fn validate(
 }
 
 pub(super) fn residual(view: &Projection, stop: &Cancellation) -> Result<Vec<u8>> {
-    let mut items = Vec::new();
-    for (r, row) in view.rows().iter().enumerate() {
+    let mut out = String::from("[");
+    push_string(&mut out, FORMAT, JsonEscapes::ShortForms);
+    out.push(',');
+    array(&mut out, view.rows().iter().enumerate(), |out, (r, row)| {
         stop.check()?;
-        let cells = row
+        let _ = write!(out, "[\"{r}\",");
+        let omitted = row
             .iter()
             .enumerate()
-            .filter(|(i, _)| !matches!(*i, START | TEMPERATURE))
-            .map(|(_, cell)| tree(cell))
-            .collect::<Result<Vec<_>>>()?;
-        items.push((r.to_string(), cells));
-    }
-    encode(&(FORMAT, items))
-}
-
-fn columns(row: &Row) -> Result<(String, String)> {
-    let (Some(Cell::Utc(ms)), Some(Cell::Scaled(coefficient))) =
-        (row.get(START), row.get(TEMPERATURE))
-    else {
-        return Err(Error::Evidence);
-    };
-    Ok((
-        instant(*ms)?,
-        format!("{}.{:03}", coefficient / 1000, coefficient % 1000),
-    ))
+            .filter(|(i, _)| !matches!(*i, START | TEMPERATURE));
+        array(out, omitted.map(|(_, cell)| cell), tree)?;
+        out.push(']');
+        Ok(())
+    })?;
+    out.push(']');
+    bounded(out, FILE)
 }
 
 pub(super) fn flat(view: &Projection, stop: &Cancellation) -> Result<Vec<u8>> {
-    let mut csv = Vec::new();
+    let mut csv = String::new();
     for row in view.rows() {
         stop.check()?;
-        let (time, temp) = columns(row)?;
-        let line = format!("{time},{temp}\n");
-        if csv.len() > super::FILE.saturating_sub(line.len()) {
+        let (Some(Cell::Utc(ms)), Some(Cell::Scaled(coefficient))) =
+            (row.get(START), row.get(TEMPERATURE))
+        else {
+            return Err(Error::Evidence);
+        };
+        let time = instant(*ms)?;
+        let _ = writeln!(
+            csv,
+            "{time},{}.{:03}",
+            coefficient / 1000,
+            coefficient % 1000
+        );
+        if csv.len() > FILE {
             return Err(Error::Limit);
         }
-        csv.extend_from_slice(line.as_bytes());
     }
-    Ok(csv)
+    Ok(csv.into_bytes())
 }
 
-fn read<'a>(csv: &'a [u8], stop: &Cancellation) -> Result<Vec<(&'a str, String)>> {
+/// Each line of the primary: its instant, and the whole and fractional digits
+/// of its temperature.
+fn read<'a>(csv: &'a [u8], stop: &Cancellation) -> Result<Vec<[&'a str; 3]>> {
     let text = str::from_utf8(csv).map_err(|_bad| Error::Evidence)?;
     let mut values = Vec::new();
     for line in text.split_inclusive('\n') {
@@ -107,59 +114,114 @@ fn read<'a>(csv: &'a [u8], stop: &Cancellation) -> Result<Vec<(&'a str, String)>
                     .chain(frac.bytes())
                     .all(|b| b.is_ascii_digit()),
         )?;
-        values.push((time, format!("{whole}{frac}")));
+        values.push([time, whole, frac]);
     }
     Ok(values)
 }
 
-pub(super) fn check(primary: &[u8], view: &Projection, stop: &Cancellation) -> Result<()> {
-    let columns = read(primary, stop)?;
-    ensure(columns.len() == view.rows().len())?;
-    for ((time, coefficient), row) in columns.iter().zip(view.rows()) {
+/// Require each primary line to hold the instant and the coefficient, as
+/// written, of its row.
+fn agree(lines: &[[&str; 3]], view: &Projection, stop: &Cancellation) -> Result<()> {
+    ensure(lines.len() == view.rows().len())?;
+    let mut coefficient = String::new();
+    for (&[time, whole, frac], row) in lines.iter().zip(view.rows()) {
         stop.check()?;
-        ensure(
-            matches!(row.get(START),Some(Cell::Utc(ms)) if instant(*ms)?==*time)
-                && matches!(row.get(TEMPERATURE),Some(Cell::Scaled(n)) if &n.to_string()==coefficient),
-        )?;
+        let start = matches!(row.get(START), Some(Cell::Utc(ms)) if instant(*ms)? == time);
+        let temperature = match row.get(TEMPERATURE) {
+            Some(Cell::Scaled(n)) => {
+                coefficient.clear();
+                let _ = write!(coefficient, "{n}");
+                coefficient.strip_prefix(whole) == Some(frac)
+            }
+            _ => false,
+        };
+        ensure(start && temperature)?;
     }
     Ok(())
 }
 
-fn reassemble(primary: &[u8], witness: &[u8], stop: &Cancellation) -> Result<Vec<u8>> {
-    let values = read(primary, stop)?;
-    let (format, items): (String, Vec<(String, Vec<Value>)>) = parse(witness, stop)?;
-    ensure(format == FORMAT && values.len() == items.len())?;
-    let mut rows = Vec::new();
-    for (r, ((ordinal, mut cells), (time, n))) in items.into_iter().zip(values).enumerate() {
-        stop.check()?;
-        ensure(ordinal == r.to_string() && cells.len() == 13)?;
-        cells.insert(START, json!(time));
-        cells.insert(TEMPERATURE, json!(n));
-        rows.push(cells);
-    }
-    encode(&rows)
+pub(super) fn check(primary: &[u8], view: &Projection, stop: &Cancellation) -> Result<()> {
+    agree(&read(primary, stop)?, view, stop)
 }
 
+/// Ordinals and the cells they omit from the primary.
+type Residual = Vec<(String, Vec<Value>)>;
+
+/// The `[format, [[ordinal, cells], ...]]` residual witness.
+fn context(value: Value) -> Option<(String, Residual)> {
+    let [format, rows] = tuple(value)?;
+    let rows = items(rows, |row| {
+        let [ordinal, cells] = tuple(row)?;
+        Some((string(ordinal)?, items(cells, Some)?))
+    })?;
+    Some((string(format)?, rows))
+}
+
+/// The source rows: each witnessed row with the instant and temperature of
+/// its primary line back in place.
+fn reassemble(lines: &[[&str; 3]], witness: &[u8], stop: &Cancellation) -> Result<Vec<u8>> {
+    let (format, items) = context(parse(witness, stop)?).ok_or(Error::Schema)?;
+    ensure(format == FORMAT && lines.len() == items.len())?;
+    let rows = items.into_iter().zip(lines).enumerate();
+    let mut ordinal = String::new();
+    let mut out = String::new();
+    array(
+        &mut out,
+        rows,
+        |out, (r, ((written, cells), &[time, whole, frac]))| {
+            stop.check()?;
+            ordinal.clear();
+            let _ = write!(ordinal, "{r}");
+            ensure(written == ordinal && cells.len() == 13)?;
+            // The instant before cell START shifts the later cells by one, so the
+            // temperature goes before cell TEMPERATURE - 1.
+            array(out, cells.into_iter().enumerate(), |out, (i, mut cell)| {
+                if i == START {
+                    push_string(out, time, JsonEscapes::ShortForms);
+                    out.push(',');
+                }
+                if i == TEMPERATURE - 1 {
+                    let _ = write!(out, "\"{whole}{frac}\",");
+                }
+                cell.sort_keys();
+                json::write_into(out, &cell, json::Format::COMPACT);
+                Ok(())
+            })
+        },
+    )?;
+    bounded(out, FILE)
+}
+
+/// The source and its projection, from an archived witness that must match
+/// `input` or from the residual witness the primary completes. `sealed` is
+/// the SHA-256 of `witness`.
 pub(super) fn recover(
     profile: &Profile,
     primary: &[u8],
     witness: &[u8],
+    sealed: &Digest,
     archive: bool,
-    input: &[u8; 32],
+    input: &Digest,
     stop: &Cancellation,
 ) -> Result<(Vec<u8>, Projection)> {
-    let bytes = if archive {
-        ensure(Sha256::digest(witness) == *input)?;
-        witness.to_vec()
+    let (bytes, digest, lines) = if archive {
+        ensure(sealed == input)?;
+        (witness.to_vec(), *input, None)
     } else {
-        reassemble(primary, witness, stop)?
+        let lines = read(primary, stop)?;
+        let bytes = reassemble(&lines, witness, stop)?;
+        let digest = Sha256::digest(&bytes);
+        (bytes, digest, Some(lines))
     };
     let source = Source {
         bytes: &bytes,
-        digest: Sha256::digest(&bytes),
+        digest,
         codec: profile.codec(),
     };
     let view = profile.open(source, stop)?.project_json(false)?;
-    check(primary, &view, stop)?;
+    match lines {
+        Some(lines) => agree(&lines, &view, stop)?,
+        None => check(primary, &view, stop)?,
+    }
     Ok((bytes, view))
 }

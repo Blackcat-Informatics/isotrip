@@ -114,15 +114,23 @@ impl<'a> Layout<'a> {
         }
         packet[0] = self.slot;
         packet[1] = sequence;
-        let payload = &mut packet[2..];
-        payload.fill(0);
-        let mut bit = 0;
-        for (&value, &maximum) in offsets.iter().zip(self.maxima) {
-            for shift in 0..width(maximum) {
-                if value & (1 << shift) != 0 {
-                    payload[bit / 8] |= 1 << (bit % 8);
+        // At most seven pending bits precede each field of at most 32 bits.
+        // Every offset fits its width, so each payload octet is assigned once.
+        // Seven closing zero bits complete a partial final octet as padding.
+        let fields = offsets.iter().zip(self.maxima);
+        let fields = fields.map(|(&value, &maximum)| (value, width(maximum)));
+        let mut pending = 0_u64;
+        let mut used = 0;
+        let mut octets = packet[2..].iter_mut();
+        for (value, bits) in fields.chain(core::iter::once((0, 7))) {
+            pending |= u64::from(value) << used;
+            used += bits;
+            while used >= 8 {
+                if let Some(octet) = octets.next() {
+                    *octet = pending.to_le_bytes()[0];
                 }
-                bit += 1;
+                pending >>= 8;
+                used -= 8;
             }
         }
         Ok(packet.len())
@@ -153,13 +161,22 @@ impl<'a> Layout<'a> {
         }
         let mut values = [0; MAX_FIELDS];
         let mut bit = 0;
+        // Refill to at most 39 pending bits, then take one whole field.
+        let mut pending = 0_u64;
+        let mut held = 0;
+        let mut octets = payload.iter();
         for (index, &maximum) in self.maxima.iter().enumerate() {
             let start = 2 + bit / 8;
-            let mut value = 0;
-            for shift in 0..width(maximum) {
-                value |= u32::from((payload[bit / 8] >> (bit % 8)) & 1) << shift;
-                bit += 1;
+            let bits = width(maximum);
+            while held < bits {
+                pending |= u64::from(octets.next().copied().unwrap_or(0)) << held;
+                held += 8;
             }
+            let [a, b, c, d, ..] = (pending & ((1 << bits) - 1)).to_le_bytes();
+            let value = u32::from_le_bytes([a, b, c, d]);
+            pending >>= bits;
+            held -= bits;
+            bit += bits;
             if value > maximum {
                 return Err(Error::Type {
                     field: index,

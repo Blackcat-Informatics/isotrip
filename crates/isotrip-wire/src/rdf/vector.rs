@@ -32,55 +32,92 @@ pub(super) fn read(
         return Err(Code::Vector.at(at));
     }
     input.charge(n)?;
-    let mut values = Vec::new();
     if tag == 1 {
-        let base = input.u()?;
-        let start = input.offset();
-        let width = usize::from(input.octet()?);
-        if width > 64 {
-            return Err(Code::Vector.at(start));
-        }
-        let bits = width.checked_mul(n).ok_or_else(|| Code::Vector.at(start))?;
-        let origin = input.offset();
-        let bytes = input.take(bits.div_ceil(8))?;
-        if !bits.is_multiple_of(8) && bytes[bits / 8] >> (bits % 8) != 0 {
-            return Err(Code::Vector.at(origin + bits / 8));
-        }
-        mem.reserve(&mut values, n).map_err(storage(at))?;
-        for i in 0..n {
-            input.charge(0)?;
-            let mut offset = 0;
-            for j in 0..width {
-                let bit = i * width + j;
-                offset |= u64::from((bytes[bit / 8] >> (bit % 8)) & 1) << j;
-            }
-            let at = if width == 0 {
-                start
-            } else {
-                origin + i * width / 8
-            };
-            let id = base
-                .checked_add(offset)
-                .ok_or_else(|| Code::Vector.at(at))?;
-            values.push(Located { id, at });
-        }
+        packed(input, n, at, mem)
     } else {
-        // A malformed count alone cannot request a large vector.
-        // Each U takes at least one octet. Reading fields as we go retains
-        // the first varint failure where the available input is short.
-        mem.reserve(&mut values, n.min(input.remaining().len()))
-            .map_err(storage(at))?;
-        let mut sum = 0_u64;
-        for _ in 0..n {
-            let mut next = Located::read(input)?;
-            if tag == 2 {
-                sum = sum
-                    .checked_add(next.id)
-                    .ok_or_else(|| Code::Vector.at(next.at))?;
-                next.id = sum;
-            }
-            values.push(next);
+        varints(input, n, tag == 2, at, mem)
+    }
+}
+
+/// The `width` low bits of the little-endian bit string at bit `bit`, with
+/// `width` at most 64. The bit string extends past `bytes` as zeros.
+fn unpack(bytes: &[u8], bit: usize, width: u32) -> u64 {
+    let tail = bytes.get(bit / 8..).unwrap_or_default();
+    let window = if let Some(chunk) = tail.first_chunk::<16>() {
+        u128::from_le_bytes(*chunk)
+    } else {
+        let mut padded = [0; 16];
+        padded[..tail.len()].copy_from_slice(tail);
+        u128::from_le_bytes(padded)
+    };
+    let shifted = (window >> (bit % 8)).to_le_bytes();
+    let mut low = [0; 8];
+    low.copy_from_slice(&shifted[..8]);
+    let mask = u64::MAX.checked_shr(64 - width).unwrap_or(0);
+    u64::from_le_bytes(low) & mask
+}
+
+fn packed(
+    input: &mut Decoder<'_, '_>,
+    n: usize,
+    at: usize,
+    mem: &mut Buffers<'_>,
+) -> Result<Vec<Located>, Error> {
+    let base = input.u()?;
+    let start = input.offset();
+    let raw = input.octet()?;
+    let width = usize::from(raw);
+    if width > 64 {
+        return Err(Code::Vector.at(start));
+    }
+    let bits = width.checked_mul(n).ok_or_else(|| Code::Vector.at(start))?;
+    let origin = input.offset();
+    let bytes = input.take(bits.div_ceil(8))?;
+    if !bits.is_multiple_of(8) && bytes[bits / 8] >> (bits % 8) != 0 {
+        return Err(Code::Vector.at(origin + bits / 8));
+    }
+    let mut values = Vec::new();
+    mem.reserve(&mut values, n).map_err(storage(at))?;
+    let mut bit = 0;
+    for _ in 0..n {
+        input.charge(0)?;
+        let (offset, at) = if width == 0 {
+            (0, start)
+        } else {
+            (unpack(bytes, bit, u32::from(raw)), origin + bit / 8)
+        };
+        let id = base
+            .checked_add(offset)
+            .ok_or_else(|| Code::Vector.at(at))?;
+        values.push(Located { id, at });
+        bit += width;
+    }
+    Ok(values)
+}
+
+fn varints(
+    input: &mut Decoder<'_, '_>,
+    n: usize,
+    delta: bool,
+    at: usize,
+    mem: &mut Buffers<'_>,
+) -> Result<Vec<Located>, Error> {
+    // A malformed count alone cannot request a large vector.
+    // Each U takes at least one octet. Reading fields as we go retains
+    // the first varint failure where the available input is short.
+    let mut values = Vec::new();
+    mem.reserve(&mut values, n.min(input.remaining().len()))
+        .map_err(storage(at))?;
+    let mut sum = 0_u64;
+    for _ in 0..n {
+        let mut next = Located::read(input)?;
+        if delta {
+            sum = sum
+                .checked_add(next.id)
+                .ok_or_else(|| Code::Vector.at(next.at))?;
+            next.id = sum;
         }
+        values.push(next);
     }
     Ok(values)
 }
@@ -129,23 +166,20 @@ fn write_packed(out: &mut Encoder<'_>, values: &[u64], base: u64, width: u8) -> 
     out.put(&[1])?;
     out.u(base)?;
     out.put(&[width])?;
-    let mut byte = 0;
-    let mut used = 0;
+    let mut pending = 0_u128;
+    let mut used = 0_u32;
     for &id in values {
         out.checkpoint()?;
-        let offset = id - base;
-        for j in 0..width {
-            byte |= ((offset >> j).to_le_bytes()[0] & 1) << used;
-            used += 1;
-            if used == 8 {
-                out.put(&[byte])?;
-                byte = 0;
-                used = 0;
-            }
+        pending |= u128::from(id - base) << used;
+        used += u32::from(width);
+        while used >= 8 {
+            out.put(&[pending.to_le_bytes()[0]])?;
+            pending >>= 8;
+            used -= 8;
         }
     }
     if used != 0 {
-        out.put(&[byte])?;
+        out.put(&[pending.to_le_bytes()[0]])?;
     }
     Ok(())
 }

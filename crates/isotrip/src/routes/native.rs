@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
 //! Native datasets retain their selected view and document-wide blank scope.
-use super::{Code, Context, Control, FILES, Failure, Observations, Result, equal, syntax};
+use super::{
+    Code, Context, Control, FILES, Failure, Observations, Result, Side, equal, once, syntax,
+};
 use isotrip_model::{Unit, datasets_equal};
 use isotrip_rdf::{Adapter, Error, Exclusion, Source, View};
 use purrdf_core::RdfDataset;
-use serde_json::Value;
+use purrdf_lex::json::Value;
 use std::sync::Arc;
 
 impl From<Error> for Failure {
@@ -101,30 +103,41 @@ impl Context<'_> {
         Ok(output)
     }
 
-    fn target(&self, c: &Control, primary: &[u8]) -> Result<Arc<RdfDataset>> {
+    /// The dataset of `primary` in the target format, opened once for `side`.
+    fn target(&self, c: &Control, primary: &[u8], side: &mut Side) -> Result<Arc<RdfDataset>> {
         if FILES.contains(&c.to.as_str()) {
-            let unit = self.generated(c, &c.to, primary)?;
+            let unit = once(&mut side.unit, || self.generated(c, &c.to, primary))?;
             if let Some(media) = c.capture() {
                 let captured = unit.asset(1).ok_or(Code::Selection)?;
                 let required = self
                     .adapter()
                     .import(c.source(&captured.source)?, Some(media))?;
-                self.same_units(&required.value, &unit)?;
+                self.same_units(&required.value, unit)?;
             } else if !unit.assets().is_empty() {
                 return Err(Code::Evidence.into());
             }
             Ok(unit.explicit().clone())
         } else {
-            Ok(self.adapter().read(Source {
-                syntax: syntax(&c.to)?,
-                bytes: primary,
-                base: None,
-            })?)
+            let data = once(&mut side.data, || {
+                Ok(self.adapter().read(Source {
+                    syntax: syntax(&c.to)?,
+                    bytes: primary,
+                    base: None,
+                })?)
+            })?;
+            Ok(Arc::clone(data))
         }
     }
 
-    pub(super) fn native_inverse(&self, c: &Control, primary: &[u8]) -> Result<Vec<u8>> {
-        let data = self.target(c, primary)?;
+    pub(super) fn native_inverse(
+        &self,
+        c: &Control,
+        primary: &[u8],
+        delivered: &mut Side,
+    ) -> Result<Vec<u8>> {
+        let data = self.target(c, primary, delivered)?;
+        // Only the selected dataset is held while it is written.
+        *delivered = Side::default();
         if FILES.contains(&c.from.as_str()) {
             // The return value is the selected dataset, including generated graphs.
             // Serialize it in the same native grammar for a fresh read.
@@ -134,23 +147,25 @@ impl Context<'_> {
         }
     }
 
+    /// Compare the datasets of `source` and `other`, the primary or the
+    /// `returned` source. `compared` keeps what is opened from `other`.
     pub(super) fn native_compare(
         &self,
         c: &Control,
         source: &[u8],
         other: &[u8],
         returned: bool,
+        compared: &mut Side,
     ) -> Result<()> {
-        let mut facts = Observations::default();
         let from_file = FILES.contains(&c.from.as_str());
         let adapter = self.adapter();
         if !returned && FILES.contains(&c.to.as_str()) {
-            let target = self.generated(c, &c.to, other)?;
+            let target = once(&mut compared.unit, || self.generated(c, &c.to, other))?;
             let required = adapter.import(c.source(source)?, c.capture())?;
-            return self.same_units(&required.value, &target);
+            return self.same_units(&required.value, target);
         }
-        let original = if from_file {
-            c.selected(&self.open(c, &c.from, source, &mut facts)?)
+        let expected = if from_file {
+            c.selected(&self.reopen(c, &c.from, source)?)
         } else {
             adapter.read(c.source(source)?)?
         };
@@ -161,9 +176,9 @@ impl Context<'_> {
                 base: None,
             })?
         } else {
-            self.target(c, other)?
+            self.target(c, other, compared)?
         };
-        let same = datasets_equal(&original, &actual, self.rdf.comparison, self.stop);
+        let same = datasets_equal(&expected, &actual, self.rdf.comparison, self.stop);
         self.check()?;
         equal(same.map_err(|_inconclusive| Code::Limit)?)
     }

@@ -137,7 +137,7 @@ impl Schema<'_> {
                 if i == self.key || !matches!(f.kind, Kind::Text | Kind::Scaled { .. }) {
                     return Err(m.schema("invalid equality operand"));
                 }
-                let cell = f.cell(cell, m, Code::Schema)?;
+                let cell = f.cell(&mut cell.clone(), m, Code::Schema)?;
                 m.add(Quantity::Work, existing.len())?;
                 if existing.iter().any(|check| {
                     matches!(check,
@@ -165,7 +165,7 @@ impl Schema<'_> {
         for item in array(pairs, m)? {
             let [name, cell] = tuple(item, m)?;
             let i = self.scalar(name, &mut seen, m)?;
-            out.push((i, self.fields[i].cell(cell, m, Code::Schema)?));
+            out.push((i, self.fields[i].cell(&mut cell.clone(), m, Code::Schema)?));
         }
         Ok(out)
     }

@@ -41,6 +41,10 @@ pub(super) fn read(
         None => number(input)?,
     };
     let mut bytes = take(input, len)?;
+    if let Some(levels) = singles(bytes, max, n) {
+        meter.stop.check()?;
+        return Ok(levels);
+    }
     let mut result = Vec::with_capacity(n);
     let width = if max == 1 { 1 } else { 2 };
     while result.len() < n {
@@ -70,14 +74,29 @@ pub(super) fn read(
     Ok(result)
 }
 
-pub(super) fn write(values: &[u8], out: &mut Vec<u8>) -> Result<()> {
-    let start = out.len();
-    out.extend([0; 4]);
-    for &value in values {
-        // One value per RLE run keeps every run exact without terminal padding.
-        out.extend([2, value]);
+/// The `n` levels of a stream made only of the two-octet single-value runs
+/// that [`write`] emits. `None` leaves every other stream to the run decoder.
+fn singles(bytes: &[u8], max: u8, n: usize) -> Option<Vec<u8>> {
+    let (runs, []) = bytes.as_chunks::<2>() else {
+        return None;
+    };
+    if n == 0 || runs.len() != n {
+        return None;
     }
-    let n = short(out.len() - start - 4)?;
-    out[start..start + 4].copy_from_slice(&n.to_le_bytes());
+    let refused = runs.iter().fold(0, |seen, &[run, level]| {
+        seen | (run ^ 2) | u8::from(level > max)
+    });
+    (refused == 0).then(|| runs.iter().map(|&[_, level]| level).collect())
+}
+
+/// Fill `out`, which holds four octets plus two per level, with the stream
+/// length and one run per level.
+pub(super) fn write(values: &[u8], out: &mut [u8]) -> Result<()> {
+    let (length, runs) = out.split_at_mut(4);
+    length.copy_from_slice(&short(runs.len())?.to_le_bytes());
+    for (run, &value) in runs.as_chunks_mut::<2>().0.iter_mut().zip(values) {
+        // One value per RLE run keeps every run exact without terminal padding.
+        *run = [2, value];
+    }
     Ok(())
 }

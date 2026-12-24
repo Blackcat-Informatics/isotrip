@@ -7,21 +7,68 @@ use isotrip_gpd::{Engine, Error as GpdError, MAPPING, Typed};
 use std::{
     borrow::Cow,
     collections::{BTreeMap, BTreeSet},
+    fmt::{Arguments, Write as _},
+    hash::Hash,
 };
 
 use isotrip_core::{Budget, Interrupt};
 use purrdf_core::{
-    ContentDigest, RdfDatasetBuilder, RdfLiteral, TermId,
+    ContentDigest, FastMap, RdfDatasetBuilder, TermId,
     csv::{Dialect, Reader},
     datatype::XSD_INTEGER,
 };
-use purrdf_lex::json::{self, Event};
+use purrdf_lex::{
+    allocation::{Memory, Resident, StorageError},
+    json::{self, Event},
+    scan::{find_byte, find_byte2},
+};
 
 use crate::{Asset, UnitError, UnitOptions};
 
 pub(super) struct Generated {
     pub(super) names: Vec<String>,
     pub(super) typed: BTreeMap<usize, Typed>,
+}
+
+// Generated terms by their source spelling, filled at first use. A first use
+// interns where it always did, so the builder assigns identical term IDs.
+#[derive(Default)]
+struct Terms {
+    predicates: FastMap<&'static str, TermId>,
+    integers: FastMap<usize, TermId>,
+    kinds: FastMap<&'static str, TermId>,
+    // Node IRIs are spelled here before interning.
+    node: String,
+}
+
+fn recall<K: Eq + Hash>(
+    known: &mut FastMap<K, TermId>,
+    key: K,
+    intern: impl FnOnce() -> Result<TermId, UnitError>,
+) -> Result<TermId, UnitError> {
+    if let Some(&id) = known.get(&key) {
+        return Ok(id);
+    }
+    let id = intern()?;
+    known.try_reserve(1)?;
+    known.insert(key, id);
+    Ok(id)
+}
+
+// Intern a literal from borrowed parts under the builder's resident account.
+fn literal(
+    builder: &mut RdfDatasetBuilder,
+    lexical: &str,
+    datatype: Option<&str>,
+) -> Result<TermId, StorageError> {
+    let live = builder.native_buffer_bytes()?;
+    builder.intern_literal_parts_with_memory(
+        lexical,
+        datatype,
+        None,
+        None,
+        &mut Memory::resume(&mut Resident, live),
+    )
 }
 
 fn media_part(value: &str) -> bool {
@@ -55,6 +102,8 @@ pub(super) fn generate(
 ) -> Result<Generated, UnitError> {
     let mut typed = BTreeMap::new();
     let mut names = Vec::new();
+    let mut digests = Vec::new();
+    let mut terms = Terms::default();
     for (key, asset) in (1..).zip(assets) {
         asset.charge(budget)?;
         let profile_error = |reason| UnitError::Profile { key, reason };
@@ -69,6 +118,7 @@ pub(super) fn generate(
         let mut out = Emitter {
             builder,
             budget,
+            terms: &mut terms,
             graph,
             iri: &iri,
             root,
@@ -88,13 +138,15 @@ pub(super) fn generate(
                 1 => out.json(text)?,
                 2 => out.csv(text)?,
                 3 => out.lines(text)?,
-                4 => out.bind(asset, assets, &mut typed, options)?,
+                4 => out.bind(asset, assets, &digests, &mut typed, options)?,
 
                 _ => return Err(profile_error("unknown profile")),
             }
         }
         names.try_reserve(1)?;
         names.push(name);
+        digests.try_reserve(1)?;
+        digests.push(digest);
     }
     let mut seen = BTreeSet::new();
     for &(target, pin) in options.expected {
@@ -113,6 +165,7 @@ pub(super) fn generate(
 struct Emitter<'a, 'stop> {
     builder: &'a mut RdfDatasetBuilder,
     budget: &'a mut Budget<'stop>,
+    terms: &'a mut Terms,
     graph: TermId,
     iri: &'a str,
     root: TermId,
@@ -120,10 +173,12 @@ struct Emitter<'a, 'stop> {
 }
 
 impl Emitter<'_, '_> {
+    // `digests` holds the hexadecimal source digest of every earlier asset.
     fn bind(
         &mut self,
         asset: &Asset,
         assets: &[Asset],
+        digests: &[String],
         typed: &mut BTreeMap<usize, Typed>,
         options: UnitOptions<'_>,
     ) -> Result<(), UnitError> {
@@ -134,7 +189,7 @@ impl Emitter<'_, '_> {
             return Err(GpdError::Bind("duplicate binding or wrong source profile").into());
         }
         self.budget.charge(1, target.source.len())?;
-        if ContentDigest::of(&target.source).to_hex() != binding.source_hash {
+        if digests[binding.key - 1] != binding.source_hash {
             return Err(GpdError::Bind("source digest mismatch").into());
         }
         let value = if binding.profile == 1 {
@@ -149,9 +204,9 @@ impl Emitter<'_, '_> {
                     source,
                 })?;
                 self.budget.charge(record.len(), 0)?;
-                rows.push(record.iter().map(str::to_owned).collect());
+                rows.push(record);
             }
-            Engine::new(self.budget, options.bounds).from_cells(&binding.schema, &rows)?
+            Engine::new(self.budget, options.bounds).from_records(&binding.schema, &rows)?
         };
         let iri = format!(
             "https://isotrip.dev/0.2/a/{}/{}",
@@ -168,26 +223,65 @@ impl Emitter<'_, '_> {
         Ok(())
     }
 
-    fn emit(&mut self, subject: TermId, predicate: &str, object: TermId) -> Result<(), UnitError> {
+    fn emit(
+        &mut self,
+        subject: TermId,
+        predicate: &'static str,
+        object: TermId,
+    ) -> Result<(), UnitError> {
         self.budget.charge(1, 0)?;
-        let p = self
-            .builder
-            .intern_iri(&format!("https://isotrip.dev/0.2/v#{predicate}"))?;
+        let builder = &mut *self.builder;
+        let p = recall(&mut self.terms.predicates, predicate, || {
+            let iri = format!("https://isotrip.dev/0.2/v#{predicate}");
+            Ok(builder.intern_iri(&iri)?)
+        })?;
         self.builder
             .push_quad(subject, p, object, Some(self.graph))?;
         Ok(())
     }
 
-    fn integer(&mut self, subject: TermId, predicate: &str, value: usize) -> Result<(), UnitError> {
-        let id = self
-            .builder
-            .intern_literal(RdfLiteral::typed(value.to_string(), XSD_INTEGER))?;
+    fn integer(
+        &mut self,
+        subject: TermId,
+        predicate: &'static str,
+        value: usize,
+    ) -> Result<(), UnitError> {
+        let builder = &mut *self.builder;
+        let text = &mut self.terms.node;
+        let id = recall(&mut self.terms.integers, value, || {
+            text.clear();
+            write!(text, "{value}").map_err(|_format| StorageError::FormattingFailed)?;
+            Ok(literal(builder, text, Some(XSD_INTEGER))?)
+        })?;
         self.emit(subject, predicate, id)
     }
 
-    fn string(&mut self, subject: TermId, predicate: &str, value: &str) -> Result<(), UnitError> {
-        let id = self.builder.intern_literal(RdfLiteral::simple(value))?;
+    fn string(
+        &mut self,
+        subject: TermId,
+        predicate: &'static str,
+        value: &str,
+    ) -> Result<(), UnitError> {
+        let id = literal(self.builder, value, None)?;
         self.emit(subject, predicate, id)
+    }
+
+    fn kind(&mut self, node: TermId, kind: &'static str) -> Result<(), UnitError> {
+        let builder = &mut *self.builder;
+        let id = recall(&mut self.terms.kinds, kind, || {
+            Ok(literal(builder, kind, None)?)
+        })?;
+        self.emit(node, "kind", id)
+    }
+
+    // Intern this asset's IRI followed by `path`, spelled in the node buffer.
+    fn node(&mut self, path: Arguments<'_>) -> Result<TermId, UnitError> {
+        let text = &mut self.terms.node;
+        text.clear();
+        text.push_str(self.iri);
+        text.write_fmt(path)
+            .map_err(|_format| StorageError::FormattingFailed)?;
+        Ok(self.builder.intern_iri(text)?)
     }
 
     fn lines(&mut self, text: &str) -> Result<(), UnitError> {
@@ -195,9 +289,7 @@ impl Emitter<'_, '_> {
         let mut count = 0;
         for (index, line) in text.split_inclusive('\n').enumerate() {
             let end = start.checked_add(line.len()).ok_or(Interrupt::Bytes)?;
-            let id = self
-                .builder
-                .intern_iri(&format!("{}/l/{index}", self.iri))?;
+            let id = self.node(format_args!("/l/{index}"))?;
             self.integer(id, "index", index)?;
             self.integer(id, "start", start)?;
             self.integer(id, "end", end)?;
@@ -219,11 +311,10 @@ impl Emitter<'_, '_> {
             })?;
             rows = i.checked_add(1).ok_or(Interrupt::Items)?;
             columns = record.len();
-            let row = format!("{}/r/{i}", self.iri);
-            let parent = self.builder.intern_iri(&row)?;
+            let parent = self.node(format_args!("/r/{i}"))?;
             self.integer(parent, "index", i)?;
             for (j, value) in record.iter().enumerate() {
-                let cell = self.builder.intern_iri(&format!("{row}/c/{j}"))?;
+                let cell = self.node(format_args!("/r/{i}/c/{j}"))?;
                 self.emit(cell, "parent", parent)?;
                 self.integer(cell, "index", j)?;
                 self.string(cell, "value", value)?;
@@ -269,7 +360,7 @@ impl Emitter<'_, '_> {
                 ),
                 Event::Null { .. } => ("null", None),
             };
-            let node = self.builder.intern_iri(&format!("{}/j/{next}", self.iri))?;
+            let node = self.node(format_args!("/j/{next}"))?;
             next = next.checked_add(1).ok_or(Interrupt::Items)?;
             if let Some((parent, index)) = stack.last_mut() {
                 self.emit(node, "parent", *parent)?;
@@ -281,7 +372,7 @@ impl Emitter<'_, '_> {
             } else {
                 self.emit(self.root, "root", node)?;
             }
-            self.string(node, "kind", kind)?;
+            self.kind(node, kind)?;
             if let Some(value) = value {
                 self.string(node, "value", &value)?;
             }
@@ -302,36 +393,46 @@ impl Emitter<'_, '_> {
 /// Rejects an initial BOM, bare CR outside quotes or a quote in a raw field.
 /// The returned reader reports remaining CSV errors during iteration.
 pub fn csv_reader(text: &str, key: usize) -> Result<Reader<'_>, UnitError> {
+    let refuse = |reason| UnitError::Profile { key, reason };
     if text.starts_with('\u{feff}') {
-        return Err(UnitError::Profile {
-            key,
-            reason: "initial byte order mark",
-        });
+        return Err(refuse("initial byte order mark"));
     }
-    let mut quoted = false;
+    let bytes = text.as_bytes();
+    // Outside quotes only a quote or a carriage return needs a decision. A
+    // quote opens a field at the start of the text or after a comma or LF.
+    let mut at = 0;
     let mut start = true;
-    let mut bytes = text.bytes().peekable();
-    while let Some(byte) = bytes.next() {
-        match byte {
-            b'"' if quoted && bytes.peek() == Some(&b'"') => {
-                bytes.next();
-            }
-            b'"' if quoted || start => quoted = !quoted,
-            b'"' => {
-                return Err(UnitError::Profile {
-                    key,
-                    reason: "quote in raw field",
-                });
-            }
-            b'\r' if !quoted && bytes.peek() != Some(&b'\n') => {
-                return Err(UnitError::Profile {
-                    key,
-                    reason: "bare CR outside quoted field",
-                });
-            }
-            _ => {}
+    while let Some(offset) = bytes
+        .get(at..)
+        .and_then(|rest| find_byte2(rest, b'"', b'\r'))
+    {
+        let hit = at + offset;
+        if offset != 0 {
+            start = matches!(bytes[hit - 1], b',' | b'\n');
         }
-        start = !quoted && matches!(byte, b',' | b'\n');
+        at = hit + 1;
+        if bytes[hit] == b'\r' {
+            if bytes.get(at) != Some(&b'\n') {
+                return Err(refuse("bare CR outside quoted field"));
+            }
+            start = false;
+            continue;
+        }
+        if !start {
+            return Err(refuse("quote in raw field"));
+        }
+        // Inside quotes only a quote matters, and a doubled quote stays inside.
+        loop {
+            let Some(close) = bytes.get(at..).and_then(|rest| find_byte(rest, b'"')) else {
+                return Ok(Reader::new(Dialect::RFC4180, bytes));
+            };
+            at += close + 1;
+            if bytes.get(at) != Some(&b'"') {
+                break;
+            }
+            at += 1;
+        }
+        start = false;
     }
-    Ok(Reader::new(Dialect::RFC4180, text.as_bytes()))
+    Ok(Reader::new(Dialect::RFC4180, bytes))
 }

@@ -9,6 +9,10 @@
 receiver-selected roots, methods and declarations. A `plan` evaluates the
 source and returns projection evidence without writing a primary.
 
+A command reads its JSON once and hashes each delivered file once. `convert`
+and `verify` reopen the delivered primary once and use it for both the forward
+and the inverse check. Ledgers and logical rows are written directly as text.
+
 ## Opt-in
 
 Read `discover()` for the supported directions, methods and ceilings. Use

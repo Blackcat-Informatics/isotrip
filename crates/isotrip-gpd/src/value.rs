@@ -3,9 +3,9 @@
 
 //! Structural domains separate optional membership, null and alternative identity.
 
-use super::{Declaration, Domain, Engine, Error, Json, Rational, Result, TOKEN, digest};
+use super::{Declaration, Domain, Engine, Error, Field, Json, Rational, Result, TOKEN, digest};
 use purrdf_lex::json::Object;
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, iter::Peekable};
 
 /// Mathematical value for an outward map or a candidate for an inward map.
 /// Record slots use declaration order and preserve absent fields.
@@ -68,6 +68,37 @@ fn array(input: &Json) -> Result<&[Json]> {
         .ok_or(Error::Type("array required"))
 }
 
+// Object members in source order. Members that follow the declaration are
+// matched in place; the first out-of-order field indexes the remainder.
+struct Members<'v, I: Iterator<Item = (&'v String, &'v Json)>> {
+    ordered: Peekable<I>,
+    keyed: Option<BTreeMap<&'v str, &'v Json>>,
+}
+
+impl<'v, I: Iterator<Item = (&'v String, &'v Json)>> Members<'v, I> {
+    fn take(&mut self, name: &str) -> Option<&'v Json> {
+        if self.keyed.is_none() {
+            if let Some((_, value)) = self.ordered.next_if(|(key, _)| *key == name) {
+                return Some(value);
+            }
+            let rest = self
+                .ordered
+                .by_ref()
+                .map(|(key, value)| (key.as_str(), value));
+            self.keyed = Some(rest.collect());
+        }
+        self.keyed.as_mut()?.remove(name)
+    }
+
+    // Whether any member is left unmatched by a declared field.
+    fn remain(&mut self) -> bool {
+        match &self.keyed {
+            Some(keyed) => !keyed.is_empty(),
+            None => self.ordered.peek().is_some(),
+        }
+    }
+}
+
 fn alternative<'a>(cases: &'a [(String, Domain)], key: &str) -> Result<&'a Domain> {
     cases
         .iter()
@@ -96,6 +127,23 @@ impl Engine<'_, '_> {
     /// Rejects a non-tabular declaration, wrong widths, invalid members,
     /// exhausted limits and cancellation.
     pub fn from_cells(&mut self, text: &str, rows: &[Vec<String>]) -> Result<Typed> {
+        self.from_records(text, rows)
+    }
+
+    /// Interpret decoded profile 02 records without copying their cells.
+    /// Each row yields its cells in column order. Admission, charges and
+    /// refusals are those of [`Self::from_cells`] over the same cells.
+    ///
+    /// # Errors
+    /// Rejects a non-tabular declaration, wrong widths, invalid members,
+    /// exhausted limits and cancellation.
+    pub fn from_records<R>(&mut self, text: &str, rows: R) -> Result<Typed>
+    where
+        R: IntoIterator,
+        R::Item: IntoIterator,
+        <R::Item as IntoIterator>::IntoIter: ExactSizeIterator,
+        <R::Item as IntoIterator>::Item: AsRef<str>,
+    {
         let schema = self.declare(text)?;
         let Domain::Sequence(record) = &schema.root else {
             return Err(Error::Schema("CSV sequence required"));
@@ -115,14 +163,18 @@ impl Engine<'_, '_> {
         }) {
             return Err(Error::Schema("required atomic CSV fields only"));
         }
-        let mut values = Vec::new();
+        let rows = rows.into_iter();
+        // Each row costs an item, so the remaining budget bounds the rows kept.
+        let mut values = Vec::with_capacity(rows.size_hint().0.min(self.budget.remaining().items));
         for row in rows {
             self.visit()?;
-            if row.len() != fields.len() {
+            let cells = row.into_iter();
+            if cells.len() != fields.len() {
                 return Err(Error::Type("CSV width"));
             }
-            let mut slots = Vec::new();
-            for (field, cell) in fields.iter().zip(row) {
+            let mut slots = Vec::with_capacity(fields.len());
+            for (field, cell) in fields.iter().zip(cells) {
+                let cell = cell.as_ref();
                 self.budget.charge(1, cell.len())?;
                 slots.push(Some(self.text_atom(&field.domain, cell, Form::Native)?));
             }
@@ -224,12 +276,14 @@ impl Engine<'_, '_> {
                     self.interpret(child, v, form)
                 }
             }
-            Domain::Sequence(child) => Ok(Value::Sequence(
-                array(v)?
-                    .iter()
-                    .map(|item| self.interpret(child, item, form))
-                    .collect::<Result<_>>()?,
-            )),
+            Domain::Sequence(child) => {
+                let items = array(v)?;
+                let mut values = Vec::with_capacity(items.len());
+                for item in items {
+                    values.push(self.interpret(child, item, form)?);
+                }
+                Ok(Value::Sequence(values))
+            }
             Domain::Choice(cases) => {
                 let [Json::String(label), payload] = array(v)? else {
                     return Err(Error::Type("choice pair required"));
@@ -237,46 +291,49 @@ impl Engine<'_, '_> {
                 let value = self.interpret(alternative(cases, label)?, payload, form)?;
                 Ok(Value::Choice(label.clone(), Box::new(value)))
             }
-            Domain::Record(fields) => {
-                let mut slots = Vec::new();
-                let mut members = if form == Form::Tree {
-                    BTreeMap::new()
-                } else {
-                    v.as_object()
-                        .ok_or(Error::Type("object required"))?
-                        .iter()
-                        .collect()
-                };
-                for (i, field) in fields.iter().enumerate() {
-                    self.visit()?;
-                    let item = if form == Form::Tree {
-                        let items = array(v)?;
-                        if items.len() != fields.len() {
-                            return Err(Error::Type("wrong slot count"));
-                        }
-                        match array(&items[i])? {
-                            [] => None,
-                            [item] => Some(item),
-                            _ => return Err(Error::Type("invalid record slot")),
-                        }
-                    } else {
-                        members.remove(&field.name)
-                    };
-                    if item.is_none() && field.required {
-                        return Err(Error::Type("absent required component"));
-                    }
-                    slots.push(
-                        item.map(|x| self.interpret(&field.domain, x, form))
-                            .transpose()?,
-                    );
-                }
-                if !members.is_empty() {
-                    return Err(Error::Type("undeclared member"));
-                }
-                Ok(Value::Record(slots))
-            }
+            Domain::Record(fields) => self.record(fields, v, form),
             _ => self.atom(t, v, form),
         }
+    }
+
+    fn record(&mut self, fields: &[Field], v: &Json, form: Form) -> Result<Value> {
+        let mut slots = Vec::with_capacity(fields.len());
+        let mut members = if form == Form::Tree {
+            None
+        } else {
+            let object = v.as_object().ok_or(Error::Type("object required"))?;
+            Some(Members {
+                ordered: object.iter().peekable(),
+                keyed: None,
+            })
+        };
+        for (i, field) in fields.iter().enumerate() {
+            self.visit()?;
+            let item = if let Some(members) = &mut members {
+                members.take(&field.name)
+            } else {
+                let items = array(v)?;
+                if items.len() != fields.len() {
+                    return Err(Error::Type("wrong slot count"));
+                }
+                match array(&items[i])? {
+                    [] => None,
+                    [item] => Some(item),
+                    _ => return Err(Error::Type("invalid record slot")),
+                }
+            };
+            if item.is_none() && field.required {
+                return Err(Error::Type("absent required component"));
+            }
+            slots.push(
+                item.map(|x| self.interpret(&field.domain, x, form))
+                    .transpose()?,
+            );
+        }
+        if members.as_mut().is_some_and(Members::remain) {
+            return Err(Error::Type("undeclared member"));
+        }
+        Ok(Value::Record(slots))
     }
 
     fn render(&mut self, t: &Domain, value: &Value, tree: bool) -> Result<Json> {
@@ -284,12 +341,13 @@ impl Engine<'_, '_> {
         match (t, value) {
             (Domain::Nullable(_), Value::Null) => Ok(Json::Null),
             (Domain::Nullable(child), _) => self.render(child, value, tree),
-            (Domain::Sequence(child), Value::Sequence(items)) => Ok(Json::Array(
-                items
-                    .iter()
-                    .map(|item| self.render(child, item, tree))
-                    .collect::<Result<_>>()?,
-            )),
+            (Domain::Sequence(child), Value::Sequence(items)) => {
+                let mut rendered = Vec::with_capacity(items.len());
+                for item in items {
+                    rendered.push(self.render(child, item, tree)?);
+                }
+                Ok(Json::Array(rendered))
+            }
             (Domain::Choice(cases), Value::Choice(label, v)) => {
                 self.budget.charge(0, label.len())?;
                 let child = alternative(cases, label)?;
@@ -299,8 +357,11 @@ impl Engine<'_, '_> {
                 ]))
             }
             (Domain::Record(fields), Value::Record(values)) if fields.len() == values.len() => {
-                let mut object = Object::new();
-                let mut slots = Vec::new();
+                let (mut object, mut slots) = if tree {
+                    (Object::new(), Vec::with_capacity(fields.len()))
+                } else {
+                    (Object::with_capacity(fields.len()), Vec::new())
+                };
                 for (field, v) in fields.iter().zip(values) {
                     self.visit()?;
                     if v.is_none() && field.required {

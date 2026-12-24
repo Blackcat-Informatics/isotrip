@@ -8,12 +8,24 @@ use isotrip_columnar::{BINDINGS, write};
 use isotrip_profile::Store;
 use std::path::Path;
 
+fn text(value: impl Into<Value>) -> Value {
+    value.into()
+}
+
+fn list<const N: usize>(items: [&str; N]) -> Value {
+    Value::array(items)
+}
+
 const ROWS: &[u8] = include_bytes!("../../../profiles/climate/rows.json");
 const CONTRACT: &[u8] = include_bytes!("../../../examples/ledgers/climate.request.json");
 const PRIMARY: &[u8] = include_bytes!("../../../examples/ledgers/climate.csv");
 
 fn json_value(bytes: &[u8]) -> Value {
-    serde_json::from_slice(bytes).expect("JSON")
+    json::read_slice(bytes, json::Limits::DEFAULT).expect("JSON")
+}
+
+fn written(value: &Value) -> Vec<u8> {
+    encode(value.clone(), FILE).expect("document")
 }
 
 fn bytes(field: &Value) -> Vec<u8> {
@@ -26,32 +38,37 @@ fn document(field: &Value) -> Value {
 
 fn command() -> Value {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../profiles/climate");
-    let catalog: Vec<(String, Value)> =
-        serde_json::from_slice(include_bytes!("../../../profiles/climate/catalog.json"))
-            .expect("catalog");
+    let catalog = json_value(include_bytes!("../../../profiles/climate/catalog.json"));
     let mut store = Vec::new();
-    for (path, pin) in catalog {
+    for entry in catalog.as_array().expect("catalog") {
+        let path = entry[0].as_str().expect("path");
         let data = std::fs::read(root.join(path)).expect("authorized declaration");
-        store.push((pin, hex::encode(&data)));
+        store.push(Value::Array(vec![
+            entry[1].clone(),
+            text(hex::encode(&data)),
+        ]));
     }
     let contract = json_value(CONTRACT);
-    json!({"op":"profile","action":"convert","roots":[contract["context"][2]],
-        "methods":["residual","archival"],"contract":hex::encode(CONTRACT),
-        "source":hex::encode(ROWS),"store":store})
+    Object::new()
+        .with("op", "profile")
+        .with("action", "convert")
+        .with("roots", Value::Array(vec![contract["context"][2].clone()]))
+        .with("methods", list(["residual", "archival"]))
+        .with("contract", hex::encode(CONTRACT))
+        .with("source", hex::encode(ROWS))
+        .with("store", store)
+        .into()
 }
 
 fn run(cmd: &Value, status: &str) -> Value {
-    let reply = json_value(&execute(
-        &encode(cmd).expect("request"),
-        &Cancellation::default(),
-    ));
+    let reply = json_value(&execute(&written(cmd), &Cancellation::default()));
     assert_eq!(reply["status"], status, "{reply}");
     reply
 }
 
 fn replay(cmd: &Value, delivery: &Value, action: &str) -> Value {
     let mut request = cmd.clone();
-    request["action"] = json!(action);
+    request["action"] = text(action);
     for field in [
         "primary",
         "witness",
@@ -74,17 +91,17 @@ fn replay(cmd: &Value, delivery: &Value, action: &str) -> Value {
 fn update(cmd: &mut Value, key: &str, value: &Value) {
     let mut contract = document(&cmd["contract"]);
     contract[key] = value.clone();
-    cmd["contract"] = json!(hex::encode(&encode(&contract).expect("contract")));
+    cmd["contract"] = text(hex::encode(&written(&contract)));
 }
 
 #[test]
 fn climate_shape_forecast_and_instance_verification_match_the_published_ledgers() {
     let mut cmd = command();
-    cmd["action"] = json!("plan");
+    cmd["action"] = text("plan");
     let plan = run(&cmd, "planned");
     let projected = include_bytes!("../../../examples/ledgers/climate.projected.json");
     assert_eq!(document(&plan["projection"]), json_value(projected));
-    cmd["action"] = json!("convert");
+    cmd["action"] = text("convert");
     let result = run(&cmd, "committed");
     assert_eq!(result["projection"], plan["projection"]);
     assert_eq!(bytes(&result["primary"]), PRIMARY);
@@ -96,10 +113,10 @@ fn climate_shape_forecast_and_instance_verification_match_the_published_ledgers(
     );
     assert_eq!(document(&result["witness"]), json_value(witness));
     let mut check = replay(&cmd, &result, "verify");
-    check["projection"] = json!(hex::encode(projected));
-    check["realization"] = json!(hex::encode(ledger));
-    check["witness"] = json!(hex::encode(witness));
-    check["commitment"] = json!(digest(ledger));
+    check["projection"] = text(hex::encode(projected));
+    check["realization"] = text(hex::encode(ledger));
+    check["witness"] = text(hex::encode(witness));
+    check["commitment"] = text(digest(ledger));
     run(&check, "verified");
     let returned = run(&replay(&cmd, &result, "recover"), "recovered");
     assert_eq!(document(&returned["source"]), json_value(ROWS));
@@ -108,26 +125,26 @@ fn climate_shape_forecast_and_instance_verification_match_the_published_ledgers(
 #[test]
 fn archive_recovery_checks_primary_and_cannot_satisfy_method_in_primary() {
     let mut cmd = command();
-    update(&mut cmd, "methods", &json!(["archival"]));
+    update(&mut cmd, "methods", &list(["archival"]));
     let archive = run(&cmd, "committed");
     assert_eq!(bytes(&archive["witness"]), ROWS);
     let returned = run(&replay(&cmd, &archive, "recover"), "recovered");
     assert_eq!(bytes(&returned["source"]), ROWS);
     let mut altered = replay(&cmd, &archive, "verify");
     let wrong = b"2026-06-01T12:00:00Z,289.120\n2026-06-01T12:00:00Z,289.300\n";
-    altered["primary"] = json!(hex::encode(wrong));
-    change_report(&mut altered, "primary", &json!(digest(wrong)));
+    altered["primary"] = text(hex::encode(wrong));
+    change_report(&mut altered, "primary", &text(digest(wrong)));
     assert_eq!(run(&altered, "error")["error"]["code"], "E_EVIDENCE");
     update(
         &mut cmd,
         "forward",
-        &json!([
+        &list([
             "start",
             "temperature",
-            "https://blackcatinformatics.ca/gmeow/observationMethod"
+            "https://blackcatinformatics.ca/gmeow/observationMethod",
         ]),
     );
-    cmd["action"] = json!("plan");
+    cmd["action"] = text("plan");
     let planned = run(&cmd, "refused");
     let forecast = document(&planned["projection"]);
     assert!(
@@ -136,7 +153,7 @@ fn archive_recovery_checks_primary_and_cannot_satisfy_method_in_primary() {
             && forecast["witness"].is_null()
             && forecast["entries"][0][4].is_null()
     );
-    cmd["action"] = json!("convert");
+    cmd["action"] = text("convert");
     let refusal = run(&cmd, "refused");
     assert_eq!(planned["projection"], refusal["projection"]);
     let report = document(&refusal["realization"]);
@@ -150,9 +167,9 @@ fn archive_recovery_checks_primary_and_cannot_satisfy_method_in_primary() {
 fn change_report(cmd: &mut Value, field: &str, value: &Value) {
     let mut doc = document(&cmd["realization"]);
     doc[field] = value.clone();
-    let encoded = encode(&doc).expect("changed realization");
-    cmd["realization"] = json!(hex::encode(&encoded));
-    cmd["commitment"] = json!(digest(&encoded));
+    let encoded = written(&doc);
+    cmd["realization"] = text(hex::encode(&encoded));
+    cmd["commitment"] = text(digest(&encoded));
 }
 
 #[test]
@@ -164,19 +181,19 @@ fn absent_or_rehashed_swapped_context_and_forged_counts_are_rejected() {
     assert_eq!(run(&check, "error")["error"]["code"], "E_EVIDENCE");
     let mut items = document(&result["witness"]);
     items[1].as_array_mut().expect("items").swap(0, 1);
-    let swapped = encode(&items).expect("swapped");
-    check["witness"] = json!(hex::encode(&swapped));
+    let swapped = written(&items);
+    check["witness"] = text(hex::encode(&swapped));
     change_report(
         &mut check,
         "witness",
-        &json!(["climate-context-1", digest(&swapped)]),
+        &list(["climate-context-1", &digest(&swapped)]),
     );
     assert_eq!(run(&check, "error")["error"]["code"], "E_EVIDENCE");
     let mut forged = replay(&cmd, &result, "verify");
-    change_report(&mut forged, "entries", &json!([]));
+    change_report(&mut forged, "entries", &Value::Array(Vec::new()));
     assert_eq!(run(&forged, "error")["error"]["code"], "E_EVIDENCE");
     let mut recover = replay(&cmd, &result, "recover");
-    recover["commitment"] = json!("00");
+    recover["commitment"] = text("00");
     assert_eq!(run(&recover, "error")["error"]["code"], "E_EVIDENCE");
 }
 
@@ -223,24 +240,24 @@ fn physical(arrow_first: bool) -> Value {
     let context = profiles
         .iter()
         .flat_map(Profile::closure)
-        .map(|d| json!([d.pin.id, d.pin.revision, hex::encode(&d.pin.digest)]))
+        .map(|d| list([&d.pin.id, &d.pin.revision, &hex::encode(&d.pin.digest)]))
         .collect::<Vec<_>>();
     let mapping = if arrow_first {
         "arrow-parquet-1"
     } else {
         "parquet-arrow-1"
     };
-    cmd["source"] = json!(hex::encode(&input));
-    cmd["methods"] = json!(["intrinsic"]);
-    cmd["roots"] = json!([context[2], context[5]]);
+    cmd["source"] = text(hex::encode(&input));
+    cmd["methods"] = list(["intrinsic"]);
+    cmd["roots"] = Value::Array(vec![context[2].clone(), context[5].clone()]);
     let mut req = json_value(CONTRACT);
-    req["context"] = json!(context);
-    req["mapping"] = json!(mapping);
+    req["context"] = Value::Array(context);
+    req["mapping"] = text(mapping);
     req["methods"] = cmd["methods"].clone();
-    req["input"] = json!(digest(&input));
-    req["recover"] = json!("isotrip-profile-1");
-    req["forward"] = json!(["isotrip-profile-1"]);
-    cmd["contract"] = json!(hex::encode(&encode(&req).expect("contract")));
+    req["input"] = text(digest(&input));
+    req["recover"] = text("isotrip-profile-1");
+    req["forward"] = list(["isotrip-profile-1"]);
+    cmd["contract"] = text(hex::encode(&written(&req)));
     cmd
 }
 
@@ -256,7 +273,7 @@ fn both_carriers_reopen_the_complete_semantic_view_and_invert_without_input() {
         assert_eq!(cmd["source"], recovered["source"]);
         let mut rdf = bytes(&result["rdf"]);
         rdf.push(b' ');
-        check["rdf"] = json!(hex::encode(&rdf));
+        check["rdf"] = text(hex::encode(&rdf));
         assert_eq!(run(&check, "error")["error"]["code"], "E_EVIDENCE");
     }
 }
@@ -279,8 +296,8 @@ fn source_control_and_root_pins_are_separately_bound() {
         "control",
         "exclusions",
     ]
-    .map(|name| &request[name]);
-    positional["contract"] = json!(hex::encode(&encode(&tuple).expect("closed tuple")));
+    .map(|name| request[name].clone());
+    positional["contract"] = text(hex::encode(&written(&Value::Array(tuple.into()))));
     assert_eq!(run(&positional, "error")["error"]["code"], "E_SCHEMA");
     let mut cmd = physical(false);
     let mut context = document(&cmd["contract"])["context"].clone();
@@ -288,12 +305,34 @@ fn source_control_and_root_pins_are_separately_bound() {
     update(&mut cmd, "context", &context);
     assert_eq!(run(&cmd, "error")["error"]["code"], "E_BIND");
     let mut cmd = command();
-    cmd["roots"][0][2] = json!(digest(b"substitute"));
+    cmd["roots"][0][2] = text(digest(b"substitute"));
     assert_eq!(run(&cmd, "error")["error"]["code"], "E_BIND");
     let mut cmd = command();
-    cmd["source"] = json!(hex::encode(b"[]"));
+    cmd["source"] = text(hex::encode(b"[]"));
     assert_eq!(run(&cmd, "error")["error"]["code"], "E_BIND");
     let mut cmd = command();
-    cmd["methods"] = json!([]);
+    cmd["methods"] = Value::Array(Vec::new());
     run(&cmd, "refused");
+}
+
+#[test]
+fn numbers_take_their_admitted_spelling_or_are_refused() {
+    let stop = Cancellation::default();
+    let read = |text: &str| document::read(text, json::Limits::DEFAULT, &stop);
+    for (written, admitted) in [
+        ("18446744073709551615", "18446744073709551615"),
+        ("-9223372036854775808", "-9223372036854775808"),
+        ("18446744073709551616", "1.8446744073709552e+19"),
+        ("-9223372036854775809", "-9.223372036854776e+18"),
+        ("-0", "-0.0"),
+        ("1E2", "100.0"),
+        ("0.10000000000000000555", "0.1"),
+    ] {
+        let value = read(written);
+        let Ok(Value::Number(number)) = &value else {
+            panic!("{written} is admitted as a number");
+        };
+        assert_eq!(number.lexeme(), admitted, "{written}");
+    }
+    assert_eq!(read("1e400").err(), Some(Refusal::Invalid));
 }

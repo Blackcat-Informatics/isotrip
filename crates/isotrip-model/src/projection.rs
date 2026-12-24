@@ -3,12 +3,13 @@
 
 //! Translate storage roles into the assertion set before canonical labelling.
 
-use isotrip_core::Budget;
+use isotrip_core::{Budget, Interrupt};
 use purrdf_core::{
-    DatasetView, FallibleDatasetView, Nested, RdfDataset, RdfDatasetBuilder, TermGuard, TermId,
-    TermRef, ViewOperationStatus, ir::try_fold_nested_with_memory,
+    DatasetView, FallibleDatasetView, FastMap, Nested, RdfDataset, RdfDatasetBuilder,
+    RdfTextDirection, TermGuard, TermId, TermRef, ViewOperationStatus,
+    ir::try_fold_nested_with_memory,
 };
-use purrdf_lex::allocation::{Memory, Resident};
+use purrdf_lex::allocation::{Memory, Resident, StorageError};
 use std::sync::Arc;
 
 use crate::{ComparisonError, Side};
@@ -52,6 +53,8 @@ pub(super) fn project<V: FallibleDatasetView>(
                 side,
                 budget,
                 builder: RdfDatasetBuilder::new(),
+                leaves: FastMap::default(),
+                datatype: String::new(),
             };
             projection.copy_rows()?;
             Ok::<_, ComparisonError>(projection.builder)
@@ -69,11 +72,41 @@ pub(super) fn project<V: FallibleDatasetView>(
     Ok(validated.freeze()?)
 }
 
-struct Projection<'a, 'stop, V> {
+// Prefix every explicit type injectively. Even CDT lexical forms are
+// opaque under U.2. Language types are implied.
+const OPAQUE: &str = "urn:isotrip:datatype:";
+
+struct Projection<'a, 'stop, V: DatasetView> {
     view: &'a V,
     side: Side,
     budget: &'a mut Budget<'stop>,
     builder: RdfDatasetBuilder,
+    // Every projected IRI, blank node and literal by its source ID.
+    leaves: FastMap<V::Id, Leaf>,
+    // The prefixed datatype of the literal being projected.
+    datatype: String,
+}
+
+// A projected leaf and the charges of its first visit. Each later visit
+// replays them in order: one item, the text bytes and, for a literal, one
+// item with the language bytes, then the datatype bytes.
+#[derive(Clone, Copy)]
+struct Leaf {
+    id: TermId,
+    text: usize,
+    literal: Option<(usize, usize)>,
+}
+
+impl Leaf {
+    fn replay(self, budget: &mut Budget<'_>) -> Result<TermId, Interrupt> {
+        budget.charge(1, 0)?;
+        budget.charge(0, self.text)?;
+        if let Some((language, datatype)) = self.literal {
+            budget.charge(1, language)?;
+            budget.charge(0, datatype)?;
+        }
+        Ok(self.id)
+    }
 }
 
 impl<V: DatasetView> Projection<'_, '_, V> {
@@ -101,6 +134,9 @@ impl<V: DatasetView> Projection<'_, '_, V> {
     }
 
     fn term(&mut self, id: V::Id) -> Result<TermId, ComparisonError> {
+        if let Some(&leaf) = self.leaves.get(&id) {
+            return Ok(leaf.replay(self.budget)?);
+        }
         try_fold_nested_with_memory(
             id,
             self,
@@ -116,16 +152,28 @@ impl<V: DatasetView> Projection<'_, '_, V> {
     }
 
     fn enter(&mut self, id: V::Id) -> Result<Nested<V::Id, TermId>, ComparisonError> {
+        if let Some(&leaf) = self.leaves.get(&id) {
+            return Ok(Nested::Leaf(leaf.replay(self.budget)?));
+        }
         self.budget.charge(1, 0)?;
-        let guard = self.view.resolve(id).map_err(|e| self.side.read(e))?;
-        Ok(Nested::Leaf(match guard.term() {
+        let view = self.view;
+        let guard = view.resolve(id).map_err(|e| self.side.read(e))?;
+        let leaf = match guard.term() {
             TermRef::Iri(iri) => {
                 self.budget.charge(0, iri.len())?;
-                self.builder.intern_iri(iri)?
+                Leaf {
+                    id: self.builder.intern_iri(iri)?,
+                    text: iri.len(),
+                    literal: None,
+                }
             }
             TermRef::Blank { label, scope } => {
                 self.budget.charge(0, label.len())?;
-                self.builder.intern_blank(label, scope)?
+                Leaf {
+                    id: self.builder.intern_blank(label, scope)?,
+                    text: label.len(),
+                    literal: None,
+                }
             }
             TermRef::Triple { s, p, o } => return Ok(Nested::Triple(s, p, o)),
             TermRef::Literal {
@@ -133,34 +181,54 @@ impl<V: DatasetView> Projection<'_, '_, V> {
                 datatype,
                 language,
                 direction,
-            } => {
-                self.budget.charge(0, lexical.len())?;
-                self.budget.charge(1, language.map_or(0, str::len))?;
-                let dt = self.view.resolve(datatype).map_err(|e| self.side.read(e))?;
-                let TermRef::Iri(iri) = dt.term() else {
-                    return Err(ComparisonError::InvalidDatatype(self.side));
-                };
-                self.budget.charge(0, iri.len())?;
-                // Prefix every explicit type injectively. Even CDT lexical
-                // forms are opaque under U.2. Language types are implied.
-                let mut resident = Resident;
-                let mut memory = Memory::new(&mut resident);
-                let datatype = if language.is_none() {
-                    let mut opaque = memory.string("urn:isotrip:datatype:")?;
-                    memory.push_str(&mut opaque, iri)?;
-                    Some(opaque)
-                } else {
-                    None
-                };
-                let live = self.builder.native_buffer_bytes()?;
-                self.builder.intern_literal_parts_with_memory(
-                    lexical,
-                    datatype.as_deref(),
-                    language,
-                    direction,
-                    &mut Memory::resume(&mut Resident, live),
-                )?
-            }
-        }))
+            } => self.literal(lexical, datatype, language, direction)?,
+        };
+        self.leaves
+            .try_reserve(1)
+            .map_err(|_refused| StorageError::AllocationFailed)?;
+        self.leaves.insert(id, leaf);
+        Ok(Nested::Leaf(leaf.id))
+    }
+
+    fn literal(
+        &mut self,
+        lexical: &str,
+        datatype: V::Id,
+        language: Option<&str>,
+        direction: Option<RdfTextDirection>,
+    ) -> Result<Leaf, ComparisonError> {
+        self.budget.charge(0, lexical.len())?;
+        let tag = language.map_or(0, str::len);
+        self.budget.charge(1, tag)?;
+        let view = self.view;
+        let dt = view.resolve(datatype).map_err(|e| self.side.read(e))?;
+        let TermRef::Iri(iri) = dt.term() else {
+            return Err(ComparisonError::InvalidDatatype(self.side));
+        };
+        self.budget.charge(0, iri.len())?;
+        let datatype = if language.is_none() {
+            self.datatype.clear();
+            self.datatype
+                .try_reserve(OPAQUE.len() + iri.len())
+                .map_err(|_refused| StorageError::AllocationFailed)?;
+            self.datatype.push_str(OPAQUE);
+            self.datatype.push_str(iri);
+            Some(self.datatype.as_str())
+        } else {
+            None
+        };
+        let live = self.builder.native_buffer_bytes()?;
+        let id = self.builder.intern_literal_parts_with_memory(
+            lexical,
+            datatype,
+            language,
+            direction,
+            &mut Memory::resume(&mut Resident, live),
+        )?;
+        Ok(Leaf {
+            id,
+            text: lexical.len(),
+            literal: Some((tag, iri.len())),
+        })
     }
 }

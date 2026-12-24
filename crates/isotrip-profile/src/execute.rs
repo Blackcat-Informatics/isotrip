@@ -4,14 +4,15 @@
 //! Check all cells before constraints, and all constraints before assessing claims.
 
 use super::{
-    Amounts, Arc, BTreeMap, Binding, Cancellation, Cell, Code, Codec, Contribution, Dependency,
-    Digest, Direction, Field, Json, Location, Meter, Phase, Profile, Quantity, Result, Row, Table,
+    Amounts, Arc, Binding, Cancellation, Cell, Code, Codec, Contribution, Dependency, Digest,
+    Direction, Field, Json, Location, Meter, Phase, Profile, Quantity, Result, Row, Table,
     grammar::valid_name,
     rdf,
     rule::{Check, Sum},
 };
 use isotrip_model::{ComparisonLimits, datasets_equal};
 use purrdf_core::RdfDataset;
+use std::collections::HashMap;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum TextSource {
@@ -343,7 +344,7 @@ impl Profile {
         for (r, row) in rows.iter().enumerate() {
             m.poll()?;
             m.at.row = Some(r);
-            m.digits(&r.to_string())?;
+            m.number(r as u64)?;
             if row.len() != self.fields.len() {
                 m.at.field = Some(row.len().min(self.fields.len()));
                 return Err(m.error(Code::Type, "unexpected row width"));
@@ -357,7 +358,7 @@ impl Profile {
                 match cell {
                     Cell::List(items) => {
                         m.add(Quantity::Cells, items.len())?;
-                        m.digits(&items.len().to_string())?;
+                        m.number(items.len() as u64)?;
                         for s in items {
                             m.poll()?;
                             if text == TextSource::Cells
@@ -376,9 +377,9 @@ impl Profile {
         Ok(())
     }
 
-    fn validate<'a>(&self, rows: &'a [Row], m: &mut Meter<'_>) -> Result<BTreeMap<&'a str, usize>> {
+    fn validate<'a>(&self, rows: &'a [Row], m: &mut Meter<'_>) -> Result<HashMap<&'a str, usize>> {
         m.reserve(rows.len(), size_of::<(&str, usize)>())?;
-        let mut index = BTreeMap::new();
+        let mut index = HashMap::with_capacity(rows.len());
         for (r, row) in rows.iter().enumerate() {
             m.poll()?;
             m.at.row = Some(r);
@@ -439,15 +440,24 @@ impl Profile {
 
     fn apply_facts(&self, rows: &[Row], m: &mut Meter<'_>) -> Result<Vec<Fact>> {
         let mut facts = Vec::new();
+        // Each constant names the first one with its predicate. That entry
+        // records the last row which holds the predicate.
+        let mut first = HashMap::with_capacity(self.facts.len());
+        let mut marks: Vec<(usize, Option<usize>)> = self
+            .facts
+            .iter()
+            .enumerate()
+            .map(|(i, c)| (*first.entry(&*c.predicate).or_insert(i), None))
+            .collect();
         for (r, row) in rows.iter().enumerate() {
             m.poll()?;
             m.at.row = Some(r);
             m.add(Quantity::Work, self.facts.len())?;
-            let mut seen = std::collections::BTreeSet::new();
-            for c in &self.facts {
+            for (i, c) in self.facts.iter().enumerate() {
                 if c.guard.as_ref().is_none_or(|g| g.matches(row)) {
                     m.add(Quantity::Assertions, 1)?;
-                    if seen.insert(&c.predicate) {
+                    let slot = marks[i].0;
+                    if marks[slot].1.replace(r) != Some(r) {
                         m.reserve(1, size_of::<Fact>())?;
                         facts.push(Fact {
                             row: r,
@@ -500,26 +510,27 @@ impl Input<'_> {
     pub fn project_json(mut self, require_support: bool) -> Result<Projection> {
         let m = &mut self.meter;
         m.add(Quantity::Decoded, self.source.bytes.len())?;
-        let Json::Array(ref items) = m.json(self.source.bytes, Code::Type)? else {
+        let mut tree = m.json(self.source.bytes, Code::Type)?;
+        let Json::Array(items) = &mut tree else {
             return Err(m.error(Code::Type, "expected row array"));
         };
         if items.len() > m.limits[Quantity::Rows] {
             return Err(m.limit(Quantity::Rows));
         }
         m.reserve(items.len(), size_of::<Row>())?;
-        let mut rows = Vec::new();
+        let mut rows = Vec::with_capacity(items.len());
         let mut remaining = m.limits[Quantity::Cells];
-        for (r, item) in items.iter().enumerate() {
+        for (r, item) in items.iter_mut().enumerate() {
             m.poll()?;
             m.at.row = Some(r);
             m.at.field = None;
-            let cells = item
-                .as_array()
-                .filter(|v| v.len() == self.profile.fields.len())
-                .ok_or_else(|| m.error(Code::Type, "wrong row shape"))?;
+            let cells = match item {
+                Json::Array(cells) if cells.len() == self.profile.fields.len() => cells,
+                _ => return Err(m.error(Code::Type, "wrong row shape")),
+            };
             m.reserve(cells.len(), size_of::<Cell>())?;
-            let mut row = Vec::new();
-            for (i, (raw, field)) in cells.iter().zip(self.profile.fields.iter()).enumerate() {
+            let mut row = Vec::with_capacity(cells.len());
+            for (i, (raw, field)) in cells.iter_mut().zip(self.profile.fields.iter()).enumerate() {
                 m.at.field = Some(i);
                 remaining = remaining
                     .checked_sub(1)
@@ -548,7 +559,7 @@ impl Sum {
         &self,
         target: usize,
         rows: &[Row],
-        index: &BTreeMap<&str, usize>,
+        index: &HashMap<&str, usize>,
         m: &mut Meter<'_>,
     ) -> Result<Assessment> {
         m.add(Quantity::Lookups, 1)?;
@@ -577,7 +588,7 @@ impl Sum {
             {
                 m.add(Quantity::Additions, 1)?;
                 let sum = i64::from(*value) + i64::from(*delta);
-                m.digits(&sum.to_string())?;
+                m.number(sum.unsigned_abs())?;
                 state = if sum == i64::from(*result) {
                     State::Supported
                 } else {

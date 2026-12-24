@@ -3,7 +3,7 @@
 
 //! The Arrow matrix binding preserves the ordered scalar sequence in every cell.
 
-use super::{Code, Context, Control, Failure, Result, equal};
+use super::{Code, Context, Failure, Result};
 use crate::csv::Matrix;
 use isotrip_columnar::{Error, read_matrix, write_matrix};
 use isotrip_profile::{Amounts, Quantity};
@@ -34,7 +34,7 @@ impl Context<'_> {
         limits
     }
 
-    fn read_table(&self, format: &str, bytes: &[u8]) -> Result<Matrix> {
+    pub(super) fn read_table(&self, format: &str, bytes: &[u8]) -> Result<Matrix> {
         self.input(bytes)?;
         match format {
             "json-matrix" => self.matrix(bytes),
@@ -43,22 +43,12 @@ impl Context<'_> {
         }
     }
 
-    pub(super) fn columnar_matrix(&self, source: &[u8], format: &str) -> Result<Vec<u8>> {
-        let table = self.read_table(format, source)?;
+    /// Write `table`, read from `format`, in the opposite matrix format.
+    pub(super) fn columnar_matrix(&self, table: &Matrix, format: &str) -> Result<Vec<u8>> {
         match format {
-            "json-matrix" => Ok(write_matrix(&table, self.matrix_limits(), self.stop)?),
-            "arrow-matrix-1" => self.json(&table),
+            "json-matrix" => Ok(write_matrix(table, self.matrix_limits(), self.stop)?),
+            "arrow-matrix-1" => self.cells(table),
             _ => Err(Code::Route.into()),
         }
-    }
-
-    pub(super) fn matrix_equal(
-        &self,
-        c: &Control,
-        source: &[u8],
-        other: &[u8],
-        target: &str,
-    ) -> Result<()> {
-        equal(self.read_table(&c.from, source)? == self.read_table(target, other)?)
     }
 }

@@ -6,6 +6,7 @@
 use super::{Domain, Engine, Error, Integer, Json, Rational, Result, Value, value::Form};
 use purrdf_lex::json::Number;
 use purrdf_xsd::{canonical_base64, parse_base64};
+use std::{borrow::Cow, fmt::Write as _};
 
 fn digits(text: &str) -> bool {
     use purrdf_lex::scan::ByteClass;
@@ -25,6 +26,21 @@ fn power(scale: u8) -> Integer {
     Integer::from(10).pow(u32::from(scale))
 }
 
+// The coefficient of a decimal whose digits fit a machine integer.
+fn machine_coefficient(negative: bool, whole: &str, kept: &str, scale: usize) -> Option<i128> {
+    let shift = |count: usize| 10_i128.checked_pow(u32::try_from(count).ok()?);
+    let head = whole.parse::<i128>().ok()?.checked_mul(shift(scale)?)?;
+    let tail = if kept.is_empty() {
+        0
+    } else {
+        kept.parse::<i128>()
+            .ok()?
+            .checked_mul(shift(scale.checked_sub(kept.len())?)?)?
+    };
+    let magnitude = head.checked_add(tail)?;
+    Some(if negative { -magnitude } else { magnitude })
+}
+
 /// Whether the exact spelling denotes an admitted UTC second in §U.6.
 #[must_use]
 pub fn utc(text: &str) -> bool {
@@ -39,18 +55,25 @@ pub fn utc(text: &str) -> bool {
     {
         return false;
     }
+    // Every position outside the separators holds one ASCII digit.
+    let pair = |at: usize| {
+        let high = b.get(at)?.wrapping_sub(b'0');
+        let low = b.get(at + 1)?.wrapping_sub(b'0');
+        (high < 10 && low < 10).then(|| u32::from(high) * 10 + u32::from(low))
+    };
     let [
-        Some(year),
+        Some(century),
+        Some(within),
         Some(month),
         Some(day),
         Some(hour),
         Some(minute),
         Some(second),
-    ] = [0..4, 5..7, 8..10, 11..13, 14..16, 17..19]
-        .map(|range| text.get(range).filter(|s| digits(s))?.parse::<u32>().ok())
+    ] = [0, 2, 5, 8, 11, 14, 17].map(pair)
     else {
         return false;
     };
+    let year = century * 100 + within;
     let days = match month {
         2 if year.is_multiple_of(400) || (year.is_multiple_of(4) && !year.is_multiple_of(100)) => {
             29
@@ -90,6 +113,10 @@ impl Engine<'_, '_> {
             return Err(Error::Type("invalid integer"));
         }
         self.check_digits(magnitude.len())?;
+        // The checked spelling is also the machine grammar; a wider value overflows it.
+        if let Ok(value) = text.parse::<i128>() {
+            return Ok(Integer::from_i128(value));
+        }
         text.parse()
             .map_err(|_storage| Error::Limit("integer storage"))
     }
@@ -121,13 +148,17 @@ impl Engine<'_, '_> {
         if tail.bytes().any(|b| b != b'0') {
             return Err(Error::Type("inexact rescaling"));
         }
-        let mut raw = String::with_capacity(whole.len() + scale);
-        raw.push_str(whole);
-        raw.push_str(kept);
-        raw.extend(std::iter::repeat_n('0', scale - kept.len()));
-        let n: Integer = raw
-            .parse()
-            .map_err(|_storage| Error::Limit("coefficient storage"))?;
+        let negative = whole.starts_with('-');
+        let n = if let Some(value) = machine_coefficient(negative, whole_digits, kept, scale) {
+            Integer::from_i128(value)
+        } else {
+            let mut raw = String::with_capacity(whole.len() + scale);
+            raw.push_str(whole);
+            raw.push_str(kept);
+            raw.extend(std::iter::repeat_n('0', scale - kept.len()));
+            raw.parse()
+                .map_err(|_storage| Error::Limit("coefficient storage"))?
+        };
         self.check_integer(&n)?;
         Ok(n)
     }
@@ -161,9 +192,11 @@ impl Engine<'_, '_> {
                     self.integer(text)?
                 };
                 t.check_range(&n)?;
-                Value::Number(
-                    Rational::new(n, power(scale)).map_err(|_e| Error::Type("invalid scale"))?,
-                )
+                Value::Number(if scale == 0 {
+                    Rational::from_integer(n)
+                } else {
+                    Rational::new(n, power(scale)).map_err(|_e| Error::Type("invalid scale"))?
+                })
             }
             Domain::Rational => {
                 let (num, den) = text
@@ -228,15 +261,20 @@ impl Engine<'_, '_> {
             (Domain::Integer | Domain::Range(..) | Domain::Scaled(..), Value::Number(q)) => {
                 let scale = if let Domain::Scaled(f, ..) = t { *f } else { 0 };
                 self.check_integer(q.numerator())?;
-                let factor = power(scale);
-                if q.denominator() > &factor {
+                // A reduced fraction times 10^scale is an integer exactly when
+                // its denominator divides 10^scale.
+                let (multiple, remainder) = power(scale)
+                    .div_rem(q.denominator())
+                    .map_err(|_zero| Error::Type("inexact rescaling"))?;
+                if !remainder.is_zero() {
                     return Err(Error::Type("inexact rescaling"));
                 }
-                let scaled = q * &Rational::from_integer(factor);
-                if !scaled.is_integer() {
-                    return Err(Error::Type("inexact rescaling"));
-                }
-                let n = scaled.numerator();
+                let scaled = if multiple == Integer::ONE {
+                    Cow::Borrowed(q.numerator())
+                } else {
+                    Cow::Owned(q.numerator() * &multiple)
+                };
+                let n: &Integer = &scaled;
                 let count = self.check_integer(n)?;
                 t.check_range(n)?;
                 let f = usize::from(scale);
@@ -249,16 +287,19 @@ impl Engine<'_, '_> {
                 if tree {
                     return Ok(Json::String(n.to_string()));
                 }
-                let mut digits = n.abs().to_string();
-                digits = format!("{digits:0>width$}");
-                if f != 0 {
-                    digits.insert(width - f, '.');
+                let sign = usize::from(n.is_negative());
+                let mut lexeme = String::with_capacity(sign + width + 1);
+                if sign != 0 {
+                    lexeme.push('-');
                 }
-                if n.is_negative() {
-                    digits.insert(0, '-');
+                lexeme.extend(std::iter::repeat_n('0', width - count));
+                write!(lexeme, "{}", n.abs())
+                    .map_err(|_format| Error::Type("invalid representative"))?;
+                if f != 0 {
+                    lexeme.insert(sign + width - f, '.');
                 }
                 return Ok(Json::Number(
-                    Number::from_lexeme(digits)
+                    Number::from_lexeme(lexeme)
                         .map_err(|_invalid| Error::Type("invalid representative"))?,
                 ));
             }

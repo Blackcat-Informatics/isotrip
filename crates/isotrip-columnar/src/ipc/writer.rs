@@ -56,6 +56,8 @@ fn frame(
         Quantity::Product,
         n.saturating_add(8).saturating_add(body.len()),
     )?;
+    // Another frame or the eight-octet end marker follows every frame.
+    out.reserve(n + 16 + body.len());
     out.extend(CONTINUE);
     out.extend(short(n)?.to_le_bytes());
     out.extend_from_slice(bytes);
@@ -73,15 +75,16 @@ struct Batch {
 }
 
 impl Batch {
-    fn buffer(&mut self, data: &[u8]) -> Result<()> {
-        if self.bytes.len().saturating_add(data.len()) > self.limit {
+    /// Record the octets written since `start` as the next buffer, then pad
+    /// the body to a multiple of eight.
+    fn seal(&mut self, start: usize) -> Result<()> {
+        if self.bytes.len() > self.limit {
             return Err(Error::Limit(Quantity::Product));
         }
         self.buffers.push(ipc::Buffer {
-            offset: i64::from(short(self.bytes.len())?),
-            length: i64::from(short(data.len())?),
+            offset: i64::from(short(start)?),
+            length: i64::from(short(self.bytes.len() - start)?),
         });
-        self.bytes.extend_from_slice(data);
         self.bytes.resize(
             self.bytes
                 .len()
@@ -93,7 +96,9 @@ impl Batch {
     }
 
     fn validity(&mut self, n: usize, values: impl Iterator<Item = bool>) -> Result<()> {
-        let mut bits = vec![0; n.div_ceil(8)];
+        let start = self.bytes.len();
+        self.bytes.resize(start + n.div_ceil(8), 0);
+        let bits = &mut self.bytes[start..];
         let mut null_count = 0;
         for (i, present) in values.enumerate() {
             if present {
@@ -102,30 +107,37 @@ impl Batch {
                 null_count += 1;
             }
         }
+        if null_count == 0 {
+            self.bytes.truncate(start);
+        }
         self.nodes.push(ipc::FieldNode {
             length: i64::from(short(n)?),
             null_count,
         });
-        self.buffer(if null_count == 0 { &[] } else { &bits })
+        self.seal(start)
     }
 
     fn strings<'a>(
         &mut self,
-        strings: impl ExactSizeIterator<Item = Option<&'a str>> + Clone,
+        n: usize,
+        strings: impl Iterator<Item = Option<&'a str>> + Clone,
         stop: &Cancellation,
     ) -> Result<()> {
-        self.validity(strings.len(), strings.clone().map(|item| item.is_some()))?;
-        let mut offsets = vec![0; 4];
-        let mut bytes = Vec::new();
-        for value in strings {
+        self.validity(n, strings.clone().map(|item| item.is_some()))?;
+        let start = self.bytes.len();
+        self.bytes.extend([0; 4]);
+        let mut end = 0;
+        for value in strings.clone() {
             stop.check()?;
-            if let Some(s) = value {
-                bytes.extend_from_slice(s.as_bytes());
-            }
-            offsets.extend(short(bytes.len())?.to_le_bytes());
+            end += value.map_or(0, str::len);
+            self.bytes.extend(short(end)?.to_le_bytes());
         }
-        self.buffer(&offsets)?;
-        self.buffer(&bytes)
+        self.seal(start)?;
+        let start = self.bytes.len();
+        for value in strings.flatten() {
+            self.bytes.extend_from_slice(value.as_bytes());
+        }
+        self.seal(start)
     }
 
     fn column(&mut self, i: usize, kind: &Kind, rows: &[Row], stop: &Cancellation) -> Result<()> {
@@ -134,37 +146,42 @@ impl Batch {
                 Cell::Text(s) => Some(s.as_str()),
                 _ => None,
             });
-            return self.strings(strings, stop);
+            return self.strings(rows.len(), strings, stop);
         }
         self.validity(
             rows.len(),
             rows.iter().map(|row| !matches!(row[i], Cell::Null)),
         )?;
         if matches!(kind, Kind::List) {
-            let mut elements = Vec::new();
-            let mut offsets = vec![0; 4];
-            for row in rows {
+            let lists = rows.iter().map(|row| match &row[i] {
+                Cell::List(values) => values.as_slice(),
+                _ => &[],
+            });
+            let start = self.bytes.len();
+            self.bytes.extend([0; 4]);
+            let mut count = 0;
+            for values in lists.clone() {
                 stop.check()?;
-                if let Cell::List(values) = &row[i] {
-                    elements.extend(values.iter().map(Option::as_deref));
-                }
-                offsets.extend(short(elements.len())?.to_le_bytes());
+                count += values.len();
+                self.bytes.extend(short(count)?.to_le_bytes());
             }
-            self.buffer(&offsets)?;
-            return self.strings(elements.iter().copied(), stop);
+            self.seal(start)?;
+            return self.strings(count, lists.flatten().map(Option::as_deref), stop);
         }
-        let mut values = Vec::new();
+        let start = self.bytes.len();
+        let width = if matches!(kind, Kind::Utc) { 8 } else { 16 };
+        self.bytes.reserve(rows.len() * width);
         for row in rows {
             stop.check()?;
             match row[i] {
-                Cell::Scaled(v) => values.extend(i128::from(v).to_le_bytes()),
-                Cell::Utc(v) => values.extend(v.to_le_bytes()),
-                Cell::Null if matches!(kind, Kind::Utc) => values.extend([0; 8]),
-                Cell::Null => values.extend([0; 16]),
+                Cell::Scaled(v) => self.bytes.extend(i128::from(v).to_le_bytes()),
+                Cell::Utc(v) => self.bytes.extend(v.to_le_bytes()),
+                Cell::Null if matches!(kind, Kind::Utc) => self.bytes.extend([0; 8]),
+                Cell::Null => self.bytes.extend([0; 16]),
                 _ => return Err(Error::Invalid("numeric IPC value")),
             }
         }
-        self.buffer(&values)
+        self.seal(start)
     }
 }
 
@@ -183,7 +200,10 @@ pub(crate) fn write_matrix(
         Columns::Matrix(width),
         rows.len(),
         meter,
-        |batch, i, _, stop| batch.strings(rows.iter().map(|row| Some(row[i].as_str())), stop),
+        |batch, i, _, stop| {
+            let strings = rows.iter().map(|row| Some(row[i].as_str()));
+            batch.strings(rows.len(), strings, stop)
+        },
     )
 }
 
