@@ -94,8 +94,8 @@ pub struct LossEntry {
     pub detail: Vec<LossDetail>,
 }
 
-impl purrdf_hash::error::StructuredError for LossEntry {
-    purrdf_hash::error_visit! {
+impl thin_rust_error::StructuredError for LossEntry {
+    thin_rust_error::error_visit! {
         @record self { code, from, to, note, site, subject, detail } => "loss-entry" {
             "code" => Code(self.code.as_ref()),
             "from" => Code(self.from.as_ref()),
@@ -103,7 +103,7 @@ impl purrdf_hash::error::StructuredError for LossEntry {
             "note" => Text(self.note.as_ref()),
             "site" => Record(&self.site),
             "subject" => Record(&self.subject),
-            "detail" => List(self.detail.iter().map(|detail| purrdf_hash::error::ErrorValue::Record(detail))),
+            "detail" => List(self.detail.iter().map(|detail| thin_rust_error::ErrorValue::Record(detail))),
         }
     }
 }
@@ -3560,5 +3560,60 @@ mod tests {
         let mut ledger = LossLedger::new();
         ledger.record(owned_entry("not-a-real-code", "shacl", "json-schema"));
         assert_ledger_sound(&ledger, "shacl", "json-schema");
+    }
+
+    /// A loss subject reports its stable codes and typed fields through
+    /// `thin-rust-error`: each IRI is an identifier, an absent field is absent,
+    /// and a nested term is entered as a record, with no rendered message.
+    #[test]
+    fn loss_subject_reports_stable_codes_and_typed_fields() {
+        use std::fmt::Write as _;
+
+        use thin_rust_error::{ErrorValue, ErrorVisitor, StructuredError};
+
+        struct Shape(String);
+
+        impl<'error> ErrorVisitor<'error> for Shape {
+            fn variant(&mut self, code: &'static str) {
+                self.0.push_str(code);
+            }
+
+            fn value(&mut self, name: Option<&'static str>, value: ErrorValue<'error>) {
+                write!(self.0, " {}=", name.unwrap_or("-")).expect("a string accepts text");
+                match value {
+                    ErrorValue::Absent => self.0.push('-'),
+                    ErrorValue::Text(text) => write!(self.0, "t{text:?}").expect("a string"),
+                    ErrorValue::Identifier(iri) => write!(self.0, "i{iri:?}").expect("a string"),
+                    ErrorValue::Record(inner) => {
+                        self.0.push('(');
+                        inner.visit(self);
+                        self.0.push(')');
+                    }
+                    _ => self.0.push('?'),
+                }
+            }
+
+            fn begin_list(&mut self, _: Option<&'static str>, _: usize) {}
+
+            fn end_list(&mut self) {}
+
+            fn begin_record(&mut self, _: Option<&'static str>, _: &'static str) {}
+
+            fn end_record(&mut self) {}
+        }
+
+        let subject = LossSubject::Term(LossTerm::Literal {
+            lexical: "a".to_owned(),
+            datatype: "urn:d".to_owned(),
+            language: Some("en".to_owned()),
+            direction: None,
+        });
+        let mut shape = Shape(String::new());
+        subject.visit(&mut shape);
+        assert_eq!(
+            shape.0,
+            "loss-subject-term term=(loss-term-literal lexical=t\"a\" datatype=i\"urn:d\" \
+             language=t\"en\" direction=-)"
+        );
     }
 }

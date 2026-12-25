@@ -3,6 +3,13 @@
 
 [bans]
 multiple-versions = "deny"
+deny = [
+    { crate = "anyhow", reason = "errors are reported and inspected through thin-rust-error" },
+    { crate = "eyre", reason = "errors are reported and inspected through thin-rust-error" },
+    { crate = "miette", reason = "errors are reported and inspected through thin-rust-error" },
+    { crate = "snafu", reason = "errors are reported and inspected through thin-rust-error" },
+    { crate = "thiserror", reason = "errors are reported and inspected through thin-rust-error" },
+]
 
 [sources]
 unknown-registry = "deny"
