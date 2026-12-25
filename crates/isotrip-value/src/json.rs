@@ -106,6 +106,10 @@ fn number(
             lex::Error::new(cause.kind(), at + cause.offset()),
         )
     })?;
+    if matches!(hint, ReadHint::PassOver) {
+        // A well-formed number of any range passes without a model reading.
+        return Ok(Scalar::Unit);
+    }
     let expected = "a representable JSON number";
     project_number(path, hint.shape(), value, expected, || {
         Some(lex::Error::new(ErrorKind::Expected(expected), at))
@@ -304,7 +308,7 @@ impl<'de> Lexed<'de> {
                 &mut Memory::resume(&mut Resident, name_storage),
             )
             .map_err(|cause| malformed(&key_path, "unique JSON object member", cause))?;
-        Ok(if matches!(hint, ReadHint::Field) {
+        Ok(if matches!(hint, ReadHint::Field | ReadHint::PassOver) {
             Event::Field(text)
         } else if matches!(
             hint,

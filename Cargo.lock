@@ -260,7 +260,6 @@ dependencies = [
  "purrdf-hash",
  "purrdf-lex",
  "purrdf-xsd",
- "thin-rust-alloc-probe",
 ]
 
 [[package]]
@@ -271,6 +270,7 @@ dependencies = [
  "purrdf-hash",
  "purrdf-lex",
  "purrdf-xsd",
+ "thin-rust-alloc-probe",
 ]
 
 [[package]]

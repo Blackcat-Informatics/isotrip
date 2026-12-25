@@ -7,7 +7,7 @@
 //! the typed writer sums the same functions over the document it is about to
 //! emit, so a document it writes is never one the same bounds refuse to read.
 
-use crate::{Key, Node, Statement};
+use super::{Key, Node, Statement};
 
 /// Sum charges without wrapping: a total beyond `u64::MAX` is a total beyond
 /// every ceiling, so saturation keeps the typed refusal on narrow targets.

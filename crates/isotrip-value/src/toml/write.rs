@@ -1,15 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc. <paudley@blackcatinformatics.ca>
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
-use isotrip_value::{
-    Compound, DocumentStorage, Event, ExternalEnumWriter, ModelError, ModelPath,
-    Scalar as EventScalar, Sink, ValueWriter,
-};
-use purrdf_lex::allocation::{Ceiling, Memory};
 use std::borrow::Cow;
 
-use super::{Account, temporal};
-use crate::{Bounds, Float, Scalar, cost};
+use super::{Account, Accounted, Bounds, Float, Scalar, cost, temporal};
+use crate::{
+    Compound, Event, ExternalEnumWriter, ModelError, ModelPath, Scalar as EventScalar, Sink,
+    ValueWriter,
+};
 
 mod emit;
 
@@ -17,35 +15,26 @@ mod emit;
 ///
 /// Enums use the external representation of [`ExternalEnumWriter`]: a unit
 /// variant is its name as a string, and any other variant is a table with one
-/// key, the variant name, whose value is the payload.
+/// key, the variant name, whose value is the payload. The alias reaches the
+/// operations of that adapter: [`ExternalEnumWriter::get_ref`] lends the inner
+/// tree writer, whose type cannot be named outside this crate, and
+/// [`ExternalEnumWriter::new`] needs such an inner writer, which only the
+/// TOML codec builds.
+pub type Writer<'out, S> = ExternalEnumWriter<Accounted<Tree<'out, S>>>;
+
+/// A writer into `sink` whose document and storage `bounds` limit.
+pub(super) fn writer<S: Sink + ?Sized>(sink: &mut S, bounds: Bounds) -> Writer<'_, S> {
+    ExternalEnumWriter::new(Accounted {
+        account: Account::new(bounds.max_model_bytes),
+        state: Tree::new(sink, bounds),
+    })
+}
+
+/// The table tree of one TOML document, built before it is written.
 #[derive(Debug)]
-pub struct Writer<'out, S: Sink + ?Sized> {
-    events: ExternalEnumWriter<Tree<'out, S>>,
-}
-
-impl<'out, S: Sink + ?Sized> Writer<'out, S> {
-    pub(super) fn new(sink: &'out mut S, bounds: Bounds) -> Self {
-        Self {
-            events: ExternalEnumWriter::new(Tree::new(sink, bounds)),
-        }
-    }
-}
-
-impl<S: Sink + ?Sized> ValueWriter for Writer<'_, S> {
-    fn write(&mut self, path: &ModelPath<'_>, event: Event<'_>) -> Result<(), ModelError> {
-        self.events.write(path, event)
-    }
-
-    fn finish(&mut self, path: &ModelPath<'_>) -> Result<(), ModelError> {
-        self.events.finish(path)
-    }
-}
-
-#[derive(Debug)]
-struct Tree<'out, S: Sink + ?Sized> {
+pub struct Tree<'out, S: Sink + ?Sized> {
     sink: &'out mut S,
     bounds: Bounds,
-    account: Account,
     nodes: Vec<Node>,
     frames: Vec<Frame>,
     root: Option<usize>,
@@ -92,23 +81,11 @@ enum Frame {
     },
 }
 
-impl<S: Sink + ?Sized> DocumentStorage for Tree<'_, S> {
-    type Admission = Ceiling;
-
-    fn document_memory<T, E>(
-        &mut self,
-        body: impl FnOnce(&mut Memory<'_, Ceiling>) -> Result<T, E>,
-    ) -> Result<T, E> {
-        self.account.memory(body)
-    }
-}
-
 impl<'out, S: Sink + ?Sized> Tree<'out, S> {
     fn new(sink: &'out mut S, bounds: Bounds) -> Self {
         Self {
             sink,
             bounds,
-            account: Account::new(bounds.max_model_bytes),
             nodes: Vec::new(),
             frames: Vec::new(),
             root: None,
@@ -117,7 +94,9 @@ impl<'out, S: Sink + ?Sized> Tree<'out, S> {
             complete: false,
         }
     }
+}
 
+impl<S: Sink + ?Sized> Accounted<Tree<'_, S>> {
     fn text(&mut self, path: &ModelPath<'_>, text: &str) -> Result<String, ModelError> {
         self.account.admit(path, |memory| memory.string(text))
     }
@@ -126,7 +105,7 @@ impl<'out, S: Sink + ?Sized> Tree<'out, S> {
         &mut self,
         path: &ModelPath<'_>,
     ) -> Result<(Option<usize>, Option<Cow<'static, str>>), ModelError> {
-        for frame in self.frames.iter_mut().rev() {
+        for frame in self.state.frames.iter_mut().rev() {
             match frame {
                 Frame::Wrapped { has_child } => {
                     if *has_child {
@@ -143,54 +122,54 @@ impl<'out, S: Sink + ?Sized> Tree<'out, S> {
                 Frame::Array { node, .. } => return Ok((Some(*node), None)),
             }
         }
-        if self.root.is_some() {
+        if self.state.root.is_some() {
             return Err(ModelError::mismatch(path, "one TOML root table"));
         }
         Ok((None, None))
     }
 
     fn add(&mut self, path: &ModelPath<'_>, body: Body) -> Result<usize, ModelError> {
-        if self.depth > u64::from(self.bounds.max_depth) {
+        if self.state.depth > u64::from(self.state.bounds.max_depth) {
             return Err(super::limit(
                 path,
                 "TOML nesting",
-                u64::from(self.bounds.max_depth),
+                u64::from(self.state.bounds.max_depth),
             ));
         }
-        if self.nodes.len() as u64 >= u64::from(self.bounds.max_nodes) {
+        if self.state.nodes.len() as u64 >= u64::from(self.state.bounds.max_nodes) {
             return Err(super::limit(
                 path,
                 "model nodes",
-                u64::from(self.bounds.max_nodes),
+                u64::from(self.state.bounds.max_nodes),
             ));
         }
         let (parent, key) = self.slot(path)?;
         if parent.is_none() && !matches!(body, Body::Table) {
             return Err(ModelError::mismatch(path, "TOML root table"));
         }
-        let index = self.nodes.len();
+        let index = self.state.nodes.len();
         let path_len = parent.map_or(0, |parent| {
             cost::path_len(
-                self.nodes[parent].path_len,
+                self.state.nodes[parent].path_len,
                 key.as_deref(),
-                self.nodes[parent].children.len(),
+                self.state.nodes[parent].children.len(),
             )
         });
         let scalar_bytes = match &body {
             Body::Atom(Scalar::String(text)) | Body::Time(text) => text.len(),
             _ => 0,
         };
-        self.reader_bytes = self.reader_bytes.saturating_add(cost::node(
+        self.state.reader_bytes = self.state.reader_bytes.saturating_add(cost::node(
             path_len,
             scalar_bytes,
             key.as_deref().map(str::len),
         ));
-        if self.reader_bytes > self.bounds.max_model_bytes {
-            return Err(reader_limit(path, self.bounds));
+        if self.state.reader_bytes > self.state.bounds.max_model_bytes {
+            return Err(reader_limit(path, self.state.bounds));
         }
         self.account.admit(path, |memory| {
             memory.push(
-                &mut self.nodes,
+                &mut self.state.nodes,
                 Node {
                     parent,
                     key,
@@ -200,12 +179,12 @@ impl<'out, S: Sink + ?Sized> Tree<'out, S> {
                 },
             )?;
             if let Some(parent) = parent {
-                memory.push(&mut self.nodes[parent].children, index)?;
+                memory.push(&mut self.state.nodes[parent].children, index)?;
             }
             Ok(())
         })?;
         if parent.is_none() {
-            self.root = Some(index);
+            self.state.root = Some(index);
         }
         Ok(index)
     }
@@ -241,8 +220,8 @@ impl<'out, S: Sink + ?Sized> Tree<'out, S> {
         };
         let container = !matches!(frame, Frame::Wrapped { .. });
         self.account
-            .admit(path, |memory| memory.push(&mut self.frames, frame))?;
-        self.depth += u64::from(container);
+            .admit(path, |memory| memory.push(&mut self.state.frames, frame))?;
+        self.state.depth += u64::from(container);
         Ok(())
     }
 
@@ -250,12 +229,13 @@ impl<'out, S: Sink + ?Sized> Tree<'out, S> {
         // A map key may sit inside newtype wrappers that `awaiting_map_key`
         // already filled; a field name must be the innermost frame.
         let frame = if map_key {
-            self.frames
+            self.state
+                .frames
                 .iter_mut()
                 .rev()
                 .find(|frame| !matches!(frame, Frame::Wrapped { .. }))
         } else {
-            self.frames.last_mut()
+            self.state.frames.last_mut()
         };
         let Some(Frame::Table {
             key,
@@ -292,16 +272,17 @@ impl<'out, S: Sink + ?Sized> Tree<'out, S> {
     /// key marks every wrapper in between as filled.
     fn awaiting_map_key(&mut self) -> bool {
         let depth = self
+            .state
             .frames
             .iter()
             .rev()
             .take_while(|frame| matches!(frame, Frame::Wrapped { has_child: false }))
             .count();
-        let Some(index) = self.frames.len().checked_sub(depth + 1) else {
+        let Some(index) = self.state.frames.len().checked_sub(depth + 1) else {
             return false;
         };
         if !matches!(
-            self.frames[index],
+            self.state.frames[index],
             Frame::Table {
                 map: true,
                 key: None,
@@ -310,7 +291,7 @@ impl<'out, S: Sink + ?Sized> Tree<'out, S> {
         ) {
             return false;
         }
-        for frame in &mut self.frames[index + 1..] {
+        for frame in &mut self.state.frames[index + 1..] {
             if let Frame::Wrapped { has_child } = frame {
                 *has_child = true;
             }
@@ -329,7 +310,7 @@ impl<'out, S: Sink + ?Sized> Tree<'out, S> {
         if matches!(scalar, EventScalar::None) {
             let Some(Frame::Table {
                 map: false, key, ..
-            }) = self.frames.last_mut()
+            }) = self.state.frames.last_mut()
             else {
                 return Err(ModelError::mismatch(
                     path,
@@ -365,11 +346,11 @@ impl<'out, S: Sink + ?Sized> Tree<'out, S> {
                 self.text(path, ch.encode_utf8(&mut [0; 4]))?,
             )),
             EventScalar::Temporal { kind, text } => {
-                if text.len() as u64 > self.bounds.max_source_bytes {
+                if text.len() as u64 > self.state.bounds.max_source_bytes {
                     return Err(super::limit(
                         path,
                         "output bytes",
-                        self.bounds.max_source_bytes,
+                        self.state.bounds.max_source_bytes,
                     ));
                 }
                 let normalized = self
@@ -392,29 +373,30 @@ impl<'out, S: Sink + ?Sized> Tree<'out, S> {
     }
 
     fn sort_keys(&mut self, path: &ModelPath<'_>) -> Result<(), ModelError> {
-        for index in 0..self.nodes.len() {
-            if !matches!(self.nodes[index].body, Body::Table) {
+        for index in 0..self.state.nodes.len() {
+            if !matches!(self.state.nodes[index].body, Body::Table) {
                 continue;
             }
-            let mut children = std::mem::take(&mut self.nodes[index].children);
-            children.sort_unstable_by(|&a, &b| self.nodes[a].key.cmp(&self.nodes[b].key));
+            let mut children = std::mem::take(&mut self.state.nodes[index].children);
+            children
+                .sort_unstable_by(|&a, &b| self.state.nodes[a].key.cmp(&self.state.nodes[b].key));
             let duplicate = children
                 .windows(2)
-                .find(|pair| self.nodes[pair[0]].key == self.nodes[pair[1]].key)
-                .and_then(|pair| self.nodes[pair[0]].key.as_deref());
+                .find(|pair| self.state.nodes[pair[0]].key == self.state.nodes[pair[1]].key)
+                .and_then(|pair| self.state.nodes[pair[0]].key.as_deref());
             if let Some(key) = duplicate {
                 return Err(ModelError::mismatch(
                     &path.key(key),
                     "unique TOML table key",
                 ));
             }
-            self.nodes[index].children = children;
+            self.state.nodes[index].children = children;
         }
         Ok(())
     }
 
     fn end(&mut self, path: &ModelPath<'_>) -> Result<(), ModelError> {
-        let container = match self.frames.last() {
+        let container = match self.state.frames.last() {
             Some(Frame::Table {
                 key: None,
                 members,
@@ -422,7 +404,7 @@ impl<'out, S: Sink + ?Sized> Tree<'out, S> {
                 ..
             }) if members.is_none_or(|count| count == *seen) => true,
             Some(Frame::Array { node, members })
-                if members.is_none_or(|count| count == self.nodes[*node].children.len()) =>
+                if members.is_none_or(|count| count == self.state.nodes[*node].children.len()) =>
             {
                 true
             }
@@ -434,15 +416,15 @@ impl<'out, S: Sink + ?Sized> Tree<'out, S> {
                 ));
             }
         };
-        self.frames.pop();
-        self.depth -= u64::from(container);
+        self.state.frames.pop();
+        self.state.depth -= u64::from(container);
         Ok(())
     }
 }
 
-impl<S: Sink + ?Sized> ValueWriter for Tree<'_, S> {
+impl<S: Sink + ?Sized> ValueWriter for Accounted<Tree<'_, S>> {
     fn write(&mut self, path: &ModelPath<'_>, event: Event<'_>) -> Result<(), ModelError> {
-        if self.complete {
+        if self.state.complete {
             return Err(ModelError::mismatch(path, "one TOML document"));
         }
         match event {
@@ -450,18 +432,18 @@ impl<S: Sink + ?Sized> ValueWriter for Tree<'_, S> {
             Event::Begin { kind, members } => self.begin(path, &kind, members),
             Event::Scalar(scalar) => self.scalar(path, scalar),
             Event::End => self.end(path),
-            _ => Err(ModelError::mismatch(path, "TOML model event")),
         }
     }
 
     fn finish(&mut self, path: &ModelPath<'_>) -> Result<(), ModelError> {
         let root = self
+            .state
             .root
             .ok_or_else(|| ModelError::mismatch(path, "TOML root table"))?;
-        if self.complete || !self.frames.is_empty() {
+        if self.state.complete || !self.state.frames.is_empty() {
             return Err(ModelError::mismatch(path, "one complete TOML root table"));
         }
-        self.complete = true;
+        self.state.complete = true;
         self.sort_keys(path)?;
         // Measure first, into nowhere, so a document the output limit or the
         // reader's retained-model limit would refuse writes no byte. The
@@ -469,20 +451,20 @@ impl<S: Sink + ?Sized> ValueWriter for Tree<'_, S> {
         let mut measuring = self.account.fork();
         emit::document(
             &mut std::io::sink(),
-            &self.nodes,
+            &self.state.nodes,
             root,
             &mut measuring,
-            self.bounds,
-            self.reader_bytes,
+            self.state.bounds,
+            self.state.reader_bytes,
             path,
         )?;
         emit::document(
-            self.sink,
-            &self.nodes,
+            self.state.sink,
+            &self.state.nodes,
             root,
             &mut self.account,
-            self.bounds,
-            self.reader_bytes,
+            self.state.bounds,
+            self.state.reader_bytes,
             path,
         )
     }

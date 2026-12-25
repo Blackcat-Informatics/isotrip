@@ -167,7 +167,10 @@ impl<'a> Emitter<'a> {
                         .iter()
                         .filter(|name| !name.starts_with('\''))
                         .any(|name| words.contains(name.trim_start_matches("r#")));
-                    if !uses_generic || field.attributes.with.is_some() {
+                    if !uses_generic
+                        || field.attributes.with.is_some()
+                        || field.attributes.decode_with.is_some()
+                    {
                         borrowed.extend(
                             generics
                                 .lifetime_names
@@ -197,6 +200,21 @@ impl<'a> Emitter<'a> {
                 .map(&mut analyze)
                 .collect(),
         };
+        // A conversion reads the value as another type, which may borrow from
+        // the input under one of the declaration's lifetimes.
+        for convert in [&item.attributes.from, &item.attributes.try_from]
+            .into_iter()
+            .flatten()
+        {
+            let words = token_words(&convert.ty);
+            borrowed.extend(
+                generics
+                    .lifetime_names
+                    .iter()
+                    .filter(|name| words.contains(name.trim_start_matches('\'')))
+                    .map(String::as_str),
+            );
+        }
         Self {
             fields,
             borrowed,
@@ -219,9 +237,18 @@ impl<'a> Emitter<'a> {
             .as_deref()
             .unwrap_or("::isotrip_value");
         let mut out = format!("use {alias} as {base};");
-        let shape = match &self.item.body {
-            Body::Struct(fields) => struct_shape(base, fields),
-            Body::Enum(variants) => enum_shape(base, variants, &self.item.attributes),
+        let attributes = &self.item.attributes;
+        let transparent = attributes.transparent.is_some();
+        let shape = match (read_conversion(attributes), &self.item.body) {
+            (Some(convert), _) => {
+                let describe = self.at_setting(
+                    &format!("<{} as {base}::Describe>::describe", convert.ty),
+                    convert.span,
+                );
+                format!("{describe}().shape")
+            }
+            (None, Body::Struct(fields)) => struct_shape(base, fields, transparent),
+            (None, Body::Enum(variants)) => enum_shape(base, variants, attributes),
         };
         let name = parse::canonical(&self.item.name, &self.item.attributes);
         let describe = format!(
@@ -231,6 +258,9 @@ impl<'a> Emitter<'a> {
         );
         out.push_str(&self.implementation("Describe", Mode::Describe, &describe));
         match &self.item.body {
+            Body::Struct(fields @ Fields::Record(_)) if transparent => {
+                out.push_str(&self.positional_struct(fields));
+            }
             Body::Struct(Fields::Record(fields)) => {
                 out.push_str(&self.record(fields));
                 if let Some(resource) = &self.item.attributes.resource {
@@ -279,6 +309,81 @@ impl<'a> Emitter<'a> {
         Some(value)
     }
 
+    /// Generated code that the compiler reports at a setting: every token takes
+    /// the place of `span` and keeps the resolution of the derive's own code.
+    /// Returns the name that stands for the code until it is spliced in.
+    #[expect(clippy::expect_used, reason = "Invariant: valid generated tokens.")]
+    fn at_setting(&self, code: &str, span: Span) -> String {
+        let tokens = code.parse::<TokenStream>().expect("valid generated tokens");
+        let mut authored = self.authored.borrow_mut();
+        let name = format!("{}default_{}", self.local, authored.len());
+        authored.push(placed(tokens, Span::call_site().located_at(span)));
+        name
+    }
+
+    /// The function that performs one operation on a field: the function
+    /// that `encode_with` or `decode_with` names, else that of the `with`
+    /// module, else the method of the field type's trait. A function that
+    /// `encode_with` or `decode_with` names is first bound to the signature
+    /// of the operation, so that the compiler reports a function of another
+    /// signature at the setting.
+    fn operation(&self, field: &Field, trait_path: &str, operation: &str) -> String {
+        let base = &self.base;
+        let local = &self.local;
+        let ty = &field.ty;
+        let (function, signature) = match operation {
+            "encode" => (
+                field.attributes.encode_with.as_ref(),
+                format!(
+                    "fn(&{ty}, &{base}::ModelPath<'_>, &mut dyn {base}::ValueWriter) -> ::core::result::Result<(), {base}::ModelError>"
+                ),
+            ),
+            "decode" => (
+                field.attributes.decode_with.as_ref(),
+                format!(
+                    "fn(&{base}::ModelPath<'_>, &mut dyn {base}::ValueReader<{}>) -> ::core::result::Result<{ty}, {base}::ModelError>",
+                    self.de
+                ),
+            ),
+            _ => (None, String::new()),
+        };
+        let Some(function) = function else {
+            return field.attributes.with.as_ref().map_or_else(
+                || format!("<{ty} as {trait_path}>::{operation}"),
+                |module| format!("{module}::{operation}"),
+            );
+        };
+        let mut authored = self.authored.borrow_mut();
+        let name = format!("{local}default_{}", authored.len());
+        authored.push(function.tokens.clone());
+        format!("({{ let {local}function: {signature} = {name}; {local}function }})")
+    }
+
+    /// The statement that writes one field value at `at`.
+    fn encode_field(&self, field: &Field, value: &str, at: &str) -> String {
+        let local = &self.local;
+        let encode = self.operation(field, &format!("{}::Encode", self.base), "encode");
+        format!("{encode}({value}, {at}, {local}writer)?;")
+    }
+
+    /// Write the fields of a positional value, each at its position.
+    fn tuple_write(&self, fields: &[Field], access: impl Fn(&Field, usize) -> String) -> String {
+        let local = &self.local;
+        fields
+            .iter()
+            .enumerate()
+            .filter(|(_, field)| field.attributes.skip.is_none())
+            .enumerate()
+            .map(|(position, (index, field))| {
+                self.encode_field(
+                    field,
+                    &access(field, index),
+                    &format!("&{local}path.index({position})"),
+                )
+            })
+            .collect()
+    }
+
     /// `Default` from the field defaults of a structure or of the default variant.
     fn default_impl(&self, constructor: &str, fields: &Fields) -> String {
         let value = |field: &Field| {
@@ -317,7 +422,6 @@ impl<'a> Emitter<'a> {
         )
     }
 
-    #[expect(clippy::expect_used, reason = "Invariant: resource derive.")]
     fn signature(&self, mode: Mode) -> (String, String) {
         let base = &self.base;
         let generics = &self.item.generics;
@@ -329,12 +433,21 @@ impl<'a> Emitter<'a> {
                 bounds.insert(format!("{}: {lifetime}", self.de));
             }
         }
-        for &FieldBounds {
-            field,
-            uses_generic,
-            recursive,
-        } in &self.fields
-        {
+        if let Some(bound) = self.conversion_bound(mode) {
+            // The conversion type alone carries this direction; the fields
+            // need no contract of their own here.
+            bounds.extend(bound);
+            return (
+                brackets(&params),
+                where_clause(&generics.predicates, bounds),
+            );
+        }
+        for entry in &self.fields {
+            let &FieldBounds {
+                field,
+                uses_generic,
+                recursive,
+            } = entry;
             if (matches!(mode, Mode::Decode)
                 || (matches!(mode, Mode::Resource) && field.attributes.skip.is_some()))
                 && takes_default(&field.attributes)
@@ -345,23 +458,10 @@ impl<'a> Emitter<'a> {
                 continue;
             }
             if matches!(mode, Mode::Resource) {
-                let resource = self
-                    .item
-                    .attributes
-                    .resource
-                    .as_deref()
-                    .expect("resource derive");
-                let contract = if field.attributes.flatten.is_some() {
-                    "ResourceModel"
-                } else {
-                    "ResourceField"
-                };
-                if uses_generic && !recursive {
-                    bounds.insert(format!("{}: {resource}::{contract}", field.ty));
-                }
+                self.resource_bound(entry, &mut bounds);
                 continue;
             }
-            if field.attributes.with.is_some() {
+            if self.custom_bound(mode, entry, &mut bounds) {
                 continue;
             }
             if field.attributes.flatten.is_some() {
@@ -391,6 +491,89 @@ impl<'a> Emitter<'a> {
         )
     }
 
+    /// The bounds that a conversion puts on its type in `mode`: none when the
+    /// type names no type parameter, and `None` when the fields carry `mode`.
+    fn conversion_bound(&self, mode: Mode) -> Option<Vec<String>> {
+        let base = &self.base;
+        let attributes = &self.item.attributes;
+        let (convert, trait_) = match mode {
+            Mode::Encode => (attributes.into.as_ref()?, format!("{base}::Encode")),
+            Mode::Decode => (
+                read_conversion(attributes)?,
+                format!("{base}::Decode<{}> + {base}::Describe", self.de),
+            ),
+            Mode::Describe => (read_conversion(attributes)?, format!("{base}::Describe")),
+            Mode::Names | Mode::Resource => return None,
+        };
+        Some(
+            self.uses_type_parameter(&convert.ty)
+                .then(|| {
+                    // A borrowed view names its lifetime with `'_` or a bare
+                    // `&`, which a bound must name: it holds for every one.
+                    let lifetime = format!("'{}into", self.local);
+                    match (mode, higher_ranked(&convert.ty, &lifetime)) {
+                        (Mode::Encode, Some(ty)) => format!("for<{lifetime}> {ty}: {trait_}"),
+                        _ => format!("{}: {trait_}", convert.ty),
+                    }
+                })
+                .into_iter()
+                .collect(),
+        )
+    }
+
+    #[expect(clippy::expect_used, reason = "Invariant: resource derive.")]
+    fn resource_bound(&self, entry: &FieldBounds<'_>, bounds: &mut BTreeSet<String>) {
+        let resource = self
+            .item
+            .attributes
+            .resource
+            .as_deref()
+            .expect("resource derive");
+        let contract = if entry.field.attributes.flatten.is_some() {
+            "ResourceModel"
+        } else {
+            "ResourceField"
+        };
+        if entry.uses_generic && !entry.recursive {
+            bounds.insert(format!("{}: {resource}::{contract}", entry.field.ty));
+        }
+    }
+
+    /// Add the bounds of a field whose own functions replace its type's
+    /// contract in `mode`, and report whether they do.
+    fn custom_bound(
+        &self,
+        mode: Mode,
+        entry: &FieldBounds<'_>,
+        bounds: &mut BTreeSet<String>,
+    ) -> bool {
+        let attributes = &entry.field.attributes;
+        let generic = entry.uses_generic && !entry.recursive;
+        if matches!(mode, Mode::Encode)
+            && entry.uses_generic
+            && attributes.skip_if_default.is_some()
+        {
+            // The writer compares the field with its default, which it builds.
+            bounds.insert(format!("{}: ::core::cmp::PartialEq", entry.field.ty));
+            if takes_default(attributes) {
+                bounds.insert(format!("{}: ::core::default::Default", entry.field.ty));
+            }
+        }
+        if attributes.with.is_some()
+            || (matches!(mode, Mode::Encode) && attributes.encode_with.is_some())
+        {
+            return true;
+        }
+        if matches!(mode, Mode::Decode) && attributes.decode_with.is_some() {
+            // A positional read still asks the field type for its shape.
+            if generic {
+                bounds.insert(format!("{}: {}::Describe", entry.field.ty, self.base));
+            }
+            return true;
+        }
+        false
+    }
+
     fn implementation(&self, trait_: &str, mode: Mode, body: &str) -> String {
         let base = &self.base;
         self.trait_impl(&format!("{base}::{trait_}"), mode, body)
@@ -404,9 +587,29 @@ impl<'a> Emitter<'a> {
         )
     }
 
+    /// The `Encode` implementation, or the conversion that `into` names in place
+    /// of the generated body.
     fn encode_impl(&self, body: &str) -> String {
         let local = &self.local;
         let base = &self.base;
+        let converted;
+        let body = match &self.item.attributes.into {
+            Some(convert) => {
+                let ty = &convert.ty;
+                let view = self.at_setting(
+                    &format!("<{ty} as ::core::convert::From<&Self>>::from"),
+                    convert.span,
+                );
+                let encode =
+                    self.at_setting(&format!("<{ty} as {base}::Encode>::encode"), convert.span);
+                converted = format!(
+                    "let {local}view: {ty} = {view}(self);
+                     {encode}(&{local}view, {local}path, {local}writer)"
+                );
+                converted.as_str()
+            }
+            None => body,
+        };
         self.implementation(
             "Encode",
             Mode::Encode,
@@ -419,10 +622,50 @@ impl<'a> Emitter<'a> {
         )
     }
 
+    /// The `Decode` implementation, or the conversion that `from` or `try_from`
+    /// names in place of the generated body.
     fn decode_impl(&self, body: &str) -> String {
         let local = &self.local;
         let base = &self.base;
         let de = &self.de;
+        let attributes = &self.item.attributes;
+        // Each step that a wrong type would fail is reported at the setting.
+        let read = |convert: &parse::Convert| {
+            let ty = &convert.ty;
+            let decode = self.at_setting(
+                &format!("<{ty} as {base}::Decode<{de}>>::decode"),
+                convert.span,
+            );
+            format!("let {local}value: {ty} = {decode}({local}path, {local}reader)?;")
+        };
+        let converted = match (&attributes.from, &attributes.try_from) {
+            (Some(convert), _) => {
+                let from = self.at_setting(
+                    &format!("<Self as ::core::convert::From<{}>>::from", convert.ty),
+                    convert.span,
+                );
+                Some(format!("{} {OK}({from}({local}value))", read(convert)))
+            }
+            (None, Some(convert)) => {
+                let expected = format!("{} that the conversion accepts", convert.ty);
+                let try_from = self.at_setting(
+                    &format!(
+                        "<Self as ::core::convert::TryFrom<{}>>::try_from",
+                        convert.ty
+                    ),
+                    convert.span,
+                );
+                let conversion = self.at_setting(&format!("{base}::conversion"), convert.span);
+                Some(format!(
+                    "{}
+                     let {local}converted: ::core::result::Result<Self, _> = {try_from}({local}value);
+                     {local}converted.map_err(|{local}cause| {conversion}({local}path, {expected:?}, {local}cause))",
+                    read(convert)
+                ))
+            }
+            (None, None) => None,
+        };
+        let body = converted.as_deref().unwrap_or(body);
         self.implementation(
             &format!("Decode<{de}>"),
             Mode::Decode,
@@ -448,14 +691,21 @@ impl<'a> Emitter<'a> {
                     }}"
                 ),
             ),
-            Fields::Tuple(fields) => {
-                let kind = if fields.len() == 1 {
+            Fields::Tuple(fields) | Fields::Record(fields) => {
+                // A transparent structure writes its one field as the whole
+                // value, whatever the number of skipped fields beside it.
+                let kind = if fields.len() == 1 || self.item.attributes.transparent.is_some() {
                     "Newtype"
                 } else {
                     "Tuple"
                 };
                 let count = count(fields);
-                let member_code = tuple_write(base, local, fields, |index| format!("&self.{index}"));
+                let member_code = self.tuple_write(fields, |field: &Field, index| {
+                    field.name.as_ref().map_or_else(
+                        || format!("&self.{index}"),
+                        |name| format!("&self.{name}"),
+                    )
+                });
                 let read = self.tuple_read(fields, "Self");
                 (
                     format!(
@@ -471,7 +721,6 @@ impl<'a> Emitter<'a> {
                     ),
                 )
             }
-            Fields::Record(_) => unreachable!("record generation uses field dispatch"),
         };
         self.encode_impl(&encode) + &self.decode_impl(&decode)
     }
@@ -529,15 +778,23 @@ impl<'a> Emitter<'a> {
     fn record(&self, fields: &[Field]) -> String {
         let local = &self.local;
         let base = &self.base;
-        let (claim, visits) = names(base, local, fields);
-        let names = self.implementation("RecordNames", Mode::Names, &format!(
-            "fn claim({local}name: &str) -> {base}::FieldClaim {{ {claim} }}
-             fn visit_names({local}visit: &mut dyn FnMut(&'static str) ->
-                ::core::result::Result<(), {base}::ModelError>) -> ::core::result::Result<(), {base}::ModelError>
-             {{ {visits} {OK}(()) }}"
-        ));
+        let attributes = &self.item.attributes;
+        let writes_fields = attributes.into.is_none();
+        let reads_fields = read_conversion(attributes).is_none();
+        let names = if writes_fields || reads_fields {
+            self.record_names(fields)
+        } else {
+            String::new()
+        };
         let flattened = has_flatten(fields);
-        let encode = self.record_encoding(fields, flattened);
+        let encode = if writes_fields {
+            self.record_encoding(fields, flattened)
+        } else {
+            self.encode_impl("")
+        };
+        if !reads_fields {
+            return names + &encode + &self.decode_impl("");
+        }
         let (params, predicates) = self.signature(Mode::Decode);
         let params = original_self(&params, &self.target);
         let predicates = original_self(&predicates, &self.target);
@@ -557,8 +814,18 @@ impl<'a> Emitter<'a> {
             self.target
         );
         let start = self.record_start(fields);
-        let dispatch = self.record_dispatch(fields);
+        let dispatch = self.record_dispatch(
+            fields,
+            &format!("{ERR}({base}::ModelError::mismatch(&{local}path.key({local}name), \"known model field\"))"),
+        );
         let finish = self.record_finish(fields, "Self");
+        let unknown = if attributes.ignore_unknown.is_some() {
+            format!("{base}::skip_value(&{local}path.key({local}name), {local}reader)")
+        } else {
+            format!(
+                "{ERR}({base}::unknown_field(&{local}path.key({local}name), {local}name, &<Self as {base}::RecordNames>::visit_names))"
+            )
+        };
         let decode_record = self.implementation(&format!("DecodeRecord<{de}>"), Mode::Decode, &format!(
             "type Fields = {state_target};
              fn start_fields() -> Self::Fields {{
@@ -567,8 +834,11 @@ impl<'a> Emitter<'a> {
              fn decode_field({local}state: &mut Self::Fields, {local}name: &str, {local}path: &{base}::ModelPath<'_>,
                 {local}reader: &mut dyn {base}::ValueReader<{de}>) -> ::core::result::Result<(), {base}::ModelError> {{
                 let {local}values = &mut {local}state.slots;
-                if <Self as {base}::RecordNames>::claim({local}name) != {base}::FieldClaim::One {{
-                    return {ERR}({base}::ModelError::mismatch(&{local}path.key({local}name), \"unique known model field\"));
+                match <Self as {base}::RecordNames>::claim({local}name) {{
+                    {base}::FieldClaim::One => {{}}
+                    {base}::FieldClaim::None => return {unknown},
+                    {base}::FieldClaim::Ambiguous => return {ERR}({base}::ModelError::mismatch(
+                        &{local}path.key({local}name), \"unique known model field\")),
                 }}
                 {dispatch}
              }}
@@ -585,10 +855,24 @@ impl<'a> Emitter<'a> {
         names + &encode + &state + &decode_record + &decode
     }
 
+    /// The names that a record accepts, for refusals and for a record that
+    /// flattens this one.
+    fn record_names(&self, fields: &[Field]) -> String {
+        let local = &self.local;
+        let base = &self.base;
+        let (claim, visits) = names(base, local, fields);
+        self.implementation("RecordNames", Mode::Names, &format!(
+            "fn claim({local}name: &str) -> {base}::FieldClaim {{ {claim} }}
+             fn visit_names({local}visit: &mut dyn FnMut(&'static str) ->
+                ::core::result::Result<(), {base}::ModelError>) -> ::core::result::Result<(), {base}::ModelError>
+             {{ {visits} {OK}(()) }}"
+        ))
+    }
+
     fn record_encoding(&self, fields: &[Field], flattened: bool) -> String {
         let local = &self.local;
         let base = &self.base;
-        let encode_fields = record_write(base, local, fields, |field, _| {
+        let encode_fields = self.record_write(fields, |field, _| {
             format!("&self.{}", field.name.as_deref().unwrap_or_default())
         });
         let fields_method = format!(
@@ -670,7 +954,9 @@ impl<'a> Emitter<'a> {
         }))
     }
 
-    fn record_dispatch(&self, fields: &[Field]) -> String {
+    /// Read one named field into its slot. `unknown` is the expression that
+    /// answers a name no field claims.
+    fn record_dispatch(&self, fields: &[Field], unknown: &str) -> String {
         let local = &self.local;
         let base = &self.base;
         let de = &self.de;
@@ -690,7 +976,7 @@ impl<'a> Emitter<'a> {
             } else {
                 let primary = field_name(field);
                 let patterns = name_patterns(primary, &field.attributes);
-                let decode = field_operation(field, &format!("{base}::Decode<{de}>"), "decode");
+                let decode = self.operation(field, &format!("{base}::Decode<{de}>"), "decode");
                 append(
                     &mut direct,
                     format_args!(
@@ -703,7 +989,7 @@ impl<'a> Emitter<'a> {
             "let _ = (&mut *{local}values, &mut *{local}reader);
              match {local}name {{ {direct} _ => {{}} }}
              {flat}
-             {ERR}({base}::ModelError::mismatch(&{local}path.key({local}name), \"known model field\"))"
+             {unknown}"
         )
     }
 
@@ -743,15 +1029,18 @@ impl<'a> Emitter<'a> {
         let mut position = 0;
         for (index, field) in fields.iter().enumerate() {
             let variable = format!("{local}member_{index}");
-            append(&mut values, format_args!("{variable},"));
+            match &field.name {
+                Some(name) => append(&mut values, format_args!("{name}: {variable},")),
+                None => append(&mut values, format_args!("{variable},")),
+            }
             let default = self.default_value(field);
             if field.attributes.skip.is_some() {
                 let default = default.unwrap_or_else(|| TRAIT_DEFAULT.to_owned());
                 append(&mut steps, format_args!("let {variable} = {default};"));
                 continue;
             }
-            let describe = field_operation(field, &format!("{base}::Describe"), "describe");
-            let decode = field_operation(field, &format!("{base}::Decode<{de}>"), "decode");
+            let describe = describe_operation(base, field);
+            let decode = self.operation(field, &format!("{base}::Decode<{de}>"), "decode");
             let value = default.unwrap_or_else(|| {
                 format!("return {ERR}({base}::ModelError::mismatch(&{local}at, \"required positional model field\"))")
             });
@@ -770,7 +1059,12 @@ impl<'a> Emitter<'a> {
              {steps}
              if !{local}ended {{ {base}::read_model_end({local}path, {local}reader)?; }}
              {base}::ModelError::check_count({local}path, \"declared positional member count\", {local}members, {local}seen)?;
-             {OK}({constructor}({values}))"
+             {OK}({constructor}{values})",
+            values = if fields.iter().any(|field| field.name.is_some()) {
+                format!("{{ {values} }}")
+            } else {
+                format!("({values})")
+            }
         )
     }
 
@@ -818,7 +1112,7 @@ impl<'a> Emitter<'a> {
                         if field.attributes.skip.is_some() { "_, ".to_owned() } else { format!("{},", binder(index)) }
                     }).collect::<String>();
                     append(&mut pattern, format_args!("({values})"));
-                    (String::new(), tuple_write(base, local, fields, binder), self.tuple_read(fields, &constructor))
+                    (String::new(), self.tuple_write(fields, |_: &Field, index| binder(index)), self.tuple_read(fields, &constructor))
                 }
                 Fields::Record(fields) => {
                     let mut values = String::new();
@@ -827,9 +1121,9 @@ impl<'a> Emitter<'a> {
                     }
                     append(&mut pattern, format_args!("{{ {values} .. }}"));
                     let check = variant_record_names(base, local, fields, attrs);
-                    let encode = record_write(base, local, fields, |_, index| binder(index));
+                    let encode = self.record_write(fields, |_, index| binder(index));
                     let start = self.record_start(fields);
-                    let dispatch = self.record_dispatch(fields);
+                    let dispatch = self.record_dispatch(fields, &self.variant_unknown(fields));
                     let finish = self.record_finish(fields, &constructor);
                     let decode = format!(
                         "{check}
@@ -904,6 +1198,181 @@ impl<'a> Emitter<'a> {
                  }}"
             ))
     }
+
+    /// The answer to a field name that no field of a record variant claims:
+    /// refuse it, or pass over its value under `ignore_unknown_fields`.
+    fn variant_unknown(&self, fields: &[Field]) -> String {
+        let local = &self.local;
+        let base = &self.base;
+        if self.item.attributes.ignore_unknown.is_some() {
+            return format!("{base}::skip_value(&{local}path.key({local}name), {local}reader)");
+        }
+        let (_, visits) = names(base, local, fields);
+        format!(
+            "{ERR}({base}::unknown_field(&{local}path.key({local}name), {local}name,
+                &|{local}visit: &mut dyn FnMut(&'static str) -> ::core::result::Result<(), {base}::ModelError>|
+                    -> ::core::result::Result<(), {base}::ModelError> {{ {visits} {OK}(()) }}))"
+        )
+    }
+
+    /// Write the named fields of a record, each under its wire name. A field
+    /// with `skip_if` or `skip_if_default` is written only when its test fails.
+    fn record_write(&self, fields: &[Field], access: impl Fn(&Field, usize) -> String) -> String {
+        let local = &self.local;
+        let base = &self.base;
+        let mut out = String::new();
+        for (index, field) in fields
+            .iter()
+            .enumerate()
+            .filter(|(_, field)| field.attributes.skip.is_none())
+        {
+            let value = access(field, index);
+            if field.attributes.flatten.is_some() {
+                let ty = &field.ty;
+                append(
+                    &mut out,
+                    format_args!(
+                        "<{ty} as {base}::EncodeRecord>::encode_fields({value}, {local}path, {local}writer)?;"
+                    ),
+                );
+                continue;
+            }
+            let name = field_name(field);
+            let encode = self.encode_field(field, &value, &format!("&{local}at"));
+            let write = format!(
+                "let {local}at = {local}path.field({name:?});
+                 {local}writer.write(&{local}at, {base}::Event::Field(::std::borrow::Cow::Borrowed({name:?})))?;
+                 {encode}"
+            );
+            match self.skip_test(field, &value) {
+                Some(test) => append(&mut out, format_args!("if !({test}) {{ {write} }}")),
+                None => out.push_str(&write),
+            }
+        }
+        out
+    }
+
+    /// The test that leaves a field out of the written record, if it has one.
+    /// `value` is an expression of a reference to the field.
+    fn skip_test(&self, field: &Field, value: &str) -> Option<String> {
+        let local = &self.local;
+        let base = &self.base;
+        if let Some(predicate) = &field.attributes.skip_if {
+            let mut authored = self.authored.borrow_mut();
+            let test = format!(
+                "{base}::skip_if(({local}default_{}), {value})",
+                authored.len()
+            );
+            authored.push(predicate.tokens.clone());
+            return Some(test);
+        }
+        field.attributes.skip_if_default?;
+        let default = self.default_value(field)?;
+        Some(format!(
+            "{{ let {local}baseline: {} = {default}; *{value} == {local}baseline }}",
+            field.ty
+        ))
+    }
+
+    /// Whether a type names one of the declaration's type parameters.
+    fn uses_type_parameter(&self, ty: &str) -> bool {
+        let arguments = &self.item.generics.arguments;
+        if arguments.iter().all(|name| name.starts_with('\'')) {
+            return false;
+        }
+        let words = token_words(ty);
+        arguments
+            .iter()
+            .filter(|name| !name.starts_with('\''))
+            .any(|name| words.contains(name.trim_start_matches("r#")))
+    }
+}
+
+/// The tokens of `stream`, each at `span`.
+fn placed(stream: TokenStream, span: Span) -> Vec<TokenTree> {
+    stream
+        .into_iter()
+        .map(|token| match token {
+            TokenTree::Group(group) => {
+                let mut new = Group::new(
+                    group.delimiter(),
+                    placed(group.stream(), span).into_iter().collect(),
+                );
+                new.set_span(span);
+                TokenTree::Group(new)
+            }
+            mut other => {
+                other.set_span(span);
+                other
+            }
+        })
+        .collect()
+}
+
+/// `ty` with `lifetime` in place of each elided lifetime, `'_` or a `&`
+/// without a name, or nothing when it elides none.
+#[expect(clippy::expect_used, reason = "Invariant: valid Model type tokens.")]
+fn higher_ranked(ty: &str, lifetime: &str) -> Option<String> {
+    let mut out = String::new();
+    let tokens = ty.parse::<TokenStream>().expect("valid Model type tokens");
+    name_elided(tokens, lifetime, &mut out).then_some(out)
+}
+
+/// Spell `stream` into `out` with each elided lifetime named, and report
+/// whether one was.
+fn name_elided(stream: TokenStream, lifetime: &str, out: &mut String) -> bool {
+    let tokens: Vec<TokenTree> = stream.into_iter().collect();
+    let mut named = false;
+    let mut index = 0;
+    while let Some(token) = tokens.get(index) {
+        index += 1;
+        match token {
+            TokenTree::Punct(punct) if punct.as_char() == '\'' => {
+                // A lifetime is an apostrophe joined to the name after it.
+                let name = tokens.get(index).map_or_default(ToString::to_string);
+                index += 1;
+                if name == "_" {
+                    named = true;
+                    append(out, format_args!("{lifetime} "));
+                } else {
+                    append(out, format_args!("'{name} "));
+                }
+            }
+            TokenTree::Punct(punct) if punct.as_char() == '&' => {
+                out.push_str("& ");
+                let has_name = matches!(tokens.get(index), Some(TokenTree::Punct(next)) if next.as_char() == '\'');
+                if !has_name {
+                    named = true;
+                    append(out, format_args!("{lifetime} "));
+                }
+            }
+            TokenTree::Group(group) => {
+                let (open, close) = match group.delimiter() {
+                    Delimiter::Parenthesis => ("(", ")"),
+                    Delimiter::Bracket => ("[", "]"),
+                    Delimiter::Brace => ("{", "}"),
+                    Delimiter::None => ("", ""),
+                };
+                out.push_str(open);
+                named |= name_elided(group.stream(), lifetime, out);
+                out.push_str(close);
+                out.push(' ');
+            }
+            TokenTree::Punct(punct) => {
+                out.push(punct.as_char());
+                if punct.spacing() == Spacing::Alone {
+                    out.push(' ');
+                }
+            }
+            other => append(out, format_args!("{other} ")),
+        }
+    }
+    named
+}
+
+/// The type that `from` or `try_from` reads a value as.
+fn read_conversion(attributes: &Attributes) -> Option<&parse::Convert> {
+    attributes.from.as_ref().or(attributes.try_from.as_ref())
 }
 
 fn unused_name(stem: &str, authored: &BTreeSet<String>) -> String {
@@ -1051,16 +1520,13 @@ fn replace_self(source: TokenStream, target: &TokenStream) -> TokenStream {
     out
 }
 
-fn field_operation(field: &Field, trait_path: &str, operation: &str) -> String {
+/// The function that describes a field: that of its `with` module, or of
+/// its type.
+fn describe_operation(base: &str, field: &Field) -> String {
     field.attributes.with.as_ref().map_or_else(
-        || format!("<{} as {trait_path}>::{operation}", field.ty),
-        |module| format!("{module}::{operation}"),
+        || format!("<{} as {base}::Describe>::describe", field.ty),
+        |module| format!("{module}::describe"),
     )
-}
-
-fn encode_field(base: &str, local: &str, field: &Field, value: &str, at: &str) -> String {
-    let encode = field_operation(field, &format!("{base}::Encode"), "encode");
-    format!("{encode}({value}, {at}, {local}writer)?;")
 }
 
 fn count(fields: &[Field]) -> usize {
@@ -1071,7 +1537,10 @@ fn count(fields: &[Field]) -> usize {
 }
 
 fn count_hint(fields: &[Field]) -> String {
-    if has_flatten(fields) {
+    let conditional = fields.iter().any(|field| {
+        field.attributes.skip_if.is_some() || field.attributes.skip_if_default.is_some()
+    });
+    if conditional || has_flatten(fields) {
         NONE.to_owned()
     } else {
         format!("{SOME}({})", count(fields))
@@ -1132,53 +1601,6 @@ fn names(base: &str, local: &str, fields: &[Field]) -> (String, String) {
     (claim, visits)
 }
 
-fn tuple_write(
-    base: &str,
-    local: &str,
-    fields: &[Field],
-    access: impl Fn(usize) -> String,
-) -> String {
-    fields
-        .iter()
-        .enumerate()
-        .filter(|(_, field)| field.attributes.skip.is_none())
-        .enumerate()
-        .map(|(position, (index, field))| {
-            encode_field(
-                base,
-                local,
-                field,
-                &access(index),
-                &format!("&{local}path.index({position})"),
-            )
-        })
-        .collect()
-}
-
-fn record_write(
-    base: &str,
-    local: &str,
-    fields: &[Field],
-    access: impl Fn(&Field, usize) -> String,
-) -> String {
-    fields.iter().enumerate().filter(|(_, field)| field.attributes.skip.is_none())
-        .map(|(index, field)| {
-            let value = access(field, index);
-            if field.attributes.flatten.is_some() {
-                let ty = &field.ty;
-                format!("<{ty} as {base}::EncodeRecord>::encode_fields({value}, {local}path, {local}writer)?;")
-            } else {
-                let name = field_name(field);
-                let encode = encode_field(base, local, field, &value, &format!("&{local}at"));
-                format!(
-                    "let {local}at = {local}path.field({name:?});
-                     {local}writer.write(&{local}at, {base}::Event::Field(::std::borrow::Cow::Borrowed({name:?})))?;
-                     {encode}"
-                )
-            }
-        }).collect()
-}
-
 fn record_shape(base: &str, fields: &[Field]) -> (&'static str, String) {
     let mapped = fields.iter().any(|field| {
         field.attributes.skip.is_none()
@@ -1191,7 +1613,7 @@ fn record_shape(base: &str, fields: &[Field]) -> (&'static str, String) {
         .iter()
         .filter(|field| field.attributes.skip.is_none())
     {
-        let describe = field_operation(field, &format!("{base}::Describe"), "describe");
+        let describe = describe_operation(base, field);
         if field.attributes.flatten.is_some() {
             append(
                 &mut desc,
@@ -1226,7 +1648,7 @@ fn record_shape(base: &str, fields: &[Field]) -> (&'static str, String) {
     )
 }
 
-fn positional_shape(base: &str, fields: &[Field]) -> (&'static str, String) {
+fn positional_shape(base: &str, fields: &[Field], newtype: bool) -> (&'static str, String) {
     let active = || {
         fields
             .iter()
@@ -1235,7 +1657,7 @@ fn positional_shape(base: &str, fields: &[Field]) -> (&'static str, String) {
     let mapped = active().any(|field| field.attributes.default.is_some());
     let mut out = String::new();
     for field in active() {
-        let value = field_operation(field, &format!("{base}::Describe"), "describe");
+        let value = describe_operation(base, field);
         if mapped {
             let required = field.attributes.default.is_none();
             append(
@@ -1247,11 +1669,11 @@ fn positional_shape(base: &str, fields: &[Field]) -> (&'static str, String) {
         } else {
             out.push_str(&value);
         }
-        if fields.len() != 1 {
+        if !newtype {
             out.push(',');
         }
     }
-    match (fields.len() == 1, mapped) {
+    match (newtype, mapped) {
         (true, true) => ("MappedNewtype", out),
         (true, false) => ("Newtype", out),
         (false, true) => ("MappedTuple", format!("&[{out}]")),
@@ -1259,11 +1681,15 @@ fn positional_shape(base: &str, fields: &[Field]) -> (&'static str, String) {
     }
 }
 
-fn struct_shape(base: &str, fields: &Fields) -> String {
+fn struct_shape(base: &str, fields: &Fields, transparent: bool) -> String {
     match fields {
         Fields::Unit => format!("{base}::Shape::Unit"),
         Fields::Tuple(fields) => {
-            let (shape, members) = positional_shape(base, fields);
+            let (shape, members) = positional_shape(base, fields, transparent || fields.len() == 1);
+            format!("{base}::Shape::{shape}({members})")
+        }
+        Fields::Record(fields) if transparent => {
+            let (shape, members) = positional_shape(base, fields, true);
             format!("{base}::Shape::{shape}({members})")
         }
         Fields::Record(fields) => {
@@ -1306,7 +1732,7 @@ fn enum_shape(base: &str, variants: &[Variant], attrs: &Attributes) -> String {
         let payload = match &variant.fields {
             Fields::Unit => format!("{base}::VariantPayload::Unit"),
             Fields::Tuple(fields) => {
-                let (shape, members) = positional_shape(base, fields);
+                let (shape, members) = positional_shape(base, fields, fields.len() == 1);
                 format!("{base}::VariantPayload::{shape}({members})")
             }
             Fields::Record(fields) => {

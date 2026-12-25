@@ -202,6 +202,184 @@ use purrdf_lex::allocation::{Memory, Resident};
 /// #[derive(Model)]
 /// struct Record { #[model(flatten, default = Child { separate: true })] child: Child }
 /// ```
+///
+/// A field that `skip_if` or `skip_if_default` may leave out needs a default.
+/// A predicate is an expression, not a string, and returns `bool`.
+/// `skip_if_default` compares with `PartialEq`, and neither form combines
+/// with `skip`.
+///
+/// ```compile_fail
+/// use isotrip_value::Model;
+/// #[derive(Model)]
+/// struct Record { #[model(skip_if = Option::is_none)] note: Option<String> }
+/// ```
+///
+/// ```compile_fail
+/// use isotrip_value::Model;
+/// #[derive(Model)]
+/// struct Record { #[model(default, skip_if = "Option::is_none")] note: Option<String> }
+/// ```
+///
+/// ```compile_fail,E0308
+/// use isotrip_value::Model;
+/// #[derive(Model)]
+/// struct Record { #[model(default, skip_if = |count| *count)] retries: u32 }
+/// ```
+///
+/// ```compile_fail,E0369
+/// use isotrip_value::Model;
+/// #[derive(Default, Model)]
+/// struct Inner { level: u8 }
+/// #[derive(Model)]
+/// struct Record { #[model(default, skip_if_default)] inner: Inner }
+/// ```
+///
+/// ```compile_fail
+/// use isotrip_value::Model;
+/// #[derive(Model)]
+/// struct Record { #[model(skip, default, skip_if_default)] local: u8 }
+/// ```
+///
+/// `rename_all` takes one of the eight rule names, on a structure with named
+/// fields, an enum or a variant with named fields.
+///
+/// ```compile_fail
+/// use isotrip_value::Model;
+/// #[derive(Model)]
+/// #[model(rename_all = "Title Case")]
+/// struct Record { some_field: u8 }
+/// ```
+///
+/// ```compile_fail
+/// use isotrip_value::Model;
+/// #[derive(Model)]
+/// #[model(rename_all = "camelCase")]
+/// struct Pair(u8, u8);
+/// ```
+///
+/// A derived record refuses a field that it does not name, so
+/// `deny_unknown_fields`, which names that default, is refused.
+/// `ignore_unknown_fields` needs fields to pass over: named fields or a
+/// variant with them, and no conversion that reads the value.
+///
+/// ```compile_fail
+/// use isotrip_value::Model;
+/// #[derive(Model)]
+/// #[model(deny_unknown_fields)]
+/// struct Record { host: String }
+/// ```
+///
+/// ```compile_fail
+/// use isotrip_value::Model;
+/// #[derive(Model)]
+/// #[model(ignore_unknown_fields)]
+/// enum Level { Low, High }
+/// ```
+///
+/// ```compile_fail
+/// use isotrip_value::Model;
+/// #[derive(Model)]
+/// #[model(ignore_unknown_fields, from = u16)]
+/// struct Port { number: u16 }
+/// impl From<u16> for Port { fn from(number: u16) -> Self { Self { number } } }
+/// ```
+///
+/// A conversion names a type, not a string, and needs its trait: `From` for
+/// `from`, `TryFrom` for `try_from`, and `From<&Self>` for `into`, which
+/// converts a borrowed value. The compiler reports a missing one at the
+/// setting. `from` and `try_from` exclude each other.
+///
+/// ```compile_fail
+/// use isotrip_value::Model;
+/// #[derive(Model)]
+/// #[model(from = "String")]
+/// struct Label(String);
+/// impl From<String> for Label { fn from(text: String) -> Self { Self(text) } }
+/// ```
+///
+/// ```compile_fail,E0277
+/// use isotrip_value::Model;
+/// #[derive(Model)]
+/// #[model(from = u32)]
+/// struct Port(u16);
+/// ```
+///
+/// ```compile_fail,E0277
+/// use isotrip_value::Model;
+/// #[derive(Model)]
+/// #[model(try_from = u32)]
+/// struct Port(u16);
+/// ```
+///
+/// ```compile_fail,E0277
+/// use isotrip_value::Model;
+/// #[derive(Model)]
+/// #[model(into = u32)]
+/// struct Port(u16);
+/// impl From<Port> for u32 { fn from(port: Port) -> Self { Self::from(port.0) } }
+/// ```
+///
+/// ```compile_fail
+/// use isotrip_value::Model;
+/// #[derive(Model)]
+/// #[model(from = u16, try_from = u32)]
+/// struct Port(u16);
+/// ```
+///
+/// `with` names both directions, so it excludes `encode_with` and
+/// `decode_with`. The compiler reports a function of another signature at
+/// the setting.
+///
+/// ```compile_fail
+/// use isotrip_value::{Decode, Describe, Description, Encode, Model, ModelError, ModelPath};
+/// use isotrip_value::{ValueReader, ValueWriter};
+/// mod plain {
+///     use super::*;
+///     pub fn describe() -> Description { u32::describe() }
+///     pub fn encode(value: &u32, path: &ModelPath<'_>, writer: &mut dyn ValueWriter)
+///         -> Result<(), ModelError> { value.encode(path, writer) }
+///     pub fn decode(path: &ModelPath<'_>, reader: &mut dyn ValueReader<'_>)
+///         -> Result<u32, ModelError> { u32::decode(path, reader) }
+/// }
+/// #[derive(Model)]
+/// struct Record { #[model(with = plain, encode_with = plain::encode)] length: u32 }
+/// ```
+///
+/// ```compile_fail,E0308
+/// use isotrip_value::{Encode, Model, ModelError, ModelPath, ValueWriter};
+/// fn kilometers(meters: u32, path: &ModelPath<'_>, writer: &mut dyn ValueWriter)
+///     -> Result<(), ModelError> { (meters / 1000).encode(path, writer) }
+/// #[derive(Model)]
+/// struct Record { #[model(encode_with = kilometers)] length: u32 }
+/// ```
+///
+/// ```compile_fail,E0308
+/// use isotrip_value::{Decode, Model, ModelError, ModelPath, ValueReader};
+/// fn meters(path: &ModelPath<'_>, reader: &mut dyn ValueReader<'_>)
+///     -> Result<u64, ModelError> { u64::decode(path, reader) }
+/// #[derive(Model)]
+/// struct Record { #[model(decode_with = meters)] length: u32 }
+/// ```
+///
+/// `transparent` needs a structure with exactly one field that is written.
+///
+/// ```compile_fail
+/// use isotrip_value::Model;
+/// #[derive(Model)]
+/// #[model(transparent)]
+/// struct Pair { first: u8, second: u8 }
+/// ```
+///
+/// A `HashMap` is written in key order, so its key type needs `Ord`.
+///
+/// ```compile_fail,E0277
+/// use std::collections::HashMap;
+/// use isotrip_value::Model;
+/// #[derive(Model, PartialEq, Eq, Hash)]
+/// enum Key { First }
+/// #[derive(Model)]
+/// struct Record { counts: HashMap<Key, u8> }
+/// ```
 pub use isotrip_derive::Model;
 pub use purrdf_hash::error;
 pub use purrdf_lex::allocation::StorageError;
@@ -217,6 +395,7 @@ pub mod layout;
 mod primitive;
 mod record;
 pub mod stream;
+pub mod toml;
 mod value;
 pub mod xml;
 pub mod yaml;
@@ -231,7 +410,8 @@ pub use external::{DocumentAccount, DocumentStorage, ExternalEnumReader, Externa
 pub use primitive::Bytes;
 pub use record::{
     DecodeRecord, EncodeRecord, FieldClaim, RecordNames, check_record_name, check_record_names,
-    decode_record, read_field, read_model_end, read_position, read_record_fields,
+    decode_record, read_field, read_model_end, read_position, read_record_fields, skip_value,
+    unknown_field,
 };
 pub use value::{
     Compound, Decode, Encode, EnumTag, Event, ReadHint, Scalar, TemporalKind, ValueReader,
@@ -445,6 +625,14 @@ pub enum ModelErrorKind {
     TrailingInput,
     /// The shared resident storage admission refused model construction.
     Storage(StorageError),
+    /// A record holds a field that its model does not name and does not ignore.
+    UnknownField {
+        /// The field name as the input spells it.
+        name: Box<str>,
+        /// Every name that the record accepts, aliases included, in declaration
+        /// order.
+        known: Box<[&'static str]>,
+    },
 }
 
 impl ModelError {
@@ -547,6 +735,34 @@ impl ModelError {
         }
     }
 
+    /// An input field that a record does not name, at `path`, which ends in
+    /// the field.
+    ///
+    /// The error names the field, its place and every accepted name. If
+    /// storage for the names is refused, retain that refusal instead.
+    #[cold]
+    #[must_use]
+    pub fn unknown_field(path: &ModelPath<'_>, name: &str, known: &[&'static str]) -> Self {
+        let mut admission = Resident;
+        let mut memory = Memory::new(&mut admission);
+        let retained = memory.string(name).and_then(|name| {
+            let mut names = Vec::new();
+            memory.reserve(&mut names, known.len())?;
+            names.extend_from_slice(known);
+            Ok((name, names))
+        });
+        match retained {
+            Ok((name, known)) => Self {
+                path: path.capture(),
+                kind: ModelErrorKind::UnknownField {
+                    name: name.into_boxed_str(),
+                    known: known.into_boxed_slice(),
+                },
+            },
+            Err(cause) => Self::storage(path, cause),
+        }
+    }
+
     /// The path where the failure occurred, in root-to-leaf order.
     ///
     /// # Errors
@@ -587,6 +803,20 @@ impl fmt::Display for ModelError {
             }
             ModelErrorKind::TrailingInput => f.write_str("content follows the model"),
             ModelErrorKind::Storage(_) => f.write_str("model storage refused"),
+            ModelErrorKind::UnknownField { name, known } => {
+                write!(f, "unknown field {name:?}, ")?;
+                if known.is_empty() {
+                    return f.write_str("expected no field");
+                }
+                f.write_str("expected one of ")?;
+                for (position, known) in known.iter().enumerate() {
+                    if position > 0 {
+                        f.write_str(", ")?;
+                    }
+                    write!(f, "{known:?}")?;
+                }
+                Ok(())
+            }
         }
     }
 }
@@ -599,6 +829,7 @@ impl std::error::Error for ModelError {
             ModelErrorKind::Storage(cause) => Some(cause),
             ModelErrorKind::Mismatch { .. }
             | ModelErrorKind::InputLimit { .. }
+            | ModelErrorKind::UnknownField { .. }
             | ModelErrorKind::TrailingInput => None,
         }
     }
@@ -629,6 +860,15 @@ impl StructuredError for ModelErrorKind {
             Self::Storage(cause) => {
                 visitor.variant("model.storage");
                 visitor.value(Some("cause"), ErrorValue::Cause(cause));
+            }
+            Self::UnknownField { name, known } => {
+                visitor.variant("model.unknown-field");
+                visitor.value(Some("name"), ErrorValue::Text(name));
+                visitor.begin_list(Some("known"), known.len());
+                for known in known {
+                    visitor.value(None, ErrorValue::Text(known));
+                }
+                visitor.end_list();
             }
         }
     }
@@ -669,6 +909,56 @@ impl StructuredError for ModelError {
         }
         visitor.end_list();
     }
+}
+
+/// The refusal of a `TryFrom` conversion that a derived model reads through.
+///
+/// A model error of kind [`ModelErrorKind::Malformed`] carries it as its cause.
+/// Downcast the source of the error to read the original refusal in
+/// [`cause`](Self::cause). Its display carries the original refusal's text.
+#[derive(Debug)]
+pub struct ConversionError<E> {
+    message: String,
+    /// The original refusal of the conversion.
+    pub cause: E,
+}
+
+impl<E> fmt::Display for ConversionError<E> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "conversion refused: {}", self.message)
+    }
+}
+
+impl<E: fmt::Debug> std::error::Error for ConversionError<E> {}
+
+impl<E> StructuredError for ConversionError<E> {
+    fn visit<'error>(&'error self, visitor: &mut dyn ErrorVisitor<'error>) {
+        visitor.variant("model.conversion");
+        visitor.value(Some("message"), ErrorValue::Message(&self.message));
+    }
+}
+
+/// Report that the `TryFrom` conversion of a derived model refused a value.
+#[doc(hidden)]
+pub fn conversion<E: fmt::Display + fmt::Debug + Send + Sync + 'static>(
+    path: &ModelPath<'_>,
+    expected: &'static str,
+    cause: E,
+) -> ModelError {
+    ModelError::malformed(
+        path,
+        expected,
+        ConversionError {
+            message: cause.to_string(),
+            cause,
+        },
+    )
+}
+
+/// Ask a derived record's predicate whether to leave a field out.
+#[doc(hidden)]
+pub fn skip_if<T: ?Sized, P: FnOnce(&T) -> bool>(predicate: P, value: &T) -> bool {
+    predicate(value)
 }
 
 #[derive(Debug)]
