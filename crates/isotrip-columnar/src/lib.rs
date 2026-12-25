@@ -8,6 +8,7 @@ mod ipc;
 mod parquet;
 
 pub use ipc::{Fault as IpcFault, Refusal as IpcRefusal};
+pub use parquet::{Refusal as ParquetRefusal, RefusalKind as ParquetFault};
 
 use isotrip_core::{Cancellation, Interrupt};
 use isotrip_profile::{
@@ -52,8 +53,10 @@ pub enum Error {
     /// octets from the start of the metadata of the message that was being
     /// read, not from the start of the stream.
     Ipc(ipc::Refusal),
-    /// Compact Thrift metadata failure.
-    Parquet(parquet_format_safe::thrift::Error),
+    /// Compact Thrift metadata failure. The offset of the refusal counts
+    /// bytes from the start of the footer, or of the page header, that was
+    /// being read, or the bytes of it that were written.
+    Parquet(ParquetRefusal),
     /// Invalid string in a value buffer.
     Utf8(std::str::Utf8Error),
     /// Binding, source digest or semantic refusal.
@@ -97,8 +100,8 @@ impl From<ipc::Refusal> for Error {
         Self::Ipc(value)
     }
 }
-impl From<parquet_format_safe::thrift::Error> for Error {
-    fn from(value: parquet_format_safe::thrift::Error) -> Self {
+impl From<ParquetRefusal> for Error {
+    fn from(value: ParquetRefusal) -> Self {
         Self::Parquet(value)
     }
 }
@@ -300,7 +303,6 @@ fn validate(columns: Columns<'_>, table: &[Row], meter: &mut Meter<'_>) -> Resul
 }
 
 fn contextual(profile: &Profile, mut at: Location, error: Error) -> Error {
-    use parquet_format_safe::thrift::{Error as Thrift, ProtocolErrorKind};
     let (code, reason) = match &error {
         Error::Profile(_) => return error,
         Error::Invalid(reason) => (Code::Type, *reason),
@@ -310,7 +312,7 @@ fn contextual(profile: &Profile, mut at: Location, error: Error) -> Error {
             (Code::Limit, "physical limit")
         }
         Error::Cancelled(_) => (Code::Cancel, "cancelled"),
-        Error::Parquet(Thrift::Protocol(e)) if e.kind == ProtocolErrorKind::SizeLimit => {
+        Error::Parquet(e) if e.kind == ParquetFault::Allowance => {
             at.limit = Some(Quantity::Scratch);
             (Code::Limit, "Thrift allocation limit")
         }

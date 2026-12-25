@@ -18,7 +18,6 @@ workspace = true
 [dependencies]
 isotrip-core.workspace = true
 isotrip-profile.workspace = true
-parquet-format-safe.workspace = true
 purrdf-xsd.workspace = true
 
 [dev-dependencies]

@@ -3,17 +3,58 @@
 
 //! Decode column chunks in file order. A page never owns a new row group.
 
+use super::format::{
+    ColumnChunk, CompressionCodec, DataPageHeaderV2, Encoding, FileMetaData, KeyValue, LogicalType,
+    Noted, PageHeader, PageType, Repetition, Standalone,
+};
 use super::{leaf, levels, maximum, path, schema};
 use crate::{
-    Cell, Column, Columns, Error, Field, Kind, Meter, Quantity, Result, Row, Table, ensure, ipc,
-    number, size, take, word,
-};
-use parquet_format_safe::{
-    ColumnChunk, CompressionCodec, Encoding, FieldRepetitionType, FileMetaData, KeyValue,
-    PageHeader, PageType, thrift::protocol::TCompactInputProtocol,
+    Cell, Column, Columns, Error, Field, Kind, Meter, Quantity, Result, Table, ensure, ipc, number,
+    size, take, word,
 };
 
-fn metadata(values: &[KeyValue], columns: Columns<'_>, meter: &mut Meter<'_>) -> Result<()> {
+/// The share of the remaining scratch that a footer may reserve for its
+/// lists, and the most that a length or count in it may declare: one 8th.
+/// `adapters/columnar.md` states the footers that it holds.
+pub(crate) const FOOTER_SHARE: usize = 8;
+
+/// The share of the remaining scratch that bounds a length or count in a
+/// page header, which reserves nothing: one 128th.
+const PAGE_SHARE: usize = 128;
+
+/// Fields of a footer that a profile file never carries.
+const REFUSED_FOOTER: [Noted; 2] = [
+    Noted::ENCRYPTION_ALGORITHM,
+    Noted::FOOTER_SIGNING_KEY_METADATA,
+];
+
+/// Fields of a column chunk that point outside the file or into an index or
+/// an encrypted part.
+const REFUSED_CHUNK: [Noted; 6] = [
+    Noted::OFFSET_INDEX_OFFSET,
+    Noted::OFFSET_INDEX_LENGTH,
+    Noted::COLUMN_INDEX_OFFSET,
+    Noted::COLUMN_INDEX_LENGTH,
+    Noted::CRYPTO_METADATA,
+    Noted::ENCRYPTED_COLUMN_METADATA,
+];
+
+/// Fields of the column metadata that name an index page, a dictionary page
+/// or a Bloom filter.
+const REFUSED_METADATA: [Noted; 3] = [
+    Noted::INDEX_PAGE_OFFSET,
+    Noted::DICTIONARY_PAGE_OFFSET,
+    Noted::BLOOM_FILTER_OFFSET,
+];
+
+/// Fields of a page header that a plain data page never carries.
+const REFUSED_PAGE: [Noted; 3] = [
+    Noted::CHECKSUM,
+    Noted::INDEX_PAGE_HEADER,
+    Noted::DICTIONARY_PAGE_HEADER,
+];
+
+fn metadata(values: &[KeyValue<'_>], columns: Columns<'_>, meter: &mut Meter<'_>) -> Result<()> {
     let mut seen = false;
     for entry in values {
         if entry.key.starts_with("ARROW:extension:") {
@@ -24,7 +65,6 @@ fn metadata(values: &[KeyValue], columns: Columns<'_>, meter: &mut Meter<'_>) ->
             seen = true;
             let encoded = entry
                 .value
-                .as_deref()
                 .ok_or(Error::Invalid("missing embedded schema"))?;
             meter.charge(Quantity::Scratch, encoded.len())?;
             let bytes = purrdf_xsd::parse_base64(encoded)
@@ -38,7 +78,7 @@ fn metadata(values: &[KeyValue], columns: Columns<'_>, meter: &mut Meter<'_>) ->
 fn metadata_and_pages<'a>(
     bytes: &'a [u8],
     meter: &mut Meter<'_>,
-) -> Result<(FileMetaData, &'a [u8])> {
+) -> Result<(FileMetaData<'a>, &'a [u8])> {
     let inner = bytes
         .strip_prefix(b"PAR1")
         .and_then(|v| v.strip_suffix(b"PAR1"))
@@ -51,17 +91,16 @@ fn metadata_and_pages<'a>(
         .len()
         .checked_sub(len)
         .ok_or(Error::Invalid("footer length"))?;
-    let (pages, mut input) = data.split_at(split);
+    let (pages, input) = data.split_at(split);
     if len > meter.left[Quantity::Scratch] {
         return Err(Error::Limit(Quantity::Scratch));
     }
-    let mut protocol = TCompactInputProtocol::new(&mut input, meter.left[Quantity::Scratch] / 128);
-    let meta = FileMetaData::read_from_in_protocol(&mut protocol)?;
+    let (meta, used) = FileMetaData::read(input, meter.left[Quantity::Scratch] / FOOTER_SHARE)?;
     ensure(
-        input.is_empty() && matches!(meta.version, 1 | 2),
+        used == input.len() && matches!(meta.version, 1 | 2),
         "Parquet footer",
     )?;
-    if meta.encryption_algorithm.is_some() || meta.footer_signing_key_metadata.is_some() {
+    if meta.noted.any(&REFUSED_FOOTER) {
         return Err(Error::Unsupported("encrypted or signed footer"));
     }
     meter.charge(Quantity::Scratch, len)?;
@@ -72,13 +111,9 @@ fn footer<'a>(
     bytes: &'a [u8],
     columns: Columns<'_>,
     meter: &mut Meter<'_>,
-) -> Result<(FileMetaData, &'a [u8])> {
+) -> Result<(FileMetaData<'a>, &'a [u8])> {
     let (meta, pages) = metadata_and_pages(bytes, meter)?;
-    metadata(
-        meta.key_value_metadata.as_deref().unwrap_or_default(),
-        columns,
-        meter,
-    )?;
+    metadata(&meta.key_value_metadata, columns, meter)?;
     let expected = schema(columns)?;
     ensure(expected.len() == meta.schema.len(), "Parquet schema arity")?;
     let mut owners = columns.iter().enumerate().flat_map(|(index, col)| {
@@ -92,7 +127,7 @@ fn footer<'a>(
                 target.repetition_type = None;
             } else {
                 ensure(
-                    actual.repetition_type == Some(FieldRepetitionType::REQUIRED),
+                    actual.repetition_type == Some(Repetition::REQUIRED),
                     "root repetition",
                 )?;
             }
@@ -113,6 +148,7 @@ fn text(bytes: &mut &[u8], meter: &mut Meter<'_>) -> Result<String> {
     meter.text(take(bytes, n)?)
 }
 
+#[inline]
 fn scalar(bytes: &mut &[u8], kind: &Kind, meter: &mut Meter<'_>) -> Result<Cell> {
     Ok(match kind {
         Kind::Text | Kind::Enum(_) => Cell::Text(text(bytes, meter)?),
@@ -122,14 +158,97 @@ fn scalar(bytes: &mut &[u8], kind: &Kind, meter: &mut Meter<'_>) -> Result<Cell>
     })
 }
 
+/// One column of one row group, filling the rows of the table. The first
+/// column adds the rows: a page makes its rows before its levels, no more
+/// than it has octets, and a value that begins any other row adds that row.
+/// The other columns fill the rows that it added.
 struct Sink<'a> {
     col: &'a Column<'a>,
-    rows: &'a mut [Row],
-    next: usize,
+    table: &'a mut Table,
+    /// The index in the table of the first row of the group.
     base: usize,
+    /// The rows that the group declares.
+    count: usize,
+    /// The cells of a row.
+    width: usize,
+    /// The rows of the group that the column has begun.
+    next: usize,
 }
 
 impl Sink<'_> {
+    /// Make up to `rows` rows that the column has not begun, within the rows
+    /// that the group declares, before a page allocates its levels. The
+    /// caller bounds `rows` by the octets of the page.
+    fn ahead(&mut self, rows: usize) {
+        let end = self.base + self.next + rows.min(self.count - self.next);
+        if let Some(more) = end.checked_sub(self.table.len()) {
+            let width = self.width;
+            self.table
+                .extend((0..more).map(|_| Vec::with_capacity(width)));
+        }
+    }
+
+    /// Add a row that the page did not make ahead, within the rows that the
+    /// group declares.
+    #[cold]
+    fn add(&mut self) -> Result<()> {
+        ensure(self.next < self.count, "excess Parquet rows")?;
+        self.table.push(Vec::with_capacity(self.width));
+        Ok(())
+    }
+
+    /// The repetition and definition levels of the `n` values of a page. A
+    /// column whose largest level of a kind is 0 stores none of that kind.
+    fn levels(
+        &self,
+        body: &mut &[u8],
+        n: usize,
+        v2: Option<DataPageHeaderV2>,
+        meter: &mut Meter<'_>,
+    ) -> Result<(Vec<u8>, Vec<u8>)> {
+        let list = u8::from(matches!(self.col.kind, Kind::List));
+        let repetition = levels::read(
+            body,
+            list,
+            n,
+            v2.map(|h| size(h.repetition_levels_byte_length))
+                .transpose()?,
+            meter,
+        )?;
+        let definitions = levels::read(
+            body,
+            maximum(self.col),
+            n,
+            v2.map(|h| size(h.definition_levels_byte_length))
+                .transpose()?,
+            meter,
+        )?;
+        if v2.is_some() {
+            ensure(
+                repetition.first().is_none_or(|&r| r == 0),
+                "V2 page splits a row",
+            )?;
+        }
+        Ok((repetition, definitions))
+    }
+
+    /// Append the values of a page by their repetition and definition
+    /// levels, and count its nulls.
+    fn values(
+        &mut self,
+        levels: impl Iterator<Item = (u8, u8)>,
+        body: &mut &[u8],
+        meter: &mut Meter<'_>,
+    ) -> Result<usize> {
+        let max = maximum(self.col);
+        let mut nulls = 0;
+        for (repeat, level) in levels {
+            self.append(repeat, level, body, meter)?;
+            nulls += usize::from(level < max);
+        }
+        Ok(nulls)
+    }
+
     fn append(
         &mut self,
         repeat: u8,
@@ -144,9 +263,13 @@ impl Sink<'_> {
             .map(|n| self.base + n);
         let max = maximum(self.col);
         if repeat == 0 {
+            let at = self.base + self.next;
+            if at == self.table.len() {
+                self.add()?;
+            }
             let row = self
-                .rows
-                .get_mut(self.next)
+                .table
+                .get_mut(at)
                 .ok_or(Error::Invalid("excess Parquet rows"))?;
             self.next += 1;
             if level == 0 && self.col.nullable {
@@ -165,7 +288,8 @@ impl Sink<'_> {
         let Some(Cell::List(items)) = self
             .next
             .checked_sub(1)
-            .and_then(|i| self.rows[i].last_mut())
+            .and_then(|i| self.table.get_mut(self.base + i))
+            .and_then(|row| row.last_mut())
         else {
             return Err(Error::Invalid("orphan repeated element"));
         };
@@ -180,14 +304,9 @@ impl Sink<'_> {
 
     fn page(&mut self, bytes: &mut &[u8], meter: &mut Meter<'_>) -> Result<usize> {
         meter.charge(Quantity::Work, 1)?;
-        let header = PageHeader::read_from_in_protocol(&mut TCompactInputProtocol::new(
-            &mut *bytes,
-            meter.left[Quantity::Scratch] / 128,
-        ))?;
-        if header.crc.is_some()
-            || header.index_page_header.is_some()
-            || header.dictionary_page_header.is_some()
-        {
+        let (header, used) = PageHeader::read(bytes, meter.left[Quantity::Scratch] / PAGE_SHARE)?;
+        take(bytes, used)?;
+        if header.noted.any(&REFUSED_PAGE) {
             return Err(Error::Unsupported(
                 "expected a data page without a checksum",
             ));
@@ -197,7 +316,7 @@ impl Sink<'_> {
             "uncompressed page size",
         )?;
         let mut body = take(bytes, size(header.compressed_page_size)?)?;
-        let v2 = header.data_page_header_v2.as_ref();
+        let v2 = header.data_page_header_v2;
         let (n, encoding) = match (header.type_, header.data_page_header, v2) {
             (PageType::DATA_PAGE, Some(data), None) => {
                 if data.definition_level_encoding != Encoding::RLE
@@ -213,41 +332,28 @@ impl Sink<'_> {
         if encoding != Encoding::PLAIN {
             return Err(Error::Unsupported("Parquet value encoding"));
         }
-        if n > meter.left[Quantity::Cells].saturating_add(self.rows.len() - self.next) {
+        if n > meter.left[Quantity::Cells].saturating_add(self.count - self.next) {
             return Err(Error::Limit(Quantity::Cells));
         }
+        // A column that is not repeated holds one value for each row, so its
+        // level vectors never outgrow the rows that the group was charged.
+        ensure(
+            matches!(self.col.kind, Kind::List) || n <= self.count - self.next,
+            "excess Parquet rows",
+        )?;
         let levels_size = n.saturating_mul(2);
         meter.charge(Quantity::Scratch, levels_size)?;
-        let list = u8::from(matches!(self.col.kind, Kind::List));
-        let repetition = levels::read(
-            &mut body,
-            list,
-            n,
-            v2.map(|h| size(h.repetition_levels_byte_length))
-                .transpose()?,
-            meter,
-        )?;
-        let max = maximum(self.col);
-        let definitions = levels::read(
-            &mut body,
-            max,
-            n,
-            v2.map(|h| size(h.definition_levels_byte_length))
-                .transpose()?,
-            meter,
-        )?;
-        if v2.is_some() {
-            ensure(
-                repetition.first().is_none_or(|&r| r == 0),
-                "V2 page splits a row",
-            )?;
-        }
+        self.ahead(n.min(body.len()));
+        let (repetition, definitions) = self.levels(&mut body, n, v2, meter)?;
         let start = self.next;
-        let mut nulls = 0;
-        for (repeat, level) in repetition.into_iter().zip(definitions) {
-            self.append(repeat, level, &mut body, meter)?;
-            nulls += usize::from(level < max);
-        }
+        // A column that is neither repeated nor nullable stores no levels.
+        let nulls = if definitions.is_empty() {
+            self.values(std::iter::repeat_n((0, 0), n), &mut body, meter)?
+        } else if repetition.is_empty() {
+            self.values(std::iter::repeat(0).zip(definitions), &mut body, meter)?
+        } else {
+            self.values(repetition.into_iter().zip(definitions), &mut body, meter)?
+        };
         if let Some(data) = v2 {
             ensure(self.next - start == size(data.num_rows)?, "V2 row count")?;
             ensure(nulls == size(data.num_nulls)?, "V2 null count")?;
@@ -259,19 +365,12 @@ impl Sink<'_> {
 
     fn chunk(
         mut self,
-        chunk: &ColumnChunk,
+        chunk: &ColumnChunk<'_>,
         offset: usize,
         input: &mut &[u8],
         meter: &mut Meter<'_>,
     ) -> Result<()> {
-        if chunk.file_path.is_some()
-            || chunk.crypto_metadata.is_some()
-            || chunk.encrypted_column_metadata.is_some()
-            || chunk.offset_index_offset.is_some()
-            || chunk.offset_index_length.is_some()
-            || chunk.column_index_offset.is_some()
-            || chunk.column_index_length.is_some()
-        {
+        if chunk.file_path.is_some() || chunk.noted.any(&REFUSED_CHUNK) {
             return Err(Error::Unsupported("external, encrypted or indexed chunk"));
         }
         let meta = chunk
@@ -279,9 +378,7 @@ impl Sink<'_> {
             .as_ref()
             .ok_or(Error::Invalid("missing chunk metadata"))?;
         if meta.codec != CompressionCodec::UNCOMPRESSED
-            || meta.index_page_offset.is_some()
-            || meta.bloom_filter_offset.is_some()
-            || meta.dictionary_page_offset.is_some()
+            || meta.noted.any(&REFUSED_METADATA)
             || meta
                 .encodings
                 .iter()
@@ -289,11 +386,7 @@ impl Sink<'_> {
         {
             return Err(Error::Unsupported("Parquet chunk encoding or index"));
         }
-        if meta
-            .key_value_metadata
-            .as_ref()
-            .is_some_and(|v| !v.is_empty())
-        {
+        if meta.noted.any(&[Noted::KEY_VALUE_METADATA]) {
             return Err(Error::Unsupported("column-specific metadata"));
         }
         ensure(
@@ -339,10 +432,7 @@ impl Sink<'_> {
             }
             ensure(left == 0, "missing page statistics")?;
         }
-        ensure(
-            values == 0 && self.next == self.rows.len(),
-            "truncated column",
-        )
+        ensure(values == 0 && self.next == self.count, "truncated column")
     }
 }
 
@@ -361,16 +451,21 @@ pub(crate) fn read(bytes: &[u8], fields: &[Field], meter: &mut Meter<'_>) -> Res
             "row group column count",
         )?;
         let first = table.len();
-        table.extend((0..count).map(|_| Vec::with_capacity(fields.len())));
+        // The first column adds the rows; ahead of it, the table reserves no
+        // more rows than the pages that remain hold octets, and grows by
+        // amortized steps across the row groups.
+        table.reserve(count.min(input.len()));
         let start = input.len();
         for (i, (col, chunk)) in columns.iter().zip(group.columns).enumerate() {
             meter.at.field = Some(i);
             let offset = 4 + page_bytes - input.len();
             Sink {
                 col: &col,
-                rows: &mut table[first..],
-                next: 0,
+                table: &mut table,
                 base: first,
+                count,
+                width: fields.len(),
+                next: 0,
             }
             .chunk(&chunk, offset, &mut input, meter)?;
             meter.at.field = None;
@@ -392,7 +487,6 @@ pub(crate) fn read(bytes: &[u8], fields: &[Field], meter: &mut Meter<'_>) -> Res
 }
 
 pub(crate) fn infer(bytes: &[u8], meter: &mut Meter<'_>) -> Result<Vec<Field>> {
-    use super::{Logical, Repetition};
     let (meta, _) = metadata_and_pages(bytes, meter)?;
     let (root, mut remaining) = meta
         .schema
@@ -415,15 +509,15 @@ pub(crate) fn infer(bytes: &[u8], meter: &mut Meter<'_>) -> Result<Vec<Field>> {
             "invalid field name",
         )?;
         remaining = rest;
-        let kind = match &element.logical_type {
-            Some(Logical::STRING(_)) => Kind::Text,
-            Some(Logical::DECIMAL(decimal)) if (0..=8).contains(&decimal.scale) => Kind::Scaled {
-                scale: u8::try_from(decimal.scale).map_err(|_overflow| Error::Invalid("scale"))?,
+        let kind = match element.logical_type {
+            Some(LogicalType::String) => Kind::Text,
+            Some(LogicalType::Decimal { scale, .. }) if (0..=8).contains(&scale) => Kind::Scaled {
+                scale: u8::try_from(scale).map_err(|_overflow| Error::Invalid("scale"))?,
                 low: -99_999_999,
                 high: 99_999_999,
             },
-            Some(Logical::TIMESTAMP(_)) => Kind::Utc,
-            Some(Logical::LIST(_)) => {
+            Some(LogicalType::Timestamp { .. }) => Kind::Utc,
+            Some(LogicalType::List) => {
                 remaining = rest
                     .get(2..)
                     .ok_or(Error::Invalid("incomplete list schema"))?;
@@ -432,7 +526,7 @@ pub(crate) fn infer(bytes: &[u8], meter: &mut Meter<'_>) -> Result<Vec<Field>> {
             _ => return Err(Error::Unsupported("Parquet field type")),
         };
         fields.push(Field {
-            name: element.name.clone(),
+            name: element.name.to_string(),
             predicate: format!("urn:isotrip:field:{}", fields.len()),
             distinction: "Datatype".into(),
             nullable: element.repetition_type == Some(Repetition::OPTIONAL),

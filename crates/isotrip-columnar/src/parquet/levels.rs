@@ -22,6 +22,8 @@ fn header(input: &mut &[u8]) -> Result<usize> {
     Err(Error::Invalid("invalid level run"))
 }
 
+/// The `n` levels of a stream, or none when `max` is 0: such a column
+/// stores no levels, and each of its `n` levels is 0.
 pub(super) fn read(
     input: &mut &[u8],
     max: u8,
@@ -32,7 +34,7 @@ pub(super) fn read(
     meter.charge(Quantity::Work, n)?;
     if max == 0 {
         ensure(length.unwrap_or_default() == 0, "unexpected level data")?;
-        return Ok(vec![0; n]);
+        return Ok(Vec::new());
     }
     // V1 prefixes each level stream with its size. V2 carries both sizes
     // in the page header and starts directly with the hybrid runs.

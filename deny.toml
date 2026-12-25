@@ -105,9 +105,6 @@ features = [
     { crate = "quote", reason = "approved: brought by pyo3-macros, pyo3-macros-backend, wasm-bindgen-macro, wasm-bindgen-macro-support; through purrdf-testkit" },
     { crate = "syn", reason = "approved: brought by pyo3-macros, pyo3-macros-backend, wasm-bindgen-macro-support; through purrdf-testkit" },
     { crate = "unicode-ident", reason = "approved: brought by proc-macro2, syn, wasm-bindgen-shared; through purrdf-testkit" },
-
-    # isotrip-columnar depends on parquet-format-safe.
-    { crate = "parquet-format-safe", reason = "due for removal: chosen by isotrip-columnar" },
 ]
 
 [sources]

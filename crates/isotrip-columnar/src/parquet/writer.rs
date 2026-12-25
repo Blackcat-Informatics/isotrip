@@ -3,12 +3,12 @@
 
 //! Emit an uncompressed data page per column in physical order.
 
+use super::format::{
+    ColumnChunk, ColumnMetaData, CompressionCodec, DataPageHeader, Encoding, FileMetaData, Noted,
+    PageHeader, PageType, RowGroup,
+};
 use super::{leaf, levels, maximum, path, schema};
 use crate::{Cell, Column, Columns, Error, Kind, Meter, Quantity, Result, Row, short};
-use parquet_format_safe::{
-    ColumnChunk, ColumnMetaData, CompressionCodec, DataPageHeader, Encoding, FileMetaData,
-    PageHeader, PageType, RowGroup, thrift::protocol::TCompactOutputProtocol,
-};
 
 fn string(values: &mut Vec<u8>, text: &str) -> Result<()> {
     values.extend(short(text.len())?.to_le_bytes());
@@ -84,54 +84,62 @@ fn page(col: &Column<'_>, i: usize, rows: &[Row], meter: &mut Meter<'_>) -> Resu
     Ok((short(definitions.len())?, body))
 }
 
-fn group(
+fn group<'a>(
     out: &mut Vec<u8>,
-    columns: Columns<'_>,
+    columns: Columns<'a>,
     rows: &[Row],
     meter: &mut Meter<'_>,
-) -> Result<RowGroup> {
+) -> Result<RowGroup<'a>> {
     let mut chunks = Vec::new();
     for (i, col) in columns.iter().enumerate() {
         meter.at.field = Some(i);
         let start = out.len();
         let (count, body) = page(&col, i, rows, meter)?;
         let len = short(body.len())?;
-        let data = DataPageHeader::new(count, Encoding::PLAIN, Encoding::RLE, Encoding::RLE, None);
-        let header = PageHeader::new(PageType::DATA_PAGE, len, len, None, data, None, None, None);
-        header.write_to_out_protocol(&mut TCompactOutputProtocol::new(&mut *out))?;
+        let header = PageHeader {
+            type_: PageType::DATA_PAGE,
+            uncompressed_page_size: len,
+            compressed_page_size: len,
+            data_page_header: Some(DataPageHeader {
+                num_values: count,
+                encoding: Encoding::PLAIN,
+                definition_level_encoding: Encoding::RLE,
+                repetition_level_encoding: Encoding::RLE,
+            }),
+            data_page_header_v2: None,
+            noted: Noted::default(),
+        };
+        header.write(out)?;
         meter.charge(Quantity::Product, out.len() - start)?;
         out.extend_from_slice(&body);
         let n = i64::from(short(out.len() - start)?);
-        let meta = ColumnMetaData::new(
-            leaf(col.kind),
-            vec![Encoding::PLAIN, Encoding::RLE],
-            path(&col),
-            CompressionCodec::UNCOMPRESSED,
-            i64::from(count),
-            n,
-            n,
-            None,
-            i64::from(short(start)?),
-            None,
-            None,
-            None,
-            None,
-            None,
-        );
-        chunks.push(ColumnChunk::new(
-            None, 0, meta, None, None, None, None, None, None,
-        ));
+        let meta = ColumnMetaData {
+            type_: leaf(col.kind),
+            encodings: vec![Encoding::PLAIN, Encoding::RLE],
+            path_in_schema: path(&col),
+            codec: CompressionCodec::UNCOMPRESSED,
+            num_values: i64::from(count),
+            total_uncompressed_size: n,
+            total_compressed_size: n,
+            data_page_offset: i64::from(short(start)?),
+            encoding_stats: None,
+            noted: Noted::default(),
+        };
+        chunks.push(ColumnChunk {
+            file_path: None,
+            file_offset: 0,
+            meta_data: Some(meta),
+            noted: Noted::default(),
+        });
     }
     let n = i64::from(short(out.len() - 4)?);
-    Ok(RowGroup::new(
-        chunks,
-        n,
-        i64::from(short(rows.len())?),
-        None,
-        4,
-        n,
-        None,
-    ))
+    Ok(RowGroup {
+        columns: chunks,
+        total_byte_size: n,
+        num_rows: i64::from(short(rows.len())?),
+        file_offset: Some(4),
+        total_compressed_size: Some(n),
+    })
 }
 
 pub(crate) fn write(columns: Columns<'_>, rows: &[Row], meter: &mut Meter<'_>) -> Result<Vec<u8>> {
@@ -142,23 +150,21 @@ pub(crate) fn write(columns: Columns<'_>, rows: &[Row], meter: &mut Meter<'_>) -
     } else {
         vec![group(&mut out, columns, rows, meter)?]
     };
-    let metadata = FileMetaData::new(
-        2,
-        schema(columns)?,
-        i64::from(short(rows.len())?),
-        groups,
-        None,
-        None,
-        None,
-        None,
-        None,
-    );
-    let mut footer = Vec::new();
-    metadata.write_to_out_protocol(&mut TCompactOutputProtocol::new(&mut footer))?;
-    meter.charge(Quantity::Product, footer.len())?;
-    out.reserve_exact(footer.len() + 8);
-    out.extend_from_slice(&footer);
-    let length = u32::try_from(footer.len()).map_err(|_range| Error::Limit(Quantity::Scratch))?;
+    let metadata = FileMetaData {
+        version: 2,
+        schema: schema(columns)?,
+        num_rows: i64::from(short(rows.len())?),
+        row_groups: groups,
+        key_value_metadata: Vec::new(),
+        noted: Noted::default(),
+    };
+    // The footer is measured and charged first, so the output grows once
+    // and by exactly the footer and its trailer.
+    let footer = metadata.encoded_len()?;
+    meter.charge(Quantity::Product, footer)?;
+    out.reserve_exact(footer.saturating_add(8));
+    metadata.write(&mut out)?;
+    let length = u32::try_from(footer).map_err(|_range| Error::Limit(Quantity::Scratch))?;
     out.extend(length.to_le_bytes());
     out.extend(b"PAR1");
     Ok(out)

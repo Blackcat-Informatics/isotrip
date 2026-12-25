@@ -2,20 +2,25 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
 //! Self-contained Parquet with uncompressed PLAIN data pages, RLE levels
-//! and one primitive leaf per declared field.
+//! and one primitive leaf per declared field. The metadata structures and
+//! the compact protocol that carries them are the modules `format` and
+//! `thrift`; this module and its children hold the profile rules.
 
+pub(crate) mod format;
 mod levels;
 mod reader;
+mod thrift;
 mod writer;
 
+#[cfg(test)]
+pub(super) use reader::FOOTER_SHARE;
 pub(super) use reader::{infer, read};
+pub use thrift::{Kind as RefusalKind, Refusal};
 pub(super) use writer::write;
 
 use crate::{Column, Columns, Kind, Result, short};
-use parquet_format_safe::{
-    ConvertedType as Legacy, DecimalType, FieldRepetitionType as Repetition, ListType,
-    LogicalType as Logical, MilliSeconds, SchemaElement, StringType, TimeUnit, TimestampType, Type,
-};
+use format::{ConvertedType, LogicalType, Repetition, SchemaElement, TimeUnit, Type};
+use std::borrow::Cow;
 
 fn leaf(kind: &Kind) -> Type {
     match kind {
@@ -25,10 +30,10 @@ fn leaf(kind: &Kind) -> Type {
     }
 }
 
-fn path(column: &Column<'_>) -> Vec<String> {
-    let mut names = vec![column.name.to_string()];
+fn path<'a>(column: &Column<'a>) -> Vec<Cow<'a, str>> {
+    let mut names = vec![column.name.clone()];
     if matches!(column.kind, Kind::List) {
-        names.extend(["list".to_owned(), "element".to_owned()]);
+        names.extend([Cow::Borrowed("list"), Cow::Borrowed("element")]);
     }
     names
 }
@@ -42,14 +47,16 @@ fn maximum(column: &Column<'_>) -> u8 {
         }
 }
 
-fn element(name: String, repetition: Repetition) -> SchemaElement {
-    SchemaElement::new(
-        None, None, repetition, name, None, None, None, None, None, None,
-    )
+fn element(name: Cow<'_, str>, repetition: Repetition) -> SchemaElement<'_> {
+    SchemaElement {
+        repetition_type: Some(repetition),
+        name,
+        ..SchemaElement::default()
+    }
 }
 
-fn schema(columns: Columns<'_>) -> Result<Vec<SchemaElement>> {
-    let mut root = element("schema".to_owned(), Repetition::REQUIRED);
+fn schema(columns: Columns<'_>) -> Result<Vec<SchemaElement<'_>>> {
+    let mut root = element(Cow::Borrowed("schema"), Repetition::REQUIRED);
     root.num_children = Some(short(columns.len())?);
     let mut schema = vec![root];
     for column in columns.iter() {
@@ -58,36 +65,37 @@ fn schema(columns: Columns<'_>) -> Result<Vec<SchemaElement>> {
         } else {
             Repetition::REQUIRED
         };
-        let mut entry = element(column.name.into_owned(), repetition);
+        let mut entry = element(column.name, repetition);
         if matches!(column.kind, Kind::List) {
             entry.num_children = Some(1);
-            entry.converted_type = Some(Legacy::LIST);
-            entry.logical_type = Some(Logical::LIST(ListType::new()));
+            entry.converted_type = Some(ConvertedType::LIST);
+            entry.logical_type = Some(LogicalType::List);
             schema.push(entry);
-            let mut items = element("list".to_owned(), Repetition::REPEATED);
+            let mut items = element(Cow::Borrowed("list"), Repetition::REPEATED);
             items.num_children = Some(1);
             schema.push(items);
-            entry = element("element".to_owned(), Repetition::OPTIONAL);
+            entry = element(Cow::Borrowed("element"), Repetition::OPTIONAL);
         }
         entry.type_ = Some(leaf(column.kind));
         let (legacy, logical) = match *column.kind {
-            Kind::Text | Kind::Enum(_) | Kind::List => {
-                (Legacy::UTF8, Logical::STRING(StringType::new()))
-            }
+            Kind::Text | Kind::Enum(_) | Kind::List => (ConvertedType::UTF8, LogicalType::String),
             Kind::Scaled { scale, .. } => {
                 entry.scale = Some(i32::from(scale));
                 entry.precision = Some(8);
                 (
-                    Legacy::DECIMAL,
-                    Logical::DECIMAL(DecimalType::new(i32::from(scale), 8)),
+                    ConvertedType::DECIMAL,
+                    LogicalType::Decimal {
+                        scale: i32::from(scale),
+                        precision: 8,
+                    },
                 )
             }
             Kind::Utc => (
-                Legacy::TIMESTAMP_MILLIS,
-                Logical::TIMESTAMP(TimestampType::new(
-                    true,
-                    TimeUnit::MILLIS(MilliSeconds::new()),
-                )),
+                ConvertedType::TIMESTAMP_MILLIS,
+                LogicalType::Timestamp {
+                    adjusted_to_utc: true,
+                    unit: TimeUnit::Millis,
+                },
             ),
         };
         entry.converted_type = Some(legacy);

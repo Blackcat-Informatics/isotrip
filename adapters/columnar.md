@@ -47,11 +47,38 @@ File lengths and per-buffer counts must fit signed 32-bit integers.
 
 Physical scratch accounting charges 1,024 bytes per field, 32 per row,
 96 per cell and four per copied text byte. Count footer and embedded schema
-bytes separately. Limit each Thrift decoder's length allowance to one
-128th of remaining scratch. Each level pair needs two bytes of available
-scratch per entry. Reuse scratch after encoding. The scratch ceiling is at most 2,147,483,647 bytes.
-These logical charges exclude caller storage, spare capacity, allocator
-overhead and library internals. A cancelled operation returns no product.
+bytes separately. The footer decoder borrows names and keys from the input
+and reserves storage only for its lists. Its allowance is one 8th of
+remaining scratch, in bytes. Each element of a list takes a constant charge,
+the same on every target and at least the size of the element, and a list
+whose charge exceeds what remains of the allowance is refused before it is
+reserved. A list is reserved for no more elements than the footer has
+bytes left, and no Thrift length or list count of a footer may exceed its
+allowance. A page header reserves nothing, and no Thrift length in it may
+exceed one 128th of remaining scratch. Under the default limits the footer
+allowance is 8,388,608 bytes, and each charge made before a decoding
+lowers it by one 8th of that charge: a profile read charges 1,024 bytes
+for each field first, and `read_parquet` decodes the footer a second time
+after it has charged the footer's bytes and its fields. The allowance
+holds a table of 4,096 scalar columns, the ceiling of `Fields`. In files
+of row groups of data pages and of key-value pairs, the default input of
+1 MiB binds before it. The share is one 8th so that a footer that fills
+most of the default input fits when its elements charge up to eight bytes
+of storage for each byte that they occupy, about what a row group of one
+empty column chunk charges.
+The first column of a row group adds its rows. A page makes the rows that
+it begins before its level vectors, no more rows than it holds bytes, and
+adds any other row when it decodes the value that begins that row. Ahead of
+that, the table reserves no more rows than the remaining pages hold bytes.
+The level vectors of a page take two bytes of available scratch per value.
+A column that is neither repeated nor nullable makes none, since each of
+its levels is 0. A page of a column that is not repeated holds no more
+values than rows remain in its column chunk, and is refused before its
+level vectors are made; the levels of a repeated column are bounded by
+`Cells`. Reuse scratch after encoding.
+The scratch ceiling is at most 2,147,483,647 bytes. These logical charges
+exclude caller storage, spare capacity, allocator overhead and library
+internals. A cancelled operation returns no product.
 
 Profile errors identify the pinned declaration and report the zero-based
 field and row when known. A resource refusal names its exhausted quantity.
@@ -82,5 +109,35 @@ the decoded values with the published logical rows and matrices, and
 requires each bad schema to fail. PyArrow then reads the Rust files and
 compares field names, types, nullability and values. The independent
 implementation is Arrow C++. Both sides share the declarations and logical
-examples. The Rust directions share the profile compiler, the
-crate's own FlatBuffers codec and Compact Thrift bindings.
+examples. The Rust directions share the profile compiler and the crate's own
+FlatBuffers and Compact Thrift codecs.
+
+## Parquet metadata
+
+The footer and the page headers are the compact Thrift structures of the
+Apache Parquet format release 2.10.0. Two private modules of
+`isotrip-columnar` read and write them from the published specifications
+alone: the compact protocol of the Apache Thrift release `v0.22.0`, and the
+structures of `parquet.thrift` that the profile uses. They know nothing of
+profiles. A fault is a typed refusal, which `Error::Parquet` carries as a
+`ParquetRefusal`. Its `kind` is a `ParquetFault`, and its offset counts
+bytes from the start of the footer, or of the page header, that was being
+read.
+
+The reader skips every field that the profile does not use, including a
+field that a later release of the format adds, by its Thrift type, to a
+nesting depth of 64. A logical type that a later release adds is a field
+of the union `LogicalType` that release 2.10.0 does not name; a union that
+holds only such a field is refused with `Code::Type`. The reader notes by
+presence, without decoding them, the fields that the profile refuses: the
+column and offset indexes, a Bloom filter, encryption, a signed footer, the
+checksum of a page and the index and dictionary pages. A required field
+must be present, and a field that the reader decodes or notes occurs once
+in a struct. A field that the reader decodes or notes, and each element of
+a list that it decodes, carries the Thrift type of its definition. A field
+that it skips, such as a variant of `LogicalType` or of a time unit that
+the profile does not use, is passed over by the type that it declares. A
+union holds exactly one of the fields that the definition names. The writer measures
+the footer before it writes it, so the output grows once by the exact
+length. It writes PLAIN values and version 1 data pages without
+compression.

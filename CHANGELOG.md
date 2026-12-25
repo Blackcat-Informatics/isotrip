@@ -15,6 +15,30 @@
   table has its vtable before the offset that leads to the table is read, where
   it was refused. A stream with two faults can report the other fault and
   another code than before.
+- The Parquet reader of `isotrip-columnar` refuses as `Code::Type` nine
+  forms of Thrift metadata that it accepted before: a field that declares
+  another wire type than its definition, a list that declares another
+  element type than its definition, a decoded field that occurs twice in
+  one struct, a field identifier outside 1 to 32767, a stop of any struct
+  of a footer or a page header whose octet is not zero, an `i32` whose
+  varint carries bits above 32, an `i64` whose tenth varint octet exceeds
+  1, a string length, list count or map count wider than 32 bits in a
+  decoded or a skipped field, and an empty list or set in a skipped field
+  that declares the element type 0. `ParquetRefusal` and `ParquetFault`
+  name what `Error::Parquet` carries. Every other file that the reader
+  accepted before reads under the same limits: the footer decoder may take
+  one 8th of the remaining scratch for its lists, which holds every footer
+  that the earlier decoder held with a margin of nearly two. It borrows
+  names from the file. The bytes of the file bound two reservations: a
+  list of the footer is reserved for no more elements than the footer has
+  bytes left, and the rows of a row group are reserved ahead
+  for no more than the bytes of the remaining pages. A page makes the
+  rows that it begins before its level vectors, no more rows than it holds
+  bytes. A page of a column that is not repeated holds no more values than
+  rows remain in its column chunk, and is refused before its level vectors
+  are made. The level vectors of a page are charged to scratch, those of a
+  repeated column are bounded by `Cells`, and a column that is neither
+  repeated nor nullable makes none.
 - [Conversion reports](docs/capabilities/README.md#conversion-reports)
   compare what each step observably lost with its contract and its
   prediction. `Step::realized` and `Step::returned` are optional, and

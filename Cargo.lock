@@ -48,7 +48,6 @@ version = "0.1.0"
 dependencies = [
  "isotrip-core",
  "isotrip-profile",
- "parquet-format-safe",
  "purrdf-hash",
  "purrdf-xsd",
 ]
@@ -265,12 +264,6 @@ name = "libc"
 version = "0.2.192"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
-
-[[package]]
-name = "parquet-format-safe"
-version = "0.2.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1131c54b167dd4e4799ce762e1ab01549ebb94d5bdd13e6ec1b467491c378e1f"
 
 [[package]]
 name = "proc-macro2"

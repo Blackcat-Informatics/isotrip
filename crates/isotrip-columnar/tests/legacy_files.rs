@@ -33,7 +33,7 @@ use isotrip_profile::{
     Amounts, Cell, Code, Codec, Field, Kind, Pin, Profile, Quantity, Source, Store, Table,
 };
 use purrdf_hash::sha2::Sha256;
-use {parquet_format_safe as _, purrdf_xsd as _};
+use purrdf_xsd as _;
 
 /// The first and the last instant that the profile admits.
 const FIRST: i64 = -62_135_596_800_000;

@@ -19,13 +19,32 @@ matrix route. The matrix rejects nulls.
 
 Reuse the compiled profile for successive authorized files. Borrow
 `Projection::rows` directly for a compatible writer. The physical writer
-already performs its own round trip.
+already performs its own round trip. The Parquet writer writes each page
+header into the output in place. It measures the footer without storing it,
+grows the output once by exactly that length and its trailer, and writes
+the footer in place. It writes the levels of a page into the space that
+leads the page body.
 
 ## Minimum memory
 
 Bound input, decoded bytes, rows, cells and scratch in `Amounts`. Allow for
 the whole table and the reopened rows on writes. Matrix encoding borrows
-strings from each row as it builds the column buffers.
+strings from each row as it builds the column buffers. The Parquet footer
+reader borrows names and keys from the input and reserves only the lists of
+the footer. It charges their elements, at a constant number of bytes for
+each element type, against an allowance of one 8th of scratch before it
+reserves them. A page header reserves nothing. The bytes of the file bound
+two reservations: a list is reserved only when the bytes that remain can
+hold its elements, and the rows of a row group are reserved ahead for no
+more than the bytes of the remaining pages. A page of its first column
+makes the rows that it begins before its level vectors, no more rows than
+it holds bytes, and adds any other row when it decodes the value that
+begins that row. The level vectors of a page are charged to scratch at two
+bytes for each value; a column that is neither repeated nor nullable makes
+none. A page of a column that is not repeated may hold no more
+values than rows remain in its column chunk, and is refused before its
+level vectors are made; the levels of a repeated column are bounded by
+`Cells`.
 
 ## Trade-offs
 
