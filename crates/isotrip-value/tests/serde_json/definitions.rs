@@ -424,3 +424,26 @@ pub struct Noted {
 pub struct Counts {
     pub counts: BTreeMap<String, u32>,
 }
+
+// The characters whose spelling a JSON writer chooses: the controls U+0000 to
+// U+001F, the quotation mark, the reverse solidus, the solidus, U+007F,
+// U+0080, U+2028, U+2029 and U+1F600, which lies outside the Basic
+// Multilingual Plane. A `tt` fragment keeps the literal a literal in the
+// attribute.
+macro_rules! unusual {
+    ($text:tt) => {
+        pub const UNUSUAL: &str = $text;
+
+        #[derive(Serialize, Deserialize)]
+        pub struct UnusualName {
+            #[serde(rename = $text)]
+            pub value: u8,
+        }
+    };
+}
+
+unusual!(
+    "\u{0}\u{1}\u{2}\u{3}\u{4}\u{5}\u{6}\u{7}\u{8}\u{9}\u{a}\u{b}\u{c}\u{d}\u{e}\u{f}\
+     \u{10}\u{11}\u{12}\u{13}\u{14}\u{15}\u{16}\u{17}\u{18}\u{19}\u{1a}\u{1b}\u{1c}\u{1d}\u{1e}\u{1f}\
+     \"\\/\u{7f}\u{80}\u{2028}\u{2029}\u{1f600}"
+);
