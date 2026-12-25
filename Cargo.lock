@@ -249,6 +249,7 @@ dependencies = [
  "purrdf-hash",
  "purrdf-lex",
  "purrdf-xsd",
+ "thin-rust-alloc-probe",
 ]
 
 [[package]]
@@ -673,6 +674,12 @@ dependencies = [
  "quote",
  "unicode-ident",
 ]
+
+[[package]]
+name = "thin-rust-alloc-probe"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "86d2d6a707e02169284e4df712ce6057b0084454613b61f8707dd89af2954dfe"
 
 [[package]]
 name = "unicode-ident"

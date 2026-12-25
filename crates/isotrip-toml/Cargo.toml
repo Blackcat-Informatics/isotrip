@@ -21,3 +21,6 @@ purrdf-core.workspace = true
 purrdf-hash.workspace = true
 purrdf-lex.workspace = true
 purrdf-xsd.workspace = true
+
+[dev-dependencies]
+thin-rust-alloc-probe.workspace = true
