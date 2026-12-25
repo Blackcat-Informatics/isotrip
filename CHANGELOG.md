@@ -44,6 +44,64 @@
   field such as `String` a string still compiles, and the field takes the
   path as its text. Search with the pattern `default *= *"` to find those
   uses and write each function as a call, `default = path()`.
+- The [`Model` derive](crates/isotrip-derive/src/lib.rs) gains these
+  settings, and its rustdoc maps every `serde` attribute to its counterpart
+  with each difference in behavior:
+  - `skip_if = PREDICATE` and `skip_if_default` leave a named field out on
+    writing. Both need a default on the field, so that the field reads back.
+  - `rename_all = "RULE"` takes the eight case rules of `serde` on a
+    structure, an enum or a variant with named fields.
+  - `ignore_unknown_fields` on a structure with named fields, or on an enum
+    with a record variant, passes over a field that the record does not
+    name: the reader reads its value whole, within the format's bounds, and
+    drops it. The record that holds a `flatten` field decides for the
+    fields of the flattened record.
+  - `from = TYPE` and `try_from = TYPE` read through another type, and a
+    refusal keeps its original error in a `ConversionError`. `into = TYPE`
+    writes through `From<&Self> for TYPE`, a borrowed conversion. A wrong
+    type in one of these settings, or in `encode_with` and `decode_with`,
+    is reported at the setting.
+  - `encode_with = path` and `decode_with = path` replace one direction of
+    a field's mapping.
+  - `transparent` writes and reads a structure as its one field, also as a
+    map key.
+  - `deny_unknown_fields` fails to compile with a message that refusal is
+    the default; remove the setting.
+- A derived record refuses a field that it does not name, as before. The
+  refusal is now `ModelErrorKind::UnknownField` in place of a mismatch that
+  expects a "unique known model field". It names the field and every
+  accepted name, and its path still ends in the field.
+- `ReadHint` gains `PassOver`, which reads a value that no model reads: any
+  value that is well-formed in the format arrives without a model reading,
+  and a malformed value is refused. Every reader of `isotrip-value` answers
+  it; a reader written elsewhere meets it in its arm for other hints, which
+  `#[non_exhaustive]` already requires.
+- `isotrip-value` maps `BTreeMap`, `HashMap`, `BTreeSet` and `HashSet`. A
+  map or set is written in key order, so the key type of a `HashMap` or
+  `HashSet` needs `Ord`. A repeated key or set member is refused on reading.
+  YAML carries keys of integer types. JSON and TOML hold text keys and
+  refuse an integer key, and every format takes a unit variant, a newtype
+  of text and a `transparent` structure of text as a key.
+- The typed reading and writing of TOML moves from `isotrip-toml` into
+  `isotrip-value` as the module `toml`, beside `json` and `yaml`, so a
+  program that reads its settings from TOML resolves no RDF model.
+  `isotrip_toml::typed::{Toml, Reader, Writer, LocalDate, LocalDateTime,
+  LocalTime, OffsetDateTime}` become `isotrip_value::toml::{...}` under the
+  same names, and so do `isotrip_toml::{Bounds, Float, Key, Kind, Location,
+  Node, Scalar, Statement, TableOrigin}`. The parser is public as
+  `isotrip_value::toml::parse_bytes` with `Retain` and `Parsed`. The parser's
+  refusals are `isotrip_value::toml::Error`, which `TomlError::Parse`
+  carries in place of the variants `Utf8`, `Syntax` and `Limit`; their
+  diagnostic codes are unchanged. A storage refusal while parsing is
+  `TomlError::Parse(Error::Storage)`, so a match on `TomlError::Storage`
+  sees only a storage refusal outside the parser. `source()` of a
+  `TomlError::Parse` returns the parser's error, whose text equals the
+  outer text, so a printed chain of causes shows the text twice.
+  `Node::sealed` is public, as `isotrip-toml` reads it from another
+  package. `python3 -B tools/check.py workspace`
+  refuses any PurRDF package other than `purrdf-hash`, `purrdf-lex` and
+  `purrdf-xsd` among the resolved dependencies of the example program
+  `crates/isotrip-value/examples/settings.rs`.
 
 ## Edition 0.3 working draft
 

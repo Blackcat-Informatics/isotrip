@@ -32,6 +32,12 @@ can operate without the columnar package.
 [RDFS inference for field mappings](../docs/capabilities/README.md#field-mappings).
 Ordinary conversion does not depend on it or on a reasoner.
 
+[`isotrip-value`](isotrip-value/src/lib.rs) is the typed model. It reads and
+writes JSON, YAML, TOML, CBOR and XML without the RDF model, and
+[`isotrip-derive`](isotrip-derive/src/lib.rs) derives its mappings.
+[`isotrip-toml`](isotrip-toml/src/lib.rs) converts a TOML document to a
+dataset with the parser of the model's TOML module.
+
 Arrows point from each workspace member to its direct dependencies within
 the workspace. The radio field codec stands alone.
 

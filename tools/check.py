@@ -81,9 +81,52 @@ def check_reasoner_free(package: str, tree: str) -> None:
         raise SystemExit(f"{package} must not depend on {', '.join(found)}")
 
 
+# The PurRDF packages that the typed model may still resolve. Each is a
+# helper that holds no RDF. `purrdf-hash` gives error inspection, hexadecimal
+# text and the BLAKE3 digest of a layout. `purrdf-lex` gives storage
+# accounting and byte scanning. `purrdf-xsd` gives `wide::gcd`, with which a
+# layout tests two strided fields for overlap, and `rfc3339::parse`,
+# `rfc3339::parse_date` and `rfc3339::parse_time` with `LeapSecond` and
+# `Separator`, with which the TOML parser checks a date or time. Every other
+# package named `purrdf` or starting with `purrdf-` is a package of the RDF
+# model.
+MODEL_PURRDF_PACKAGES = frozenset({"purrdf-hash", "purrdf-lex", "purrdf-xsd"})
+
+# The package that holds the settings program. Its normal dependencies are the
+# model, the derive and the typed readers and writers, and nothing else.
+MODEL_PACKAGE = "isotrip-value"
+MODEL_PROGRAM = Path("crates/isotrip-value/examples/settings.rs")
+
+
+def check_model_stands_alone(tree: str) -> None:
+    """Refuse a package of the RDF model among the normal dependencies of the model.
+
+    `tree` is one `cargo tree --prefix none` listing of the settings program,
+    which names the model package itself; a listing without it is refused.
+    """
+    names = {line.split()[0] for line in tree.splitlines() if line.strip()}
+    if MODEL_PACKAGE not in names:
+        raise SystemExit(f"the dependency listing of {MODEL_PACKAGE} does not name it")
+    found = sorted(
+        name for name in names
+        if (name == "purrdf" or name.startswith("purrdf-"))
+        and name not in MODEL_PURRDF_PACKAGES
+    )
+    if found:
+        raise SystemExit(
+            f"{MODEL_PACKAGE} must stand without RDF but resolves {', '.join(found)}"
+        )
+
+
 def workspace() -> None:
-    """Check package guides, reasoner isolation, lint inheritance and source size."""
+    """Check package guides, isolation, lint inheritance and source size."""
     check_optimizations(Path("."))
+    if not MODEL_PROGRAM.is_file():
+        raise SystemExit(f"Missing {MODEL_PROGRAM}")
+    check_model_stands_alone(subprocess.check_output([
+        "cargo", "tree", "--locked", "--package", MODEL_PACKAGE, "--edges", "normal",
+        "--target", "all", "--prefix", "none",
+    ], text=True))
     for package in ("isotrip-convert", "isotrip"):
         check_reasoner_free(package, subprocess.check_output([
             "cargo", "tree", "--locked", "--package", package, "--edges", "normal",

@@ -4,13 +4,13 @@
 use std::borrow::Cow;
 use std::str::FromStr;
 
-use isotrip_value::{
+use purrdf_lex::allocation::{Admission, Memory, Resident, StorageError};
+
+use super::{Error, Location, Scalar, parse};
+use crate::{
     Decode, Describe, Description, Encode, Event, ModelError, ModelPath, ReadHint,
     Scalar as EventScalar, Shape, TemporalKind, ValueReader, ValueWriter,
 };
-use purrdf_lex::allocation::{Admission, Memory, Resident, StorageError};
-
-use crate::{Location, Scalar, TomlError, parse};
 
 pub(super) fn normalize(
     raw: &str,
@@ -38,7 +38,6 @@ const fn expected(kind: TemporalKind) -> &'static str {
         TemporalKind::LocalDateTime => "TOML local date-time",
         TemporalKind::LocalDate => "TOML local date",
         TemporalKind::LocalTime => "TOML local time",
-        _ => "supported TOML temporal kind",
     }
 }
 
@@ -58,12 +57,12 @@ macro_rules! temporal {
         }
 
         impl FromStr for $name {
-            type Err = TomlError;
+            type Err = Error;
 
-            fn from_str(text: &str) -> Result<Self, TomlError> {
+            fn from_str(text: &str) -> Result<Self, Error> {
                 normalize(text, TemporalKind::$name, &mut Memory::new(&mut Resident))?
                     .map(Self)
-                    .ok_or(TomlError::Syntax {
+                    .ok_or(Error::Syntax {
                         location: Location {
                             byte: 0,
                             line: 1,

@@ -51,6 +51,8 @@ enum Key {
     Nonnegative(u128),
     Float(u64),
     Text(Cow<'static, str>),
+    /// A number that no model type represents, compared by its spelling.
+    Unread(Cow<'static, str>),
 }
 
 #[derive(Default)]
@@ -68,8 +70,8 @@ impl Keys {
         memory: &mut Memory<'_, S>,
     ) -> Result<(), ModelError> {
         let store = |cause| ModelError::storage(path, cause);
-        let (key, payload, total) = memory.try_scope(|memory| {
-            let key = match scalar {
+        self.admit(path, at, memory, |memory| {
+            Ok(match scalar {
                 Scalar::None | Scalar::Unit => Key::Null,
                 Scalar::Bool(value) => Key::Bool(*value),
                 Scalar::Signed(value) if *value < 0 => Key::Negative(*value),
@@ -93,7 +95,38 @@ impl Keys {
                 Scalar::Temporal { .. } => {
                     return Err(ModelError::mismatch(path, "non-temporal YAML Core key"));
                 }
-            };
+            })
+        })
+    }
+
+    /// Remember the key of a passed-over mapping that is a number no model
+    /// type represents. Its spelling identifies it.
+    pub(super) fn unread_number<S: Admission + ?Sized>(
+        &mut self,
+        path: &ModelPath<'_>,
+        spelling: &str,
+        at: usize,
+        memory: &mut Memory<'_, S>,
+    ) -> Result<(), ModelError> {
+        self.admit(path, at, memory, |memory| {
+            memory
+                .string(spelling)
+                .map(|text| Key::Unread(Cow::Owned(text)))
+                .map_err(|cause| ModelError::storage(path, cause))
+        })
+    }
+
+    /// Refuse a key that repeats an earlier one, and otherwise keep it.
+    fn admit<S: Admission + ?Sized>(
+        &mut self,
+        path: &ModelPath<'_>,
+        at: usize,
+        memory: &mut Memory<'_, S>,
+        key: impl FnOnce(&mut Memory<'_, S>) -> Result<Key, ModelError>,
+    ) -> Result<(), ModelError> {
+        let store = |cause| ModelError::storage(path, cause);
+        let (key, payload, total) = memory.try_scope(|memory| {
+            let key = key(memory)?;
             if let Some(&first) = self.table.get(&key) {
                 return Err(ModelError::malformed(
                     path,
@@ -105,7 +138,7 @@ impl Keys {
                 ));
             }
             let payload = match &key {
-                Key::Text(Cow::Owned(text)) => text.capacity(),
+                Key::Text(Cow::Owned(text)) | Key::Unread(Cow::Owned(text)) => text.capacity(),
                 _ => 0,
             };
             let total = self

@@ -18,6 +18,28 @@ class ReasonerIsolation(unittest.TestCase):
                 check.check_reasoner_free("isotrip", f"isotrip v0.1.0\n{name} v5.1.3 (*)\n")
 
 
+class ModelStandsAlone(unittest.TestCase):
+    def test_only_the_helper_packages_of_the_model_remain(self):
+        listing = "isotrip-value v0.1.0\nisotrip-derive v0.1.0\n" + "".join(
+            f"{name} v5.1.3\n" for name in sorted(check.MODEL_PURRDF_PACKAGES)
+        )
+        check.check_model_stands_alone(listing)
+
+    def test_a_package_of_the_rdf_model_fails(self):
+        for name in ("purrdf-core", "purrdf-iri", "purrdf-cdt", "purrdf-regex"):
+            with self.subTest(name=name), self.assertRaisesRegex(SystemExit, f"resolves {name}"):
+                check.check_model_stands_alone(f"isotrip-value v0.1.0\npurrdf-hash v5.1.3\n{name} v5.1.3 (*)\n")
+
+    def test_the_package_named_purrdf_fails(self):
+        with self.assertRaisesRegex(SystemExit, "resolves purrdf$"):
+            check.check_model_stands_alone("isotrip-value v0.1.0\npurrdf v5.1.3\n")
+
+    def test_an_empty_listing_fails(self):
+        for listing in ("", "\n"):
+            with self.subTest(listing=listing), self.assertRaisesRegex(SystemExit, "does not name it"):
+                check.check_model_stands_alone(listing)
+
+
 class OptimizationGuides(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()

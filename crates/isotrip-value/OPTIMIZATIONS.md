@@ -13,7 +13,8 @@ caller-supplied sink.
 
 Use `check_encoding` to test writer admission without keeping output bytes.
 For a sequence of records select `stream::Framing` and reuse a
-`stream::Reader`.
+`stream::Reader`. Set `toml::Bounds` on a `toml::Toml` codec for source
+bytes, node count, nesting depth and model bytes.
 
 ## Maximum throughput
 
@@ -31,3 +32,10 @@ Consume each borrowed record before asking the stream reader for the next one.
 Direct writes can leave a prefix in the sink after a failure. Stage the output
 when the destination requires complete values. Staging costs space for the
 pending bytes.
+
+A `HashMap` or `HashSet` sorts references to its entries before it writes
+them, which costs one vector of references and a sort per value; a
+`BTreeMap` or `BTreeSet` writes in its own order without one. A record field
+that `skip_if` may leave out makes the record announce no member count, and
+a field that `ignore_unknown_fields` passes over is still read whole,
+within the reader's bounds, before the reader drops it.
