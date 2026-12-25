@@ -3,7 +3,7 @@
 
 use super::{Engine, Format, Result, Unit, check_size};
 use isotrip_rdf::{Source, Syntax};
-use isotrip_value::{Encode, json::Json, yaml::Yaml};
+use isotrip_value::{Encode, json::Json, toml::Toml, yaml::Yaml};
 use purrdf_core::RdfDataset;
 use std::sync::Arc;
 
@@ -33,11 +33,7 @@ impl Engine<'_> {
         let mut bytes = super::limits::Output::new(super::portable_limits().0.bytes);
         match format {
             Format::Json => isotrip_value::encode(&Json::default(), value, &mut bytes)?,
-            Format::Toml => isotrip_value::encode(
-                &isotrip_toml::typed::Toml::new(isotrip_toml::Bounds::standard()),
-                value,
-                &mut bytes,
-            )?,
+            Format::Toml => isotrip_value::encode(&Toml::default(), value, &mut bytes)?,
             Format::Yaml => {
                 Yaml::default().encode(value, &mut bytes)?;
             }

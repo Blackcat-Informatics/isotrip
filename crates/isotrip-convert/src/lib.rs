@@ -205,11 +205,14 @@ impl<'a> Engine<'a> {
     }
 
     /// Convert the selected dataset of a carrier, applying encodings from inside
-    /// out. A native RDF target never freezes: it writes the unit the carrier
-    /// already holds, or else reads the view directly. Every other target, the
-    /// validation of declared assets and a witness that the preset requests
-    /// freeze the view once, under the portable limits. From then on no target
-    /// of the same carrier reads a row of the view.
+    /// out. A native RDF target writes the unit the carrier already holds, or
+    /// else reads the view directly. Every other target, the validation of
+    /// declared assets and a witness that the preset requests freeze the view
+    /// once, under the portable limits. From then on no target of the same
+    /// carrier reads a row of the view. When a native RDF product carries a
+    /// witness, the freeze precedes the text, and the text labels each blank
+    /// node by its key in the witness, which archives the explicit dataset of
+    /// the unit, under either selection.
     ///
     /// A failed view, a cancellation and a refused output each return an error
     /// and no product.
@@ -257,16 +260,22 @@ impl<'a> Engine<'a> {
                 if !carrier.assets.is_empty() {
                     step.assets(carrier.assets.len());
                 }
+                // The witness archives the explicit dataset of the unit, and the
+                // text names each blank node by its key in that Archive under
+                // either selection, so a witnessed text is written from the unit.
+                if witnessed(preset, step) {
+                    self.freeze(carrier)?;
+                }
                 let adapter = self.adapter();
-                let (selection, assets) = (carrier.selection, carrier.assets.len());
+                let selection = carrier.selection;
                 let native = match carrier.frozen() {
-                    Some(unit) => adapter.export_view(
-                        carrier::selected(unit, selection).as_ref(),
+                    Some(unit) => adapter.export(unit, selection, syntax)?,
+                    None => adapter.export_view(
+                        carrier.view,
                         selection,
-                        assets,
+                        carrier.assets.len(),
                         syntax,
                     )?,
-                    None => adapter.export_view(carrier.view, selection, assets, syntax)?,
                 };
                 exclusions = native.exclusions;
                 native.value
@@ -538,6 +547,21 @@ fn check_size(bytes: &[u8]) -> Result<()> {
         return Err("portable byte limit exceeded".into());
     }
     Ok(())
+}
+
+/// Whether the step has projected a loss.
+fn lossy(step: &Step) -> bool {
+    step.projected.as_ref().is_some_and(|p| !p.is_empty())
+}
+
+/// Whether a product carries a witness: always under [`Preset::Archive`], and
+/// under [`Preset::Sidecar`] when its step has projected a loss. A native RDF
+/// target asks this before its text exists, so it reads the prediction. The
+/// only loss of such a target is an omitted asset, which the observation
+/// counts as the prediction does, so the later decision of the witness from
+/// the observation agrees with it.
+fn witnessed(preset: Preset, step: &Step) -> bool {
+    preset == Preset::Archive || (preset == Preset::Sidecar && lossy(step))
 }
 
 #[cfg(test)]

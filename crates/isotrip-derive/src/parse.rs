@@ -65,11 +65,141 @@ pub(crate) struct Attributes {
     pub(crate) content: Option<Name>,
     pub(crate) untagged: Option<Span>,
     pub(crate) with: Option<String>,
+    /// Write this function in place of the field type's own `encode`.
+    pub(crate) encode_with: Option<Function>,
+    /// Read through this function in place of the field type's own `decode`.
+    pub(crate) decode_with: Option<Function>,
+    /// The predicate that leaves a field out when it holds.
+    pub(crate) skip_if: Option<Expression>,
+    /// Leave a field out when it equals its default.
+    pub(crate) skip_if_default: Option<Span>,
+    pub(crate) rename_all: Option<Rule>,
+    /// Pass over a field that the record does not name, in place of
+    /// refusing it.
+    pub(crate) ignore_unknown: Option<Span>,
+    /// Read through `From` of this type.
+    pub(crate) from: Option<Convert>,
+    /// Read through `TryFrom` of this type.
+    pub(crate) try_from: Option<Convert>,
+    /// Write through the conversion of a borrowed value into this type.
+    pub(crate) into: Option<Convert>,
+    /// Write and read the only field as the whole value.
+    pub(crate) transparent: Option<Span>,
 }
 
 pub(crate) struct Name {
     pub(crate) text: String,
     span: Span,
+}
+
+/// An expression with its authored tokens.
+pub(crate) struct Expression {
+    pub(crate) tokens: Vec<TokenTree>,
+}
+
+/// A type that a conversion names, spelled as authored, and the place of
+/// its setting.
+pub(crate) struct Convert {
+    pub(crate) ty: String,
+    pub(crate) span: Span,
+}
+
+/// A function path, spelled as authored, and its tokens at their places.
+pub(crate) struct Function {
+    pub(crate) path: String,
+    pub(crate) tokens: Vec<TokenTree>,
+}
+
+/// A case rule for the names of fields or variants.
+#[derive(Clone, Copy)]
+pub(crate) struct Rule {
+    case: Case,
+    span: Span,
+}
+
+#[derive(Clone, Copy)]
+enum Case {
+    Lower,
+    Upper,
+    Pascal,
+    Camel,
+    Snake,
+    ScreamingSnake,
+    Kebab,
+    ScreamingKebab,
+}
+
+const CASES: [(&str, Case); 8] = [
+    ("lowercase", Case::Lower),
+    ("UPPERCASE", Case::Upper),
+    ("PascalCase", Case::Pascal),
+    ("camelCase", Case::Camel),
+    ("snake_case", Case::Snake),
+    ("SCREAMING_SNAKE_CASE", Case::ScreamingSnake),
+    ("kebab-case", Case::Kebab),
+    ("SCREAMING-KEBAB-CASE", Case::ScreamingKebab),
+];
+
+impl Case {
+    /// The name of a field, written in snake case, under this rule.
+    fn field(self, name: &str) -> String {
+        match self {
+            Self::Lower | Self::Snake => name.to_owned(),
+            Self::Upper | Self::ScreamingSnake => name.to_ascii_uppercase(),
+            Self::Pascal => pascal(name),
+            Self::Camel => lower_first(&pascal(name)),
+            Self::Kebab => name.replace('_', "-"),
+            Self::ScreamingKebab => name.to_ascii_uppercase().replace('_', "-"),
+        }
+    }
+
+    /// The name of a variant, written in Pascal case, under this rule.
+    fn variant(self, name: &str) -> String {
+        match self {
+            Self::Pascal => name.to_owned(),
+            Self::Lower => name.to_ascii_lowercase(),
+            Self::Upper => name.to_ascii_uppercase(),
+            Self::Camel => lower_first(name),
+            Self::Snake => snake(name),
+            Self::ScreamingSnake => snake(name).to_ascii_uppercase(),
+            Self::Kebab => snake(name).replace('_', "-"),
+            Self::ScreamingKebab => snake(name).to_ascii_uppercase().replace('_', "-"),
+        }
+    }
+}
+
+fn pascal(name: &str) -> String {
+    let mut out = String::with_capacity(name.len());
+    let mut capital = true;
+    for ch in name.chars() {
+        if ch == '_' {
+            capital = true;
+        } else if capital {
+            out.push(ch.to_ascii_uppercase());
+            capital = false;
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+fn lower_first(name: &str) -> String {
+    let mut chars = name.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_ascii_lowercase().to_string() + chars.as_str()
+    })
+}
+
+fn snake(name: &str) -> String {
+    let mut out = String::with_capacity(name.len() + 4);
+    for (index, ch) in name.char_indices() {
+        if index > 0 && ch.is_uppercase() {
+            out.push('_');
+        }
+        out.push(ch.to_ascii_lowercase());
+    }
+    out
 }
 
 pub(crate) enum DefaultValue {
@@ -130,8 +260,18 @@ pub(crate) fn parse(input: TokenStream) -> Result<Item> {
         Context::Enum => {
             let (before, group) = final_body(tail, Delimiter::Brace)?;
             generics.predicates = where_clause(before)?;
-            let variants = variants(group)?;
+            let variants = variants(group, attributes.rename_all.as_ref())?;
             check_default_variant(&variants)?;
+            if let Some(span) = attributes.ignore_unknown
+                && !variants
+                    .iter()
+                    .any(|variant| matches!(variant.fields, Fields::Record(_)))
+            {
+                return Err(Diagnostic::new(
+                    span,
+                    "ignore_unknown_fields on an enum needs a variant with named fields",
+                ));
+            }
             if attributes.tag.is_some() && attributes.content.is_none() {
                 for variant in &variants {
                     match &variant.fields {
@@ -161,7 +301,7 @@ pub(crate) fn parse(input: TokenStream) -> Result<Item> {
                     if group.delimiter() == Delimiter::Parenthesis =>
                 {
                     generics.predicates = where_clause(semicolon(after)?)?;
-                    fields(group, Context::TupleField)?
+                    fields(group, Context::TupleField, None)?
                 }
                 _ if punct(tail.last(), ';') => {
                     generics.predicates = where_clause(semicolon(tail)?)?;
@@ -170,9 +310,26 @@ pub(crate) fn parse(input: TokenStream) -> Result<Item> {
                 _ => {
                     let (before, group) = final_body(tail, Delimiter::Brace)?;
                     generics.predicates = where_clause(before)?;
-                    fields(group, Context::NamedField)?
+                    fields(group, Context::NamedField, attributes.rename_all.as_ref())?
                 }
             };
+            if let Some(rule) = &attributes.rename_all
+                && !matches!(fields, Fields::Record(_))
+            {
+                return Err(Diagnostic::new(
+                    rule.span,
+                    "rename_all on a structure needs named fields",
+                ));
+            }
+            if let Some(span) = attributes.ignore_unknown
+                && !matches!(fields, Fields::Record(_))
+            {
+                return Err(Diagnostic::new(
+                    span,
+                    "ignore_unknown_fields on a structure needs named fields",
+                ));
+            }
+            check_transparent(&attributes, &fields)?;
             if attributes.builds_default.is_some() {
                 check_field_defaults(&fields)?;
             }
@@ -180,6 +337,15 @@ pub(crate) fn parse(input: TokenStream) -> Result<Item> {
         }
         _ => return Err(Diagnostic::new(keyword.span(), "invalid Model declaration")),
     };
+    if let (Some(span), Some(_)) = (
+        attributes.ignore_unknown,
+        attributes.from.as_ref().or(attributes.try_from.as_ref()),
+    ) {
+        return Err(Diagnostic::new(
+            span,
+            "ignore_unknown_fields has no effect where from or try_from reads the value",
+        ));
+    }
     if attributes.resource.is_some() && !matches!(body, Body::Struct(Fields::Record(_))) {
         return Err(Diagnostic::new(
             keyword.span(),
@@ -213,9 +379,15 @@ fn collect_field_path_identifiers(fields: &Fields, names: &mut BTreeSet<String>)
 
 #[expect(clippy::expect_used, reason = "Invariant: validated Model path.")]
 fn collect_path_identifiers(attrs: &Attributes, names: &mut BTreeSet<String>) {
-    for path in [&attrs.crate_path, &attrs.with, &attrs.resource]
-        .into_iter()
-        .filter_map(Option::as_ref)
+    for path in [
+        attrs.crate_path.as_ref(),
+        attrs.with.as_ref(),
+        attrs.encode_with.as_ref().map(|function| &function.path),
+        attrs.decode_with.as_ref().map(|function| &function.path),
+        attrs.resource.as_ref(),
+    ]
+    .into_iter()
+    .flatten()
     {
         // String-valued paths are checked by the attribute parser.
         collect_identifiers(path.parse().expect("validated Model path"), names);
@@ -323,12 +495,12 @@ fn generics(tokens: &[TokenTree]) -> Result<(Generics, &[TokenTree])> {
     Ok((generics, &tokens[end + 1..]))
 }
 
-fn fields(group: &Group, context: Context) -> Result<Fields> {
+fn fields(group: &Group, context: Context, rule: Option<&Rule>) -> Result<Fields> {
     let tokens: Vec<_> = group.stream().into_iter().collect();
     let mut fields = Vec::new();
     for segment in split(&tokens, false) {
         let (attrs, offset) = take_attributes(segment)?;
-        let attrs = attributes(&attrs, context)?;
+        let mut attrs = attributes(&attrs, context)?;
         let clean = visibility(&segment[offset..]);
         let (name, ty) = if context == Context::NamedField {
             match clean {
@@ -345,6 +517,16 @@ fn fields(group: &Group, context: Context) -> Result<Fields> {
         } else {
             (None, spell(clean))
         };
+        if let (Some(rule), Some(name)) = (rule, &name)
+            && attrs.rename.is_none()
+            && attrs.skip.is_none()
+            && attrs.flatten.is_none()
+        {
+            attrs.rename = Some(Name {
+                text: rule.case.field(name.strip_prefix("r#").unwrap_or(name)),
+                span: rule.span,
+            });
+        }
         if ty.is_empty() {
             return Err(Diagnostic::new(
                 location(clean),
@@ -383,7 +565,7 @@ fn fields(group: &Group, context: Context) -> Result<Fields> {
     }
 }
 
-fn variants(group: &Group) -> Result<Vec<Variant>> {
+fn variants(group: &Group, rule: Option<&Rule>) -> Result<Vec<Variant>> {
     let tokens: Vec<_> = group.stream().into_iter().collect();
     let mut variants = Vec::new();
     for segment in split(&tokens, true) {
@@ -396,18 +578,35 @@ fn variants(group: &Group) -> Result<Vec<Variant>> {
             ));
         };
         let name = identifier(name)?;
+        let mut attributes = attributes(&attrs, Context::Variant)?;
         let fields = match tail.first() {
             Some(TokenTree::Group(group)) if group.delimiter() == Delimiter::Brace => {
-                fields(group, Context::NamedField)?
+                fields(group, Context::NamedField, attributes.rename_all.as_ref())?
             }
             Some(TokenTree::Group(group)) if group.delimiter() == Delimiter::Parenthesis => {
-                fields(group, Context::TupleField)?
+                fields(group, Context::TupleField, None)?
             }
             _ => Fields::Unit,
         };
+        if let Some(rule) = &attributes.rename_all
+            && !matches!(fields, Fields::Record(_))
+        {
+            return Err(Diagnostic::new(
+                rule.span,
+                "rename_all on a variant needs named fields",
+            ));
+        }
+        if let Some(rule) = rule
+            && attributes.rename.is_none()
+        {
+            attributes.rename = Some(Name {
+                text: rule.case.variant(name.strip_prefix("r#").unwrap_or(&name)),
+                span: rule.span,
+            });
+        }
         variants.push(Variant {
             name,
-            attributes: attributes(&attrs, Context::Variant)?,
+            attributes,
             fields,
         });
     }
@@ -444,6 +643,41 @@ fn check_names<'a>(entries: impl Iterator<Item = (&'a str, &'a Attributes)>) -> 
         }
     }
     Ok(())
+}
+
+/// Refuse a `transparent` structure that has no single field to stand for it.
+fn check_transparent(attributes: &Attributes, fields: &Fields) -> Result<()> {
+    let Some(span) = attributes.transparent else {
+        return Ok(());
+    };
+    let (Fields::Tuple(fields) | Fields::Record(fields)) = fields else {
+        return Err(Diagnostic::new(
+            span,
+            "transparent needs a structure with one field",
+        ));
+    };
+    let mut active = fields
+        .iter()
+        .filter(|field| field.attributes.skip.is_none());
+    match (active.next(), active.next()) {
+        (Some(only), None)
+            if only.attributes.skip_if.is_some() || only.attributes.skip_if_default.is_some() =>
+        {
+            Err(Diagnostic::new(
+                only.span,
+                "transparent writes its one field always; remove skip_if and skip_if_default",
+            ))
+        }
+        (Some(only), None) if only.attributes.flatten.is_none() => Ok(()),
+        (Some(only), None) => Err(Diagnostic::new(
+            only.span,
+            "transparent cannot stand for a flattened field",
+        )),
+        _ => Err(Diagnostic::new(
+            span,
+            "transparent needs exactly one field that is not skipped",
+        )),
+    }
 }
 
 /// Refuse a second default variant and a default variant that lacks a field default.
@@ -631,6 +865,33 @@ fn attributes(attrs: &[Attribute], context: Context) -> Result<Attributes> {
             (Context::NamedField | Context::TupleField, "with") => {
                 parsed.with = Some(path_value(attr)?);
             }
+            (Context::NamedField, "skip_if") => parsed.skip_if = Some(expression(attr)?),
+            (Context::NamedField, "skip_if_default") => parsed.skip_if_default = Some(flag(attr)?),
+            (Context::NamedField | Context::TupleField, "encode_with") => {
+                parsed.encode_with = Some(function_value(attr)?);
+            }
+            (Context::NamedField | Context::TupleField, "decode_with") => {
+                parsed.decode_with = Some(function_value(attr)?);
+            }
+            (Context::Struct | Context::Enum | Context::Variant, "rename_all") => {
+                parsed.rename_all = Some(rule_value(attr)?);
+            }
+            (Context::Struct | Context::Enum, "deny_unknown_fields") => {
+                return Err(Diagnostic::new(
+                    attr.span,
+                    "deny_unknown_fields names the default: a derived record refuses a field \
+                     that it does not name; remove the setting",
+                ));
+            }
+            (Context::Struct | Context::Enum, "ignore_unknown_fields") => {
+                parsed.ignore_unknown = Some(flag(attr)?);
+            }
+            (Context::Struct | Context::Enum, "from") => parsed.from = Some(type_value(attr)?),
+            (Context::Struct | Context::Enum, "try_from") => {
+                parsed.try_from = Some(type_value(attr)?);
+            }
+            (Context::Struct | Context::Enum, "into") => parsed.into = Some(type_value(attr)?),
+            (Context::Struct, "transparent") => parsed.transparent = Some(flag(attr)?),
             (Context::Enum, "tag") => parsed.tag = Some(name_value(attr)?),
             (Context::Enum, "content") => parsed.content = Some(name_value(attr)?),
             (Context::Enum, "untagged") => parsed.untagged = Some(flag(attr)?),
@@ -642,24 +903,81 @@ fn attributes(attrs: &[Attribute], context: Context) -> Result<Attributes> {
             }
         }
     }
+    let custom =
+        parsed.with.is_some() || parsed.encode_with.is_some() || parsed.decode_with.is_some();
+    let conditional = parsed.skip_if.is_some() || parsed.skip_if_default.is_some();
     if let Some(span) = parsed.flatten
         && (parsed.skip.is_some()
             || parsed.rename.is_some()
             || !parsed.aliases.is_empty()
-            || parsed.with.is_some()
+            || custom
+            || conditional
             || parsed.default.is_some())
     {
         return Err(Diagnostic::new(
             span,
-            "flatten cannot be combined with skip, rename, alias, with or default",
+            "flatten cannot be combined with skip, rename, alias, with, encode_with, decode_with, skip_if, skip_if_default or default",
         ));
     }
     if let Some(span) = parsed.skip
-        && (parsed.rename.is_some() || !parsed.aliases.is_empty() || parsed.with.is_some())
+        && (parsed.rename.is_some() || !parsed.aliases.is_empty() || custom || conditional)
     {
         return Err(Diagnostic::new(
             span,
-            "skip cannot be combined with rename, alias or with",
+            "skip cannot be combined with rename, alias, with, encode_with, decode_with, skip_if or skip_if_default",
+        ));
+    }
+    if let Some(with) = &parsed.with
+        && (parsed.encode_with.is_some() || parsed.decode_with.is_some())
+    {
+        return Err(Diagnostic::new(
+            attrs
+                .iter()
+                .find(|attr| attr.key == "encode_with" || attr.key == "decode_with")
+                .map_or_else(Span::call_site, |attr| attr.span),
+            format!(
+                "with = {with} already names encode, decode and describe; remove encode_with and decode_with"
+            ),
+        ));
+    }
+    if parsed.skip_if.is_some() && parsed.skip_if_default.is_some() {
+        return Err(Diagnostic::new(
+            attrs
+                .iter()
+                .find(|attr| attr.key == "skip_if_default")
+                .map_or_else(Span::call_site, |attr| attr.span),
+            "skip_if and skip_if_default cannot be combined",
+        ));
+    }
+    if conditional && parsed.default.is_none() {
+        return Err(Diagnostic::new(
+            attrs
+                .iter()
+                .find(|attr| attr.key == "skip_if" || attr.key == "skip_if_default")
+                .map_or_else(Span::call_site, |attr| attr.span),
+            "a field that skip_if or skip_if_default leaves out needs a default, so that it reads back",
+        ));
+    }
+    if parsed.from.is_some() && parsed.try_from.is_some() {
+        return Err(Diagnostic::new(
+            attrs
+                .iter()
+                .find(|attr| attr.key == "try_from")
+                .map_or_else(Span::call_site, |attr| attr.span),
+            "from and try_from cannot be combined",
+        ));
+    }
+    if let Some(span) = parsed.transparent
+        && (parsed.from.is_some()
+            || parsed.try_from.is_some()
+            || parsed.into.is_some()
+            || parsed.resource.is_some()
+            || parsed.ignore_unknown.is_some()
+            || parsed.rename_all.is_some())
+    {
+        return Err(Diagnostic::new(
+            span,
+            "transparent cannot be combined with from, try_from, into, resource, ignore_unknown_fields or rename_all",
         ));
     }
     if let Some(content) = &parsed.content {
@@ -726,6 +1044,75 @@ fn name_value(attr: &Attribute) -> Result<Name> {
     })
 }
 
+/// A setting whose value is a Rust expression, kept as its authored tokens.
+fn expression(attr: &Attribute) -> Result<Expression> {
+    match attr.value.as_deref() {
+        Some([TokenTree::Literal(literal)]) if string_literal(&literal.to_string()).is_some() => {
+            Err(Diagnostic::new(
+                literal.span(),
+                format!(
+                    "{:?} takes an expression, not a string: write the path or closure itself",
+                    attr.key
+                ),
+            ))
+        }
+        Some(tokens) => Ok(Expression {
+            tokens: tokens.to_vec(),
+        }),
+        None => Err(Diagnostic::new(
+            attr.span,
+            format!("{:?} requires an expression", attr.key),
+        )),
+    }
+}
+
+/// A setting whose value is a Rust type, spelled as authored.
+fn type_value(attr: &Attribute) -> Result<Convert> {
+    match attr.value.as_deref() {
+        Some([TokenTree::Literal(literal)]) => Err(Diagnostic::new(
+            literal.span(),
+            format!(
+                "{:?} takes a type, not a string: write the type itself",
+                attr.key
+            ),
+        )),
+        Some(tokens) => Ok(Convert {
+            ty: spell(tokens),
+            span: attr.span,
+        }),
+        None => Err(Diagnostic::new(
+            attr.span,
+            format!("{:?} requires a type", attr.key),
+        )),
+    }
+}
+
+/// A case rule that names the eight rules of `serde`.
+fn rule_value(attr: &Attribute) -> Result<Rule> {
+    let name = name_value(attr)?;
+    CASES
+        .iter()
+        .find(|(spelling, _)| *spelling == name.text)
+        .map(|&(_, case)| Rule {
+            case,
+            span: name.span,
+        })
+        .ok_or_else(|| {
+            Diagnostic::new(
+                name.span,
+                format!(
+                    "unknown case rule {:?}; use one of {}",
+                    name.text,
+                    CASES
+                        .iter()
+                        .map(|(spelling, _)| format!("{spelling:?}"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+            )
+        })
+}
+
 /// Classify a field default. Only a lone string literal is text; a function
 /// is written as a call and a bare path is a value.
 fn default_value(attr: &Attribute) -> DefaultValue {
@@ -738,6 +1125,26 @@ fn default_value(attr: &Attribute) -> DefaultValue {
         }
         Some(tokens) => DefaultValue::Expression(tokens.to_vec()),
     }
+}
+
+/// A function path with its tokens: the authored ones, or those of a string
+/// placed at the string.
+fn function_value(attr: &Attribute) -> Result<Function> {
+    let path = path_value(attr)?;
+    let tokens = match attr.value.as_deref() {
+        Some([TokenTree::Literal(literal)]) => path
+            .parse::<TokenStream>()
+            .map_err(|_invalid| Diagnostic::new(literal.span(), "invalid Rust path"))?
+            .into_iter()
+            .map(|mut token| {
+                token.set_span(literal.span());
+                token
+            })
+            .collect(),
+        Some(tokens) => tokens.to_vec(),
+        None => Vec::new(),
+    };
+    Ok(Function { path, tokens })
 }
 
 fn path_value(attr: &Attribute) -> Result<String> {

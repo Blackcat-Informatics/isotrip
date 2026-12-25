@@ -35,17 +35,24 @@ that already use RDF.
 The rule holds when the resolved dependencies of that program name no
 PurRDF package and the program reads and writes its file.
 
-**Present state.** The rule is not yet met, and no check enforces it.
+**Present state.** The rule is met in part. The typed reading and writing
+of TOML is the module `toml` of `isotrip-value`, beside `json` and `yaml`.
+The example program [`settings`](../../crates/isotrip-value/examples/settings.rs)
+derives a settings structure with nested defaults, reads it from a TOML file
+and writes it back. Its resolved dependencies name the three PurRDF packages
+of `isotrip-value` and no RDF model. `python3 -B tools/check.py workspace`
+lists them and refuses any other PurRDF package, so a new one fails the
+check.
 
 | Package | PurRDF packages among its resolved dependencies | What it takes from them |
 | --- | --- | --- |
 | `isotrip-derive` | `purrdf-hash` | one hexadecimal helper |
-| `isotrip-value` | `purrdf-hash`, `purrdf-lex`, `purrdf-xsd` | error inspection, hexadecimal text, BLAKE3 digests with their domains and frames, and macros; storage accounting, byte scanning and the lexical rules of the text formats; one integer helper |
+| `isotrip-value` | `purrdf-hash`, `purrdf-lex`, `purrdf-xsd` | error inspection, hexadecimal text, BLAKE3 digests with their domains and frames, and macros; storage accounting, byte scanning and the lexical rules of the text formats; one integer helper and the RFC 3339 rules of the TOML dates and times |
 | `isotrip-toml`, `isotrip-json`, `isotrip-yaml` | those three and `purrdf-cdt`, `purrdf-core`, `purrdf-deflate`, `purrdf-events`, `purrdf-iri`, `purrdf-regex`, `purrdf-stack` | the RDF model, for the conversion of a document to a dataset |
 
-The typed reading of TOML is part of `isotrip-toml`, the package that also
-converts a TOML document to a dataset. A program that wants only the typed
-reading therefore resolves the RDF model.
+`isotrip-toml` converts a TOML document to a dataset with the parser and the
+syntax nodes of `isotrip_value::toml`. It also keeps the edit path, whose
+documents carry a content digest of the RDF model.
 
 The rule is met when both of these hold:
 
@@ -56,8 +63,9 @@ The rule is met when both of these hold:
    dependencies name no PurRDF package. The conversion of a document to a
    dataset builds on it, in a package that depends on the RDF model.
 
-The second condition is a change in isotrip. No release of another project
-meets it.
+The second condition holds for JSON, YAML and TOML apart from the three
+helper packages of the first. The first condition is open: each helper
+moves into a package without RDF, or into the model.
 
 ### isotrip owns the model, the derive and the account of loss
 
@@ -73,8 +81,8 @@ library does: stating what a structure means, and proving what a change of
 format kept.
 
 **Present state.** isotrip has its own readers and writers today: the JSON,
-YAML, XML and CBOR modules of `isotrip-value`, and the document packages
-`isotrip-json`, `isotrip-toml` and `isotrip-yaml`. isotrip adds no new
+YAML, TOML, XML and CBOR modules of `isotrip-value`, and the document
+packages `isotrip-json`, `isotrip-toml` and `isotrip-yaml`. isotrip adds no new
 general reader or writer of its own, and it moves to the `thin-rust` reader
 of a format when that reader is published.
 

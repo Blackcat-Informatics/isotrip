@@ -14,7 +14,8 @@ use purrdf_core::{
 use purrdf_lex::allocation::{Admission, Memory, Resident, StorageError};
 
 use crate::{
-    Cancellation, ComparisonError, ComparisonLimits, Interrupt, Limits, datasets_equal, profiles,
+    ArchiveRows, Cancellation, ComparisonError, ComparisonLimits, Interrupt, Limits,
+    datasets_equal, profiles, unit_blank_label,
 };
 
 /// One source witness. Equality includes profile, exact media and every byte.
@@ -169,7 +170,7 @@ pub fn intern_unit_blank_with_memory<S: Admission + ?Sized>(
     memory: &mut Memory<'_, S>,
 ) -> Result<TermId, StorageError> {
     let mut digits = NumBuffer::new();
-    let label = key.get().format_into(&mut digits);
+    let label = unit_blank_label(key, &mut digits);
     builder.intern_blank_with_memory(label, BlankScope::DEFAULT, memory)
 }
 
@@ -230,6 +231,11 @@ impl Unit {
     /// generated assertion as items. Bytes cover the input RDF payload,
     /// media and original octets.
     ///
+    /// The expanded view numbers its terms in one order: the generated terms,
+    /// then the terms of the overlay in the order of its rows as an Archive
+    /// holds them ([`ArchiveRows`]), then any other term of the overlay. The
+    /// unit read from the Archive of this unit expands to the same order.
+    ///
     /// # Errors
     /// Returns [`UnitError`] on invalid or unsupported input, an existing
     /// owned graph (even empty), exhausted limits, cancellation or RDF failure.
@@ -239,13 +245,8 @@ impl Unit {
         limits: impl Into<UnitOptions<'a>>,
         stop: &Cancellation,
     ) -> Result<Self, UnitError> {
-        let (mut builder, generated) = prepare(&explicit, &assets, limits.into(), stop)?;
-        let expanded = if generated.names.is_empty() {
-            Arc::clone(&explicit)
-        } else {
-            DatasetImporter::new(&mut builder, explicit.as_ref())?.append()?;
-            freeze(builder)?
-        };
+        let (builder, generated) = prepare(&explicit, &assets, limits.into(), stop)?;
+        let expanded = expand(builder, &explicit, &generated.names, stop)?;
         stop.check()?;
         Ok(Self {
             explicit,
@@ -258,6 +259,15 @@ impl Unit {
 
     /// Lift a supplied expansion by verifying the complete generated graph
     /// set against the assets. Input and limits follow [`Self::attach`].
+    ///
+    /// The explicit view is the supplied dataset without the owned graphs. The
+    /// expanded view is not the supplied dataset. It is rebuilt from that
+    /// overlay and the generated graphs, holds the same facts and numbers its
+    /// terms as [`Self::attach`] numbers the expansion of the same overlay, so
+    /// the identifiers of its terms can differ from those of the supplied
+    /// dataset. It holds a reifier or an annotation of the supplied dataset
+    /// as an ordinary row, as a unit read from an Archive does, so its
+    /// reifier and annotation rows are empty.
     ///
     /// # Errors
     /// Returns [`UnitError::Ownership`] for any missing, changed or extra
@@ -275,6 +285,11 @@ impl Unit {
         let generated = profiles::generate(&assets, &mut builder, &mut budget, options)?;
         let expected = freeze(builder)?;
         let explicit = verified_overlay(&expanded, &expected, &generated.names, stop)?;
+        drop(expanded);
+        let mut builder = RdfDatasetBuilder::new();
+        replay(&mut builder, &expected, stop)?;
+        drop(expected);
+        let expanded = expand(builder, &explicit, &generated.names, stop)?;
         stop.check()?;
         Ok(Self {
             explicit,
@@ -453,6 +468,62 @@ fn charge_dataset(dataset: &RdfDataset, budget: &mut Budget<'_>) -> Result<(), I
     budget.charge(dataset.term_count(), dataset.rdf_payload_bytes())?;
     budget.charge(dataset.rdf_row_count(), 0)?;
     budget.charge(dataset.named_graphs().count(), 0)
+}
+
+/// Build the expanded view of the overlay `explicit` from `builder`, which
+/// holds the generated graphs of the assets named `names`. This is the one
+/// construction of an expansion, for every way in which a unit comes to exist.
+///
+/// A unit without owned graphs expands to its overlay itself. Otherwise the
+/// terms of the overlay follow the generated terms, in the order of the rows as
+/// an Archive holds them, and the dataset replays its families after that. The
+/// unit read from the Archive of the overlay holds every row as an ordinary row
+/// in that order, so both expansions number their terms alike.
+fn expand(
+    mut builder: RdfDatasetBuilder,
+    explicit: &Arc<RdfDataset>,
+    names: &[String],
+    stop: &Cancellation,
+) -> Result<Arc<RdfDataset>, UnitError> {
+    if names.is_empty() {
+        return Ok(Arc::clone(explicit));
+    }
+    let rows = ArchiveRows::new(
+        explicit,
+        |rows, count| rows.try_reserve_exact(count).map_err(UnitError::from),
+        || stop.check().map_err(UnitError::from),
+    )?;
+    let mut importer = DatasetImporter::new(&mut builder, explicit.as_ref())?;
+    if rows.merged() {
+        for row in rows.rows() {
+            stop.check()?;
+            for id in [row.s, row.p, row.o].into_iter().chain(row.g) {
+                importer.term(id)?;
+            }
+        }
+    }
+    importer.append()?;
+    freeze(builder)
+}
+
+/// Put the generated facts of `expected` into the empty `builder`, each term
+/// at the identifier that it had when the assets generated it.
+fn replay(
+    builder: &mut RdfDatasetBuilder,
+    expected: &RdfDataset,
+    stop: &Cancellation,
+) -> Result<(), UnitError> {
+    let mut importer = DatasetImporter::new(builder, expected)?;
+    // A dataset numbers its terms with 32-bit identifiers.
+    let terms = u32::try_from(expected.term_count())
+        .ok()
+        .ok_or(StorageError::SizeOverflow)?;
+    for index in 0..terms {
+        stop.check()?;
+        importer.term(TermId::from_index(index).map_err(StorageError::Capacity)?)?;
+    }
+    importer.append()?;
+    Ok(())
 }
 
 fn freeze(builder: RdfDatasetBuilder) -> Result<Arc<RdfDataset>, UnitError> {

@@ -380,8 +380,12 @@ impl<'de> Items<'de> {
         &mut self,
         path: &ModelPath<'_>,
         raw: BorrowedItem<'de>,
-        shape: Option<Shape>,
+        hint: ReadHint,
     ) -> Result<Event<'de>, ModelError> {
+        if matches!(hint, ReadHint::PassOver) {
+            return self.pass_over(path, raw);
+        }
+        let shape = hint.shape();
         if matches!(shape, Some(Shape::Newtype(_) | Shape::MappedNewtype(_))) {
             self.push(path, InputFrame::Wrapper)?;
             self.pending = Some(raw);
@@ -443,6 +447,35 @@ impl<'de> Items<'de> {
         }
         self.scalar(path, raw, shape).map(Event::Scalar)
     }
+
+    /// Report a well-formed item that no model reads: a tag reads as its
+    /// content, a map as a map with keys of any kind, and a scalar without
+    /// a model reading as [`Scalar::Unit`]. Text must still be valid UTF-8.
+    /// A run of tags costs no stack, whatever the bound on nesting.
+    fn pass_over(
+        &mut self,
+        path: &ModelPath<'_>,
+        mut raw: BorrowedItem<'de>,
+    ) -> Result<Event<'de>, ModelError> {
+        while let Some((_, content)) = raw.tag() {
+            raw = content;
+        }
+        let (frame, kind) = if let Some(array) = raw.array() {
+            (InputFrame::Array(array), Compound::Sequence)
+        } else if let Some(entries) = raw.map() {
+            (InputFrame::Map(entries, None), Compound::Map)
+        } else {
+            return Ok(Event::Scalar(match raw.major() {
+                head::TEXT | head::BYTES => self.scalar(path, raw, None)?,
+                _ => Scalar::Unit,
+            }));
+        };
+        self.push(path, frame)?;
+        Ok(Event::Begin {
+            kind,
+            members: None,
+        })
+    }
 }
 
 impl<'de> ValueReader<'de> for Items<'de> {
@@ -455,10 +488,9 @@ impl<'de> ValueReader<'de> for Items<'de> {
         path: &ModelPath<'_>,
         hint: ReadHint,
     ) -> Result<Option<Event<'de>>, ModelError> {
-        let shape = hint.shape();
         let fault = |cause| ModelError::malformed(path, "CBOR value", cause);
         if let Some(item) = self.pending.take() {
-            return self.item(path, item, shape).map(Some);
+            return self.item(path, item, hint).map(Some);
         }
         if self.frames.is_empty() {
             if self.at == self.input.len() {
@@ -471,7 +503,7 @@ impl<'de> ValueReader<'de> for Items<'de> {
             let item = index.item();
             self.at = item.encoded().len();
             self.index = Some(index);
-            return self.item(path, item, shape).map(Some);
+            return self.item(path, item, hint).map(Some);
         }
         let index = self
             .index
@@ -480,7 +512,7 @@ impl<'de> ValueReader<'de> for Items<'de> {
         match self.frames.last_mut() {
             Some(InputFrame::Array(children)) => {
                 if let Some(item) = index.next_child(children).transpose().map_err(fault)? {
-                    return self.item(path, item, shape).map(Some);
+                    return self.item(path, item, hint).map(Some);
                 }
             }
             Some(InputFrame::Record(entries, _)) => {
@@ -491,11 +523,11 @@ impl<'de> ValueReader<'de> for Items<'de> {
             }
             Some(InputFrame::Map(entries, next_value)) => {
                 if let Some(value) = next_value.take() {
-                    return self.item(path, value, shape).map(Some);
+                    return self.item(path, value, hint).map(Some);
                 }
                 if let Some((key, value)) = index.next_entry(entries).transpose().map_err(fault)? {
                     *next_value = Some(value);
-                    return self.item(path, key, shape).map(Some);
+                    return self.item(path, key, hint).map(Some);
                 }
             }
             Some(InputFrame::Wrapper) | None => {}

@@ -5,6 +5,7 @@
 
 pub(crate) mod archive;
 
+use isotrip_model::{canonical_integer, datatype_is_implied};
 use purrdf_core::{
     QuadIds, RdfDataset, RdfTextDirection, TermId, TermRef,
     datatype::{XSD_INTEGER, XSD_STRING},
@@ -50,15 +51,6 @@ fn quads(data: &RdfDataset) -> impl Iterator<Item = QuadIds> + '_ {
     data.quads()
         .chain(data.reifier_quads())
         .chain(data.annotation_quads())
-}
-
-/// The value of a canonical decimal: no plus sign, no leading zero, no `-0`.
-fn integer(lexical: &str) -> Option<i64> {
-    let digits = lexical.strip_prefix('-').unwrap_or(lexical);
-    if digits.starts_with(['+', '0']) && lexical != "0" {
-        return None;
-    }
-    lexical.parse().ok()
 }
 
 struct Writer<'a> {
@@ -122,7 +114,7 @@ impl Writer<'_> {
                     let TermRef::Iri(dt) = self.data.resolve(datatype) else {
                         return Err(Code::Term.at(0));
                     };
-                    if dt != XSD_STRING && !(dt == XSD_INTEGER && integer(lexical).is_some()) {
+                    if !datatype_is_implied(dt, lexical) {
                         require(datatype)?;
                     }
                 }
@@ -219,7 +211,7 @@ impl Writer<'_> {
         } else if dt == XSD_STRING {
             self.out.put(&[7])?;
         } else if dt == XSD_INTEGER
-            && let Some(n) = integer(lexical)
+            && let Some(n) = canonical_integer(lexical)
         {
             self.out.put(&[6])?;
             let bits = u64::from_le_bytes(n.to_le_bytes());

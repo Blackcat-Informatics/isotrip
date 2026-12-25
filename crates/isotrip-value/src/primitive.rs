@@ -383,49 +383,14 @@ impl<T: Encode> Encode for Vec<T> {
 
 impl<'de, T: Decode<'de> + Describe> Decode<'de> for Vec<T> {
     fn decode(path: &ModelPath<'_>, reader: &mut dyn ValueReader<'de>) -> Result<Self, ModelError> {
-        let Some(Event::Begin {
-            kind: Compound::Sequence,
-            members,
-        }) = reader.read(path, ReadHint::Value(Self::describe().shape))?
-        else {
-            return Err(ModelError::mismatch(path, "sequence"));
-        };
         let mut admission = Resident;
         let mut memory = Memory::new(&mut admission);
         let mut values = Self::new();
-        loop {
-            let at = path.index(values.len());
-            let read = reader.read(&at, ReadHint::Value(T::describe().shape))?;
-            match read {
-                Some(Event::End) => {
-                    ModelError::check_count(&at, "sequence member", members, values.len())?;
-                    return Ok(values);
-                }
-                None => {
-                    return Err(ModelError::mismatch(&at, "sequence member"));
-                }
-                Some(event) => {
-                    if members == Some(values.len()) {
-                        return Err(ModelError::detailed(
-                            &at,
-                            "end of sequence",
-                            crate::Detail::Excess {
-                                declared: values.len(),
-                            },
-                        ));
-                    }
-                    let value = crate::record::decode_from_event(
-                        event,
-                        &at,
-                        reader,
-                        "consumed sequence member",
-                        T::decode,
-                    )?;
-                    memory
-                        .push(&mut values, value)
-                        .map_err(|cause| ModelError::storage(&at, cause))?;
-                }
-            }
-        }
+        crate::collection::decode_members(path, reader, |at, value| {
+            memory
+                .push(&mut values, value)
+                .map_err(|cause| ModelError::storage(at, cause))
+        })?;
+        Ok(values)
     }
 }

@@ -3,9 +3,11 @@
 
 use super::report::{Definition, Occurrence};
 use super::{
-    Carrier, Engine, Format, Result, Step, Unit, View, check_size, portable_limits, report,
+    Cancellation, Carrier, Engine, Error, Format, Result, Step, Unit, View, check_size,
+    portable_limits, report,
 };
 use isotrip_ledger::LossGraphName;
+use isotrip_model::ArchiveRows;
 use isotrip_value::{
     Compound, Encode, Event, InputLimits, ModelError, ModelPath, OrderedMap, ValueWriter,
     json::Json,
@@ -14,7 +16,7 @@ use purrdf_core::csv::{Dialect, FieldWriter, StringRecord};
 use purrdf_core::sink::TextOut;
 use purrdf_core::{FallibleDatasetView, RdfDataset, TermId, TermRef, datatype::XSD_STRING};
 use std::borrow::Cow;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 
 type Rows = Vec<Vec<String>>;
 
@@ -408,26 +410,34 @@ impl Charges {
     }
 }
 
-/// Charge every row of a dataset that a projection does not carry, and each
-/// of its empty named graphs.
-fn overlay_losses(overlay: &RdfDataset, charges: &mut Charges) {
-    let mut seen = HashSet::new();
-    let mut empty = overlay
-        .named_graphs()
-        .collect::<std::collections::BTreeSet<_>>();
-    for (index, q) in overlay
-        .quads()
-        .chain(overlay.reifier_quads())
-        .chain(overlay.annotation_quads())
-        .filter(|q| seen.insert(*q))
-        .enumerate()
-    {
-        if let Some(graph) = q.g {
-            empty.remove(&graph);
+/// The rows of a dataset in the order of an Archive, so that the unit and the
+/// unit read from its Archive number each row alike.
+fn archive_rows<'d>(data: &'d RdfDataset, stop: &Cancellation) -> Result<ArchiveRows<'d>> {
+    ArchiveRows::new(
+        data,
+        |rows, count| rows.try_reserve_exact(count).map_err(Error::from),
+        || stop.check().map_err(Error::from),
+    )
+}
+
+impl Engine<'_> {
+    /// Charge every row of a dataset that a projection does not carry, and each
+    /// of its empty named graphs. The rows are numbered in the order of an
+    /// Archive, with the graph that each row names.
+    fn overlay_losses(&self, overlay: &RdfDataset, charges: &mut Charges) -> Result<()> {
+        let mut empty = overlay
+            .named_graphs()
+            .collect::<std::collections::BTreeSet<_>>();
+        for (index, q) in archive_rows(overlay, self.stop)?.rows().enumerate() {
+            self.stop.check()?;
+            if let Some(graph) = q.g {
+                empty.remove(&graph);
+            }
+            charges.unmapped(overlay, "overlay assertion", index + 1, q.g);
         }
-        charges.unmapped(overlay, "overlay assertion", index + 1, q.g);
+        charges.empty(overlay, &empty.into_iter().collect::<Vec<_>>());
+        Ok(())
     }
-    charges.empty(overlay, &empty.into_iter().collect::<Vec<_>>());
 }
 
 /// The assertion rows of a dataset, a header first, with the graph and object
@@ -445,7 +455,11 @@ impl Engine<'_> {
             blanks: HashMap::new(),
             remaining: portable_limits().0.bytes,
         };
-        let mut seen = HashSet::new();
+        // A unit read from an Archive holds each row once, as an ordinary row,
+        // in the order of a frozen dataset. Read every row family once in that
+        // order, so that the unit and the one read from its Archive number each
+        // row and each loss alike.
+        let archive = archive_rows(data, self.stop)?;
         let mut empty = data
             .named_graphs()
             .collect::<std::collections::BTreeSet<_>>();
@@ -455,15 +469,8 @@ impl Engine<'_> {
                 .to_vec(),
         ];
         let mut sources = Vec::new();
-        for q in data
-            .quads()
-            .chain(data.reifier_quads())
-            .chain(data.annotation_quads())
-        {
+        for q in archive.rows() {
             self.stop.check()?;
-            if !seen.insert((q.g, q.s, q.p, q.o)) {
-                continue;
-            }
             if rows.len() > portable_limits().0.items / 4 {
                 return Err("assertion cell limit".into());
             }
@@ -524,7 +531,7 @@ impl Engine<'_> {
                 report::NULL,
                 report::LIST,
             ]);
-            overlay_losses(unit.explicit(), &mut charges);
+            self.overlay_losses(unit.explicit(), &mut charges)?;
             let checked = self.parquet_rows(&original.source, Some(&mut charges))?;
             let verified = csv(&checked)?;
             if !verified.lost.is_empty() || verified.bytes != records.source {

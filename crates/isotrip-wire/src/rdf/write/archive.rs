@@ -3,8 +3,10 @@
 
 //! Ordinary Archive layout. Each assertion gets a one-row, one-column group.
 
-use super::{BodyLimits, Cancellation, Code, Encoder, Error, RdfDataset, Role, Writer, quads};
+use super::{BodyLimits, Cancellation, Code, Encoder, Error, RdfDataset, Role, Writer};
 use crate::file::output::Records;
+use isotrip_model::ArchiveRows;
+use purrdf_core::QuadIds;
 
 impl Writer<'_> {
     fn end_record(&mut self, records: &mut Records, kind: u8, key: u64) -> Result<(), Error> {
@@ -42,26 +44,22 @@ pub(crate) fn archive(
         }
         writer.end_record(records, 0x11, 0)?;
     }
-    // A reifier or annotation can also appear as an ordinary assertion.
-    // Reopening constructs the set union, so emit only the first occurrence.
-    let mut seen = purrdf_lex::allocation::OrderedTable::default();
-    let has_roles = data.rdf_row_count() != data.quad_count();
+    // An Archive carries no row kind, so reopening stores the reifiers and
+    // annotations as ordinary assertions: the rows are written in the order of
+    // `ArchiveRows`, so that the unit read back writes the same rows again.
+    let rows = ArchiveRows::new(
+        data,
+        |rows, count| mem.reserve(rows, count).map_err(super::storage(0)),
+        || writer.out.checkpoint(),
+    )?;
     let mut group = 0;
-    for row in quads(data) {
+    for QuadIds { s, p, o, g } in rows.rows() {
         writer.out.checkpoint()?;
-        if has_roles
-            && seen
-                .insert((row.g, row.s, row.p, row.o), (), &mut mem)
-                .map_err(super::storage(0))?
-                .is_some()
-        {
-            continue;
-        }
         group += 1;
-        let graph = row.g.map_or(Ok(0), |g| writer.number(g, Role::Name))?;
-        let subject = writer.number(row.s, Role::Name)?;
-        let predicate = writer.number(row.p, Role::Predicate)?;
-        let object = writer.number(row.o, Role::Object)?;
+        let graph = g.map_or(Ok(0), |g| writer.number(g, Role::Name))?;
+        let subject = writer.number(s, Role::Name)?;
+        let predicate = writer.number(p, Role::Predicate)?;
+        let object = writer.number(o, Role::Object)?;
         writer.out.u(graph)?;
         writer.out.put(&[1, 1, 0])?;
         writer.out.u(subject)?;

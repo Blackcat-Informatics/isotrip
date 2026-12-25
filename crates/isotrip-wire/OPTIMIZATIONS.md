@@ -33,6 +33,11 @@ Inspect `FileLimits::reservation` against the workspace ceiling. Tune wire
 size, raw expansion, window and scratch together. `Reader::receive` buffers a
 finite transport and charges those bytes to scratch.
 
+The Archive writer emits the rows of a dataset without reifiers or annotations
+in place. For a dataset with them, it sorts the identifiers of every row once,
+16 bytes for each row with a four-byte term identifier, and charges that list
+to its memory limit.
+
 ## Trade-offs
 
 The reservation includes verification in both directions and excludes
