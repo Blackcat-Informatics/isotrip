@@ -299,6 +299,10 @@ impl Diagnostic {
 /// | `skip`, `serialize_with`, `deserialize_with`, `with` or `bound` on a variant | no counterpart | |
 /// | `HashMap` and `BTreeMap` | the same types | a `HashMap` is written in key order; a repeated key is refused on reading, where `serde_json` keeps the last value. JSON refuses integer, `char` and `bool` keys on writing and reading, where `serde_json` writes integer keys as text; TOML refuses integer and `bool` keys; YAML carries any scalar key. A key of a newtype or `transparent` type reads and writes as its field, and a format refuses it on both sides where it refuses the field's type as a key |
 /// | `HashSet` and `BTreeSet` | the same types | a repeated member is refused on reading |
+/// | `f64` and `f32` written to JSON | the same types | a finite value has the digits and the notation of `serde_json`, which the records of the tests compare for both widths. A value that is not finite is refused on writing, where `serde_json` writes `null`, which it does not read back as a float |
+/// | `f64` and `f32` read from JSON | the same types | the model rounds the lexeme once, to the nearest value of the type, and refuses a lexeme beyond the range of the type, such as `1e39` for an `f32`, where `serde_json` reads infinity. `serde_json` without its `float_roundtrip` feature can land on the neighbor: it reads the decimal halfway between `1.0` and its successor as the successor, where the model reads `1.0` (round half to even), and it reads an `f32` through an `f64`, so a decimal just above a halfway point of two `f32` values can round the other way |
+/// | `-0` read into an integer | the same types | the model reads zero into a signed integer and refuses it for an unsigned one; `serde_json` refuses `-0` for a signed integer |
+/// | `Some(None)` and `Some(())` written to JSON | the same types | `serde_json` writes `null` and reads it back as `None`; the JSON writer refuses a present option that holds `null`, so that a present value never reads back as absent |
 ///
 /// A structure-level `#[serde(default)]` fills an absent field from the
 /// structure's `Default` value. `#[model(default)]` on a structure fills

@@ -191,6 +191,13 @@
   refuses any PurRDF package other than `purrdf-hash`, `purrdf-lex` and
   `purrdf-xsd` among the resolved dependencies of the example program
   `crates/isotrip-value/examples/settings.rs`.
+- The JSON reader of `isotrip-value` words its refusal of a number that the
+  destination type cannot hold as `value is not a readable representable JSON
+  number`, in place of `value is not a readable a representable JSON number`.
+  The `expected` of `ModelErrorKind::Malformed` is `representable JSON
+  number` in place of `a representable JSON number`, as the YAML reader
+  words its own. The cause keeps its text, `expected a representable JSON
+  number`. No other message changes.
 
 ## Edition 0.3 working draft
 
