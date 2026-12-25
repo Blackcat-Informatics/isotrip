@@ -20,11 +20,15 @@ use format::{Buffer, FieldNode, Header, KeyValue, Message, RecordBatch, Schema, 
 
 const CONTINUE: [u8; 4] = [255; 4];
 
+#[inline]
 fn metadata<'a>(
     values: Option<impl Iterator<Item = std::result::Result<KeyValue<'a>, Refusal>>>,
     meter: &mut Meter<'_>,
 ) -> Result<()> {
-    for item in values.into_iter().flatten() {
+    let Some(values) = values else {
+        return Ok(());
+    };
+    for item in values {
         meter.charge(Quantity::Work, 1)?;
         let (key, value) = item?.pair()?;
         let key = key.ok_or(Error::Invalid("metadata key"))?;
@@ -53,7 +57,7 @@ fn message<'a>(
     metadata(msg.custom_metadata()?, meter)?;
     let header = msg
         .header()?
-        .ok_or(Error::Invalid("missing message header"))?;
+        .ok_or_else(|| Error::Invalid("missing message header"))?;
     let length = size(msg.body_length()?)?;
     ensure(length.is_multiple_of(8), "IPC body alignment")?;
     Ok(Some((header, take(input, length)?)))
@@ -234,7 +238,7 @@ fn offset_length(length: usize, n: usize) -> Result<()> {
     let needed = n
         .checked_add(1)
         .and_then(|slots| slots.checked_mul(4))
-        .ok_or(Error::Limit(Quantity::Scratch))?;
+        .ok_or_else(|| Error::Limit(Quantity::Scratch))?;
     ensure(length >= needed, "IPC offset buffer length")
 }
 
@@ -285,8 +289,12 @@ impl<'a> Batch<'a> {
             return Err(Error::Unsupported("IPC compression or variadic buffers"));
         }
         Ok(Self {
-            nodes: batch.nodes()?.ok_or(Error::Invalid("missing nodes"))?,
-            buffers: batch.buffers()?.ok_or(Error::Invalid("missing buffers"))?,
+            nodes: batch
+                .nodes()?
+                .ok_or_else(|| Error::Invalid("missing nodes"))?,
+            buffers: batch
+                .buffers()?
+                .ok_or_else(|| Error::Invalid("missing buffers"))?,
             body,
             node: 0,
             buffer: 0,
@@ -299,7 +307,7 @@ impl<'a> Batch<'a> {
             .nodes
             .get(self.node)
             .map(|octets| FieldNode::from(*octets))
-            .ok_or(Error::Invalid("missing node"))?;
+            .ok_or_else(|| Error::Invalid("missing node"))?;
         self.node += 1;
         Ok(node)
     }
@@ -359,19 +367,19 @@ impl<'a> Batch<'a> {
             .buffers
             .get(self.buffer)
             .map(|octets| Buffer::from(*octets))
-            .ok_or(Error::Invalid("missing buffer"))?;
+            .ok_or_else(|| Error::Invalid("missing buffer"))?;
         self.buffer += 1;
         let start = size(b.offset)?;
         let end = start
             .checked_add(size(b.length)?)
-            .ok_or(Error::Limit(Quantity::Scratch))?;
+            .ok_or_else(|| Error::Limit(Quantity::Scratch))?;
         ensure(start == self.end, "noncontiguous IPC buffers")?;
         self.end = end
             .checked_next_multiple_of(8)
-            .ok_or(Error::Limit(Quantity::Scratch))?;
+            .ok_or_else(|| Error::Limit(Quantity::Scratch))?;
         self.body
             .get(start..end)
-            .ok_or(Error::Invalid("short IPC body"))
+            .ok_or_else(|| Error::Invalid("short IPC body"))
     }
 
     fn validity(&mut self, n: usize, nullable: bool, meter: &mut Meter<'_>) -> Result<&'a [u8]> {

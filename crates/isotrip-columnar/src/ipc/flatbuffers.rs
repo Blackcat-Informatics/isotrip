@@ -14,6 +14,13 @@
 //! names is never read. [`Builder`] writes each parent before its children,
 //! so that every unsigned offset points forward.
 
+// A batch reads these accessors a few times each, and passing their results
+// out of a call costs more than their bodies do.
+#![expect(
+    clippy::inline_always,
+    reason = "measured in retired instructions for each record batch"
+)]
+
 /// Offsets that a reader follows from the root table to any table.
 const DEPTH: u8 = 64;
 
@@ -180,6 +187,7 @@ impl<'a> Table<'a> {
 
     /// A `short` enumeration whose members run from zero, its default, to one
     /// less than `members`.
+    #[inline(always)]
     pub(super) fn member(&self, slot: usize, members: i16) -> Result<i16> {
         let Some(at) = self.field(slot, 2)? else {
             return Ok(0);
@@ -202,12 +210,14 @@ impl<'a> Table<'a> {
         Self::new(self.buf, at, self.depth.saturating_add(1))
     }
 
+    #[inline(always)]
     pub(super) fn table(&self, slot: usize) -> Result<Option<Self>> {
         self.offset(slot)?.map(|at| self.child(at)).transpose()
     }
 
     /// The union whose tag is at `slot` and whose value is at the next slot.
     /// Tags run from one to `members`; zero is an unset union.
+    #[inline(always)]
     pub(super) fn union(&self, slot: usize, members: u8) -> Result<Option<(u8, Self)>> {
         let tag = self.scalar::<1>(slot)?.map_or(0, |[tag]| tag);
         if tag == 0 {
@@ -266,6 +276,7 @@ impl<'a> Table<'a> {
     }
 
     /// A vector of structures or scalars of `N` octets each.
+    #[inline(always)]
     pub(super) fn structs<const N: usize>(
         &self,
         slot: usize,

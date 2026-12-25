@@ -12,6 +12,13 @@
 //! A field that holds its default may be absent or stored. A writer omits each
 //! default.
 
+// A batch reads each of the accessors that are forced inline exactly once, and
+// passing its result out of a call costs more than the body does.
+#![expect(
+    clippy::inline_always,
+    reason = "measured in retired instructions for each record batch"
+)]
+
 use super::flatbuffers::{At, Builder, Elements, ROOT, Refusal, Table, Value};
 
 type Result<T> = std::result::Result<T, Refusal>;
@@ -101,6 +108,7 @@ fn int(table: &Table<'_>, slot: usize, default: i32) -> Result<i32> {
     Ok(table.scalar(slot)?.map_or(default, i32::from_le_bytes))
 }
 
+#[inline(always)]
 fn long(table: &Table<'_>, slot: usize) -> Result<i64> {
     Ok(table.scalar(slot)?.map_or(0, i64::from_le_bytes))
 }
@@ -149,14 +157,17 @@ pub(super) enum Header<'a> {
 }
 
 impl<'a> Message<'a> {
+    #[inline(always)]
     pub(super) fn read(metadata: &'a [u8]) -> Result<Self> {
         Table::root(metadata).map(Self)
     }
 
+    #[inline(always)]
     pub(super) fn version(&self) -> Result<i16> {
         self.0.member(0, V5 + 1)
     }
 
+    #[inline(always)]
     pub(super) fn header(&self) -> Result<Option<Header<'a>>> {
         Ok(self.0.union(1, HEADERS)?.map(|(tag, table)| match tag {
             SCHEMA => Header::Schema(Schema(table)),
@@ -165,10 +176,12 @@ impl<'a> Message<'a> {
         }))
     }
 
+    #[inline(always)]
     pub(super) fn body_length(&self) -> Result<i64> {
         long(&self.0, 3)
     }
 
+    #[inline(always)]
     pub(super) fn custom_metadata(
         &self,
     ) -> Result<Option<impl ExactSizeIterator<Item = Result<KeyValue<'a>>> + use<'a>>> {
@@ -258,23 +271,28 @@ impl<'a> Field<'a> {
 pub(super) struct RecordBatch<'a>(Table<'a>);
 
 impl<'a> RecordBatch<'a> {
+    #[inline(always)]
     pub(super) fn length(&self) -> Result<i64> {
         long(&self.0, 0)
     }
 
+    #[inline(always)]
     pub(super) fn nodes(&self) -> Result<Option<&'a [[u8; 16]]>> {
         self.0.structs(1, 8)
     }
 
+    #[inline(always)]
     pub(super) fn buffers(&self) -> Result<Option<&'a [[u8; 16]]>> {
         self.0.structs(2, 8)
     }
 
+    #[inline(always)]
     pub(super) fn has_compression(&self) -> Result<bool> {
         Ok(self.0.table(3)?.is_some())
     }
 
     /// The `variadicBufferCounts` vector of `long` values.
+    #[inline(always)]
     pub(super) fn variadic_buffer_counts(&self) -> Result<Option<&'a [[u8; 8]]>> {
         self.0.structs(4, 8)
     }
