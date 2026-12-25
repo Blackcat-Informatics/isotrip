@@ -7,8 +7,22 @@
 
 Unencoded input stays borrowed during endpoint decoding. CSV verification
 compares each reopened record with the expected row. JSON projection borrows
-field names and values for encoding. Verified steps can share the same ledger
-entries.
+field names and values for encoding. A projection gathers its occurrences
+once while it builds the rows and predicts their counts with one entry for
+each code. The writer reopens the table and reads every source cell against
+it; the gathered occurrences become the observation only when no cell is
+missing. A step without a witness shares its observed entries with what
+remains after recovery, and the JSON report writes them once. A `Sidecar` witness relies on the archive writer's
+own reopen and comparison and is not read again. A native RDF target is read
+back a second time only when its carrier holds assets, to count the assets
+the target carries.
+
+The JSON report holds one entry for each observed occurrence and grows with
+the occurrences; the
+[report size](../../docs/capabilities/README.md#report-size) table gives
+measured sizes. The `transcode` host reply holds at most 64 MiB and answers
+`E_LIMIT` when the report does not fit. The RDF report holds one entry for each code of each
+record, so its size follows the steps and codes, not the occurrences.
 
 ## Opt-in
 
@@ -33,8 +47,8 @@ rereads the physical source and checks the cached records before use.
 
 Choose `Preset::Useful` when declared losses are acceptable and recovery
 evidence is unnecessary. An RDF target of a carrier without assets freezes
-nothing unless the preset is `Archive`. Inspect `Ledger::steps` without serializing the
-report. Each gzip layer needs its own output buffer.
+nothing unless the preset is `Archive`. Inspect `Ledger::steps` or `Ledger::counts`
+without serializing the report. Each gzip layer needs its own output buffer.
 
 ## Trade-offs
 

@@ -79,6 +79,18 @@ pub enum Preset {
     Archive,
 }
 
+impl Preset {
+    /// The name that a request uses for the policy.
+    pub(super) const fn name(self) -> &'static str {
+        match self {
+            Self::Useful => "useful",
+            Self::Sidecar => "sidecar",
+            Self::Strict => "strict",
+            Self::Archive => "archive",
+        }
+    }
+}
+
 /// A reversible transformation of any byte stream.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Encoding {
@@ -154,8 +166,10 @@ impl Endpoint {
         let mut data = std::borrow::Cow::Borrowed(input);
         for &Encoding::Gzip in self.encodings.iter().rev() {
             stop.check()?;
+            // The decompressor verified the length and checksum trailer of
+            // every member, so the decoded bytes are the ones that were packed.
             data = std::borrow::Cow::Owned(unzip(&data)?);
-            ledger.exact("gzip", "bytes", &data)?;
+            ledger.exact("gzip", "bytes", &data, true)?;
         }
         Ok(data)
     }
@@ -170,11 +184,9 @@ impl Endpoint {
             stop.check()?;
             let encoded = gzip::compress(&data, Level::DEFAULT);
             check_size(&encoded)?;
-            if unzip(&encoded)? != data {
-                return Err("gzip verification failed".into());
-            }
+            let reproduced = unzip(&encoded)? == data;
+            ledger.exact("bytes", "gzip", &encoded, reproduced)?;
             data = encoded;
-            ledger.exact("bytes", "gzip", &data)?;
         }
         Ok(data)
     }

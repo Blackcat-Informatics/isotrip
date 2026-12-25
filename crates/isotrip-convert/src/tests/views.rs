@@ -99,8 +99,8 @@ fn exports<V: FallibleDatasetView>(engine: &Engine<'_>, view: &V) -> Result<Expo
         .flat_map(|product| product.ledger.steps())
         .flat_map(|step| {
             step.realized
-                .entries()
                 .iter()
+                .flat_map(|realized| realized.entries())
                 .map(|entry| format!("{} {}", step.to, entry.code))
         })
         .collect();
@@ -207,7 +207,12 @@ fn asset_bearing_selections_report_exclusions_and_keep_assets() -> Result<()> {
                 panic!("expected one step from the unit to TriG");
             };
             assert_eq!((conversion.from, conversion.to), ("unit", "trig12"));
-            let [asset] = conversion.realized.entries() else {
+            let [asset] = conversion
+                .realized
+                .as_deref()
+                .ok_or("not observed")?
+                .entries()
+            else {
                 panic!("expected one asset occurrence");
             };
             assert_eq!(asset.code, report::ASSET.0);

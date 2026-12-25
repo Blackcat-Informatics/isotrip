@@ -21,6 +21,8 @@ PREFIX = "PREFIX r: <https://blackcatinformatics.ca/raf/report/1#> "
 DEBT = Path("purrdf-copies.tsv")
 EMBEDDED = ("crates/isotrip-core", "crates/isotrip-radio")
 REGION_DEBT = Path("tools/census-embedded-debt.ttl")
+THIN_RUST = Path("tools/census-thin-rust.ttl")
+MIN_TOKENS = re.compile(r"(?m)^<> <https://blackcatinformatics\.ca/raf/report/1#minTokens> .*\n")
 
 # Each invocation has a 256 MiB index budget. New dependencies automatically
 # enter the final batch. The exact same policy applies to every batch.
@@ -50,25 +52,40 @@ def embedded_workspace(dest):
         shutil.copyfile(root / "Cargo.toml", dest / root / "Cargo.toml")
 
 
-def packages():
+def resolve():
     """Resolve all target features and populate Cargo's archive cache."""
-    metadata = json.loads(subprocess.check_output(
+    return json.loads(subprocess.check_output(
         ["cargo", "metadata", "--locked", "--format-version", "1"]
     ))
+
+
+def packages(metadata, prefix):
+    """Map each package of one family to the features Cargo resolves for it."""
     features = {node["id"]: node["features"] for node in metadata["resolve"]["nodes"]}
     result = {}
     for package in metadata["packages"]:
         name = package["name"]
-        if name.startswith("purrdf-"):
+        if name.startswith(prefix):
             if name in result:
-                raise SystemExit(f"Ambiguous PurRDF package {name}")
+                raise SystemExit(f"Ambiguous {prefix}* package {name}")
             result[name] = sorted(features[package["id"]])
     if not result:
-        raise SystemExit("No PurRDF dependencies in the library workspace")
+        raise SystemExit(f"No {prefix}* dependencies in the library workspace")
     return result
 
 
-def snapshot(dest, providers):
+def production(metadata, prefix):
+    """Name the packages of one family that a workspace member's code uses."""
+    members = set(metadata["workspace_members"])
+    return {
+        dependency["name"]
+        for package in metadata["packages"] if package["id"] in members
+        for dependency in package["dependencies"]
+        if dependency["kind"] is None and dependency["name"].startswith(prefix)
+    }
+
+
+def snapshot(dest, providers, prefix):
     """Give RAF direct audit edges to every locked library, including transitive ones."""
     dest.mkdir()
     for file in ("Cargo.toml", "helpers-ledger.ttl"):
@@ -81,10 +98,10 @@ def snapshot(dest, providers):
             r"(?ms)^\[dev-dependencies\].*?(?=^\[|\Z)", "", manifest.read_text()
         ))
     lock = Path("Cargo.lock").read_text()
-    rows = [p for p in tomllib.loads(lock)["package"] if p["name"].startswith("purrdf-")]
+    rows = [p for p in tomllib.loads(lock)["package"] if p["name"].startswith(prefix)]
     locked = {p["name"]: (p["version"], p["checksum"]) for p in rows}
     if locked.keys() != providers.keys() or len(locked) != len(rows):
-        raise SystemExit("PurRDF resolution and Cargo.lock disagree")
+        raise SystemExit(f"{prefix}* resolution and Cargo.lock disagree")
     audit = dest / "audit"
     (audit / "src").mkdir(parents=True)
     (audit / "src/lib.rs").touch()
@@ -98,8 +115,8 @@ def snapshot(dest, providers):
     return locked
 
 
-def witnesses(path, expected, members):
-    """Read the sealed RAF index. Preserve physical multiplicity across line moves."""
+def reader(path):
+    """Return a query over one sealed RAF index that yields rows of plain values."""
     graph = Store()
     graph.bulk_load(path=path, format=RdfFormat.N_TRIPLES)
 
@@ -107,6 +124,12 @@ def witnesses(path, expected, members):
         for row in graph.query(PREFIX + query):
             yield tuple(term.value for term in row)
 
+    return select
+
+
+def witnesses(path, expected, members):
+    """Read the sealed RAF index. Preserve physical multiplicity across line moves."""
+    select = reader(path)
     actual = list(select("""
         SELECT ?name ?version ?sum WHERE {
           ?source a r:ReferenceSource ; r:sourceKind "registry" ;
@@ -136,12 +159,42 @@ def witnesses(path, expected, members):
         ), reference))
 
 
-def registry(dest, providers):
-    locked = snapshot(dest, providers)
-    members = {
+def jobs(path):
+    """Read each job's RAF copy count and the units it matched from the sealed index."""
+    select = reader(path)
+    found = {job: (int(copies), []) for job, copies in select("""
+        SELECT ?job ?copies WHERE { ?node r:jobId ?job ; r:copies ?copies }""")}
+    for job, file, line, symbol in select("""
+        SELECT ?job ?file ?line ?symbol WHERE {
+          ?node r:jobId ?job ; r:match ?unit .
+          ?unit r:file ?file ; r:line ?line ; r:symbol ?symbol .
+        }"""):
+        found.setdefault(job, (0, []))[1].append(f"{file}:{line} {symbol}")
+    return found
+
+
+def members():
+    """Name the packages of the root workspace."""
+    return {
         tomllib.loads((Path(member) / "Cargo.toml").read_text())["package"]["name"]
         for member in tomllib.loads(Path("Cargo.toml").read_text())["workspace"]["members"]
     }
+
+
+def index(dest, path, selectors, providers):
+    """Index the snapshot against sealed registry packages with their resolved features."""
+    args = [CENSUS, "--workspace", dest, "index", "--out", path,
+            "--max-index-bytes", "268435456"]
+    for selector in selectors:
+        args.extend(["--seal-registry", selector])
+    for name in sorted(providers):
+        args.extend(["--registry-features", name + "=" + ",".join(providers[name])])
+    subprocess.run(args, check=True)
+
+
+def registry(dest, providers):
+    locked = snapshot(dest, providers, "purrdf-")
+    consumers = members()
     remaining = set(providers)
     for batch in (*BATCHES, remaining):
         names = sorted(batch & remaining)
@@ -149,15 +202,54 @@ def registry(dest, providers):
             continue
         remaining.difference_update(names)
         path = dest.parent / "index.nt"
-        args = [CENSUS, "--workspace", dest, "index", "--out", path,
-                "--max-index-bytes", "268435456"]
         print("Checking against", *names, flush=True)
-        for name in names:
-            args.extend(["--seal-registry", name, "--registry-features",
-                         name + "=" + ",".join(providers[name])])
-        subprocess.run(args, check=True)
-        yield from witnesses(path, [(name, *locked[name]) for name in names], members)
+        index(dest, path, names, {name: providers[name] for name in names})
+        yield from witnesses(path, [(name, *locked[name]) for name in names], consumers)
         path.unlink()
+
+
+def thin_rust_ledger(ledger, rules):
+    """Put the thin-rust-* rules, with their own minTokens, in place of the helper ledger's."""
+    text, found = MIN_TOKENS.subn("", ledger)
+    if found != 1:
+        raise SystemExit("Give helpers-ledger.ttl exactly one minTokens")
+    return text + rules
+
+
+def thin_rust(dest, metadata):
+    """Index a snapshot under the thin-rust-* rules against every locked thin-rust-* library."""
+    providers = packages(metadata, "thin-rust-")
+    locked = snapshot(dest, providers, "thin-rust-")
+    ledger = dest / "helpers-ledger.ttl"
+    ledger.write_text(thin_rust_ledger(
+        ledger.read_text(encoding="utf-8"), THIN_RUST.read_text(encoding="utf-8")
+    ), encoding="utf-8")
+    subprocess.run([CENSUS, "--workspace", dest, "reseal", "--in-place"], check=True)
+    path = dest.parent / "thin-rust.nt"
+    print("Checking against", *sorted(providers), flush=True)
+    index(dest, path, ["thin-rust-*"], providers)
+    copies = list(witnesses(path, [(name, *locked[name]) for name in sorted(providers)], members()))
+    return copies, jobs(path)
+
+
+def check_thin_rust(copies, found, required):
+    """Refuse every copy of a thin-rust-* body and every forbidden construct.
+
+    No record holds either. Each family package that a member's code uses has
+    exactly one job of its own name, and no other job exists.
+    """
+    if found.keys() != required:
+        raise SystemExit(
+            f"Give each thin-rust-* library that member code uses one job in {THIN_RUST}."
+            f" Check {sorted(found.keys() ^ required)}")
+    failures = [f"REFERENCE-COPY {row}" for row in sorted(copies)]
+    for job, (count, units) in sorted(found.items()):
+        failures.extend(f"FORBIDDEN {job} {unit}" for unit in sorted(units))
+        if count and not units:
+            failures.append(f"FORBIDDEN {job} copies {count}")
+    if failures:
+        raise SystemExit("\n".join(
+            [*failures, "Use the thin-rust-* library instead. No record holds these."]))
 
 
 def match(row):
@@ -208,7 +300,11 @@ def main():
         embedded_workspace(embedded)
         shutil.copyfile(REGION_DEBT, embedded / REGION_DEBT.name)
         subprocess.run([CENSUS, "--workspace", embedded, "embedded", "check"], check=True)
-        check_copies(Counter(registry(dest / "registry", packages())), args.shrink)
+        metadata = resolve()
+        check_thin_rust(*thin_rust(dest / "thin-rust", metadata),
+                        production(metadata, "thin-rust-"))
+        check_copies(Counter(registry(dest / "registry", packages(metadata, "purrdf-"))),
+                     args.shrink)
 
 
 if __name__ == "__main__":

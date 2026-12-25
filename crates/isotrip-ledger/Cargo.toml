@@ -20,3 +20,4 @@ purrdf-events.workspace = true
 purrdf-hash.workspace = true
 purrdf-iri.workspace = true
 purrdf-lex.workspace = true
+thin-rust-error.workspace = true
