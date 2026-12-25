@@ -1,0 +1,125 @@
+# SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
+# SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
+
+# Rules of the thin-rust-* comparison. tools/census.py adds them to the helper
+# ledger in its own snapshot, in place of the helper ledger's minTokens, and
+# reseals the result there.
+
+PREFIX r: <https://blackcatinformatics.ca/raf/report/1#>
+
+<> r:minTokens 7 ;
+    r:job <#thin-rust-error> ;
+    r:pattern <#anyhow-path>, <#eyre-path>, <#miette-path>, <#snafu-path>,
+        <#thiserror-path>,
+        <#inspection-trait>, <#inspection-trait-wrapped>,
+        <#inspection-trait-path2>, <#inspection-trait-path2-wrapped>,
+        <#inspection-trait-path3>, <#inspection-trait-path3-wrapped>,
+        <#inspection-trait-elided>, <#inspection-trait-elided-wrapped>,
+        <#inspection-trait-elided-path2>, <#inspection-trait-elided-path2-wrapped>,
+        <#inspection-trait-elided-path3>, <#inspection-trait-elided-path3-wrapped> .
+
+<#thin-rust-error> a r:LedgerJob ;
+    r:jobId "thin-rust-error" ;
+    r:summary "Report and inspect errors through thin-rust-error" ;
+    r:homeSymbol "thin_rust_error" ;
+    r:enforced true ;
+    r:forbiddenPattern "anyhow-path", "eyre-path", "miette-path", "snafu-path",
+        "thiserror-path",
+        "inspection-trait", "inspection-trait-wrapped",
+        "inspection-trait-path2", "inspection-trait-path2-wrapped",
+        "inspection-trait-path3", "inspection-trait-path3-wrapped",
+        "inspection-trait-elided", "inspection-trait-elided-wrapped",
+        "inspection-trait-elided-path2", "inspection-trait-elided-path2-wrapped",
+        "inspection-trait-elided-path3", "inspection-trait-elided-path3-wrapped" .
+
+<#anyhow-path> a r:Pattern ;
+    r:patternId "anyhow-path" ;
+    r:summary "A path into the denied anyhow package" ;
+    r:tokens "anyhow ::" .
+
+<#eyre-path> a r:Pattern ;
+    r:patternId "eyre-path" ;
+    r:summary "A path into the denied eyre package" ;
+    r:tokens "eyre ::" .
+
+<#miette-path> a r:Pattern ;
+    r:patternId "miette-path" ;
+    r:summary "A path into the denied miette package" ;
+    r:tokens "miette ::" .
+
+<#snafu-path> a r:Pattern ;
+    r:patternId "snafu-path" ;
+    r:summary "A path into the denied snafu package" ;
+    r:tokens "snafu ::" .
+
+<#thiserror-path> a r:Pattern ;
+    r:patternId "thiserror-path" ;
+    r:summary "A path into the denied thiserror package" ;
+    r:tokens "thiserror ::" .
+
+# A trait method declared without a body that takes the receiver and one
+# visitor trait object with a lifetime parameter is a second inspection trait
+# defined here. Each pattern is one spelling: the receiver as &'a self or
+# &self, the visitor named by one, two or three path segments, and the
+# parameter list with or without the comma that rustfmt adds when it wraps a
+# signature. The matcher compares token spacing, so `>,` has no space.
+
+<#inspection-trait> a r:Pattern ;
+    r:patternId "inspection-trait" ;
+    r:summary "A bodiless trait method taking &'a self and a visitor of that lifetime" ;
+    r:tokens "( &$_ $_ self , $_ : & mut dyn $_ <$_ $_ > ) ;" .
+
+<#inspection-trait-wrapped> a r:Pattern ;
+    r:patternId "inspection-trait-wrapped" ;
+    r:summary "The same, wrapped with a trailing comma" ;
+    r:tokens "( &$_ $_ self , $_ : & mut dyn $_ <$_ $_ >, ) ;" .
+
+<#inspection-trait-path2> a r:Pattern ;
+    r:patternId "inspection-trait-path2" ;
+    r:summary "The same, with a visitor named by two path segments" ;
+    r:tokens "( &$_ $_ self , $_ : & mut dyn $_ :: $_ <$_ $_ > ) ;" .
+
+<#inspection-trait-path2-wrapped> a r:Pattern ;
+    r:patternId "inspection-trait-path2-wrapped" ;
+    r:summary "The same, with a two-segment visitor path and a trailing comma" ;
+    r:tokens "( &$_ $_ self , $_ : & mut dyn $_ :: $_ <$_ $_ >, ) ;" .
+
+<#inspection-trait-path3> a r:Pattern ;
+    r:patternId "inspection-trait-path3" ;
+    r:summary "The same, with a visitor named by three path segments" ;
+    r:tokens "( &$_ $_ self , $_ : & mut dyn $_ :: $_ :: $_ <$_ $_ > ) ;" .
+
+<#inspection-trait-path3-wrapped> a r:Pattern ;
+    r:patternId "inspection-trait-path3-wrapped" ;
+    r:summary "The same, with a three-segment visitor path and a trailing comma" ;
+    r:tokens "( &$_ $_ self , $_ : & mut dyn $_ :: $_ :: $_ <$_ $_ >, ) ;" .
+
+<#inspection-trait-elided> a r:Pattern ;
+    r:patternId "inspection-trait-elided" ;
+    r:summary "A bodiless trait method taking &self and a visitor with one lifetime" ;
+    r:tokens "( & self , $_ : & mut dyn $_ <$_ $_ > ) ;" .
+
+<#inspection-trait-elided-wrapped> a r:Pattern ;
+    r:patternId "inspection-trait-elided-wrapped" ;
+    r:summary "The same, wrapped with a trailing comma" ;
+    r:tokens "( & self , $_ : & mut dyn $_ <$_ $_ >, ) ;" .
+
+<#inspection-trait-elided-path2> a r:Pattern ;
+    r:patternId "inspection-trait-elided-path2" ;
+    r:summary "The same, with a visitor named by two path segments" ;
+    r:tokens "( & self , $_ : & mut dyn $_ :: $_ <$_ $_ > ) ;" .
+
+<#inspection-trait-elided-path2-wrapped> a r:Pattern ;
+    r:patternId "inspection-trait-elided-path2-wrapped" ;
+    r:summary "The same, with a two-segment visitor path and a trailing comma" ;
+    r:tokens "( & self , $_ : & mut dyn $_ :: $_ <$_ $_ >, ) ;" .
+
+<#inspection-trait-elided-path3> a r:Pattern ;
+    r:patternId "inspection-trait-elided-path3" ;
+    r:summary "The same, with a visitor named by three path segments" ;
+    r:tokens "( & self , $_ : & mut dyn $_ :: $_ :: $_ <$_ $_ > ) ;" .
+
+<#inspection-trait-elided-path3-wrapped> a r:Pattern ;
+    r:patternId "inspection-trait-elided-path3-wrapped" ;
+    r:summary "The same, with a three-segment visitor path and a trailing comma" ;
+    r:tokens "( & self , $_ : & mut dyn $_ :: $_ :: $_ <$_ $_ >, ) ;" .

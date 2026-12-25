@@ -5,6 +5,38 @@
 
 ## Unreleased packages
 
+- [Conversion reports](docs/capabilities/README.md#conversion-reports)
+  compare what each step observably lost with its contract and its
+  prediction. `Step::realized` and `Step::returned` are optional, and
+  `Refusal` reports `E_LOSS` or `E_EVIDENCE` with the evidence gathered so
+  far and no product. `Ledger::counts` gives the count view,
+  `Ledger::standing` the losses that stand with their origin, and
+  `Engine::convert_after` continues a ledger through a later repack.
+  `Ledger::json` writes version 2, which states each observed occurrence
+  once, and `Ledger::trig` states the report in the GMEOW interchange
+  vocabulary. A language-tagged literal is charged for its tag and not its
+  datatype, a triple term is charged once, and an assertion that a mapping
+  does not select is charged only as unmapped.
+- A table that lacks a source cell after it is reopened, and an RDF text
+  target that cannot hold a named or empty graph, are refused with a
+  `Refusal` that holds the admission, the contract and the prediction. The
+  `transcode` host operation replies to a refusal with the status `refused`,
+  the diagnostic and the refused report, and the CLI writes the requested
+  ledger before it exits with the failure and prints one line for it, with
+  control characters escaped and each text cut at 160 characters.
+- `Carried::archive` names the archive of an earlier operation that
+  recovers a standing loss. The RDF report states as delivered only the
+  witness of its own operation, names the refused step as `reportSubject`,
+  and takes its node names from the SHA-256 of what it states.
+- `isotrip-ledger` inspects its values through `thin-rust-error`. The loss
+  types implement `thin_rust_error::StructuredError` in place of
+  `purrdf_hash::error::StructuredError`, and the fields `iri` and `datatype`
+  of a loss graph name and a loss term report the kind `Identifier` in place
+  of `Iri`. Codes and field names do not change. The other packages keep the
+  traits of `purrdf-hash` until isotrip adopts PurRDF version 6, so that each
+  published package changes its error traits once. The tests and examples
+  that count allocations use `thin-rust-alloc-probe` in place of
+  `purrdf-alloc-probe`.
 - [Field mappings](docs/capabilities/README.md#field-mappings) resolve exact
   and explicitly bound predicates without a reasoner. `correspond`, `mapped`
   and `recover_mapped` take a `Resolution` in place of a schema dataset.
@@ -65,6 +97,27 @@
   the labelling state: the interned constants and lines and the canonical
   line sequence. `ComparisonError::InvalidProjection` is removed, and
   `isotrip_model` exports `Budget`.
+- The [`Model` derive](crates/isotrip-derive/src/lib.rs) takes a field
+  default as a value: `#[model(default = 14)]`,
+  `#[model(default = "Berkeley Mono")]`, `#[model(default = Weight::Bold)]`
+  or a call such as `#[model(default = fallback())]`. A string literal is
+  the text itself and converts into the type of the field.
+  `#[model(default)]` on a structure, or on one variant of an enum, writes
+  `Default` from the same field defaults, so an empty record reads as
+  `Default::default()`. This changes the meaning of `default = path` and
+  `default = "path"`, which called the function `path`. A bare path is now
+  a value and fails to compile where it names a function. A string fails to
+  compile on a field whose type has no conversion from `&str`. On a text
+  field such as `String` a string still compiles, and the field takes the
+  path as its text. Search with the pattern `default *= *"` to find those
+  uses and write each function as a call, `default = path()`.
+- [Typed resources](docs/capabilities/README.md#typed-resources) are the
+  module `isotrip_rdf::resource`. It holds `Mapping`, `Field`,
+  `ResourceRef`, `ResourceModel`, `read_resource`, `write_resource`,
+  `open_resource_edit`, `NativeTerm`, `ModelLiteral` and `LayoutBinding`,
+  under the item names of `purrdf_rdf::resource`. A derived type names the
+  module with `#[model(resource = ::isotrip_rdf::resource)]`. `isotrip-rdf`
+  depends on `isotrip-value`, `purrdf-xsd` and `purrdf-hash`.
 
 ## Edition 0.3 working draft
 

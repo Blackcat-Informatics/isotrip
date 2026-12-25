@@ -7,6 +7,7 @@
 mod admit;
 mod names;
 mod read;
+pub mod resource;
 #[cfg(test)]
 mod tests;
 mod write;

@@ -13,6 +13,27 @@ reports in `chain/`. The C99 field codec and its tests live in `radio/`.
 Find reproducibility experiments in `binary-study/`, `stream-study/`, and
 `ontology/`.
 
+## Foundations
+
+Three rules bound every change. Their reasons, the tests of the first and
+the third and the present state are in the
+[architecture](docs/architecture/README.md#foundations).
+
+- **The typed model stands alone.** The model and its derive are usable
+  without RDF. Add no PurRDF dependency to `isotrip-value` or
+  `isotrip-derive`, and tie no new typed reader or writer to the RDF model.
+- **isotrip owns the model, the derive and the account of loss.** The basic
+  readers and writers of JSON, TOML and YAML belong in `thin-rust`. Add no
+  new general reader or writer here, and use the `thin-rust` one once it
+  exists.
+- **Every outside crate needs approval.** A package that belongs to none of
+  PurRDF, thin-rust, EntailKit, GMEOW Ontology and isotrip enters a manifest
+  only with approval, stated in the pull request. Name each new package in
+  `deny.toml` in the same change, marked `approved`, `due for removal` or
+  `inherited`. Only `approved` approves, and only for the members under
+  `chosen by`. A member depends directly on a listed package only where its
+  entry names the member.
+
 ## Build and Run Checks
 
 Run `cd reference/isotrip-0.3` from the repository root. Use Python 3.11+

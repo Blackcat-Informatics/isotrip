@@ -7,6 +7,7 @@ mod documents;
 mod fields;
 mod limits;
 mod plan;
+mod rdf_report;
 mod records;
 mod report;
 
@@ -24,7 +25,7 @@ use isotrip_wire::{Mode, PriorStore, Reader, write_unit};
 pub use limits::portable_limits;
 pub use plan::{Encoding, Endpoint, Format, Preset};
 use purrdf_core::{FallibleDatasetView, RdfDataset};
-pub use report::{Ledger, Step};
+pub use report::{Carried, Count, Ledger, Refusal, Step};
 use std::sync::Arc;
 
 /// A failed admission, unsupported correspondence or verification error.
@@ -169,13 +170,16 @@ impl<'a> Engine<'a> {
     }
 
     /// Select the expanded RDF dataset and account for omitted source covers.
+    /// A dataset holds no asset, so the ledger states one occurrence of
+    /// `source-cover-omitted` for each asset of the unit.
     #[must_use]
     pub fn expanded(unit: &Unit) -> (Arc<RdfDataset>, loss::LossLedger) {
         let mut step = Step::new("unit", "rdf-1.2-dataset", Preset::Useful);
-        step.assets(unit.assets().len());
+        step.permit(&[report::ASSET]);
+        step.observe(report::omitted(unit.assets().len()));
         (
             Arc::clone(unit.expanded()),
-            step.projected.map_or_default(Arc::unwrap_or_clone),
+            step.realized.map_or_default(Arc::unwrap_or_clone),
         )
     }
 
@@ -214,16 +218,40 @@ impl<'a> Engine<'a> {
     /// and no product.
     /// # Errors
     /// Refuse a failed or inadmissible view, unauthorized losses,
-    /// unrepresentable values or a failed forward check.
+    /// unrepresentable values or a failed forward check. These return a
+    /// [`Refusal`] whose evidence holds the step as far as it was written: a
+    /// loss that the contract, the prediction or the preset does not cover, a
+    /// source cell that a reopened table lacks, a part of the selection that
+    /// an RDF text target cannot represent, and an RDF target that does not
+    /// reproduce the selection. A mismatch of an archive or of a Parquet cover
+    /// with the unit, a failed view and a cancellation are plain errors.
     pub fn export_view<V: FallibleDatasetView>(
         &self,
         carrier: &Carrier<'_, V>,
         target: &Endpoint,
         preset: Preset,
     ) -> Result<Product> {
+        let mut step = Step::new("unit", target.format.name(), preset);
+        self.write_view(carrier, target, preset, &mut step)
+            .map_err(|error| report::refused_by_writer(error, &step))
+    }
+
+    /// Write the target of [`Engine::export_view`], recording `step` as far as
+    /// the target allows.
+    fn write_view<V: FallibleDatasetView>(
+        &self,
+        carrier: &Carrier<'_, V>,
+        target: &Endpoint,
+        preset: Preset,
+        step: &mut Step,
+    ) -> Result<Product> {
         self.stop.check()?;
         self.admit(carrier)?;
-        let mut step = Step::new("unit", target.format.name(), preset);
+        if matches!(target.format, Format::Rdf(_)) {
+            // A native RDF target may omit assets and nothing else: the writer
+            // refuses any other drop and verifies the reopened dataset.
+            step.permit(&[report::ASSET]);
+        }
         let mut exclusions = Vec::new();
         let primary = match target.format {
             Format::Itp => self.archive(self.freeze(carrier)?)?,
@@ -235,7 +263,7 @@ impl<'a> Engine<'a> {
                 // The witness archives the explicit dataset of the unit, and the
                 // text names each blank node by its key in that Archive under
                 // either selection, so a witnessed text is written from the unit.
-                if witnessed(preset, &step) {
+                if witnessed(preset, step) {
                     self.freeze(carrier)?;
                 }
                 let adapter = self.adapter();
@@ -254,10 +282,28 @@ impl<'a> Engine<'a> {
             }
             Format::Bytes => return Err("select a document format for a unit".into()),
             format => {
-                self.document_cover(self.freeze(carrier)?, carrier.selection, format, &mut step)?
+                self.document_cover(self.freeze(carrier)?, carrier.selection, format, step)?
             }
         };
-        let mut product = self.publish(carrier, target, preset, step, primary)?;
+        match target.format {
+            Format::Rdf(syntax) => {
+                // Without assets nothing can be omitted. Otherwise read the
+                // target back and count the assets it carries.
+                let reopened = if carrier.assets.is_empty() {
+                    0
+                } else {
+                    self.read(Format::Rdf(syntax), &primary)?.assets().len()
+                };
+                step.observe(report::omitted(
+                    carrier.assets.len().saturating_sub(reopened),
+                ));
+            }
+            // The archive writer and the Parquet cover reopened the target and
+            // compared it with the unit.
+            Format::Itp | Format::Parquet => step.exact(),
+            _ => {}
+        }
+        let mut product = self.publish(carrier, target, preset, step.clone(), primary)?;
         product.exclusions = exclusions;
         Ok(product)
     }
@@ -295,6 +341,7 @@ impl<'a> Engine<'a> {
                 self.stop,
             )?
         {
+            step.exact();
             Ok(asset.source.clone())
         } else if matches!(format, Format::Csv | Format::Json) {
             self.project(unit, selection, format, step)
@@ -313,15 +360,16 @@ impl<'a> Engine<'a> {
     ) -> Result<Product> {
         let mut ledger = Ledger::default();
         check_size(&primary)?;
-        if preset == Preset::Strict && lossy(&step) {
-            return Err("strict conversion would lose information".into());
-        }
-        let witness = if witnessed(preset, &step) {
+        ledger.check(&step)?;
+        let witness = if preset == Preset::Archive || (preset == Preset::Sidecar && step.lossy()) {
             Some(self.archive(self.freeze(carrier)?)?)
         } else {
             None
         };
-        step.finish(&primary, witness.as_deref())?;
+        // The archive writer reopened the witness and compared it with the
+        // unit, so every observed occurrence is recoverable from it.
+        step.recover(witness.is_some());
+        step.seal(&primary, witness.as_deref());
         ledger.steps.push(step);
         let primary = target.encode(primary, &mut ledger, self.stop)?;
         Ok(Product {
@@ -336,9 +384,13 @@ impl<'a> Engine<'a> {
         })
     }
 
-    /// Convert a byte stream, decoding the outermost layer first.
+    /// Convert a byte stream, decoding the outermost layer first. This is
+    /// [`Engine::convert_after`] with no earlier steps.
     /// # Errors
     /// Propagate decoding, admission, projection and verification failures.
+    /// A loss that the contract, the prediction or the preset does not cover,
+    /// and an exactness claim that the evidence contradicts, return a
+    /// [`Refusal`] with the evidence gathered so far and no product.
     pub fn convert(
         &self,
         source: &Endpoint,
@@ -346,8 +398,33 @@ impl<'a> Engine<'a> {
         target: &Endpoint,
         preset: Preset,
     ) -> Result<Product> {
-        let mut ledger = Ledger::default();
+        self.convert_after(&Ledger::default(), source, bytes, target, preset)
+    }
+
+    /// Convert the product of an earlier conversion, continuing its ledger.
+    /// `bytes` must be the product whose digest the last step of `prior`
+    /// records. The earlier steps open the new ledger, so every loss they left
+    /// standing stays visible with the step where it occurred, and is charged
+    /// only there. The preset governs the new steps only: `Preset::Strict`
+    /// refuses a new loss and accepts the losses that earlier steps left
+    /// standing. A witness of an earlier operation is not delivered again, so
+    /// [`Ledger::standing`] names the archive that recovers its occurrences.
+    /// # Errors
+    /// Return an `E_EVIDENCE` [`Refusal`] when `bytes` is not the product of
+    /// `prior`, and every error of [`Engine::convert`]. A refusal counts its
+    /// step from the first step of `prior`.
+    pub fn convert_after(
+        &self,
+        prior: &Ledger,
+        source: &Endpoint,
+        bytes: &[u8],
+        target: &Endpoint,
+        preset: Preset,
+    ) -> Result<Product> {
         self.stop.check()?;
+        prior.continues(bytes)?;
+        let mut ledger = prior.clone();
+        ledger.begin_operation();
         let bytes = source.decode(bytes, &mut ledger, self.stop)?;
         if source.format == Format::Bytes && target.format == Format::Bytes {
             let bytes = bytes.into_owned();
@@ -369,7 +446,9 @@ impl<'a> Engine<'a> {
             };
             let admission = ledger.steps.clone();
             let mut step = Step::new("bytes", "bytes", preset);
-            step.finish(&bytes, witness.as_deref())?;
+            step.exact();
+            ledger.check(&step)?;
+            step.seal(&bytes, witness.as_deref());
             ledger.steps.push(step);
             return Ok(Product {
                 primary: target.encode(bytes, &mut ledger, self.stop)?,
@@ -383,8 +462,23 @@ impl<'a> Engine<'a> {
             });
         }
         let unit = self.read(source.format, &bytes)?;
-        ledger.exact(source.format.name(), "unit", &bytes)?;
-        let mut result = self.export(&unit, target, preset)?;
+        let name = source.format.name();
+        match source.format {
+            // The dataset that RDF text or an archive yields is not compared
+            // with the input, so the step states no observation.
+            Format::Rdf(_) | Format::Itp => ledger.unobserved(name, "unit", &bytes),
+            // A document is exact when the unit carries it as an asset.
+            _ => {
+                let carried = unit.assets().iter().any(|asset| *asset.source == *bytes);
+                ledger.exact(name, "unit", &bytes, carried)?;
+            }
+        }
+        let mut result = self.export(&unit, target, preset).map_err(|error| {
+            match error.downcast::<Refusal>() {
+                Ok(refusal) => (*refusal).after(&ledger).into(),
+                Err(error) => error,
+            }
+        })?;
         result.admission = ledger.steps.clone();
         ledger.steps.append(&mut result.ledger.steps);
         result.ledger = ledger;
