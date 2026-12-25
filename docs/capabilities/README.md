@@ -326,9 +326,93 @@ assets has one dataset, so the other selection holds the same data. Every
 other target leaves the list empty and states its losses in the ledger.
 `Product::dependencies` keeps the declared package identifiers, and the
 product embeds none of those packages. Recovery replays the export under
-the same selection and compares the primary bytes. The witness renumbers
-blank labels, so a native RDF product whose dataset holds a blank node can
-fail to recover. A product of a unit that was read from an archive recovers.
+the same selection and compares the primary bytes, the witness and the
+ledger steps.
+
+### Blank node labels in RDF text
+
+A native RDF product is a function of the dataset, the target and the
+preset. It writes each blank node as `_:N`, where `N` is the key that this
+writer gives the node in an Archive of the explicit dataset of the unit:
+its rank among the terms that the Archive dictionary holds, ordered by term
+identifier. The witness of a product is that Archive, so the label of a
+node in the text is its key in the witness. This holds under either
+selection. The generated graphs of the expanded dataset hold no blank node,
+so each node of the expansion has a key in the explicit dataset, found by
+its label and scope. Every blank node of the dataset has a label of this
+form and no other label occurs. Equal labels in the source name equal nodes
+and distinct nodes keep distinct labels, so a document that is read again
+has the dataset of the source up to one renaming of its blank nodes. A node
+that two scopes of a composite view hold under one label is two nodes with
+two keys.
+
+The label that a product of a unit writes is therefore the rank of the node,
+whatever label the unit holds:
+
+- A unit read from RDF text holds the labels of its source. They do not
+  reach the product, which writes the rank of each node.
+- A unit read from an Archive that this writer produced holds each node
+  under the label of its key, which is the rank of the node. The product
+  writes the label that the unit holds.
+- Under [binary §2.2](../../spec/protocol/isotrip-specification-0.3.md) an
+  Archive can number a node with any positive integer, and the reader
+  restores the node under the label of that number. The kit vectors
+  `a-rdf12.itp` and `s-rdf12.itp` number their blank node 7, and a product
+  of either writes `_:1`, its rank. The witness of that product is an
+  Archive of this writer, which numbers the node 1, so the product
+  recovers.
+
+An Archive carries no row kind: under [binary
+§2.2](../../spec/protocol/isotrip-specification-0.3.md) each `rdf:reifies`
+assertion is carried like any other quad. The unit read from an Archive
+therefore holds each reifier and annotation as an ordinary row. The text
+writer does the same: it writes every row of the dataset once, as an
+ordinary row, so the row family does not change the text.
+[`ArchiveRows`](../../crates/isotrip-model/src/rows.rs) states the order of
+the rows once: every row of a dataset once, as one set, in the order of a
+frozen dataset, by subject, predicate, object and graph identifier, which
+is the order of the unit read back from an Archive. The Archive writer
+emits the rows in that order. The assertion and mapped exports to CSV and
+JSON number their rows and losses in that order, and so does the account of
+the overlay rows that a CSV or JSON export of a Parquet unit leaves out.
+
+Every unit expands through one construction: the generated graphs of its
+assets, then the terms of its explicit dataset in that row order, then the
+rest of the dataset. `Unit::attach` builds the expansion so. `Unit::lift`
+verifies the supplied expansion, takes its explicit dataset and rebuilds
+the expansion from that dataset and the generated graphs, so its expanded
+view holds the facts of the supplied dataset under the numbering that
+`Unit::attach` gives. `Engine::freeze` lifts a view with assets under the
+expanded selection, so a dataset view and a pack view of an expansion
+expand in the same way. A unit and the unit read from its Archive therefore
+expand to one order of terms, however the unit came to exist. A unit and
+the unit read from its Archive write the same text, the same Archive and
+the same CSV and JSON under either selection, and the witness of a product
+recovers its primary through every carrier. The label of a blank node in
+the source is not part of the dataset and does not reach the product.
+Capture the source bytes with `Adapter::import` when its spelling must
+survive.
+
+A view that is not a unit has no witness of its own. Without a witness, a
+product of a view writes keys in the order of the view's own identifiers,
+so two views of one dataset can write different labels. When a native RDF
+product carries a witness, `Engine::export_view` freezes the carrier first
+and writes the text of the frozen unit, so the text labels each node by its
+key in the witness.
+
+A composite literal can spell a blank label inside its lexical form, as in
+`_:b <urn:p> "[_:b]"^^cdt:List`. The writer renames the node and keeps the
+lexical form, so the text holds `_:1 <urn:p> "[_:b]"^^cdt:List`, and the
+label inside the literal no longer names the node. An Archive keeps the
+lexical form in the same way. The comparison treats the lexical form as
+opaque and reports no loss. Recovery can refuse a product whose literal
+spells the label that the writer gives another node:
+`<urn:s> <urn:p> "[_:5]"^^cdt:List . _:z <urn:p> "x" .` writes `_:z` as
+`_:5`, the unit read from its witness writes that node as `_:4`, and
+recovery refuses the product. These products recover:
+`_:z <urn:p> "[_:1]"^^cdt:List`, written as
+`_:1 <urn:p> "[_:1]"^^cdt:List`, spells the label of its own subject, and
+`"[_:9]"` beside `_:z` matches no written label.
 
 `Adapter::write` in [`isotrip-rdf`](../../crates/isotrip-rdf/src/write.rs)
 takes any `FallibleDatasetView`. It admits the view, refuses graphs that the
@@ -349,6 +433,24 @@ reopened from them and the labelling state of both sides: their constants
 and canonical lines. The serializer reserves table capacity for every term
 the view reports, including terms that no row of a selection reaches. Size
 `RdfLimits` for those.
+
+A view with reifier or annotation rows is read once more before the
+serializer reads it, to list the rows that no ordinary row repeats. With a
+four-byte term identifier the list takes 16 bytes for each reifier and
+annotation row, at most 48 bytes while it doubles, and one byte of flag for
+each while the ordinary rows are read. A view with a blank node is walked
+once more, to give each blank node its key. For the expanded selection of a
+unit whose expansion differs from its explicit dataset, the walk reads the
+explicit dataset, and each read of a blank node copies its label to find
+the node there by its label and scope. A view with neither is written as it is. The walk copies
+no row and no term text. For a four-byte term identifier, its table takes
+at most 21 bytes for each term that the Archive dictionary holds, and at
+most 31 bytes while the table doubles. The table is then released into a
+list sorted by identifier, 8 bytes for each term, and that list into the
+keys, 16 bytes for each blank node, which remain until the serializer ends.
+A million dictionary terms cost at most 31 MB at the peak, and a million
+blank nodes keep 16 MB while the serializer reads the view. Each read of a
+blank node through the keys makes one short label.
 
 A direct export builds no dataset of the input, and its peak is still above
 that of a freeze. Beside the staged output it holds three transient copies

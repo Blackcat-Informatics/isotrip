@@ -120,7 +120,9 @@ impl Engine<'_> {
     ///
     /// The view is admitted and copied under the portable model limits, and its
     /// status is sampled before the first read and after the last. The assets
-    /// are validated, and an expanded selection is verified against them.
+    /// are validated, and an expanded selection is verified against them and
+    /// expanded again from its explicit dataset, as [`Unit::lift`] states, so
+    /// the unit numbers its terms as the unit read from its witness does.
     /// # Errors
     /// Refuse a failed view, an exhausted limit, cancellation, an invalid
     /// dataset or asset, and a declaration of owned graphs that differs from the
