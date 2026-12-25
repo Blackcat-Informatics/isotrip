@@ -10,6 +10,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tarfile
 import tempfile
@@ -203,22 +204,128 @@ class Ci(unittest.TestCase):
                     SystemExit, "has not passed in the run for the push of"):
                 self.check(runs)
 
-    def test_only_a_publishing_check_reads_ci(self):
+    def test_a_rehearsal_prints_the_run_and_requires_nothing_of_it(self):
+        query = self.check([self.run_of()])
+        for runs, found in (([self.run_of()], "rust.yml passed"),
+                            ([self.run_of(conclusion="failure")], "rust.yml has not passed"),
+                            ([], "rust.yml has not passed")):
+            with self.subTest(runs=runs), patch("builtins.print") as report, patch(
+                    "subprocess.check_output", return_value=json.dumps(runs)) as read:
+                release.report_ci(self.COMMIT)
+                self.assertEqual(read.call_args.args[0], query)
+                line = report.call_args.args[0]
+                self.assertIn(f"{found} in the run for the push of {self.COMMIT} to main", line)
+                self.assertTrue(line.endswith(f"GitHub lists {json.dumps(runs)}"))
+
+    def test_only_a_publishing_check_requires_ci(self):
         def check(*arguments):
             with patch("sys.argv", ["release.py", *arguments]), patch("os.chdir"), \
                     patch.dict(os.environ, {"GITHUB_SHA": self.COMMIT}), \
                     patch.object(release, "release", return_value=("1.2.3", ["isotrip"])), \
                     patch.object(release, "check_source") as source, \
+                    patch.object(release, "report_ci") as report, \
                     patch.object(release, "check_ci") as ci, patch("builtins.print"):
                 release.main()
-            return source, ci
+            return source, ci, report
 
-        source, ci = check("check")
+        source, ci, report = check("check")
         source.assert_called_once_with("1.2.3", False)
         ci.assert_not_called()
-        source, ci = check("check", "--publish")
+        report.assert_not_called()
+        source, ci, report = check("check", "--ci")
+        source.assert_called_once_with("1.2.3", False)
+        ci.assert_not_called()
+        report.assert_called_once_with(self.COMMIT)
+        source, ci, report = check("check", "--publish")
         source.assert_called_once_with("1.2.3", True)
         ci.assert_called_once_with(self.COMMIT)
+
+
+class Crates(unittest.TestCase):
+    """The crates.io checks and the upload as the workflow runs them, with a recorded index."""
+
+    PENDING = ("pending", "--registry", "crates")
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.built = Path(directory.name) / "verified"
+        self.packaged = Path(directory.name) / "package"
+        for folder in (self.built, self.packaged):
+            folder.mkdir()
+        archive = self.built / "isotrip-1.2.3.crate"
+        with tarfile.open(archive, "w") as output:
+            for source in (*(release.ROOT / name for name in release.LICENSES),
+                           release.ROOT / "crates/isotrip/OPTIMIZATIONS.md"):
+                output.add(source, f"{archive.stem}/{source.name}")
+        shutil.copyfile(archive, self.packaged / archive.name)
+        (self.built / "SHA256SUMS").write_text(
+            f"{release.digest(archive)}  {archive.name}\n", encoding="utf-8")
+        self.bootstrap = {"vers": "0.0.0"}
+        self.current = dict(vers="1.2.3", yanked=False, cksum=release.digest(archive))
+
+    def main(self, *arguments, index=(), ref="refs/heads/main", target="rust"):
+        """Return what main printed, how it ended, its reads of the index and its uploads."""
+        answers = [io.BytesIO(b"\n".join(json.dumps(row).encode() for row in rows))
+                   for rows in index]
+        event = dict(RELEASE_TARGET=target, GITHUB_REPOSITORY=release.REPOSITORY,
+                     GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_REF=ref, GITHUB_SHA="abc")
+        output = io.StringIO()
+        with patch("sys.argv", ["release.py", *arguments]), patch("os.chdir"), \
+                patch("sys.stdout", output), patch("sys.stderr", io.StringIO()), \
+                patch.dict(os.environ, event), patch("subprocess.run"), \
+                patch("subprocess.check_output", return_value="abc\n"), \
+                patch.object(release, "release", return_value=("1.2.3", ["isotrip"])), \
+                patch.object(release, "VERIFIED", self.built), \
+                patch.object(release, "package_directory", return_value=self.packaged), \
+                patch.object(release, "cargo") as upload, \
+                patch("urllib.request.urlopen", side_effect=answers) as read:
+            try:
+                release.main()
+                status = None
+            except SystemExit as stop:
+                status = str(stop.code)
+        return output.getvalue(), status, read.call_count, upload
+
+    def test_a_run_from_main_lists_the_crates_that_the_registry_lacks(self):
+        self.assertEqual(self.main(*self.PENDING, index=[[self.bootstrap]])[:2],
+                         ("isotrip\n", None))
+        self.assertEqual(self.main(*self.PENDING, index=[[self.bootstrap, self.current]])[:2],
+                         ("", None))
+        for rows, reason in (
+            ([self.bootstrap, self.current | {"cksum": "0" * 64}], "is yanked or differs"),
+            ([self.bootstrap, self.current | {"yanked": True}], "is yanked or differs"),
+            ([self.current], "Missing bootstrap for isotrip"),
+        ):
+            with self.subTest(rows=rows):
+                output, status, _, _ = self.main(*self.PENDING, index=[rows])
+                self.assertEqual(output, "")
+                self.assertRegex(status, reason)
+
+    def test_another_target_or_an_unattested_crate_stops_before_the_registry_is_read(self):
+        output, status, reads, _ = self.main(*self.PENDING, target="bindings")
+        self.assertEqual((output, status, reads),
+                         ("", "The crates.io checks require the rust or all target", 0))
+        (self.packaged / "isotrip-1.2.3.crate").write_bytes(b"another build")
+        output, status, reads, _ = self.main(*self.PENDING)
+        self.assertRegex(status, "package/isotrip-1.2.3.crate is not an attested file")
+        self.assertEqual((output, reads), ("", 0))
+
+    def test_only_a_run_from_the_release_tag_uploads_the_crates_that_the_checks_list(self):
+        _, status, reads, upload = self.main("rust", "--publish", index=[[self.bootstrap]])
+        self.assertRegex(status, "Dispatch publication from the v1.2.3-rust tag")
+        self.assertEqual(reads, 0)
+        upload.assert_not_called()
+        _, status, reads, upload = self.main(
+            "rust", "--publish", ref="refs/tags/v1.2.3-rust",
+            index=[[self.bootstrap], [self.bootstrap, self.current]])
+        self.assertEqual((status, reads), (None, 2))
+        upload.assert_called_once_with(["isotrip"], False)
+        _, status, reads, upload = self.main(
+            "rust", "--publish", ref="refs/tags/v1.2.3-rust",
+            index=[[self.bootstrap, self.current]])
+        self.assertEqual((status, reads), (None, 1))
+        upload.assert_not_called()
 
 
 class Uploads(unittest.TestCase):
@@ -401,6 +508,13 @@ class Command(unittest.TestCase):
         self.assertEqual(self.main("pending", "--registry", "pypi")[:2],
                          ("isotrip-1.2.3-cp311-abi3-linux_x86_64.whl\n", None))
 
+    def test_the_release_tag_comes_from_the_version_and_the_target_on_any_ref(self):
+        for target, tag in (("all", "v1.2.3"), ("bindings", "v1.2.3"), ("github", "v1.2.3"),
+                            ("rust", "v1.2.3-rust")):
+            event = {"RELEASE_TARGET": target, "GITHUB_REF": "refs/heads/main"}
+            with self.subTest(target=target), patch.dict(os.environ, event):
+                self.assertEqual(self.main("tag")[:2], (f"{tag}\n", None))
+
     def test_verify_fails_while_a_file_is_missing(self):
         self.hold("SHA256SUMS")
         output, status, sleep = self.github("verify")
@@ -420,8 +534,9 @@ class Command(unittest.TestCase):
                                             "github holds the built files of 1.2.3\n", None))
         sleep.assert_not_called()
 
-    def test_an_operation_and_its_registry_come_together(self):
+    def test_an_operation_takes_only_its_own_options(self):
         for arguments in (("pending",), ("verify",), ("check", "--registry", "npm"),
+                          ("verify", "--registry", "crates"), ("rust", "--ci"),
                           ("pending", "--registry", "github"),
                           ("pending", "--registry", "npm", "--served", str(self.held))):
             with self.subTest(arguments=arguments), patch("sys.stderr", io.StringIO()):
