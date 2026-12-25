@@ -367,19 +367,31 @@ An Archive carries no row kind: under [binary
 assertion is carried like any other quad. The unit read from an Archive
 therefore holds each reifier and annotation as an ordinary row. The text
 writer does the same: it writes every row of the dataset once, as an
-ordinary row, so the row family does not change the text. For a dataset
-with reifiers or annotations, the Archive writer emits the set of all rows
-in the order of a frozen dataset, by subject, predicate, object and graph
-identifier, which is the order of the unit read back. The assertion and
-mapped exports to CSV and JSON read the rows in the same order, and
-`Unit::attach` transfers the terms of such a dataset into its expansion in
-that order, so a unit and the unit read from its Archive expand to one
-order of terms. A unit read from RDF text and the unit read from its
-Archive therefore write the same text, the same Archive and the same CSV
-and JSON under either selection, and the witness of a product recovers its
-primary. The label of a blank node in the source is not part of the dataset
-and does not reach the product. Capture the source bytes with
-`Adapter::import` when its spelling must survive.
+ordinary row, so the row family does not change the text.
+[`ArchiveRows`](../../crates/isotrip-model/src/rows.rs) states the order of
+the rows once: every row of a dataset once, as one set, in the order of a
+frozen dataset, by subject, predicate, object and graph identifier, which
+is the order of the unit read back from an Archive. The Archive writer
+emits the rows in that order. The assertion and mapped exports to CSV and
+JSON number their rows and losses in that order, and so does the account of
+the overlay rows that a CSV or JSON export of a Parquet unit leaves out.
+
+Every unit expands through one construction: the generated graphs of its
+assets, then the terms of its explicit dataset in that row order, then the
+rest of the dataset. `Unit::attach` builds the expansion so. `Unit::lift`
+verifies the supplied expansion, takes its explicit dataset and rebuilds
+the expansion from that dataset and the generated graphs, so its expanded
+view holds the facts of the supplied dataset under the numbering that
+`Unit::attach` gives. `Engine::freeze` lifts a view with assets under the
+expanded selection, so a dataset view and a pack view of an expansion
+expand in the same way. A unit and the unit read from its Archive therefore
+expand to one order of terms, however the unit came to exist. A unit and
+the unit read from its Archive write the same text, the same Archive and
+the same CSV and JSON under either selection, and the witness of a product
+recovers its primary through every carrier. The label of a blank node in
+the source is not part of the dataset and does not reach the product.
+Capture the source bytes with `Adapter::import` when its spelling must
+survive.
 
 A view that is not a unit has no witness of its own. Without a witness, a
 product of a view writes keys in the order of the view's own identifiers,

@@ -11,8 +11,8 @@ use super::*;
 use isotrip_model::datasets_equal;
 use isotrip_wire::Hex;
 use purrdf_core::{
-    CanonicalizationControl, CompositeDatasetView, DatasetView, PackBuilder, PackView,
-    SearchPolicy, TermRef, ViewLimits,
+    CanonicalizationControl, CompositeDatasetView, DatasetView, FallibleDatasetView, PackBuilder,
+    PackView, SearchPolicy, TermRef, ViewLimits,
 };
 use purrdf_hash::sha2::Sha256;
 use std::collections::BTreeSet;
@@ -245,56 +245,84 @@ fn views_with_blank_nodes_recover_their_witnessed_products() -> Result<()> {
     Ok(())
 }
 
-/// The expansion of a unit with a CSV asset recovers each witnessed product
-/// through a pack view, a dataset view and a lifted unit, under a sidecar and
-/// an Archive preset. The witness archives the explicit dataset, and the text
-/// labels the blank node by its key there.
+/// Export the carrier to each of `targets` under a sidecar and an Archive
+/// preset, and recover each product. A CSV or JSON target also writes a mapped
+/// table of the predicate `urn:p`, which recovers through its own replay.
+fn recover_each<V: FallibleDatasetView>(
+    engine: &Engine<'_>,
+    carrier: &Carrier<'_, V>,
+    name: &str,
+    targets: &[&str],
+) -> Result<()> {
+    let fields = [field("f", "urn:p")];
+    let resolution = Resolution::default();
+    for to in targets {
+        let target: Endpoint = to.parse()?;
+        for preset in [Preset::Sidecar, Preset::Archive] {
+            let at = format!("{name} to {to} under {preset:?}");
+            let product = engine.export_view(carrier, &target, preset)?;
+            assert!(product.witness.is_some(), "{at}");
+            recovers(engine, &target, &product).map_err(|error| format!("{at}: {error}"))?;
+            if matches!(*to, "csv" | "json") {
+                let mapped = engine.mapped_view(carrier, &resolution, &fields, &target, preset)?;
+                assert!(mapped.witness.is_some(), "mapped {at}");
+                engine
+                    .recover_mapped(&mapped, &resolution, &fields, &target)
+                    .map_err(|error| format!("mapped {at}: {error}"))?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The expansion of a source recovers each witnessed product, as RDF text, as
+/// an assertion table and as a mapped table, through a pack view, a dataset
+/// view and a lifted unit with a CSV asset, and through a lifted unit without
+/// an asset. The sources are one without reifiers and the cases with reifiers
+/// and annotations, which an Archive holds as ordinary rows. The witness
+/// archives the explicit dataset, and the unit read from it numbers its terms,
+/// its rows and its losses as each carrier does.
 #[test]
-fn an_expansion_with_an_asset_recovers_through_each_carrier() -> Result<()> {
+fn an_expansion_recovers_through_each_carrier() -> Result<()> {
     let stop = Cancellation::default();
     let engine = Engine::new(&stop);
     let records = engine.read(Format::Csv, b"a,b\r\n1,2\r\n")?;
-    let source = engine.read(Format::Rdf(Syntax::TriG), b"<urn:s> <urn:p> _:z .")?;
     let limits = portable_limits().2.unit;
     let assets = records.assets();
-    let held = Unit::attach(
-        Arc::clone(source.explicit()),
-        assets.to_vec(),
-        limits,
-        &stop,
-    )?;
-    let lifted = Unit::lift(Arc::clone(held.expanded()), assets.to_vec(), limits, &stop)?;
     let mut control = CanonicalizationControl::new(SearchPolicy::Finite(10_000), None);
-    let packed = PackBuilder::build_bytes(held.expanded(), &mut control)?;
-    let pack = PackView::from_bytes(&packed)?;
-    let pack_view = Carrier::view(&pack)
-        .with_selection(View::Expanded)
-        .with_assets(held.assets(), held.owned_graphs());
-    let dataset_view = Carrier::view(held.expanded())
-        .with_selection(View::Expanded)
-        .with_assets(held.assets(), held.owned_graphs());
-    for to in ["trig", "nq"] {
-        let target: Endpoint = to.parse()?;
-        for preset in [Preset::Sidecar, Preset::Archive] {
-            for (carrier, product) in [
-                (
-                    "pack view",
-                    engine.export_view(&pack_view, &target, preset)?,
-                ),
-                (
-                    "dataset view",
-                    engine.export_view(&dataset_view, &target, preset)?,
-                ),
-                (
-                    "lifted unit",
-                    engine.export_view(&Carrier::unit(&lifted, View::Expanded), &target, preset)?,
-                ),
-            ] {
-                assert!(product.witness.is_some(), "{carrier} {preset:?} {to}");
-                recovers(&engine, &target, &product)
-                    .map_err(|error| format!("{carrier} {preset:?} {to}: {error}"))?;
-            }
-        }
+    let plain = std::iter::once("<urn:s> <urn:p> _:z .");
+    for text in plain.chain(CASES[5..].iter().map(|case| case.1)) {
+        let source = engine.read(Format::Rdf(Syntax::TriG), text.as_bytes())?;
+        let held = Unit::attach(
+            Arc::clone(source.explicit()),
+            assets.to_vec(),
+            limits,
+            &stop,
+        )?;
+        let lifted = Unit::lift(Arc::clone(held.expanded()), assets.to_vec(), limits, &stop)?;
+        let bare = Unit::lift(Arc::clone(source.explicit()), vec![], limits, &stop)?;
+        let packed = PackBuilder::build_bytes(held.expanded(), &mut control)?;
+        let pack = PackView::from_bytes(&packed)?;
+        let pack_view = Carrier::view(&pack)
+            .with_selection(View::Expanded)
+            .with_assets(held.assets(), held.owned_graphs());
+        let dataset_view = Carrier::view(held.expanded())
+            .with_selection(View::Expanded)
+            .with_assets(held.assets(), held.owned_graphs());
+        let every = ["trig", "nq", "csv", "json"];
+        let at = |carrier: &str| format!("{carrier} of {text}");
+        recover_each(&engine, &pack_view, &at("pack view"), &every)?;
+        recover_each(&engine, &dataset_view, &at("dataset view"), &every)?;
+        let unit = Carrier::unit(&lifted, View::Expanded);
+        recover_each(&engine, &unit, &at("lifted unit"), &every)?;
+        // Without an asset a text product is lossless and holds no witness.
+        let bare = Carrier::unit(&bare, View::Expanded);
+        recover_each(
+            &engine,
+            &bare,
+            &at("lifted unit without an asset"),
+            &["csv", "json"],
+        )?;
     }
     Ok(())
 }

@@ -53,7 +53,8 @@ nothing unless the preset is `Archive`. Inspect `Ledger::steps` or `Ledger::coun
 without serializing the report. Each gzip layer needs its own output buffer. A CSV or
 JSON assertion export, and a mapped export, of a dataset with reifiers or annotations
 sorts the identifiers of every row once, 16 bytes for each row, so that it reads the
-rows in the order of the Archive writer.
+rows in the order of the Archive writer. A CSV or JSON export of a Parquet unit sorts
+the rows of an overlay with reifiers or annotations in the same way.
 
 ## Trade-offs
 

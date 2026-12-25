@@ -555,7 +555,11 @@ fn lossy(step: &Step) -> bool {
 }
 
 /// Whether a product carries a witness: always under [`Preset::Archive`], and
-/// under [`Preset::Sidecar`] when its step has projected a loss.
+/// under [`Preset::Sidecar`] when its step has projected a loss. A native RDF
+/// target asks this before its text exists, so it reads the prediction. The
+/// only loss of such a target is an omitted asset, which the observation
+/// counts as the prediction does, so the later decision of the witness from
+/// the observation agrees with it.
 fn witnessed(preset: Preset, step: &Step) -> bool {
     preset == Preset::Archive || (preset == Preset::Sidecar && lossy(step))
 }

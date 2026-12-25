@@ -92,6 +92,21 @@
   elsewhere its bytes are unchanged. An Archive of a dataset without
   reifiers or annotations keeps its bytes, the wire edition stays 0.3 and
   every Archive written before still reads.
+- `Unit::lift` builds its expanded view as `Unit::attach` does: it rebuilds
+  the expansion from the verified explicit dataset and the generated graphs,
+  so `expanded()` holds the facts of the supplied dataset under the
+  numbering that `Unit::attach` gives that explicit dataset, and no longer
+  returns the supplied dataset. That view holds a reifier or an annotation
+  as an ordinary row, so its reifier and annotation rows are empty where
+  the supplied dataset had some. A lifted unit, and a dataset view or a pack
+  view of an expansion with assets, which `Engine::freeze` lifts, now
+  recover their CSV, JSON and mapped products. A pack view of an expansion
+  was refused before even for a source without blank nodes or reifiers.
+  `isotrip_model` exports `ArchiveRows`, the one order of rows that the
+  Archive writer, the expansion of a unit and the table exports share. A
+  CSV or JSON export of a Parquet unit numbers the overlay rows that it
+  leaves out in that order, so its witness recovers the ledger when the
+  overlay holds reifiers in named graphs.
 - `datasets_equal` reads the rows of each input once, through canonical
   labelling, and builds no dataset from either input. For each side it holds
   the labelling state: the interned constants and lines and the canonical

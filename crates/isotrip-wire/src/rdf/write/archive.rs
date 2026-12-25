@@ -3,8 +3,10 @@
 
 //! Ordinary Archive layout. Each assertion gets a one-row, one-column group.
 
-use super::{BodyLimits, Cancellation, Code, Encoder, Error, RdfDataset, Role, Writer, quads};
+use super::{BodyLimits, Cancellation, Code, Encoder, Error, RdfDataset, Role, Writer};
 use crate::file::output::Records;
+use isotrip_model::ArchiveRows;
+use purrdf_core::QuadIds;
 
 impl Writer<'_> {
     fn end_record(&mut self, records: &mut Records, kind: u8, key: u64) -> Result<(), Error> {
@@ -43,33 +45,15 @@ pub(crate) fn archive(
         writer.end_record(records, 0x11, 0)?;
     }
     // An Archive carries no row kind, so reopening stores the reifiers and
-    // annotations as ordinary assertions, as the set union of all rows, in the
-    // order of a frozen dataset: by subject, predicate, object and graph
-    // identifier. Emit that union in that order, so that the unit read back
-    // writes the same rows again. The rows of a dataset without reifiers or
-    // annotations are already in that order.
-    let has_roles = data.rdf_row_count() != data.quad_count();
-    let mut union = Vec::new();
-    if has_roles {
-        mem.reserve(&mut union, data.rdf_row_count())
-            .map_err(super::storage(0))?;
-        for row in quads(data) {
-            writer.out.checkpoint()?;
-            union.push((row.s, row.p, row.o, row.g));
-        }
-        union.sort_unstable();
-        union.dedup();
-        writer.out.checkpoint()?;
-    }
-    let plain = (!has_roles).then(|| data.quads());
-    let rows = union.iter().copied().chain(
-        plain
-            .into_iter()
-            .flatten()
-            .map(|row| (row.s, row.p, row.o, row.g)),
-    );
+    // annotations as ordinary assertions: the rows are written in the order of
+    // `ArchiveRows`, so that the unit read back writes the same rows again.
+    let rows = ArchiveRows::new(
+        data,
+        |rows, count| mem.reserve(rows, count).map_err(super::storage(0)),
+        || writer.out.checkpoint(),
+    )?;
     let mut group = 0;
-    for (s, p, o, g) in rows {
+    for QuadIds { s, p, o, g } in rows.rows() {
         writer.out.checkpoint()?;
         group += 1;
         let graph = g.map_or(Ok(0), |g| writer.number(g, Role::Name))?;
