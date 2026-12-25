@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
 use super::*;
+use isotrip_ledger::LossLedger;
 use isotrip_rdf::Syntax;
 use isotrip_value::Model;
 use purrdf_core::{RdfDataset, RdfDatasetBuilder};
@@ -15,11 +16,18 @@ fn losses_survive_stack_and_recovery() -> Result<()> {
     let bytes = br#"<urn:empty> {} <urn:g> { _:a <urn:p> "one, two"@en . _:a <urn:q> 1 . }"#;
     let mut result = engine.convert(&from, bytes, &to, Preset::Sidecar)?;
     let projection = &result.ledger.steps[1];
-    assert!(projection.returned.is_empty());
+    assert!(
+        projection
+            .returned
+            .as_deref()
+            .is_some_and(LossLedger::is_empty)
+    );
     for code in [report::LANGUAGE, report::DATATYPE, report::EMPTY] {
         assert!(
             projection
                 .realized
+                .as_deref()
+                .ok_or("not observed")?
                 .entries()
                 .iter()
                 .any(|e| e.code == code.0)
@@ -75,6 +83,8 @@ fn csv_overlay_preserves_reifier_evidence_and_replays_the_assertion_union() -> R
         assert_eq!(
             product.ledger.steps()[0]
                 .realized
+                .as_deref()
+                .ok_or("not observed")?
                 .entries()
                 .iter()
                 .filter(|e| e.code == report::TRIPLE.0)
@@ -347,4 +357,5 @@ fn rust_values_retain_fields_through_json_and_itp() -> Result<()> {
     Ok(())
 }
 
+mod losses;
 mod views;

@@ -22,10 +22,200 @@ live in [Core §§1–7](../../spec/fidelity/isotrip-fidelity-0.3.md) and
 
 The [transcode operation](../../integrations/README.md#document-conversion)
 selects a policy for a document and an ordered stack of encodings. Its
-ledger uses the shared Rust occurrence registry. Each step reports primary
-losses separately from losses remaining after recovery. Use the exact
+ledger uses the shared Rust occurrence registry and follows the
+[conversion report](#conversion-reports) contract. Use the exact
 operation contract below for requests with explicit comparison and
 verification controls.
+
+## Conversion reports
+
+Every conversion in [`isotrip-convert`](../../crates/isotrip-convert/src/report.rs)
+returns a `Ledger`, exact routes included. Each `Step` holds four records,
+each written at its own moment:
+
+| Record | Written | Content |
+| --- | --- | --- |
+| `contract` | Before the input is read | The registered losses that the route permits. An empty contract claims that the step is exact. |
+| `projected` | Before the target exists | One entry for each predicted code, with its count. |
+| `realized` | After the target is written and reopened | One entry for each observed occurrence, with its subject, graph and permission. |
+| `returned` | After recovery is decided | The occurrences that remain lost. A witness that the archive writer reopened and compared with the unit returns every occurrence. Without a witness nothing returns, and `returned` shares the entries of `realized`. |
+
+A record that was never written is absent. It is never empty, because an
+empty record states that nothing was found.
+
+Each kind of step observes its target in its own way:
+
+| Step | Observation |
+| --- | --- |
+| A CSV or JSON table | The writer reopens the table and reads every source cell against it. A row that the table carries has lost each cause gathered for it from its source term, because a cell holds text only. A source cell that the table lacks refuses the step. A JSON record has one member for each distinct column name, so of columns that share a name every one but the last lacks its cell, whatever their values. A CSV table carries its columns by position. A table that has a header and no row becomes an empty array, which holds no column name; no cell is lost, so the report states no loss for the names and records only the omitted source cover. It is delivered because the conversion of such a table is valid, and no registered code names a lost header. |
+| A native RDF target | The writer compares the reopened dataset with the selection. When the carrier holds assets, the engine also reads the target back and counts the assets it carries. |
+| An archive or a Parquet cover | The writer reopens the target and compares it with the unit. |
+| A document, CSV or Parquet input | The step is exact when the unit holds the input bytes as an asset. |
+| A gzip layer | The step is exact when the decoded bytes reproduce the input. |
+| RDF text or an archive as input | Nothing. The reading is not compared with the input bytes, so the step states no prediction, observation or recovery, and it claims nothing about what the reading kept. |
+
+`Engine::expanded` predicts nothing. A dataset holds no asset, so its
+ledger states one omitted cover for each asset of the unit.
+
+The engine compares the observation with the contract and the prediction
+before it delivers anything, and refuses:
+
+- `E_LOSS` for a loss outside a non-empty contract, a code observed more
+  often than predicted, any observed loss under `Preset::Strict`, a source
+  cell that the reopened table lacks, and a part of the selection that an
+  RDF text target cannot represent.
+- `E_EVIDENCE` for a loss in a step whose contract is empty, an exact step
+  whose output does not reproduce its input, a target that was not
+  examined, an RDF target that does not reproduce the selection, and an
+  input to `Engine::convert_after` that is not the product its ledger
+  records.
+
+A predicted loss that does not occur is not charged. A refusal is a
+`Refusal` error that names the diagnostic code, the loss, the ordinal of
+the step, the first offending occurrence and the reason. Its evidence holds
+every step gathered so far, the refused one included, and `Refusal::json`
+and `Refusal::trig` render it. No primary or witness is returned.
+
+A step that its writer refused holds its contract and its prediction and
+no observation. No registered code names a lost cell or a graph that the
+target cannot hold, so the refusal charges none: its `loss`, `occurrence`
+and `reason` name what the writer refused.
+
+### Counts and causes
+
+`Ledger::counts` gives, for each pair and permitted code, the observed
+occurrences summed over the steps. A permitted code that did not occur
+counts zero. A code of a step that was not examined has no count, because
+an unknown count is never zero. Each occurrence is charged once, to one
+cause:
+
+- A row that the target carries as display text is charged for its term
+  spelling and for each part of its object that the text leaves out: an
+  explicit datatype, a language tag, a base direction or a triple term. A
+  language tag implies its datatype. The terms inside a triple term are part
+  of that triple's display.
+- A row that the target does not carry, such as an assertion that no mapped
+  field selects or an overlay beside a Parquet table, is charged only as
+  unmapped.
+- An empty named graph is charged once. A mapped field without a value is a
+  missing cell, and an empty string is a value.
+
+The graph of an occurrence is the default graph or an IRI. A blank graph
+name is left out, because its label is not stable across reads.
+
+### Origins
+
+`Ledger::standing` lists every occurrence that remains after a step, with
+the ordinal of the step where it occurred. An exact gzip layer adds a step
+and leaves the earlier losses standing. `Engine::convert_after` continues a
+ledger: its input must be the product whose digest the last step records,
+and the earlier steps open the new ledger. A later repack therefore keeps
+every irreversible loss with its origin. A standing loss is derived and
+never copied, so `Ledger::counts` and `Ledger::count` charge it once.
+
+The preset of `Engine::convert_after` governs the new steps only.
+`Preset::Strict` refuses a new loss and accepts the losses that earlier
+steps left standing. A witness belongs to the operation that delivered it.
+A later operation does not deliver it again, and `Engine::recover` refuses
+the later product without an archive of its own. An occurrence that a
+witness returns therefore stands after every step of every later operation
+with `Carried::archive`, the SHA-256 of the archive that recovers it, however
+many operations separate them. The holder of a later product needs that
+archive.
+
+### Report forms
+
+`Ledger::json` writes version 2 of the JSON report. It has `version`,
+`status` (`committed` or `refused`), `steps` and `counts`, and a refused
+report adds `refusal` with `code`, `loss`, `step`, `occurrence` and
+`reason`. Each step has `from`, `to`, `preset`, `primary`, `witness`, the
+four records and `carried`, which lists the earlier losses standing at the
+step by `origin`, `code` and `count`, with `archive` when an archive of an
+earlier operation recovers them. A record that was never written is
+`null`, and an unknown count has no `count` member. A `returned` record
+that holds the same entries as `realized`, as it does when no witness
+returns anything, is the string `"realized"`.
+
+`Ledger::trig` writes the evidence of the report in the named graph
+`urn:isotrip:ledger` with the terms of the GMEOW interchange vocabulary
+under `https://blackcatinformatics.ca/gmeow/`. The report is named
+`urn:isotrip:report:` followed by the SHA-256 of what it states, and every
+node of the report extends that name. Two reports in one store therefore
+share no node except the format profiles under `urn:isotrip:profile:`.
+
+An `ExchangeReport` states its status, a `DirectionalMapping` for each
+step and its entries. A committed report adds the delivered product, each
+witness that its own operation delivered with the digest, and each
+distinction lost beyond recovery as `authorizedLoss`. A refused report adds
+its refusal code (`refusalLoss` for `E_LOSS`, `refusalEvidence` for
+`E_EVIDENCE`) and the refused step as `reportSubject`. The loss, the
+occurrence and the reason of a refusal are in the JSON report only.
+
+Each record of each step has one `FidelityLossEntry` for each code, with
+`ledgerStage`, `countKnowledge`, `lossCount`, the registered code as
+`lossCondition`, `affectedFeature`, `entryMapping` and `originatingStep`.
+In a committed report an observed loss also states `recoveryMethod`:
+`recoveryArchival` when a
+witness returns it and `recoveryIrreversible` otherwise. An entry that a
+witness returns names that witness as `lossEvidence`. The witness of an
+earlier operation appears only so, as a `RecoveryWitness` with its digest
+and never as `deliveredWitness`. A loss standing from an earlier step is a
+realized entry whose `originatingStep` names that step, so a sum of
+observed counts takes only the entries whose two steps agree. The RDF
+report aggregates by code. The subjects, graphs and permissions of single
+occurrences are in the JSON report only, and the RDF report states no
+`lossLocation`. A step without a contract, such as the admission of RDF text
+or of an archive, has no entry of its own, as an exact step has none, so
+only the JSON
+report tells them apart: it states `null` for a record that was never
+written and an empty record for an exact step. A step that its writer
+refused has a contract entry, a projected entry and a realized entry with an
+unknown count.
+
+The registry names losses, not distinctions, so the report assigns each
+code a distinction:
+
+| Distinction | Codes |
+| --- | --- |
+| `distinctionPhysical` | `source-cover-omitted` |
+| `distinctionLexical` | `rdf-term-spelling` |
+| `distinctionDatatype` | `rdf-datatype-omitted`, `record-schema-omitted` |
+| `distinctionContextual` | `rdf-language-omitted`, `rdf-direction-omitted` |
+| `distinctionStructural` | `rdf-empty-graph-omitted`, `rdf-triple-display`, `unmapped-assertion`, `record-identity-omitted`, `missing-field-empty`, `null-cell-empty`, `list-cell-joined` |
+
+A reader of version 2 takes `realized` as the observation of the target,
+`realized` and `returned` as `null` when they were not written, `returned`
+as the string `"realized"` when it holds the same entries, a projected
+entry as a count with no location, and `carried` as the earlier losses with
+an optional `archive`. The RDF report states its evidence as RDF terms.
+
+A native RDF target permits only omitted assets. Its writer reopens the
+dataset and refuses any other drop, such as statement rows, named-graph
+rows or directional literals. The registry has no code for those losses on
+a pair from `unit` to an RDF syntax, so they are refused rather than
+recorded. The refusal is a `Refusal` whose evidence holds the admission
+and the refused step.
+
+### Report size
+
+The JSON report states each observed occurrence once, as an entry of about
+600 bytes in `realized`, so its size follows the occurrences and not the
+input. A typed literal that a table carries has two occurrences, its term
+spelling and its datatype. The RDF report holds one entry for each code of
+each record of each step, so its size follows the steps and the codes.
+
+| Typed N-Triples rows | Input | JSON report | RDF report | `transcode` reply |
+| --- | --- | --- | --- | --- |
+| 10,000 | 0.3 MB | 12.1 MB | 53.6 kB | 11.2 MB |
+| 35,000 | 1.1 MB | 42.4 MB | 53.6 kB | 39.5 MB |
+| 60,000 | 2.0 MB | 72.8 MB | 53.6 kB | `E_LIMIT` |
+
+The `transcode` host operation returns the JSON report inside a reply of
+at most 64 MiB, which holds the report of about 59,000 typed rows, and
+answers `E_LIMIT` when the reply does not fit. A refusal whose evidence does
+not fit replies with its diagnostic and a `null` ledger. `Ledger::counts`,
+`Ledger::standing` and `Ledger::trig` read the same ledger without that
+bound, and the CLI writes either report form to a file without it.
 
 ## Field mappings
 
@@ -176,6 +366,48 @@ back, and a freeze of the same view peaks at 1,234,585 bytes.
 without a wildcard needs an arm for `Error::Read`. Admission charges the
 terms that rows and graph declarations reach, in place of every term in
 the dictionary of a frozen dataset.
+
+## Typed resources
+
+[`isotrip_rdf::resource`](../../crates/isotrip-rdf/src/resource.rs) reads
+and writes a typed record as one resource in one RDF graph. The caller
+supplies the vocabulary and the identity. A `Mapping` names the class and
+one `Field` for each property: its predicate, its `Cardinality` and the
+`ValueKind` of an object. A `ResourceRef` names the subject and one exact
+graph.
+
+| Entry point | Result |
+| --- | --- |
+| `read_resource` | The typed value and its `StatementLayer`, or no resource when the graph does not assert the class for the subject |
+| `write_resource` | A new frozen dataset. A refusal publishes no dataset and changes no existing one |
+| `open_resource_edit` | A `ResourceEdit` bound to the facts that it read. `ResourceEditPlan::apply` refuses when the class assertion is gone or when a field that the edit changes no longer has the facts that were read. It does not refuse a change to another field, and a plan without a change checks nothing |
+| `LayoutBinding` | The canonical term of a field in an [`isotrip_value::layout`](../../crates/isotrip-value/src/layout.rs) image, and the stored value of a term |
+
+Only ordinary assertions in the selected graph feed the fields and the RDF
+list spines. A reference keeps its graph and its class, and only
+`ResourceRef::follow` reads its target. Reifiers and annotations stay in
+the statement layer, with the assertion state of each quoted statement. A
+field of type `String`, `char`, `bool`, an integer, a float or `Bytes`
+holds a canonical XSD literal, and `ModelLiteral` holds one for another
+scalar of the typed model. A field holds the original term through
+`NativeTerm` or `TermValue` where the lexical form, the language, the
+direction, the scope of a blank node or a triple term must survive.
+
+A type implements `ResourceModel` by hand or derives it. The derive names
+the module.
+
+```rust
+#[derive(::isotrip_value::Model)]
+#[model(crate = ::isotrip_value, resource = ::isotrip_rdf::resource)]
+pub struct Entry {
+    label: String,
+}
+```
+
+A `PurRDF` shapes generator that takes the paths of the derive, the model
+crate and the resource module is given the same three for the types that
+it writes: `::isotrip_value::Model`, `::isotrip_value` and
+`::isotrip_rdf::resource`.
 
 ## Decision and commit boundaries
 

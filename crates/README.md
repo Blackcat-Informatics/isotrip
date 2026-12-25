@@ -63,7 +63,7 @@ flowchart TD
     API --> Model[isotrip-model]
     Exchange --> Columnar & Profile & RDF & Model & Core
     Columnar --> Profile & Core
-    RDF --> Model
+    RDF --> Model & Value
     Wire --> Model & Core
     Profile --> Model & GPD & Core
     Model --> GPD[isotrip-gpd]
@@ -91,6 +91,19 @@ Keep the [RDF integration](../integrations/README.md) free of a dependency
 back from the dataset interface to the assembled library. Share validation
 logic while keeping verifier inputs explicit. Report any shared code when
 claiming independent evidence.
+
+## Error inspection
+
+Eight packages hold inspection implementations. Each error type that
+implements an inspection trait reports a stable code and typed fields
+through a borrowed visitor, without a rendered message. `isotrip-ledger`
+implements the `StructuredError` trait of `thin-rust-error`. The other
+seven, `isotrip-value`, `isotrip-json`, `isotrip-toml`, `isotrip-yaml`,
+`isotrip-org`, `isotrip-mime` and `isotrip-markdown`, implement the trait
+of `purrdf-hash`, because their errors hold PurRDF errors as causes and a
+PurRDF 5 error implements only that trait. They move
+together, once, when isotrip adopts PurRDF version 6. No package re-exports
+an inspection trait of `thin-rust-error` or implements both.
 
 ## Binary framing
 
