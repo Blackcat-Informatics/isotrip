@@ -14,6 +14,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tarfile
 import time
 import tomllib
@@ -101,11 +102,16 @@ def destination():
     return target
 
 
+def release_tag(version):
+    """Return the tag that a publishing run of the dispatched target starts from."""
+    return f"v{version}-rust" if destination() == "rust" else f"v{version}"
+
+
 def check_source(version, publish):
     if not publish:
         return
     env = os.environ
-    tag = f"v{version}-rust" if destination() == "rust" else f"v{version}"
+    tag = release_tag(version)
     require(env.get("GITHUB_REPOSITORY") == REPOSITORY
             and env.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
             and env.get("GITHUB_REF") == f"refs/tags/{tag}",
@@ -115,8 +121,9 @@ def check_source(version, publish):
     subprocess.run(["git", "merge-base", "--is-ancestor", sha, "origin/main"], check=True)
 
 
-def check_ci(commit):
-    """Require a successful run of the CI workflow for the push of a commit to main.
+def read_ci(commit):
+    """Return whether the CI workflow passed in its run for the push of a commit to main,
+    and what GitHub lists as that run.
 
     A pull request can change the workflow that checks it, so only a push to main counts.
     GitHub runs the workflow for the last commit of a push only.
@@ -125,9 +132,22 @@ def check_ci(commit):
         "gh", "run", "list", "--repo", REPOSITORY, "--workflow", CI, "--commit", commit,
         "--branch", "main", "--event", "push", "--limit", "1",
         "--json", "conclusion,event,headBranch,headSha"]))
-    require(len(runs) == 1 and (runs[0]["event"], runs[0]["headBranch"], runs[0]["headSha"],
-                                runs[0]["conclusion"]) == ("push", "main", commit, "success"),
-            f"{CI} has not passed in the run for the push of {commit} to main")
+    passed = len(runs) == 1 and (runs[0]["event"], runs[0]["headBranch"], runs[0]["headSha"],
+                                 runs[0]["conclusion"]) == ("push", "main", commit, "success")
+    return passed, runs
+
+
+def check_ci(commit):
+    """Require a successful run of the CI workflow for the push of a commit to main."""
+    passed, _ = read_ci(commit)
+    require(passed, f"{CI} has not passed in the run for the push of {commit} to main")
+
+
+def report_ci(commit):
+    """Print what the publishing check reads for a commit, and require nothing of it."""
+    passed, runs = read_ci(commit)
+    print(f"{CI} {'passed' if passed else 'has not passed'} in the run for the push of "
+          f"{commit} to main. GitHub lists {json.dumps(runs)}", flush=True)
 
 
 def digest(path, algorithm="sha256"):
@@ -253,7 +273,22 @@ def pending(names, version, directory):
         record = versions[version]
         require(not record["yanked"] and record["cksum"] == digest(archive),
                 f"{name} {version} is yanked or differs from the verified package")
-        print(f"Verified existing {name} {version}")
+        print(f"Verified existing {name} {version}", file=sys.stderr)
+
+
+def pending_crates(names, version):
+    """Return the crates that crates.io lacks, after the checks that precede an upload.
+
+    The attested archives carry the license terms and the package guides. Every crate that
+    Cargo packaged in this job is an attested file. A crate that the registry holds at this
+    version is the attested file and is not yanked.
+    """
+    require(os.environ.get("RELEASE_TARGET") in {"rust", "all"},
+            "The crates.io checks require the rust or all target")
+    verify_archives(names, version, VERIFIED)
+    for directory in (VERIFIED, package_directory()):
+        check_attested(names, version, directory, VERIFIED / SUMS)
+    return list(pending(names, version, VERIFIED))
 
 
 def fetch(url):
@@ -339,9 +374,11 @@ def cargo(names, dry_run):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("operation", choices=(
-        "check", "rust", "command", "collect", "pending", "verify"))
+        "check", "tag", "rust", "command", "collect", "pending", "verify"))
     parser.add_argument("--publish", action="store_true")
-    parser.add_argument("--registry", choices=UPLOADS,
+    parser.add_argument("--ci", action="store_true",
+                        help="print the CI run for the push of the dispatched commit to main")
+    parser.add_argument("--registry", choices=("crates", *UPLOADS),
                         help="destination that pending and verify compare with the built files")
     parser.add_argument("--served", type=Path,
                         help="directory with the files of a download of the GitHub release")
@@ -351,21 +388,32 @@ def main():
     args = parser.parse_args()
     if (args.operation == "command") != bool(args.target) or (args.run and not args.target):
         parser.error("command requires --target, and only command accepts --target and --run")
+    if args.ci and args.operation != "check":
+        parser.error("only check accepts --ci")
     if (args.operation in {"pending", "verify"}) != bool(args.registry):
         parser.error("pending and verify require --registry, and only they accept it")
+    if (args.operation, args.registry) == ("verify", "crates"):
+        parser.error("rust --publish reads the crates after their upload")
     if (args.registry == "github") != bool(args.served):
         parser.error("--served names the downloaded files of the github registry, and only it")
     os.chdir(ROOT)
     version, names = release()
     check_source(version, args.publish)
+    if args.ci:
+        report_ci(os.environ["GITHUB_SHA"])
     if args.operation == "check" and args.publish:
         check_ci(os.environ["GITHUB_SHA"])
-    if args.operation != "pending":  # Its output lists file names.
+    if args.operation not in {"pending", "tag"}:  # Their output is a list of names or a tag.
         print(f"v{version} for {NPM}, PyPI {PYPI} and {', '.join(names)}", flush=True)
-    if args.operation == "command":
+    if args.operation == "tag":
+        print(release_tag(version))
+    elif args.operation == "command":
         build_command(version, args.target, args.run)
     elif args.operation == "collect":
         collect(release_files(names, version, destination()), ROOT / "target/incoming", VERIFIED)
+    elif args.registry == "crates":
+        for name in pending_crates(names, version):
+            print(name)
     elif args.operation in {"pending", "verify"}:
         if args.registry == "github":
             read, attempts = (lambda: downloaded(args.served)), 1
@@ -378,12 +426,7 @@ def main():
                 print(name)
     elif args.operation == "rust":
         if args.publish:
-            require(os.environ.get("RELEASE_TARGET") in {"rust", "all"},
-                    "Rust publication requires the rust or all target")
-            verify_archives(names, version, VERIFIED)
-            for directory in (VERIFIED, package_directory()):
-                check_attested(names, version, directory, VERIFIED / SUMS)
-            remaining = list(pending(names, version, VERIFIED))
+            remaining = pending_crates(names, version)
             if remaining:
                 cargo(remaining, False)
                 missing = list(pending(remaining, version, VERIFIED))

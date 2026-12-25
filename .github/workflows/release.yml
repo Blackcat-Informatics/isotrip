@@ -39,9 +39,12 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - run: python3 -B -m unittest discover -s tools -p test_release.py
-      - if: ${{ !inputs.publish }}
-        run: python3 -B tools/release.py check
-      - if: inputs.publish
+      - name: Check the release and print the CI run of the dispatched commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B tools/release.py check --ci
+      - name: Require the release tag, a commit on main and a passed CI run
+        if: inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 -B tools/release.py check --publish
@@ -208,12 +211,14 @@ jobs:
           path: target/verified/
           if-no-files-found: error
 
+  # A rehearsal runs the four publication jobs below without the environment. Only the
+  # steps with `if: inputs.publish` request an identity token, upload or write.
   crates-io:
     needs: attest
     if: >-
-      !cancelled() && inputs.publish && needs.attest.result == 'success' &&
+      !cancelled() && needs.attest.result == 'success' &&
       (inputs.target == 'all' || inputs.target == 'rust')
-    environment: release
+    environment: ${{ inputs.publish && 'release' || '' }}
     permissions:
       contents: read
       id-token: write
@@ -230,19 +235,25 @@ jobs:
       - run: rustup show active-toolchain
       - name: Package the crates for comparison with the attested files
         run: python3 -B tools/release.py rust
-      - uses: rust-lang/crates-io-auth-action@c6f97d42243bad5fab37ca0427f495c86d5b1a18 # v1.0.5
+      - name: Require the attested crates and list the crates that the registry lacks
+        run: python3 -B tools/release.py pending --registry crates
+      - name: Exchange the identity token for a crates.io token
+        if: inputs.publish
+        uses: rust-lang/crates-io-auth-action@c6f97d42243bad5fab37ca0427f495c86d5b1a18 # v1.0.5
         id: auth
-      - run: python3 -B tools/release.py rust --publish
+      - name: Publish the crates that the registry lacks
+        if: inputs.publish
+        run: python3 -B tools/release.py rust --publish
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
 
   npm:
     needs: [attest, crates-io]
     if: >-
-      !cancelled() && inputs.publish && needs.attest.result == 'success' &&
+      !cancelled() && needs.attest.result == 'success' &&
       (inputs.target == 'bindings' ||
        (inputs.target == 'all' && needs.crates-io.result == 'success'))
-    environment: release
+    environment: ${{ inputs.publish && 'release' || '' }}
     permissions:
       contents: read
       id-token: write
@@ -262,22 +273,27 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
-      - name: Publish the package that the registry lacks
+      - name: List the package that the registry lacks
         run: |
           python3 -B tools/release.py pending --registry npm > "$RUNNER_TEMP/pending"
+          cat "$RUNNER_TEMP/pending"
+      - name: Publish the package that the registry lacks
+        if: inputs.publish
+        run: |
           while read -r file; do
             npm publish --ignore-scripts --access public --provenance "./target/verified/$file"
           done < "$RUNNER_TEMP/pending"
       - name: Require that the registry serves the built package
+        if: inputs.publish
         run: python3 -B tools/release.py verify --registry npm
 
   pypi:
     needs: [attest, crates-io]
     if: >-
-      !cancelled() && inputs.publish && needs.attest.result == 'success' &&
+      !cancelled() && needs.attest.result == 'success' &&
       (inputs.target == 'bindings' ||
        (inputs.target == 'all' && needs.crates-io.result == 'success'))
-    environment: release
+    environment: ${{ inputs.publish && 'release' || '' }}
     permissions:
       contents: read
       id-token: write
@@ -297,24 +313,27 @@ jobs:
         id: pending
         run: |
           python3 -B tools/release.py pending --registry pypi > "$RUNNER_TEMP/pending"
+          cat "$RUNNER_TEMP/pending"
           mkdir upload
           while read -r file; do cp "target/verified/$file" upload/; done < "$RUNNER_TEMP/pending"
           echo "count=$(wc -l < "$RUNNER_TEMP/pending")" >> "$GITHUB_OUTPUT"
-      - if: steps.pending.outputs.count != '0'
+      - name: Publish the wheels that the registry lacks
+        if: inputs.publish && steps.pending.outputs.count != '0'
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           packages-dir: upload/
       - name: Require that the registry serves the built wheels
+        if: inputs.publish
         run: python3 -B tools/release.py verify --registry pypi
 
   github:
     needs: [attest, crates-io, npm, pypi]
     if: >-
-      !cancelled() && inputs.publish && needs.attest.result == 'success' &&
+      !cancelled() && needs.attest.result == 'success' &&
       (inputs.target == 'github' ||
        (inputs.target == 'all' && needs.crates-io.result == 'success' &&
         needs.npm.result == 'success' && needs.pypi.result == 'success'))
-    environment: release
+    environment: ${{ inputs.publish && 'release' || '' }}
     permissions:
       contents: write
     runs-on: ubuntu-24.04
@@ -329,69 +348,96 @@ jobs:
       - name: Check the attested digests
         working-directory: target/verified
         run: sha256sum --check --strict SHA256SUMS
-      - name: Create the draft release and upload the files that it lacks
+      # A rehearsal runs on main, so the tag comes from the version and not from the ref.
+      - name: Read the release of the version tag and list the files that it lacks
+        id: held
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
+          tag=$(python3 -B tools/release.py tag)
           mkdir "$RUNNER_TEMP/held"
-          if draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft \
+          if draft=$(gh release view "$tag" --json isDraft --jq .isDraft \
                        2> "$RUNNER_TEMP/view"); then
-            held=$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets | length')
+            held=$(gh release view "$tag" --json assets --jq '.assets | length')
             if [ "$held" != 0 ]; then
-              gh release download "$GITHUB_REF_NAME" --dir "$RUNNER_TEMP/held"
+              gh release download "$tag" --dir "$RUNNER_TEMP/held"
             fi
+            if [ "$draft" = true ]; then state=draft; else state=published; fi
           elif [ "$(< "$RUNNER_TEMP/view")" = 'release not found' ]; then
             listed=$(gh release list --limit 1000 --json tagName --jq '.[].tagName')
-            if grep -Fxq -- "$GITHUB_REF_NAME" <<< "$listed"; then
-              echo "A release for $GITHUB_REF_NAME exists and could not be read." \
+            if grep -Fxq -- "$tag" <<< "$listed"; then
+              echo "A release for $tag exists and could not be read." \
                 "Run the job again." >&2
               exit 1
             fi
-            gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
-              --title "isotrip ${GITHUB_REF_NAME#v}" --generate-notes
-            draft=true
+            state=absent
           else
             cat "$RUNNER_TEMP/view" >&2
             exit 1
           fi
           python3 -B tools/release.py pending --registry github --served "$RUNNER_TEMP/held" \
             > "$RUNNER_TEMP/pending"
-          if [ "$draft" != true ] && [ -s "$RUNNER_TEMP/pending" ]; then
+          echo "The release for $tag is $state. It lacks:"
+          cat "$RUNNER_TEMP/pending"
+          if [ "$state" = published ] && [ -s "$RUNNER_TEMP/pending" ]; then
             echo "The published release lacks $(paste -sd ' ' "$RUNNER_TEMP/pending")." \
               "GitHub takes no file for a published release." >&2
             exit 1
           fi
+          { echo "tag=$tag"; echo "state=$state"; } >> "$GITHUB_OUTPUT"
+      - name: Create the draft release and upload the files that it lacks
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ steps.held.outputs.tag }}
+          STATE: ${{ steps.held.outputs.state }}
+        run: |
+          if [ "$GITHUB_REF" != "refs/tags/$TAG" ]; then
+            echo "Dispatch publication from the $TAG tag." >&2
+            exit 1
+          fi
+          if [ "$STATE" = absent ]; then
+            gh release create "$TAG" --draft --verify-tag \
+              --title "isotrip ${TAG#v}" --generate-notes
+          fi
           while read -r file; do
-            gh release upload "$GITHUB_REF_NAME" "target/verified/$file"
+            gh release upload "$TAG" "target/verified/$file"
           done < "$RUNNER_TEMP/pending"
       - name: Require that the release holds the built files
+        if: inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          TAG: ${{ steps.held.outputs.tag }}
         run: |
           mkdir "$RUNNER_TEMP/before"
-          gh release download "$GITHUB_REF_NAME" --dir "$RUNNER_TEMP/before"
+          gh release download "$TAG" --dir "$RUNNER_TEMP/before"
           python3 -B tools/release.py verify --registry github --served "$RUNNER_TEMP/before"
       - name: Publish the release when it is still a draft
+        if: inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          TAG: ${{ steps.held.outputs.tag }}
         run: |
-          draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)
+          draft=$(gh release view "$TAG" --json isDraft --jq .isDraft)
           if [ "$draft" = true ]; then
-            gh release edit "$GITHUB_REF_NAME" --draft=false
+            gh release edit "$TAG" --draft=false
           fi
       - name: Require that the published release serves the built files
+        if: inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          TAG: ${{ steps.held.outputs.tag }}
         run: |
-          draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)
+          draft=$(gh release view "$TAG" --json isDraft --jq .isDraft)
           if [ "$draft" != false ]; then
-            echo "The release for $GITHUB_REF_NAME is not published." >&2
+            echo "The release for $TAG is not published." >&2
             exit 1
           fi
           mkdir "$RUNNER_TEMP/after"
-          gh release download "$GITHUB_REF_NAME" --dir "$RUNNER_TEMP/after"
+          gh release download "$TAG" --dir "$RUNNER_TEMP/after"
           python3 -B tools/release.py verify --registry github --served "$RUNNER_TEMP/after"
