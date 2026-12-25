@@ -213,6 +213,11 @@ jobs:
 
   # A rehearsal runs the four publication jobs below without the environment. Only the
   # steps with `if: inputs.publish` request an identity token, upload or write.
+  #
+  # The three registry jobs need `attest` only and name the `release` environment in a
+  # publishing run, so they start to wait together and one approval admits them. A job
+  # that starts to wait later asks again. Each `if` holds a status function, so GitHub
+  # adds no `success()` of its own, and a condition names every result that it requires.
   crates-io:
     needs: attest
     if: >-
@@ -248,11 +253,10 @@ jobs:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
 
   npm:
-    needs: [attest, crates-io]
+    needs: attest
     if: >-
       !cancelled() && needs.attest.result == 'success' &&
-      (inputs.target == 'bindings' ||
-       (inputs.target == 'all' && needs.crates-io.result == 'success'))
+      (inputs.target == 'all' || inputs.target == 'bindings')
     environment: ${{ inputs.publish && 'release' || '' }}
     permissions:
       contents: read
@@ -288,11 +292,10 @@ jobs:
         run: python3 -B tools/release.py verify --registry npm
 
   pypi:
-    needs: [attest, crates-io]
+    needs: attest
     if: >-
       !cancelled() && needs.attest.result == 'success' &&
-      (inputs.target == 'bindings' ||
-       (inputs.target == 'all' && needs.crates-io.result == 'success'))
+      (inputs.target == 'all' || inputs.target == 'bindings')
     environment: ${{ inputs.publish && 'release' || '' }}
     permissions:
       contents: read
@@ -326,6 +329,11 @@ jobs:
         if: inputs.publish
         run: python3 -B tools/release.py verify --registry pypi
 
+  # For the `all` target this job runs only after all three registry jobs succeeded. In a
+  # publishing run each of them waited for the approval, so this job names no environment
+  # there and asks for nothing, and a rejected request leaves it skipped. For the `github`
+  # target it names the `release` environment in a publishing run and is the one job that
+  # waits.
   github:
     needs: [attest, crates-io, npm, pypi]
     if: >-
@@ -333,7 +341,7 @@ jobs:
       (inputs.target == 'github' ||
        (inputs.target == 'all' && needs.crates-io.result == 'success' &&
         needs.npm.result == 'success' && needs.pypi.result == 'success'))
-    environment: ${{ inputs.publish && 'release' || '' }}
+    environment: ${{ inputs.publish && inputs.target == 'github' && 'release' || '' }}
     permissions:
       contents: write
     runs-on: ubuntu-24.04
