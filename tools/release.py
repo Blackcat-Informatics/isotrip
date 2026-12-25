@@ -1,9 +1,11 @@
 # SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
 # SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
+# Policy: release 1
 
-"""Check a coordinated release, build its command archives and collect its files."""
+"""Check a coordinated release, build its command archives, collect and compare its files."""
 
 import argparse
+import base64
 from fnmatch import fnmatchcase
 import hashlib
 import json
@@ -13,12 +15,20 @@ import re
 import shutil
 import subprocess
 import tarfile
+import time
 import tomllib
+import urllib.error
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
+VERIFIED = ROOT / "target/verified"
 REPOSITORY = "Blackcat-Informatics/isotrip"
+# The workflow that checks every push to main.
+CI = "rust.yml"
 NPM = "isotrip"
+PYPI = "isotrip"
+# The destinations that a run compares with the built files after the crates.
+UPLOADS = ("npm", "pypi", "github")
 SBOM = "isotrip.spdx.json"
 SUMS = "SHA256SUMS"
 LICENSES = ("LICENSE-APACHE", "LICENSE-MIT", "LICENSE-MULAN")
@@ -72,7 +82,7 @@ def release():
         package = manifest(f"bindings/{member}/Cargo.toml")["package"]
         require(package["version"] == version, f"Update the {member} binding version")
     py = manifest("bindings/python/pyproject.toml")["project"]
-    require((py["name"], py["version"]) == ("isotrip", version), "Check the PyPI identity")
+    require((py["name"], py["version"]) == (PYPI, version), "Check the PyPI identity")
     js = ROOT / "bindings/js"
     pkg = json.loads((js / "package.json").read_bytes())
     lock = json.loads((js / "package-lock.json").read_bytes())
@@ -105,8 +115,23 @@ def check_source(version, publish):
     subprocess.run(["git", "merge-base", "--is-ancestor", sha, "origin/main"], check=True)
 
 
-def digest(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+def check_ci(commit):
+    """Require a successful run of the CI workflow for the push of a commit to main.
+
+    A pull request can change the workflow that checks it, so only a push to main counts.
+    GitHub runs the workflow for the last commit of a push only.
+    """
+    runs = json.loads(subprocess.check_output([
+        "gh", "run", "list", "--repo", REPOSITORY, "--workflow", CI, "--commit", commit,
+        "--branch", "main", "--event", "push", "--limit", "1",
+        "--json", "conclusion,event,headBranch,headSha"]))
+    require(len(runs) == 1 and (runs[0]["event"], runs[0]["headBranch"], runs[0]["headSha"],
+                                runs[0]["conclusion"]) == ("push", "main", commit, "success"),
+            f"{CI} has not passed in the run for the push of {commit} to main")
+
+
+def digest(path, algorithm="sha256"):
+    return hashlib.new(algorithm, path.read_bytes()).hexdigest()
 
 
 def verify_archives(names, version, directory):
@@ -170,13 +195,18 @@ def build_command(version, target, run):
     print(archive_command(program, version, target, ROOT / "target/command"))
 
 
+def package_files(registry, version):
+    """Return the filename patterns of the files that a package registry receives."""
+    return {"npm": [f"{NPM}-{version}.tgz"], "pypi": [f"{PYPI}-{version}-*.whl"]}[registry]
+
+
 def release_files(names, version, target):
     """Return one filename pattern for each file that a release target attests."""
     patterns = [SBOM]
     if target in {"all", "rust"}:
         patterns += [f"{name}-{version}.crate" for name in names]
     if target in {"all", "bindings"}:
-        patterns += [f"{NPM}-{version}.tgz", f"isotrip-{version}-*.whl"]
+        patterns += package_files("npm", version) + package_files("pypi", version)
     if target in {"all", "github"}:
         patterns += [f"isotrip-{version}-{triple}.tar.gz" for triple in COMMAND_TARGETS]
     return patterns
@@ -226,6 +256,77 @@ def pending(names, version, directory):
         print(f"Verified existing {name} {version}")
 
 
+def fetch(url):
+    """Return what a registry answers, or nothing where it does not know the version.
+
+    Any other failure stops the run, so an outage never reads as an absent version.
+    """
+    request = urllib.request.Request(url, headers={"User-Agent": "release-check"})
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            return response.read()
+    except urllib.error.HTTPError as error:
+        require(error.code == 404, f"{url} returned {error.code}")
+        return b""
+
+
+def served(registry, version, get=fetch):
+    """Return the digest that a package registry states for each file of a version."""
+    if registry == "npm":
+        answer = get(f"https://registry.npmjs.org/{NPM}/{version}")
+        if not answer:
+            return {}
+        algorithm, value = json.loads(answer)["dist"]["integrity"].split("-", 1)
+        require(algorithm == "sha512", f"npm states a {algorithm} digest for {NPM}")
+        return {f"{NPM}-{version}.tgz": base64.b64decode(value).hex()}
+    answer = get(f"https://pypi.org/pypi/{PYPI}/{version}/json")
+    files = json.loads(answer)["urls"] if answer else []
+    require(not any(file["yanked"] for file in files), f"{PYPI} {version} is yanked")
+    return {file["filename"]: file["digests"]["sha256"] for file in files}
+
+
+def downloaded(directory):
+    """Return the digest of each file that a download of the GitHub release left."""
+    return {path.name: digest(path) for path in sorted(directory.iterdir())}
+
+
+def lacking(registry, version, directory, held):
+    """Return the built files that a destination lacks.
+
+    A file that it holds must be the built one, so a repeated run uploads only what is
+    missing and a released version never stands for other contents.
+    """
+    names = sorted(path.name for path in directory.iterdir())
+    if registry != "github":
+        found = []
+        for pattern in package_files(registry, version):
+            matches = [name for name in names if fnmatchcase(name, pattern)]
+            require(len(matches) == 1, f"Expected one file {pattern}, found {matches}")
+            found += matches
+        names = found
+    algorithm = "sha512" if registry == "npm" else "sha256"
+    for name, value in held.items():
+        require(name in names and value == digest(directory / name, algorithm),
+                f"{registry} holds a {name} that this run did not build")
+    return [name for name in names if name not in held]
+
+
+def verify(registry, version, directory, read, attempts=40, pause=15):
+    """Wait until a destination holds every built file with the digest that was built.
+
+    The reader returns what the destination holds now. A file with other contents stops
+    the run at once.
+    """
+    for attempt in range(attempts):
+        waiting = lacking(registry, version, directory, read())
+        if not waiting:
+            print(f"{registry} holds the built files of {version}")
+            return
+        if attempt + 1 < attempts:
+            time.sleep(pause)
+    raise SystemExit(f"{registry} still lacks {waiting}")
+
+
 def cargo(names, dry_run):
     command = ["cargo", "publish", "--locked", "--registry", "crates-io"]
     if dry_run:
@@ -237,35 +338,55 @@ def cargo(names, dry_run):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=("check", "rust", "command", "collect"))
+    parser.add_argument("operation", choices=(
+        "check", "rust", "command", "collect", "pending", "verify"))
     parser.add_argument("--publish", action="store_true")
+    parser.add_argument("--registry", choices=UPLOADS,
+                        help="destination that pending and verify compare with the built files")
+    parser.add_argument("--served", type=Path,
+                        help="directory with the files of a download of the GitHub release")
     parser.add_argument("--target", choices=COMMAND_TARGETS, help="platform of the command")
     parser.add_argument("--run", action="store_true",
                         help="run the built command and check its version")
     args = parser.parse_args()
     if (args.operation == "command") != bool(args.target) or (args.run and not args.target):
         parser.error("command requires --target, and only command accepts --target and --run")
+    if (args.operation in {"pending", "verify"}) != bool(args.registry):
+        parser.error("pending and verify require --registry, and only they accept it")
+    if (args.registry == "github") != bool(args.served):
+        parser.error("--served names the downloaded files of the github registry, and only it")
     os.chdir(ROOT)
     version, names = release()
     check_source(version, args.publish)
-    print(f"v{version} for {NPM}, PyPI isotrip and {', '.join(names)}", flush=True)
+    if args.operation == "check" and args.publish:
+        check_ci(os.environ["GITHUB_SHA"])
+    if args.operation != "pending":  # Its output lists file names.
+        print(f"v{version} for {NPM}, PyPI {PYPI} and {', '.join(names)}", flush=True)
     if args.operation == "command":
         build_command(version, args.target, args.run)
     elif args.operation == "collect":
-        collect(release_files(names, version, destination()),
-                ROOT / "target/incoming", ROOT / "target/verified")
+        collect(release_files(names, version, destination()), ROOT / "target/incoming", VERIFIED)
+    elif args.operation in {"pending", "verify"}:
+        if args.registry == "github":
+            read, attempts = (lambda: downloaded(args.served)), 1
+        else:
+            read, attempts = (lambda: served(args.registry, version)), 40
+        if args.operation == "verify":
+            verify(args.registry, version, VERIFIED, read, attempts)
+        else:
+            for name in lacking(args.registry, version, VERIFIED, read()):
+                print(name)
     elif args.operation == "rust":
         if args.publish:
             require(os.environ.get("RELEASE_TARGET") in {"rust", "all"},
                     "Rust publication requires the rust or all target")
-            verified = ROOT / "target/verified"
-            verify_archives(names, version, verified)
-            for directory in (verified, package_directory()):
-                check_attested(names, version, directory, verified / SUMS)
-            remaining = list(pending(names, version, verified))
+            verify_archives(names, version, VERIFIED)
+            for directory in (VERIFIED, package_directory()):
+                check_attested(names, version, directory, VERIFIED / SUMS)
+            remaining = list(pending(names, version, VERIFIED))
             if remaining:
                 cargo(remaining, False)
-                missing = list(pending(remaining, version, verified))
+                missing = list(pending(remaining, version, VERIFIED))
                 require(not missing, f"Check registry propagation for {missing}")
         else:
             cargo(names, True)

@@ -1,5 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
 # SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
+# Policy: release 1
 
 name: Release
 
@@ -29,6 +30,9 @@ concurrency:
 jobs:
   source:
     runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -38,6 +42,8 @@ jobs:
       - if: ${{ !inputs.publish }}
         run: python3 -B tools/release.py check
       - if: inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: python3 -B tools/release.py check --publish
       - name: Describe the source tree
         uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
@@ -76,14 +82,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: '3.13'
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: '24'
           package-manager-cache: false
-      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
         with:
           version: '0.11.28'
           enable-cache: false
@@ -134,12 +140,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: '3.13'
       # Node runs the WASI program for its version check.
       - if: startsWith(matrix.target, 'wasm32-')
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: '24'
           package-manager-cache: false
@@ -242,18 +248,28 @@ jobs:
       id-token: write
     runs-on: ubuntu-24.04
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release
-          path: release
+          path: target/verified
       - name: Check the attested digests
-        working-directory: release
+        working-directory: target/verified
         run: sha256sum --check --strict SHA256SUMS
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: '24'
           package-manager-cache: false
-      - run: npm publish --ignore-scripts --access public --provenance ./release/*.tgz
+      - name: Publish the package that the registry lacks
+        run: |
+          python3 -B tools/release.py pending --registry npm > "$RUNNER_TEMP/pending"
+          while read -r file; do
+            npm publish --ignore-scripts --access public --provenance "./target/verified/$file"
+          done < "$RUNNER_TEMP/pending"
+      - name: Require that the registry serves the built package
+        run: python3 -B tools/release.py verify --registry npm
 
   pypi:
     needs: [attest, crates-io]
@@ -263,20 +279,33 @@ jobs:
        (inputs.target == 'all' && needs.crates-io.result == 'success'))
     environment: release
     permissions:
+      contents: read
       id-token: write
     runs-on: ubuntu-24.04
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release
-          path: release
+          path: target/verified
       - name: Check the attested digests
-        working-directory: release
+        working-directory: target/verified
         run: sha256sum --check --strict SHA256SUMS
-      - run: mkdir wheels && mv release/*.whl wheels/
-      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
+      - name: Select the wheels that the registry lacks
+        id: pending
+        run: |
+          python3 -B tools/release.py pending --registry pypi > "$RUNNER_TEMP/pending"
+          mkdir upload
+          while read -r file; do cp "target/verified/$file" upload/; done < "$RUNNER_TEMP/pending"
+          echo "count=$(wc -l < "$RUNNER_TEMP/pending")" >> "$GITHUB_OUTPUT"
+      - if: steps.pending.outputs.count != '0'
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
-          packages-dir: wheels/
+          packages-dir: upload/
+      - name: Require that the registry serves the built wheels
+        run: python3 -B tools/release.py verify --registry pypi
 
   github:
     needs: [attest, crates-io, npm, pypi]
@@ -290,16 +319,79 @@ jobs:
       contents: write
     runs-on: ubuntu-24.04
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release
-          path: release
+          path: target/verified
       - name: Check the attested digests
-        working-directory: release
+        working-directory: target/verified
         run: sha256sum --check --strict SHA256SUMS
-      - name: Create the GitHub release
+      - name: Create the draft release and upload the files that it lacks
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "isotrip ${GITHUB_REF_NAME#v}" --generate-notes release/*
+          mkdir "$RUNNER_TEMP/held"
+          if draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft \
+                       2> "$RUNNER_TEMP/view"); then
+            held=$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets | length')
+            if [ "$held" != 0 ]; then
+              gh release download "$GITHUB_REF_NAME" --dir "$RUNNER_TEMP/held"
+            fi
+          elif [ "$(< "$RUNNER_TEMP/view")" = 'release not found' ]; then
+            listed=$(gh release list --limit 1000 --json tagName --jq '.[].tagName')
+            if grep -Fxq -- "$GITHUB_REF_NAME" <<< "$listed"; then
+              echo "A release for $GITHUB_REF_NAME exists and could not be read." \
+                "Run the job again." >&2
+              exit 1
+            fi
+            gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
+              --title "isotrip ${GITHUB_REF_NAME#v}" --generate-notes
+            draft=true
+          else
+            cat "$RUNNER_TEMP/view" >&2
+            exit 1
+          fi
+          python3 -B tools/release.py pending --registry github --served "$RUNNER_TEMP/held" \
+            > "$RUNNER_TEMP/pending"
+          if [ "$draft" != true ] && [ -s "$RUNNER_TEMP/pending" ]; then
+            echo "The published release lacks $(paste -sd ' ' "$RUNNER_TEMP/pending")." \
+              "GitHub takes no file for a published release." >&2
+            exit 1
+          fi
+          while read -r file; do
+            gh release upload "$GITHUB_REF_NAME" "target/verified/$file"
+          done < "$RUNNER_TEMP/pending"
+      - name: Require that the release holds the built files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mkdir "$RUNNER_TEMP/before"
+          gh release download "$GITHUB_REF_NAME" --dir "$RUNNER_TEMP/before"
+          python3 -B tools/release.py verify --registry github --served "$RUNNER_TEMP/before"
+      - name: Publish the release when it is still a draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)
+          if [ "$draft" = true ]; then
+            gh release edit "$GITHUB_REF_NAME" --draft=false
+          fi
+      - name: Require that the published release serves the built files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)
+          if [ "$draft" != false ]; then
+            echo "The release for $GITHUB_REF_NAME is not published." >&2
+            exit 1
+          fi
+          mkdir "$RUNNER_TEMP/after"
+          gh release download "$GITHUB_REF_NAME" --dir "$RUNNER_TEMP/after"
+          python3 -B tools/release.py verify --registry github --served "$RUNNER_TEMP/after"
