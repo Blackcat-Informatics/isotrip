@@ -44,6 +44,13 @@
   field such as `String` a string still compiles, and the field takes the
   path as its text. Search with the pattern `default *= *"` to find those
   uses and write each function as a call, `default = path()`.
+- [Typed resources](docs/capabilities/README.md#typed-resources) are the
+  module `isotrip_rdf::resource`. It holds `Mapping`, `Field`,
+  `ResourceRef`, `ResourceModel`, `read_resource`, `write_resource`,
+  `open_resource_edit`, `NativeTerm`, `ModelLiteral` and `LayoutBinding`,
+  under the item names of `purrdf_rdf::resource`. A derived type names the
+  module with `#[model(resource = ::isotrip_rdf::resource)]`. `isotrip-rdf`
+  depends on `isotrip-value`, `purrdf-xsd` and `purrdf-hash`.
 
 ## Edition 0.3 working draft
 
