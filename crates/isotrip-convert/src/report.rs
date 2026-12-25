@@ -2,9 +2,12 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
 use super::{Preset, Result};
-use isotrip_ledger::{LossEntry, LossLedger, LossProfile, LossSite, LossSubject};
+use isotrip_ledger::{
+    LossDetail, LossEntry, LossGraphName, LossLedger, LossProfile, LossSite, LossSubject, LossValue,
+};
 use isotrip_wire::Hex;
 use purrdf_hash::sha2::Sha256;
+use std::collections::BTreeMap;
 use std::{fmt::Write as _, sync::Arc};
 
 pub(super) use isotrip_ledger::conversion::{
@@ -12,29 +15,128 @@ pub(super) use isotrip_ledger::conversion::{
     TRIPLE, UNMAPPED,
 };
 
-fn digest(bytes: &[u8]) -> String {
+/// A registered loss code and its note.
+pub(super) type Definition = (&'static str, &'static str);
+
+/// The member of a loss entry that states how many occurrences it covers.
+const COUNT: &str = "count";
+
+pub(super) fn digest(bytes: &[u8]) -> String {
     let mut h = Sha256::new();
     h.update(bytes);
     Hex(&h.finalize()).to_string()
 }
 
-/// One transition. The step index in the ledger identifies its original location.
+/// One loss at a place in the selected source: what was lost, what it
+/// concerned and the graph that held it.
+pub(super) struct Occurrence {
+    pub(super) definition: Definition,
+    pub(super) subject: LossSubject,
+    pub(super) graph: Option<LossGraphName>,
+}
+
+impl Occurrence {
+    /// One occurrence at a numbered place of the source, such as an assertion
+    /// row or an asset, counted from one.
+    pub(super) fn at(
+        definition: Definition,
+        kind: &str,
+        index: usize,
+        graph: Option<LossGraphName>,
+    ) -> Self {
+        Self {
+            definition,
+            subject: LossSubject::Resource {
+                kind: kind.to_owned(),
+                identifier: index.to_string(),
+            },
+            graph,
+        }
+    }
+}
+
+/// One occurrence for each of `count` omitted assets.
+pub(super) fn omitted(count: usize) -> impl Iterator<Item = Occurrence> {
+    (1..=count).map(|index| Occurrence::at(ASSET, "asset", index, None))
+}
+
+/// The number that an entry states, when it states one.
+fn counted(entry: &LossEntry) -> Option<u64> {
+    entry.detail.iter().find_map(|detail| match detail.value {
+        LossValue::Count(count) if detail.name == COUNT => Some(count),
+        _ => None,
+    })
+}
+
+/// The sum of the stated counts. An entry that states none makes the sum
+/// unknown, because an unknown count is never zero.
+fn total<'a>(mut entries: impl Iterator<Item = &'a LossEntry>) -> Option<u64> {
+    entries.try_fold(0_u64, |sum, entry| {
+        counted(entry).and_then(|count| sum.checked_add(count))
+    })
+}
+
+/// The occurrences of `code` that a record states: zero when it holds none,
+/// and unknown when one of its entries states no count.
+pub(super) fn occurrences(ledger: &LossLedger, code: &str) -> Option<u64> {
+    total(ledger.entries().iter().filter(|entry| entry.code == code))
+}
+
+/// Why a step cannot be committed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Finding {
+    pub(super) code: &'static str,
+    pub(super) loss: String,
+    pub(super) occurrence: String,
+    pub(super) reason: String,
+}
+
+/// The `E_LOSS` diagnostic code: a loss that no permission covers.
+pub(super) const E_LOSS: &str = "E_LOSS";
+/// The `E_EVIDENCE` diagnostic code: a claim that the evidence contradicts.
+pub(super) const E_EVIDENCE: &str = "E_EVIDENCE";
+
+/// One transition. The index of a step in its ledger identifies its original
+/// location.
+///
+/// A step holds four records, each written at its own moment:
+///
+/// 1. `contract` is what the registry allows for the pair, written before the
+///    input is read.
+/// 2. `projected` is what inspection of the admitted input predicts, one entry
+///    for each code with the number of occurrences, written before the target
+///    exists.
+/// 3. `realized` is what the written target is observed to have lost, one
+///    entry for each occurrence, written after the target was reopened and
+///    read against the source.
+/// 4. `returned` is what remains lost after recovery, written once the
+///    witness is decided. A witness that the archive writer reopened and
+///    compared with the source unit returns every occurrence. Without one
+///    nothing returns, and `returned` shares the entries of `realized`.
+///
+/// A record that was never written is `None`. It is never an empty ledger,
+/// because an empty ledger states that nothing was found.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Step {
     /// Source interpretation.
     pub from: &'static str,
     /// Target interpretation.
     pub to: &'static str,
-    /// Explicit permission policy.
+    /// Explicit permission policy. Each realized entry names it.
     pub preset: Preset,
-    /// Potential losses, unique by machine code.
+    /// Potential losses, unique by machine code. An empty contract claims
+    /// that the step is exact.
     pub contract: LossLedger,
     /// Predicted occurrences. An absent projection means unknown.
     pub projected: Option<Arc<LossLedger>>,
-    /// Occurrences confirmed by forward verification.
-    pub realized: Arc<LossLedger>,
-    /// Remaining losses on the return path, after recovery evidence.
-    pub returned: Arc<LossLedger>,
+    /// Occurrences observed in the target. Absent while the target was not
+    /// examined. An entry states its count, its stage, the source term or
+    /// resource, the graph and the permission.
+    pub realized: Option<Arc<LossLedger>>,
+    /// Occurrences that remain after recovery by this step's own witness.
+    /// Absent while no recovery was decided. Every entry originates at this
+    /// step.
+    pub returned: Option<Arc<LossLedger>>,
     /// SHA-256 of the checked artifact.
     pub primary: String,
     /// SHA-256 of the recovery archive, if any.
@@ -49,14 +151,15 @@ impl Step {
             preset,
             contract: LossLedger::new(),
             projected: None,
-            realized: Arc::default(),
-            returned: Arc::default(),
+            realized: None,
+            returned: None,
             primary: String::new(),
             witness: None,
         }
     }
 
-    pub(super) fn permit(&mut self, definitions: &[(&'static str, &'static str)]) {
+    /// Write the contract and begin an empty prediction.
+    pub(super) fn permit(&mut self, definitions: &[Definition]) {
         self.contract = LossLedger::contract(
             definitions
                 .iter()
@@ -74,62 +177,411 @@ impl Step {
         self.projected = Some(Arc::default());
     }
 
-    pub(super) fn record(
-        &mut self,
-        (code, note): (&'static str, &'static str),
-        kind: &str,
-        id: usize,
-    ) {
-        let entry = LossEntry {
-            from: self.from.into(),
-            to: self.to.into(),
-            code: code.into(),
-            note: note.into(),
-            site: LossSite::Stage {
-                name: self.to.to_owned(),
-            },
-            subject: LossSubject::Resource {
-                kind: kind.to_owned(),
-                identifier: id.to_string(),
-            },
-            detail: Vec::new(),
+    /// Add `count` predicted occurrences of one loss. A prediction of none
+    /// states nothing, because the projection already says that it is empty.
+    pub(super) fn predict(&mut self, (code, note): Definition, count: usize) {
+        let Ok(count) = u64::try_from(count) else {
+            return;
         };
-        Arc::make_mut(self.projected.get_or_insert_default()).record(entry);
+        if count == 0 {
+            return;
+        }
+        let projected = Arc::make_mut(self.projected.get_or_insert_default());
+        let mut entries = projected.entries().to_vec();
+        if let Some(entry) = entries.iter_mut().find(|entry| entry.code == code) {
+            if let Some(detail) = entry.detail.iter_mut().find(|detail| detail.name == COUNT)
+                && let LossValue::Count(known) = &mut detail.value
+            {
+                *known = known.saturating_add(count);
+            }
+        } else {
+            entries.push(LossEntry {
+                from: self.from.into(),
+                to: self.to.into(),
+                code: code.into(),
+                note: note.into(),
+                site: LossSite::Stage {
+                    name: self.to.to_owned(),
+                },
+                subject: LossSubject::Absent,
+                detail: vec![LossDetail::count(COUNT, count)],
+            });
+        }
+        let mut rebuilt = LossLedger::new();
+        for entry in entries {
+            rebuilt.record(entry);
+        }
+        *projected = rebuilt;
     }
 
+    /// Predict one occurrence for each asset that the target omits.
     pub(super) fn assets(&mut self, count: usize) {
         if self.contract.is_empty() {
             self.permit(&[ASSET]);
         }
-        for id in 1..=count {
-            self.record(ASSET, "asset", id);
+        self.predict(ASSET, count);
+    }
+
+    /// Record what the examined target lost: one entry for each occurrence.
+    pub(super) fn observe(&mut self, occurrences: impl IntoIterator<Item = Occurrence>) {
+        let permission = self.preset.name();
+        let mut observed = LossLedger::new();
+        for occurrence in occurrences {
+            let (code, note) = occurrence.definition;
+            let mut detail = vec![LossDetail::count(COUNT, 1)];
+            if let Some(graph) = occurrence.graph {
+                detail.push(LossDetail::graph("graph", graph));
+            }
+            detail.push(LossDetail::identifier("permission", permission));
+            observed.record(LossEntry {
+                from: self.from.into(),
+                to: self.to.into(),
+                code: code.into(),
+                note: note.into(),
+                site: LossSite::Stage {
+                    name: self.to.to_owned(),
+                },
+                subject: occurrence.subject,
+                detail,
+            });
+        }
+        self.realized = Some(Arc::new(observed));
+    }
+
+    /// Record that the target was examined and nothing was lost. The caller
+    /// derived this from a reopened or compared target.
+    pub(super) fn exact(&mut self) {
+        self.projected.get_or_insert_default();
+        self.realized = Some(Arc::default());
+        self.returned = Some(Arc::default());
+    }
+
+    /// Decide what remains lost. A witness that was read back and compared with
+    /// the source unit returns everything. Without one nothing is recovered, so
+    /// every realized occurrence remains.
+    pub(super) fn recover(&mut self, archive: bool) {
+        if let Some(realized) = &self.realized {
+            self.returned = Some(if archive {
+                Arc::default()
+            } else {
+                Arc::clone(realized)
+            });
         }
     }
 
-    pub(super) fn finish(&mut self, primary: &[u8], witness: Option<&[u8]>) -> Result<()> {
-        let projected = self.projected.get_or_insert_default();
-        if !self.contract.is_empty() {
-            isotrip_ledger::check_ledger_sound(&self.contract, self.from, self.to)
-                .map_err(isotrip_ledger::LossSoundnessError::into_owned)?;
-        }
-        for loss in projected.entries() {
-            if !self
-                .contract
-                .entries()
-                .iter()
-                .any(|entry| entry.code == loss.code)
-            {
-                return Err(format!("unregistered loss {}", loss.code).into());
-            }
-        }
-        self.realized = Arc::clone(projected);
-        if witness.is_none() {
-            self.returned = Arc::clone(&self.realized);
-        }
+    /// Record the digests of the checked artifacts.
+    pub(super) fn seal(&mut self, primary: &[u8], witness: Option<&[u8]>) {
         self.primary = digest(primary);
         self.witness = witness.map(digest);
+    }
+
+    /// Whether the examined target lost anything.
+    pub(super) fn lossy(&self) -> bool {
+        self.realized
+            .as_ref()
+            .is_some_and(|realized| !realized.is_empty())
+    }
+
+    fn finding(
+        code: &'static str,
+        entry: &LossEntry,
+        reason: &'static str,
+        occurrence: Option<String>,
+    ) -> Finding {
+        Finding {
+            code,
+            loss: entry.code.to_string(),
+            occurrence: occurrence.unwrap_or_else(|| {
+                entry
+                    .subject
+                    .text()
+                    .unwrap_or_else(|| "the step".to_owned())
+            }),
+            reason: reason.to_owned(),
+        }
+    }
+
+    /// Compare the observation with the contract, the prediction and the
+    /// permission, and refuse a step that exceeds any of them.
+    ///
+    /// A step with an empty contract claims exactness, and an observed loss
+    /// falsifies the claim. A loss outside a non-empty contract is undeclared.
+    /// A loss that occurs more often than predicted exceeds the prediction. A
+    /// predicted loss that did not occur is not charged.
+    pub(super) fn check(&self) -> std::result::Result<(), Finding> {
+        self.check_contract()?;
+        let Some(realized) = &self.realized else {
+            return Err(Finding {
+                code: E_EVIDENCE,
+                loss: "observation".to_owned(),
+                occurrence: "the target".to_owned(),
+                reason: "the target was not examined".to_owned(),
+            });
+        };
+        self.check_observed(realized)?;
+        if self.preset == Preset::Strict
+            && let Some(entry) = realized.entries().first()
+        {
+            return Err(Self::finding(
+                E_LOSS,
+                entry,
+                "strict conversion would lose information",
+                None,
+            ));
+        }
         Ok(())
     }
+
+    fn permits(&self, code: &str) -> bool {
+        self.contract
+            .entries()
+            .iter()
+            .any(|allowed| allowed.code == code)
+    }
+
+    /// Require a registered contract that covers the prediction.
+    fn check_contract(&self) -> std::result::Result<(), Finding> {
+        if !self.contract.is_empty()
+            && let Err(refused) = isotrip_ledger::check_ledger_sound_in(
+                &LossProfile::builtin(),
+                &self.contract,
+                self.from,
+                self.to,
+            )
+        {
+            return Err(Finding {
+                code: E_LOSS,
+                loss: refused.into_owned().to_string(),
+                occurrence: "the contract".to_owned(),
+                reason: "the contract names a loss that the registry lacks".to_owned(),
+            });
+        }
+        for entry in self.projected.iter().flat_map(|ledger| ledger.entries()) {
+            if !self.permits(&entry.code) {
+                return Err(Self::finding(
+                    E_LOSS,
+                    entry,
+                    "undeclared loss predicted",
+                    None,
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Require that every observed occurrence is permitted and, when a
+    /// prediction exists, predicted.
+    fn check_observed(&self, realized: &LossLedger) -> std::result::Result<(), Finding> {
+        let mut observed: BTreeMap<&str, (u64, &LossEntry)> = BTreeMap::new();
+        for entry in realized.entries() {
+            if self.contract.is_empty() {
+                return Err(Self::finding(
+                    E_EVIDENCE,
+                    entry,
+                    "false claim of exactness",
+                    None,
+                ));
+            }
+            if !self.permits(&entry.code) {
+                return Err(Self::finding(E_LOSS, entry, "undeclared loss", None));
+            }
+            let (sum, _) = observed.entry(&entry.code).or_insert((0, entry));
+            *sum = sum.saturating_add(counted(entry).unwrap_or(1));
+        }
+        let Some(projected) = &self.projected else {
+            return Ok(());
+        };
+        for (code, (seen, entry)) in observed {
+            let predicted = occurrences(projected, code).unwrap_or(0);
+            if seen > predicted {
+                return Err(Self::finding(
+                    E_LOSS,
+                    entry,
+                    "loss exceeds the prediction",
+                    Some(format!("observed {seen}, predicted {predicted}")),
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The refusal of a conversion that cannot be committed. It carries the
+/// evidence gathered so far, and no product exists.
+///
+/// `code` is `E_LOSS` for a loss that no permission, contract or prediction
+/// covers, and `E_EVIDENCE` for a claim that the evidence contradicts, such as
+/// an exact step that lost something. `step` is the ordinal of the refused
+/// step in `evidence`, and `occurrence` names the place in it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refusal {
+    /// `E_LOSS` or `E_EVIDENCE`.
+    pub code: &'static str,
+    /// The loss code that was refused, or the name of the false claim.
+    pub loss: String,
+    /// The ordinal of the refused step in `evidence`.
+    pub step: usize,
+    /// The place of the first offending occurrence.
+    pub occurrence: String,
+    /// What was refused.
+    pub reason: String,
+    /// The steps that were gathered, including the refused step with the
+    /// records that were written before the refusal.
+    pub evidence: Box<Ledger>,
+}
+
+/// The most characters of each text that the message of a [`Refusal`] shows.
+const MESSAGE_TEXT: usize = 160;
+
+/// Write `text` on one line: a control character or a line separator is
+/// written as its escape, and a text longer than [`MESSAGE_TEXT`] characters,
+/// escapes counted, ends in an ellipsis in place of the rest.
+fn one_line(f: &mut std::fmt::Formatter<'_>, text: &str) -> std::fmt::Result {
+    use std::fmt::Write as _;
+    let mut shown = 0;
+    for c in text.chars() {
+        let escaped = c.is_control() || matches!(c, '\u{2028}' | '\u{2029}');
+        let width = if escaped { c.escape_default().len() } else { 1 };
+        if shown + width > MESSAGE_TEXT {
+            return f.write_char('\u{2026}');
+        }
+        shown += width;
+        if escaped {
+            write!(f, "{}", c.escape_default())?;
+        } else {
+            f.write_char(c)?;
+        }
+    }
+    Ok(())
+}
+
+/// The message names the code, the reason, the loss, the step and the
+/// occurrence on one line. The reason, the loss and the occurrence carry
+/// text of the input, such as a column name, so each is shown in at most 160
+/// characters with its control characters escaped. The fields of the
+/// refusal keep the exact text.
+impl std::fmt::Display for Refusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: ", self.code)?;
+        one_line(f, &self.reason)?;
+        f.write_str(": ")?;
+        one_line(f, &self.loss)?;
+        write!(f, " at step {}", self.step)?;
+        if let Some(step) = self.evidence.steps.get(self.step) {
+            write!(f, " ({} to {})", step.from, step.to)?;
+        }
+        f.write_str(", ")?;
+        one_line(f, &self.occurrence)
+    }
+}
+
+impl std::error::Error for Refusal {}
+
+impl Refusal {
+    /// Place the steps of `prior` before the evidence, so that the ordinals
+    /// count from the start of the complete path.
+    #[must_use]
+    pub(super) fn after(mut self, prior: &Ledger) -> Self {
+        let mut steps = prior.steps.clone();
+        steps.append(&mut self.evidence.steps);
+        self.evidence.steps = steps;
+        self.evidence.boundaries.clone_from(&prior.boundaries);
+        self.step = self.step.saturating_add(prior.steps.len());
+        self
+    }
+
+    /// Render the evidence and the refusal as a JSON report.
+    /// # Errors
+    /// Reject occurrences that cannot be rendered.
+    pub fn json(&self) -> Result<String> {
+        render(&self.evidence, Some(self))
+    }
+
+    /// Render the evidence and the refusal as an RDF report.
+    /// # Errors
+    /// Reject a report that the RDF writer cannot verify.
+    pub fn trig(&self) -> Result<String> {
+        crate::rdf_report::trig(&self.evidence, Some(self))
+    }
+}
+
+/// Turn the refusal of a writer into a [`Refusal`] whose evidence is `step`
+/// as far as it was written: the contract and the prediction. The writer
+/// refused a loss that no registered code names, so the refused step states
+/// no observation, and the reason and occurrence name what the writer
+/// refused. Any other error passes through unchanged.
+pub(super) fn refused_by_writer(error: super::Error, step: &Step) -> super::Error {
+    let (code, loss, reason) = match error.downcast_ref::<isotrip_rdf::Error>() {
+        Some(isotrip_rdf::Error::Graphs { feature, .. }) => (
+            E_LOSS,
+            *feature,
+            "the target cannot represent a part of the selection",
+        ),
+        Some(isotrip_rdf::Error::Mismatch) => (
+            E_EVIDENCE,
+            "dataset",
+            "the written target does not reproduce the selection",
+        ),
+        _ => return error,
+    };
+    let message = error.to_string();
+    let occurrence = message
+        .split_once(": ")
+        .map_or(message.as_str(), |(_, rest)| rest)
+        .to_owned();
+    let mut step = step.clone();
+    step.realized = None;
+    step.returned = None;
+    Ledger::default()
+        .refuse(
+            step,
+            Finding {
+                code,
+                loss: loss.to_owned(),
+                occurrence,
+                reason: reason.to_owned(),
+            },
+        )
+        .into()
+}
+
+/// The number of occurrences of one loss code, or none when it was not counted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Count {
+    /// Source representation.
+    pub from: String,
+    /// Target representation.
+    pub to: String,
+    /// Machine code.
+    pub code: String,
+    /// What the code means for the pair.
+    pub note: String,
+    /// The observed number of occurrences. It is `Some(0)` when the target was
+    /// examined and the loss did not occur, and `None` when the number was not
+    /// observed. Unknown is never zero.
+    pub count: Option<u64>,
+}
+
+/// An earlier step's loss that still stands after a later step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Carried<'a> {
+    /// The ordinal of the step where the loss originated.
+    pub origin: usize,
+    /// The remaining occurrence, as that step recorded it.
+    pub entry: &'a LossEntry,
+    /// The SHA-256 of the archive that recovers the occurrence, when an
+    /// earlier operation delivered one. The holder of a later product needs
+    /// that archive, because the later operation does not deliver it.
+    pub archive: Option<&'a str>,
+}
+
+/// Earlier losses standing at a step: one origin, one code and the archive
+/// that recovers them, if an earlier operation delivered one.
+pub(super) struct Group<'a> {
+    pub(super) origin: usize,
+    pub(super) code: &'a str,
+    pub(super) count: Option<u64>,
+    pub(super) archive: Option<&'a str>,
 }
 
 /// Ordered evidence, including exact and encoding steps.
@@ -137,92 +589,357 @@ impl Step {
 pub struct Ledger {
     /// Steps in execution order.
     pub(super) steps: Vec<Step>,
+    /// The ordinal of the first step of each operation after the first.
+    /// Each operation delivers its own product and witness, and a ledger
+    /// that continues earlier products holds their steps before its own.
+    pub(super) boundaries: Vec<usize>,
 }
 
 impl Ledger {
+    /// The ordinal of the first step of the operation that produced the
+    /// ledger. Earlier steps belong to the operations whose products it
+    /// continues, and their witnesses are not delivered with this one.
+    pub(super) fn operation(&self) -> usize {
+        self.boundaries.last().copied().unwrap_or(0)
+    }
+
+    /// The number of the operation that holds `step`, counting from zero.
+    fn operation_of(&self, step: usize) -> usize {
+        self.boundaries
+            .iter()
+            .filter(|&&first| first <= step)
+            .count()
+    }
+
+    /// Begin a new operation at the next step. An empty ledger has none to
+    /// separate from.
+    pub(super) fn begin_operation(&mut self) {
+        if !self.steps.is_empty() {
+            self.boundaries.push(self.steps.len());
+        }
+    }
+
+    /// Add an exact step. `verified` is the outcome of the comparison that the
+    /// caller made between the step's input and the bytes it recovered from
+    /// the output. A step that did not reproduce its input is refused.
+    /// # Errors
+    /// Refuse a false claim of exactness with the evidence gathered so far.
     pub(super) fn exact(
         &mut self,
         from: &'static str,
         to: &'static str,
         data: &[u8],
-    ) -> Result<()> {
+        verified: bool,
+    ) -> std::result::Result<(), Refusal> {
         let mut step = Step::new(from, to, Preset::Strict);
-        step.finish(data, None)?;
+        if !verified {
+            step.projected = Some(Arc::default());
+            return Err(self.refuse(
+                step,
+                Finding {
+                    code: E_EVIDENCE,
+                    loss: "exactness".to_owned(),
+                    occurrence: "the output does not reproduce the input".to_owned(),
+                    reason: "false claim of exactness".to_owned(),
+                },
+            ));
+        }
+        step.exact();
+        step.seal(data, None);
+        self.check(&step)?;
         self.steps.push(step);
         Ok(())
     }
+
+    /// Add a step that reads `data` without comparing the result with it. The
+    /// step states no prediction, observation or recovery, so it claims
+    /// nothing about what the reading kept.
+    pub(super) fn unobserved(&mut self, from: &'static str, to: &'static str, data: &[u8]) {
+        let mut step = Step::new(from, to, Preset::Strict);
+        step.seal(data, None);
+        self.steps.push(step);
+    }
+
+    /// Require that `bytes` is the product whose digest the last step records.
+    /// An empty ledger accepts any input.
+    /// # Errors
+    /// Refuse any other input with `E_EVIDENCE` at the last step.
+    pub(super) fn continues(&self, bytes: &[u8]) -> std::result::Result<(), Refusal> {
+        match self.steps.last() {
+            Some(last) if last.primary != digest(bytes) => Err(Refusal {
+                code: E_EVIDENCE,
+                loss: "product".to_owned(),
+                step: self.steps.len() - 1,
+                occurrence: "the input".to_owned(),
+                reason: "the input is not the product that the ledger records".to_owned(),
+                evidence: Box::new(self.clone()),
+            }),
+            _ => Ok(()),
+        }
+    }
+
+    /// Refuse a step: the evidence is every step so far and the refused one.
+    pub(super) fn refuse(&self, step: Step, finding: Finding) -> Refusal {
+        let ordinal = self.steps.len();
+        let mut evidence = Box::new(self.clone());
+        evidence.steps.push(step);
+        Refusal {
+            code: finding.code,
+            loss: finding.loss,
+            step: ordinal,
+            occurrence: finding.occurrence,
+            reason: finding.reason,
+            evidence,
+        }
+    }
+
+    /// Check a step against the steps before it.
+    /// # Errors
+    /// Refuse a step that [`Step::check`] refuses.
+    pub(super) fn check(&self, step: &Step) -> std::result::Result<(), Refusal> {
+        step.check()
+            .map_err(|finding| self.refuse(step.clone(), finding))
+    }
+
     /// Borrow every step in execution order.
     #[must_use]
     pub fn steps(&self) -> &[Step] {
         &self.steps
     }
-    /// Count located primary losses, retaining repetitions across steps.
+
+    /// Count located primary losses, retaining repetitions across steps. Each
+    /// occurrence is charged once, in the step where it was observed.
     #[must_use]
     pub fn count(&self) -> usize {
-        self.steps.iter().map(|s| s.realized.entries().len()).sum()
+        self.steps
+            .iter()
+            .filter_map(|s| s.realized.as_ref())
+            .map(|realized| realized.entries().len())
+            .sum()
     }
-    /// Render the typed occurrence schema inside an ordered conversion report.
+
+    /// The count view: for each pair and code the number of observed
+    /// occurrences, summed over the steps and sorted by source, target and
+    /// code. A code that a contract permits and that did not occur has a count
+    /// of zero. A code in a step that was not examined has no count.
+    #[must_use]
+    pub fn counts(&self) -> Vec<Count> {
+        let mut rows: BTreeMap<(&str, &str, &str), (String, Option<u64>)> = BTreeMap::new();
+        for step in &self.steps {
+            let realized = step.realized.as_deref();
+            let mut codes: BTreeMap<&str, &str> = BTreeMap::new();
+            for entry in step
+                .contract
+                .entries()
+                .iter()
+                .chain(realized.into_iter().flat_map(LossLedger::entries))
+            {
+                codes.entry(&entry.code).or_insert(&entry.note);
+            }
+            for (code, note) in codes {
+                let known = realized.map(|ledger| occurrences(ledger, code));
+                let row = rows
+                    .entry((step.from, step.to, code))
+                    .or_insert_with(|| (note.to_owned(), Some(0)));
+                row.1 = match (row.1, known) {
+                    (Some(sum), Some(Some(count))) => sum.checked_add(count),
+                    _ => None,
+                };
+            }
+        }
+        rows.into_iter()
+            .map(|((from, to, code), (note, count))| Count {
+                from: from.to_owned(),
+                to: to.to_owned(),
+                code: code.to_owned(),
+                note,
+                count,
+            })
+            .collect()
+    }
+
+    /// The losses that stand after `step` for the holder of its product: every
+    /// remaining occurrence of that step and of each step before it, each with
+    /// the ordinal of the step where it originated. A witness belongs to the
+    /// operation that delivered it. An occurrence that it returns still stands
+    /// for the product of every later operation, with the digest of the
+    /// archive that recovers it, because those products do not carry the
+    /// archive. Nothing is copied, so no occurrence is charged twice.
+    #[must_use]
+    pub fn standing(&self, step: usize) -> Vec<Carried<'_>> {
+        let holder = self.operation_of(step);
+        let mut standing = Vec::new();
+        for (origin, earlier) in self.steps.iter().enumerate().take(step.saturating_add(1)) {
+            let archive = earlier
+                .witness
+                .as_deref()
+                .filter(|_| self.operation_of(origin) < holder);
+            let remaining = if archive.is_some() {
+                earlier.realized.as_deref()
+            } else {
+                earlier.returned.as_deref()
+            };
+            for entry in remaining.into_iter().flat_map(LossLedger::entries) {
+                standing.push(Carried {
+                    origin,
+                    entry,
+                    archive,
+                });
+            }
+        }
+        standing
+    }
+
+    /// The losses that an earlier step left standing at `step`, grouped by the
+    /// step of origin, the code and the archive, with the count when every
+    /// entry has one.
+    pub(super) fn carried(&self, step: usize) -> Vec<Group<'_>> {
+        type Key<'a> = (usize, &'a str, Option<&'a str>);
+        let mut groups: BTreeMap<Key<'_>, Vec<&LossEntry>> = BTreeMap::new();
+        for carried in self.standing(step) {
+            if carried.origin != step {
+                groups
+                    .entry((carried.origin, &carried.entry.code, carried.archive))
+                    .or_default()
+                    .push(carried.entry);
+            }
+        }
+        groups
+            .into_iter()
+            .map(|((origin, code, archive), entries)| Group {
+                origin,
+                code,
+                count: total(entries.into_iter()),
+                archive,
+            })
+            .collect()
+    }
+
+    /// Render the ordered report: the four records of each step, the losses
+    /// that stand from earlier steps and the count view. A `returned` record
+    /// with the same entries as `realized` is the string `"realized"`.
     /// # Errors
     /// Reject occurrences outside the shared registry.
     pub fn json(&self) -> Result<String> {
-        let mut out = String::from(r#"{"version":1,"steps":["#);
-        let profile = LossProfile::builtin();
-        for (i, s) in self.steps.iter().enumerate() {
-            isotrip_ledger::check_ledger_sound_in(&profile, &s.realized, s.from, s.to)
-                .map_err(isotrip_ledger::LossSoundnessError::into_owned)?;
-            if i > 0 {
-                out.push(',');
-            }
-            let realized = s.realized.render_json_in(&profile);
-            let render = |ledger: &Arc<LossLedger>| {
-                if Arc::ptr_eq(ledger, &s.realized) {
-                    std::borrow::Cow::Borrowed(realized.as_str())
-                } else {
-                    std::borrow::Cow::Owned(ledger.render_json_in(&profile))
-                }
-            };
-            let projected = s.projected.as_ref().map_or("null".into(), render);
-            let returned = render(&s.returned);
-            let contract = s.contract.render_json_in(&profile);
-            let witness = s
-                .witness
-                .as_ref()
-                .map_or_else(|| "null".into(), |v| format!(r#""{v}""#));
-            out.reserve(projected.len() + realized.len() + returned.len() + contract.len() + 320);
-            write!(
-                out,
-                r#"{{"from":"{}","to":"{}","preset":"{:?}","primary":"{}","witness":{witness},"contract":{contract},"projected":{projected},"realized":{realized},"returned":{returned}}}"#,
-                s.from, s.to, s.preset, s.primary
-            )?;
-        }
-        out.push_str("]}");
-        Ok(out)
+        render(self, None)
     }
 }
 
+fn quote(text: &str) -> Result<String> {
+    let mut out = Vec::new();
+    isotrip_value::encode(&isotrip_value::json::Json::default(), &text, &mut out)?;
+    Ok(String::from_utf8(out)?)
+}
+
+fn ledger_json(profile: &LossProfile, ledger: Option<&Arc<LossLedger>>) -> String {
+    ledger.map_or_else(
+        || "null".to_owned(),
+        |ledger| ledger.render_json_in(profile),
+    )
+}
+
+/// The members of the `carried` array of step `i`.
+fn carried_json(ledger: &Ledger, i: usize) -> Result<String> {
+    let mut carried = String::new();
+    for (n, group) in ledger.carried(i).into_iter().enumerate() {
+        if n > 0 {
+            carried.push(',');
+        }
+        write!(
+            carried,
+            r#"{{"origin":{},"code":{}"#,
+            group.origin,
+            quote(group.code)?
+        )?;
+        if let Some(count) = group.count {
+            write!(carried, r#","count":{count}"#)?;
+        }
+        if let Some(archive) = group.archive {
+            write!(carried, r#","archive":"{archive}""#)?;
+        }
+        carried.push('}');
+    }
+    Ok(carried)
+}
+
+fn render(ledger: &Ledger, refusal: Option<&Refusal>) -> Result<String> {
+    let profile = LossProfile::builtin();
+    let mut out = String::from(r#"{"version":2,"status":"#);
+    match refusal {
+        None => out.push_str(r#""committed""#),
+        Some(refusal) => write!(
+            out,
+            r#""refused","refusal":{{"code":"{}","loss":{},"step":{},"occurrence":{},"reason":{}}}"#,
+            refusal.code,
+            quote(&refusal.loss)?,
+            refusal.step,
+            quote(&refusal.occurrence)?,
+            quote(&refusal.reason)?,
+        )?,
+    }
+    out.push_str(r#","steps":["#);
+    for (i, s) in ledger.steps.iter().enumerate() {
+        // Refusal evidence may hold the very loss that the registry lacks.
+        if refusal.is_none() {
+            for observed in [&s.realized, &s.returned].into_iter().flatten() {
+                isotrip_ledger::check_ledger_sound_in(&profile, observed, s.from, s.to)
+                    .map_err(isotrip_ledger::LossSoundnessError::into_owned)?;
+            }
+        }
+        if i > 0 {
+            out.push(',');
+        }
+        let witness = s
+            .witness
+            .as_ref()
+            .map_or_else(|| "null".into(), |v| format!(r#""{v}""#));
+        let carried = carried_json(ledger, i)?;
+        let contract = s.contract.render_json_in(&profile);
+        let projected = ledger_json(&profile, s.projected.as_ref());
+        let realized = ledger_json(&profile, s.realized.as_ref());
+        // A record with the same entries as `realized` names it instead, so
+        // that no occurrence is written twice.
+        let returned = if s.returned.is_some() && s.returned == s.realized {
+            r#""realized""#.to_owned()
+        } else {
+            ledger_json(&profile, s.returned.as_ref())
+        };
+        out.reserve(contract.len() + projected.len() + realized.len() + returned.len() + 360);
+        write!(
+            out,
+            r#"{{"from":"{}","to":"{}","preset":"{:?}","primary":"{}","witness":{witness},"contract":{contract},"projected":{projected},"realized":{realized},"returned":{returned},"carried":[{carried}]}}"#,
+            s.from, s.to, s.preset, s.primary
+        )?;
+    }
+    out.push_str(r#"],"counts":["#);
+    for (n, row) in ledger.counts().into_iter().enumerate() {
+        if n > 0 {
+            out.push(',');
+        }
+        write!(
+            out,
+            r#"{{"from":{},"to":{},"code":{},"note":{}"#,
+            quote(&row.from)?,
+            quote(&row.to)?,
+            quote(&row.code)?,
+            quote(&row.note)?
+        )?;
+        if let Some(count) = row.count {
+            write!(out, r#","count":{count}"#)?;
+        }
+        out.push('}');
+    }
+    out.push_str("]}");
+    Ok(out)
+}
+
 impl Ledger {
-    /// Serialize the ordered evidence in an RDF JSON literal inside a named graph.
+    /// Serialize the ordered evidence as an RDF report in a named graph, with
+    /// the terms of the interchange vocabulary for the stages, the counts and
+    /// the originating step.
     /// # Errors
-    /// Reject conflicting registry definitions or JSON encoding failures.
+    /// Reject a report that the RDF writer cannot verify.
     pub fn trig(&self) -> Result<String> {
-        const PREFIX: &[u8] =
-            b"<urn:isotrip:ledger> { <urn:isotrip:conversion> <urn:isotrip:evidence> ";
-        const SUFFIX: &[u8] = b"^^<http://www.w3.org/1999/02/22-rdf-syntax-ns#JSON> . }\n";
-        let codec = isotrip_value::json::Json::default();
-        let json = self.json()?;
-        // Measure the escaped literal, then write the statement once at that size.
-        let mut extent = super::limits::Extent(0);
-        isotrip_value::encode(&codec, &json, &mut extent)?;
-        let mut statement = Vec::new();
-        statement.reserve_exact(
-            extent
-                .0
-                .saturating_add(PREFIX.len())
-                .saturating_add(SUFFIX.len()),
-        );
-        statement.extend_from_slice(PREFIX);
-        isotrip_value::encode(&codec, &json, &mut statement)?;
-        statement.extend_from_slice(SUFFIX);
-        Ok(String::from_utf8(statement)?)
+        crate::rdf_report::trig(self, None)
     }
 }
