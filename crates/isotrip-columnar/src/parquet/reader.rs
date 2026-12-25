@@ -159,9 +159,13 @@ fn scalar(bytes: &mut &[u8], kind: &Kind, meter: &mut Meter<'_>) -> Result<Cell>
 }
 
 /// One column of one row group, filling the rows of the table. The first
-/// column adds the rows: a page makes its rows before its levels, no more
-/// than it has octets, and a value that begins any other row adds that row.
-/// The other columns fill the rows that it added.
+/// column adds the rows. After reading its levels, a page makes rows ahead:
+/// at most one for each value that it declares, no more than its values
+/// below the largest definition level and the octets left in its body
+/// together, and none beyond the rows that the group declares. For a
+/// repeated column these can include rows that a later page begins. A
+/// value that begins a row not yet made adds that row. The other columns
+/// fill the rows that the first column added.
 struct Sink<'a> {
     col: &'a Column<'a>,
     table: &'a mut Table,
@@ -177,8 +181,8 @@ struct Sink<'a> {
 
 impl Sink<'_> {
     /// Make up to `rows` rows that the column has not begun, within the rows
-    /// that the group declares, before a page allocates its levels. The
-    /// caller bounds `rows` by the octets of the page.
+    /// that the group declares. The caller bounds `rows` by the values of
+    /// the page that take no octet and the octets left in its body.
     fn ahead(&mut self, rows: usize) {
         let end = self.base + self.next + rows.min(self.count - self.next);
         if let Some(more) = end.checked_sub(self.table.len()) {
@@ -233,20 +237,17 @@ impl Sink<'_> {
     }
 
     /// Append the values of a page by their repetition and definition
-    /// levels, and count its nulls.
+    /// levels.
     fn values(
         &mut self,
         levels: impl Iterator<Item = (u8, u8)>,
         body: &mut &[u8],
         meter: &mut Meter<'_>,
-    ) -> Result<usize> {
-        let max = maximum(self.col);
-        let mut nulls = 0;
+    ) -> Result<()> {
         for (repeat, level) in levels {
             self.append(repeat, level, body, meter)?;
-            nulls += usize::from(level < max);
         }
-        Ok(nulls)
+        Ok(())
     }
 
     fn append(
@@ -343,17 +344,21 @@ impl Sink<'_> {
         )?;
         let levels_size = n.saturating_mul(2);
         meter.charge(Quantity::Scratch, levels_size)?;
-        self.ahead(n.min(body.len()));
         let (repetition, definitions) = self.levels(&mut body, n, v2, meter)?;
+        // A value below the largest definition level takes no octet of the
+        // body; every other value takes at least one.
+        let max = maximum(self.col);
+        let nulls = definitions.iter().filter(|&&level| level < max).count();
+        self.ahead(n.min(nulls.saturating_add(body.len())));
         let start = self.next;
         // A column that is neither repeated nor nullable stores no levels.
-        let nulls = if definitions.is_empty() {
-            self.values(std::iter::repeat_n((0, 0), n), &mut body, meter)?
+        if definitions.is_empty() {
+            self.values(std::iter::repeat_n((0, 0), n), &mut body, meter)?;
         } else if repetition.is_empty() {
-            self.values(std::iter::repeat(0).zip(definitions), &mut body, meter)?
+            self.values(std::iter::repeat(0).zip(definitions), &mut body, meter)?;
         } else {
-            self.values(repetition.into_iter().zip(definitions), &mut body, meter)?
-        };
+            self.values(repetition.into_iter().zip(definitions), &mut body, meter)?;
+        }
         if let Some(data) = v2 {
             ensure(self.next - start == size(data.num_rows)?, "V2 row count")?;
             ensure(nulls == size(data.num_nulls)?, "V2 null count")?;

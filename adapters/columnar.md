@@ -66,10 +66,13 @@ of row groups of data pages and of key-value pairs, the default input of
 most of the default input fits when its elements charge up to eight bytes
 of storage for each byte that they occupy, about what a row group of one
 empty column chunk charges.
-The first column of a row group adds its rows. A page makes the rows that
-it begins before its level vectors, no more rows than it holds bytes, and
-adds any other row when it decodes the value that begins that row. Ahead of
-that, the table reserves no more rows than the remaining pages hold bytes.
+The first column of a row group adds its rows. After reading its levels, a
+page makes rows ahead: at most one for each value that it declares, no
+more than its values that take no byte and the bytes left in its body
+together, and none beyond the rows that the row group declares. For a
+repeated column these can include rows that a later page begins. A value
+that begins a row not yet made adds that row. Ahead of all pages, the
+table reserves no more rows than the remaining pages hold bytes.
 The level vectors of a page take two bytes of available scratch per value.
 A column that is neither repeated nor nullable makes none, since each of
 its levels is 0. A page of a column that is not repeated holds no more

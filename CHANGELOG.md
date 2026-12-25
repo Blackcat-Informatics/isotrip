@@ -32,9 +32,12 @@
   names from the file. The bytes of the file bound two reservations: a
   list of the footer is reserved for no more elements than the footer has
   bytes left, and the rows of a row group are reserved ahead
-  for no more than the bytes of the remaining pages. A page makes the
-  rows that it begins before its level vectors, no more rows than it holds
-  bytes. A page of a column that is not repeated holds no more values than
+  for no more than the bytes of the remaining pages. After reading its
+  levels, a page makes rows ahead: at most one for each value that it
+  declares, no more than its values that take no byte and the bytes left
+  in its body together, and none beyond the rows that the row group
+  declares; for a repeated column these can include rows that a later page
+  begins. A page of a column that is not repeated holds no more values than
   rows remain in its column chunk, and is refused before its level vectors
   are made. The level vectors of a page are charged to scratch, those of a
   repeated column are bounded by `Cells`, and a column that is neither

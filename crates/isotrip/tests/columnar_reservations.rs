@@ -5,9 +5,10 @@
 //! inputs of this test what the refusal costs follows the octets of the
 //! file.
 //!
-//! Five inputs are edits of the stored file `required.parquet` of
-//! `isotrip-columnar`: 440 octets, with four data pages from 4 and a footer
-//! of 274 octets from 158. The offsets hold for that file alone.
+//! Six inputs are edits of the stored file `required.parquet` of
+//! `isotrip-columnar`: 440 octets, with four data pages from 4, the last of
+//! them its list column from 106, and a footer of 274 octets from 158. The
+//! offsets hold for that file alone.
 
 use isotrip_columnar::{Error, read_parquet};
 use isotrip_profile::Amounts;
@@ -43,21 +44,44 @@ const DECLARED_VALUES: [u8; 111] = [
     0x02, 0x26, 0x08, 0x16, 0x32, 0x00, 0x00, 0x4a, 0x00, 0x00, 0x00, 0x50, 0x41, 0x52, 0x31,
 ];
 
+/// A file of 109 octets for one required `DECIMAL(8,0)` column `a` that
+/// holds the one value 7, while the file, its row group and its page each
+/// declare 500,000 rows. The page header spans 4 to 23, the value 23 to 27
+/// and the footer 27 to 101.
+const DECLARED_ROWS: [u8; 109] = [
+    0x50, 0x41, 0x52, 0x31, 0x15, 0x00, 0x15, 0x08, 0x15, 0x08, 0x2c, 0x15, 0xc0, 0x84, 0x3d, 0x15,
+    0x00, 0x15, 0x06, 0x15, 0x06, 0x00, 0x00, 0x07, 0x00, 0x00, 0x00, 0x15, 0x04, 0x19, 0x2c, 0x48,
+    0x01, 0x73, 0x15, 0x02, 0x00, 0x15, 0x02, 0x25, 0x00, 0x18, 0x01, 0x61, 0x25, 0x0a, 0x15, 0x00,
+    0x15, 0x10, 0x2c, 0x5c, 0x15, 0x00, 0x15, 0x10, 0x00, 0x00, 0x00, 0x16, 0xc0, 0x84, 0x3d, 0x19,
+    0x1c, 0x19, 0x1c, 0x26, 0x00, 0x1c, 0x15, 0x02, 0x19, 0x15, 0x00, 0x19, 0x18, 0x01, 0x61, 0x15,
+    0x00, 0x16, 0xc0, 0x84, 0x3d, 0x16, 0x2e, 0x16, 0x2e, 0x26, 0x08, 0x00, 0x00, 0x16, 0x2e, 0x16,
+    0xc0, 0x84, 0x3d, 0x00, 0x00, 0x4a, 0x00, 0x00, 0x00, 0x50, 0x41, 0x52, 0x31,
+];
+
+/// The octet of [`FILE`] that holds the repetition level 1 of the fourth
+/// value of its list column, the second item of the third row.
+const CONTINUATION: usize = 134;
+
 /// The reader reserves a list of a footer for no more elements than the
 /// footer has octets left, and the rows of a row group ahead for no more
-/// than the pages have octets left; a page makes no more rows ahead than it
-/// has octets. It makes the level vectors of a page of a column that is not
-/// repeated only when the page declares no more values than rows remain in
-/// its column chunk, rows that the row group has already been charged for.
-/// The test holds the whole peak of each refused input under
+/// than the pages have octets left. A page makes no more rows ahead than
+/// it declares values, than its values that take no octet and the octets
+/// left in its body together, and than the row group declares. It makes
+/// the level vectors of a page of a column that is not repeated only when
+/// the page declares no more values than rows remain in its column chunk,
+/// rows that the row group has already been charged for. A value that
+/// begins a row beyond those that the row group declares is refused. The
+/// test holds the whole peak of each refused input under
 /// [`LARGEST_ELEMENT`] octets for each octet of the input, so what these
 /// refusals cost follows the octets of the file and not the counts and
-/// lengths that it declares.
+/// lengths that it declares. Each input is refused for its own reason; the
+/// stored file is the valid neighbor of the edits.
 #[test]
 fn a_refused_file_takes_storage_by_its_octets_and_not_by_what_it_declares() {
     let stop = isotrip::convert::Cancellation::default();
     let limits = Amounts::default();
-    // Replace a span of the footer and restate the footer length.
+    // Replace a span of a page or of the footer and restate the footer
+    // length.
     let edit = |at: usize, size: usize, new: &[u8]| {
         let end = FILE.len() - 8;
         let mut bytes = [&FILE[..at], new, &FILE[at + size..end]].concat();
@@ -69,29 +93,45 @@ fn a_refused_file_takes_storage_by_its_octets_and_not_by_what_it_declares() {
     // The header of a list of 1,000 structs.
     let thousand = [0xfc, 0xe8, 0x07];
     read_parquet(FILE, limits, &stop).expect("stored file");
-    for (name, bytes, thrift) in [
+    // The reason of an `Error::Invalid` refusal, or `None` for a refusal of
+    // the Thrift decoder.
+    for (name, bytes, reason) in [
         (
             "a page of 1,000,000 values in one row",
             DECLARED_VALUES.to_vec(),
-            false,
+            Some("excess Parquet rows"),
         ),
-        ("100,000 rows", edit(424, 1, &[0xc0, 0x9a, 0x0c]), false),
-        ("1,000 column chunks", edit(292, 1, &thousand), true),
-        ("1,000 row groups", edit(290, 1, &thousand), true),
-        ("1,000 schema elements", edit(161, 1, &thousand), true),
+        (
+            "a page and a row group of 500,000 rows with one value",
+            DECLARED_ROWS.to_vec(),
+            Some("truncated field"),
+        ),
+        (
+            "a list value that begins a fourth row of three",
+            edit(CONTINUATION, 1, &[0]),
+            Some("excess Parquet rows"),
+        ),
+        (
+            "100,000 rows",
+            edit(424, 1, &[0xc0, 0x9a, 0x0c]),
+            Some("truncated column"),
+        ),
+        ("1,000 column chunks", edit(292, 1, &thousand), None),
+        ("1,000 row groups", edit(290, 1, &thousand), None),
+        ("1,000 schema elements", edit(161, 1, &thousand), None),
         (
             "a name of 100,000 octets",
             edit(165, 1, &[0xa0, 0x8d, 0x06]),
-            true,
+            None,
         ),
     ] {
         let window = CurrentThreadWindow::open();
         let result = read_parquet(&bytes, limits, &stop);
         let cost = window.close();
-        match result {
-            Err(Error::Parquet(_)) if thrift => (),
-            Err(Error::Invalid(_)) if !thrift => (),
-            other => panic!("{name}: {other:?}"),
+        match (result, reason) {
+            (Err(Error::Parquet(_)), None) => (),
+            (Err(Error::Invalid(found)), Some(expected)) if found == expected => (),
+            (other, _) => panic!("{name}: {other:?}"),
         }
         let peak = usize::try_from(cost.peak_working_bytes).expect("peak");
         let ceiling = bytes.len() * LARGEST_ELEMENT;

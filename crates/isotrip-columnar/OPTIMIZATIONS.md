@@ -36,13 +36,16 @@ each element type, against an allowance of one 8th of scratch before it
 reserves them. A page header reserves nothing. The bytes of the file bound
 two reservations: a list is reserved only when the bytes that remain can
 hold its elements, and the rows of a row group are reserved ahead for no
-more than the bytes of the remaining pages. A page of its first column
-makes the rows that it begins before its level vectors, no more rows than
-it holds bytes, and adds any other row when it decodes the value that
-begins that row. The level vectors of a page are charged to scratch at two
-bytes for each value; a column that is neither repeated nor nullable makes
-none. A page of a column that is not repeated may hold no more
-values than rows remain in its column chunk, and is refused before its
+more than the bytes of the remaining pages. After reading its levels, a
+page of its first column makes rows ahead: at most one for each value that
+it declares, no more than its values that take no byte and the bytes left
+in its body together, and none beyond the rows that the row group
+declares. For a repeated column these can include rows that a later page
+begins. A value that begins a row not yet made adds that row. The level
+vectors of a page are charged to scratch at two bytes for each value; a
+column that is neither repeated nor nullable makes none. A page of a
+column that is not repeated may hold no more values than rows remain in
+its column chunk, and is refused before its
 level vectors are made; the levels of a repeated column are bounded by
 `Cells`.
 
