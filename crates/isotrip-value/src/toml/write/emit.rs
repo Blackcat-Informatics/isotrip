@@ -3,11 +3,11 @@
 
 use std::fmt;
 
-use isotrip_value::{ModelError, ModelPath, Sink};
 use purrdf_lex::json_escape::{JsonEscapes, try_escape_body};
 
 use super::{Account, Body, Node};
-use crate::{Bounds, Float, Scalar, cost};
+use crate::toml::{Bounds, Float, Scalar, cost};
+use crate::{ModelError, ModelPath, Sink};
 
 pub(super) fn document<S: Sink + ?Sized>(
     sink: &mut S,

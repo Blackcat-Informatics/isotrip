@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
 use crate::{Document, Profile, SourceDocument, analyze};
+use isotrip_value::toml::{Kind, Node, TableOrigin};
 use isotrip_value::{
     Decode, ModelError, ModelPath, PathStep,
     edit::{self, Edit, Location, conflict},
@@ -38,7 +39,7 @@ impl<'a> Document<'a> {
         let output = edit::apply(source, edits, max, |change| match change {
             Edit::Set(steps, _) => {
                 let (_, node) = self.occurrence(steps)?;
-                if !matches!(node.kind, crate::Kind::Scalar(_)) {
+                if !matches!(node.kind, Kind::Scalar(_)) {
                     return Err(conflict(node.span.start, node.span.end, "TOML scalar"));
                 }
                 Ok(Location::Token(node.span.clone()))
@@ -60,9 +61,7 @@ impl<'a> Document<'a> {
                 }
                 let (index, node) = self.occurrence(steps)?;
                 match node.kind {
-                    crate::Kind::Table(
-                        crate::TableOrigin::Explicit | crate::TableOrigin::ArrayElement,
-                    ) => {
+                    Kind::Table(TableOrigin::Explicit | TableOrigin::ArrayElement) => {
                         let header = self
                             .statements()
                             .iter()
@@ -85,19 +84,15 @@ impl<'a> Document<'a> {
                             indent: Cow::Borrowed(""),
                         })
                     }
-                    crate::Kind::Table(crate::TableOrigin::Inline) => Ok(Location::Member {
+                    Kind::Table(TableOrigin::Inline) => Ok(Location::Member {
                         at: node.span.start + 1,
                         prefix: Cow::Borrowed(""),
                         separator: " = ",
                         suffix: if node.children.is_empty() { "" } else { ", " },
                         indent: Cow::Borrowed(""),
                     }),
-                    crate::Kind::Table(crate::TableOrigin::Dotted) => {
-                        self.dotted_member(&node.span, node.sealed)
-                    }
-                    crate::Kind::Table(crate::TableOrigin::Implicit) => {
-                        self.implicit_member(index, node)
-                    }
+                    Kind::Table(TableOrigin::Dotted) => self.dotted_member(&node.span, node.sealed),
+                    Kind::Table(TableOrigin::Implicit) => self.implicit_member(index, node),
                     _ => Err(conflict(node.span.start, node.span.end, "TOML table")),
                 }
             }
@@ -113,7 +108,7 @@ impl<'a> Document<'a> {
             .map_err(|cause| ModelError::malformed(&path, "revised TOML document", cause))?;
         }
         let value = isotrip_value::decode(
-            &crate::typed::Toml::new(profile.bounds()),
+            &isotrip_value::toml::Toml::new(profile.bounds()),
             output.as_bytes(),
             isotrip_value::InputLimits {
                 max_bytes: output.len(),
@@ -169,7 +164,7 @@ impl<'a> Document<'a> {
         clippy::string_slice,
         reason = "The cursor advances by complete scalars or ASCII punctuation."
     )]
-    fn implicit_member(&self, id: usize, node: &crate::Node) -> Result<Location<'a>, ModelError> {
+    fn implicit_member(&self, id: usize, node: &Node) -> Result<Location<'a>, ModelError> {
         let source = self.text();
         let statements = self.statements();
         // An explicit declaration would block later dotted writes through this
@@ -218,7 +213,7 @@ impl<'a> Document<'a> {
     }
 
     /// The node at `steps` and its arena index, with each step matching its container.
-    fn occurrence(&self, steps: &[PathStep<'_>]) -> Result<(usize, &crate::Node), ModelError> {
+    fn occurrence(&self, steps: &[PathStep<'_>]) -> Result<(usize, &Node), ModelError> {
         let address = edit::pointer(steps)?;
         let (index, node) = self
             .nodes()
@@ -237,10 +232,7 @@ impl<'a> Document<'a> {
             };
             ancestor = &self.nodes()[parent];
             if matches!(step, PathStep::Index(_))
-                != matches!(
-                    ancestor.kind,
-                    crate::Kind::Array | crate::Kind::ArrayOfTables
-                )
+                != matches!(ancestor.kind, Kind::Array | Kind::ArrayOfTables)
             {
                 return Err(conflict(
                     ancestor.span.start,

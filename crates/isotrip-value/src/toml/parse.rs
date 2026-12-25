@@ -5,33 +5,40 @@
 //! Table declaration identity is resolved against arena parents, never a flattened
 //! dotted string: quoted dots and distinct array elements cannot alias.
 
-use crate::{
-    Bounds, Float, Key, Kind, Location, Node, Scalar, Statement, TableOrigin, TomlError, cost,
+use super::{
+    Bounds, Error, Float, Key, Kind, Location, Node, Scalar, Statement, TableOrigin, cost,
 };
 use purrdf_lex::allocation::{Admission, Memory, Resident, StorageError};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::ops::Range;
 
-type Parsed = (Vec<Node>, Vec<Statement>, Vec<Key>);
+/// The nodes, statements and key tokens that one parse retains.
+pub type Parsed = (Vec<Node>, Vec<Statement>, Vec<Key>);
 
 /// Which authored occurrences the parser returns. Both modes apply the same
 /// charges and limits.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Retain {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Retain {
     /// Nodes, statements and key tokens.
     Source,
     /// Nodes alone; the statement and key lists are empty.
     Nodes,
 }
 
-pub(crate) fn parse_bytes(
-    input: &[u8],
-    bounds: Bounds,
-    retain: Retain,
-) -> Result<(&str, Parsed), TomlError> {
+/// Parse one TOML 1.1 document into the flat arena of its nodes.
+///
+/// Returns the source text, which borrows `input`, and the retained
+/// occurrences chosen by `retain`.
+///
+/// # Errors
+/// Returns [`Error::Limit`] when the source or its model exceeds `bounds`,
+/// [`Error::Utf8`] for invalid UTF-8, [`Error::Syntax`] for a grammar or
+/// table-definition conflict, and [`Error::Storage`] when admission refuses
+/// the retained model.
+pub fn parse_bytes(input: &[u8], bounds: Bounds, retain: Retain) -> Result<(&str, Parsed), Error> {
     if input.len() as u64 > bounds.max_source_bytes {
-        return Err(TomlError::Limit {
+        return Err(Error::Limit {
             location: Location {
                 byte: 0,
                 line: 1,
@@ -41,13 +48,13 @@ pub(crate) fn parse_bytes(
             limit: bounds.max_source_bytes,
         });
     }
-    let text = std::str::from_utf8(input).map_err(|error| TomlError::Utf8 {
+    let text = std::str::from_utf8(input).map_err(|error| Error::Utf8 {
         at: error.valid_up_to(),
     })?;
     Ok((text, parse(text, bounds, retain)?))
 }
 
-fn parse(text: &str, bounds: Bounds, retain: Retain) -> Result<Parsed, TomlError> {
+fn parse(text: &str, bounds: Bounds, retain: Retain) -> Result<Parsed, Error> {
     let mut reader = Reader {
         text,
         at: 0,
@@ -141,24 +148,24 @@ impl<'a> Reader<'a> {
                 .map_or(1, |line| line.chars().count() + 1),
         }
     }
-    fn fail<T>(&self, expected: &'static str) -> Result<T, TomlError> {
-        Err(TomlError::Syntax {
+    fn fail<T>(&self, expected: &'static str) -> Result<T, Error> {
+        Err(Error::Syntax {
             location: self.location(),
             expected,
         })
     }
-    fn limit<T>(&self, resource: &'static str, limit: u64) -> Result<T, TomlError> {
-        Err(TomlError::Limit {
+    fn limit<T>(&self, resource: &'static str, limit: u64) -> Result<T, Error> {
+        Err(Error::Limit {
             location: self.location(),
             resource,
             limit,
         })
     }
-    fn charge(&mut self, bytes: u64) -> Result<(), TomlError> {
+    fn charge(&mut self, bytes: u64) -> Result<(), Error> {
         self.retained = self
             .retained
             .checked_add(bytes)
-            .ok_or_else(|| TomlError::Limit {
+            .ok_or_else(|| Error::Limit {
                 location: self.location(),
                 resource: "model bytes",
                 limit: self.bounds.max_model_bytes,
@@ -179,7 +186,7 @@ impl<'a> Reader<'a> {
             false
         }
     }
-    fn expect(&mut self, byte: u8) -> Result<(), TomlError> {
+    fn expect(&mut self, byte: u8) -> Result<(), Error> {
         if self.eat(byte) {
             Ok(())
         } else {
@@ -191,14 +198,14 @@ impl<'a> Reader<'a> {
             self.at += 1;
         }
     }
-    fn newline(&mut self) -> Result<(), TomlError> {
+    fn newline(&mut self) -> Result<(), Error> {
         if self.eat(b'\n') || (self.eat(b'\r') && self.eat(b'\n')) {
             Ok(())
         } else {
             self.fail("LF or CRLF after a statement")
         }
     }
-    fn comment(&mut self) -> Result<(), TomlError> {
+    fn comment(&mut self) -> Result<(), Error> {
         while let Some(byte) = self.peek() {
             if byte == b'\n'
                 || (byte == b'\r' && self.text.as_bytes().get(self.at + 1) == Some(&b'\n'))
@@ -213,7 +220,7 @@ impl<'a> Reader<'a> {
         }
         Ok(())
     }
-    fn space(&mut self, multiline: bool) -> Result<(), TomlError> {
+    fn space(&mut self, multiline: bool) -> Result<(), Error> {
         loop {
             self.horizontal();
             if !multiline {
@@ -230,7 +237,7 @@ impl<'a> Reader<'a> {
         clippy::string_slice,
         reason = "The cursor advances by complete scalars or ASCII punctuation."
     )]
-    fn keys(&mut self) -> Result<Vec<Key>, TomlError> {
+    fn keys(&mut self) -> Result<Vec<Key>, Error> {
         let mut keys = Vec::new();
         loop {
             self.horizontal();
@@ -273,7 +280,7 @@ impl<'a> Reader<'a> {
         clippy::string_slice,
         reason = "The run starts at a scalar and ends at an ASCII byte or the end."
     )]
-    fn run(&mut self, quote: u8, multiline: bool, result: &mut String) -> Result<(), TomlError> {
+    fn run(&mut self, quote: u8, multiline: bool, result: &mut String) -> Result<(), Error> {
         let rest = &self.text[self.at..];
         let stop = rest.bytes().position(|byte| {
             byte == quote
@@ -315,7 +322,7 @@ impl<'a> Reader<'a> {
         clippy::too_many_lines,
         reason = "Keep the grammar transitions together with their shared cursor and error positions."
     )]
-    fn string(&mut self, allow_multiline: bool) -> Result<String, TomlError> {
+    fn string(&mut self, allow_multiline: bool) -> Result<String, Error> {
         let quote = self.peek().expect("string called at a quote");
         self.at += 1;
         let multiline = self.text.as_bytes().get(self.at..self.at + 2) == Some(&[quote, quote]);
@@ -376,7 +383,7 @@ impl<'a> Reader<'a> {
                     Some(b'u' | b'U') => {
                         let (scalar, used) =
                             purrdf_lex::terminals::decode_uchar(&self.text.as_bytes()[escape_at..])
-                                .map_err(|_invalid| TomlError::Syntax {
+                                .map_err(|_invalid| Error::Syntax {
                                     location: self.location(),
                                     expected: "a Unicode scalar escape",
                                 })?;
@@ -388,14 +395,14 @@ impl<'a> Reader<'a> {
                             .text
                             .as_bytes()
                             .get(self.at + 1..self.at + 3)
-                            .ok_or_else(|| TomlError::Syntax {
+                            .ok_or_else(|| Error::Syntax {
                                 location: self.location(),
                                 expected: "two hexadecimal digits",
                             })?;
                         let encoded = [b'\\', b'u', b'0', b'0', digits[0], digits[1]];
                         let (scalar, _) =
                             purrdf_lex::terminals::decode_uchar(&encoded).map_err(|_invalid| {
-                                TomlError::Syntax {
+                                Error::Syntax {
                                     location: self.location(),
                                     expected: "two hexadecimal digits",
                                 }
@@ -411,7 +418,7 @@ impl<'a> Reader<'a> {
                     Some(letter) => {
                         let scalar =
                             purrdf_lex::terminals::echar_value(letter).ok_or_else(|| {
-                                TomlError::Syntax {
+                                Error::Syntax {
                                     location: self.location(),
                                     expected: "a TOML basic-string escape",
                                 }
@@ -449,7 +456,7 @@ impl<'a> Reader<'a> {
         key: Option<Key>,
         kind: Kind,
         span: Range<usize>,
-    ) -> Result<usize, TomlError> {
+    ) -> Result<usize, Error> {
         if self.nodes.len() as u64 >= u64::from(self.bounds.max_nodes) {
             return self.limit("nodes", u64::from(self.bounds.max_nodes));
         }
@@ -550,12 +557,7 @@ impl<'a> Reader<'a> {
         clippy::expect_used,
         reason = "Invariant: an array-of-tables has its first element."
     )]
-    fn descend(
-        &mut self,
-        mut parent: usize,
-        keys: &[Key],
-        dotted: bool,
-    ) -> Result<usize, TomlError> {
+    fn descend(&mut self, mut parent: usize, keys: &[Key], dotted: bool) -> Result<usize, Error> {
         for key in keys {
             if self.nodes[parent].sealed {
                 return self.fail("inline tables cannot be extended outside their braces");
@@ -593,7 +595,7 @@ impl<'a> Reader<'a> {
         Ok(parent)
     }
     #[expect(clippy::expect_used, reason = "Invariant: keys are nonempty.")]
-    fn assignment(&mut self, parent: usize, keys: &[Key]) -> Result<(usize, Key), TomlError> {
+    fn assignment(&mut self, parent: usize, keys: &[Key]) -> Result<(usize, Key), Error> {
         let (key, prefix) = keys.split_last().expect("keys are nonempty");
         let parent = self.descend(parent, prefix, true)?;
         if self.nodes[parent].sealed || self.child(parent, key).is_some() {
@@ -602,12 +604,7 @@ impl<'a> Reader<'a> {
         Ok((parent, key.clone()))
     }
     #[expect(clippy::expect_used, reason = "Invariant: header keys are nonempty.")]
-    fn header(
-        &mut self,
-        keys: &[Key],
-        array: bool,
-        span: Range<usize>,
-    ) -> Result<usize, TomlError> {
+    fn header(&mut self, keys: &[Key], array: bool, span: Range<usize>) -> Result<usize, Error> {
         let (key, prefix) = keys.split_last().expect("header keys are nonempty");
         let parent = self.descend(0, prefix, false)?;
         if self.nodes[parent].sealed {
@@ -655,7 +652,7 @@ impl<'a> Reader<'a> {
         reason = "The cursor advances by complete scalars or ASCII punctuation."
     )]
     #[expect(clippy::expect_used, reason = "Invariant: peek found a scalar.")]
-    fn start_value(&mut self, parent: usize, key: Option<Key>) -> Result<(usize, bool), TomlError> {
+    fn start_value(&mut self, parent: usize, key: Option<Key>) -> Result<(usize, bool), Error> {
         let start = self.at;
         let kind = match self.peek() {
             Some(b'[') => {
@@ -695,7 +692,7 @@ impl<'a> Reader<'a> {
                     } else {
                         atom(raw)
                     };
-                let scalar = value.ok_or_else(|| TomlError::Syntax {
+                let scalar = value.ok_or_else(|| Error::Syntax {
                     location: self.location(),
                     expected: "a TOML scalar value",
                 })?;
@@ -707,7 +704,7 @@ impl<'a> Reader<'a> {
             .map(|node| (node, container))
     }
     #[expect(clippy::expect_used, reason = "Invariant: the current frame exists.")]
-    fn value(&mut self, parent: usize, key: Option<Key>) -> Result<usize, TomlError> {
+    fn value(&mut self, parent: usize, key: Option<Key>) -> Result<usize, Error> {
         let (root, container) = self.start_value(parent, key)?;
         if !container {
             return Ok(root);

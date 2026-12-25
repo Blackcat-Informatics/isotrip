@@ -150,6 +150,99 @@ impl<'arena, 'input, 'values> Reader<'arena, 'input, 'values> {
         Ok(Step::End(end))
     }
 
+    /// Remember the key of a passed-over mapping that is a number no model
+    /// type represents, and report it without a model reading.
+    fn unread_key(
+        &mut self,
+        path: &ModelPath<'_>,
+        spelling: &str,
+    ) -> Result<Event<'input>, ModelError> {
+        let Some(Frame::Map { keys, .. }) = self.frames.last_mut() else {
+            return Err(ModelError::mismatch(path, "YAML map key position"));
+        };
+        let at = self.at;
+        self.core
+            .with_memory(|memory| keys.unread_number(path, spelling, at, memory))?;
+        Ok(Event::Scalar(Scalar::Unit))
+    }
+
+    /// Report a passed-over node that the Core schema does not resolve: a
+    /// collection opens as it does without its tag, and a scalar arrives
+    /// without a model reading. A key that is a number that is not finite
+    /// (`spelled`) is compared by its spelling; a key with a tag outside the
+    /// schema is not compared, as two tags on one text are two keys.
+    fn unresolved(
+        &mut self,
+        path: &ModelPath<'_>,
+        item: Item,
+        resolved: &'arena lex::SyntaxNode,
+        spelled: bool,
+    ) -> Result<Event<'input>, ModelError> {
+        let lex::NodeKind::Scalar(scalar) = &resolved.kind else {
+            return self.open(path, item, resolved, None, true);
+        };
+        if item.role == Role::MapKey && spelled {
+            return self.unread_key(path, &scalar.text);
+        }
+        Ok(Event::Scalar(Scalar::Unit))
+    }
+
+    /// Open the collection at `resolved`. A mapping is a map where the model
+    /// reads a map or the value is passed over, and a record otherwise.
+    fn open(
+        &mut self,
+        path: &ModelPath<'_>,
+        item: Item,
+        resolved: &'arena lex::SyntaxNode,
+        shape: Option<Shape>,
+        pass_over: bool,
+    ) -> Result<Event<'input>, ModelError> {
+        let location = Location {
+            end: item.alias_at.unwrap_or(resolved.span.end),
+            alias_at: item.alias_at,
+        };
+        let (frame, kind, count) = match &resolved.kind {
+            lex::NodeKind::Sequence { items, .. } => (
+                Frame::Sequence {
+                    items,
+                    next: 0,
+                    location,
+                },
+                if matches!(shape, Some(Shape::Tuple(_) | Shape::MappedTuple(_))) {
+                    Compound::Tuple
+                } else {
+                    Compound::Sequence
+                },
+                items.len(),
+            ),
+            lex::NodeKind::Mapping { entries, .. } => {
+                let typed = pass_over || matches!(shape, Some(Shape::Map { .. }));
+                (
+                    Frame::Map {
+                        entries,
+                        next: 0,
+                        value_next: false,
+                        location,
+                        key_role: if typed { Role::MapKey } else { Role::Field },
+                        keys: Keys::default(),
+                    },
+                    if typed {
+                        Compound::Map
+                    } else {
+                        Compound::Record
+                    },
+                    entries.len(),
+                )
+            }
+            _ => return Err(ModelError::mismatch(path, "YAML collection")),
+        };
+        self.push(path, frame)?;
+        Ok(Event::Begin {
+            kind,
+            members: Some(count),
+        })
+    }
+
     fn push(&mut self, path: &ModelPath<'_>, frame: Frame<'arena>) -> Result<(), ModelError> {
         self.core
             .with_memory(|memory| memory.push(&mut self.frames, frame))
@@ -216,16 +309,36 @@ impl<'arena, 'input, 'values> Reader<'arena, 'input, 'values> {
             ReadHint::Value(shape) => Some(shape),
             _ => None,
         };
-        let native = self
-            .core
-            .resolve(item.id)
-            .map_err(|error| ModelError::malformed(path, "YAML Core node", error))?;
+        // A passed-over value has no model reading: any mapping is a map,
+        // whatever its keys, and a number has any range.
+        let pass_over = matches!(hint, ReadHint::PassOver);
+        let native = match self.core.resolve(item.id) {
+            Ok(native) => native,
+            // A passed-over node that the Core schema does not resolve, by a
+            // tag outside it or a number that is not finite, is well-formed
+            // YAML without a model reading.
+            Err(error)
+                if pass_over
+                    && matches!(
+                        error.kind(),
+                        lex::ErrorKind::Tag | lex::ErrorKind::NonFinite
+                    ) =>
+            {
+                let spelled = matches!(error.kind(), lex::ErrorKind::NonFinite);
+                return self.unresolved(path, item, resolved, spelled);
+            }
+            Err(error) => return Err(ModelError::malformed(path, "YAML Core node", error)),
+        };
         if matches!(shape, Some(Shape::Temporal(_))) {
             return Err(ModelError::mismatch(path, "non-temporal YAML Core scalar"));
         }
-        if item.role == Role::Value {
+        if item.role != Role::Field {
+            // A newtype key wraps its scalar, as a newtype value does.
             let wrapper = match shape {
-                Some(Shape::Option(_)) if !matches!(native, Some(lex::CoreScalar::Null)) => {
+                Some(Shape::Option(_))
+                    if item.role == Role::Value
+                        && !matches!(native, Some(lex::CoreScalar::Null)) =>
+                {
                     Some(Compound::Some)
                 }
                 Some(Shape::Newtype(_) | Shape::MappedNewtype(_)) => Some(Compound::Newtype),
@@ -241,57 +354,16 @@ impl<'arena, 'input, 'values> Reader<'arena, 'input, 'values> {
             }
         }
         let Some(native) = native else {
-            if item.role != Role::Value {
+            // A passed-over mapping may have a collection key; it is read
+            // as a value and not compared with the other keys.
+            if item.role != Role::Value && !pass_over {
                 return Err(ModelError::malformed(
                     path,
                     "scalar YAML key",
                     Refusal::CollectionKey,
                 ));
             }
-            let location = Location {
-                end: item.alias_at.unwrap_or(resolved.span.end),
-                alias_at: item.alias_at,
-            };
-            let (frame, kind, count) = match &resolved.kind {
-                lex::NodeKind::Sequence { items, .. } => (
-                    Frame::Sequence {
-                        items,
-                        next: 0,
-                        location,
-                    },
-                    if matches!(shape, Some(Shape::Tuple(_) | Shape::MappedTuple(_))) {
-                        Compound::Tuple
-                    } else {
-                        Compound::Sequence
-                    },
-                    items.len(),
-                ),
-                lex::NodeKind::Mapping { entries, .. } => {
-                    let typed = matches!(shape, Some(Shape::Map { .. }));
-                    (
-                        Frame::Map {
-                            entries,
-                            next: 0,
-                            value_next: false,
-                            location,
-                            key_role: if typed { Role::MapKey } else { Role::Field },
-                            keys: Keys::default(),
-                        },
-                        if typed {
-                            Compound::Map
-                        } else {
-                            Compound::Record
-                        },
-                        entries.len(),
-                    )
-                }
-                _ => return Err(ModelError::mismatch(path, "YAML collection")),
-            };
-            self.push(path, frame)?;
-            return Ok(Event::Begin {
-                kind,
-                members: Some(count),
-            });
+            return self.open(path, item, resolved, shape, pass_over);
         };
         let scalar = match native {
             lex::CoreScalar::Null => {
@@ -302,13 +374,23 @@ impl<'arena, 'input, 'values> Reader<'arena, 'input, 'values> {
                 }
             }
             lex::CoreScalar::Bool(value) => Scalar::Bool(value),
-            lex::CoreScalar::Number(value) => crate::json::project_number(
+            lex::CoreScalar::Number(_) if pass_over && item.role == Role::Value => Scalar::Unit,
+            lex::CoreScalar::Number(value) => match crate::json::project_number(
                 path,
                 shape,
                 value.as_number_ref(),
                 "representable YAML number",
                 || None,
-            )?,
+            ) {
+                Ok(scalar) => scalar,
+                Err(_unread) if pass_over => {
+                    let lex::NodeKind::Scalar(scalar) = &resolved.kind else {
+                        return Err(ModelError::mismatch(path, "YAML number scalar"));
+                    };
+                    return self.unread_key(path, &scalar.text);
+                }
+                Err(error) => return Err(error),
+            },
             lex::CoreScalar::Text(_) => {
                 let lex::NodeKind::Scalar(scalar) = &resolved.kind else {
                     return Err(ModelError::mismatch(path, "YAML text scalar"));
@@ -327,7 +409,13 @@ impl<'arena, 'input, 'values> Reader<'arena, 'input, 'values> {
         match item.role {
             Role::Value => Ok(Event::Scalar(scalar)),
             Role::MapKey => {
-                let Some(Frame::Map { keys, .. }) = self.frames.last_mut() else {
+                // The wrappers of a newtype key stand above its mapping.
+                let Some(Frame::Map { keys, .. }) = self
+                    .frames
+                    .iter_mut()
+                    .rev()
+                    .find(|frame| !matches!(frame, Frame::Wrapper(_)))
+                else {
                     return Err(ModelError::mismatch(path, "YAML map key position"));
                 };
                 self.core

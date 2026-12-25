@@ -8,8 +8,10 @@
 //! from an explicit empty document, which supplies Core null. Acyclic aliases
 //! refer to their original values and count toward the expanded stream bounds.
 //! Core tags must match their nodes. Other tags and non-finite numbers are
-//! refused. Map keys can be typed scalars, and records require text field
-//! names. Repeated resolved keys are errors. No merge-key extension is applied.
+//! refused in a value that a model reads; a passed-over value may hold them
+//! and is read without a model reading. Map keys can be typed scalars, and
+//! records require text field names. Repeated resolved keys are errors. No
+//! merge-key extension is applied.
 //! Core has no temporal scalar type. Date-like text remains text, and typed
 //! temporal values and keys are refused on read and write.
 //!

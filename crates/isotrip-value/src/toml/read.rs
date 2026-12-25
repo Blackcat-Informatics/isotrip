@@ -3,46 +3,39 @@
 
 use std::borrow::Cow;
 
-use isotrip_value::{
-    Compound, DocumentStorage, Event, ExternalEnumReader, ModelError, ModelPath, ReadHint,
-    Scalar as EventScalar, Shape, TemporalKind, ValueReader,
+use super::{Account, Accounted, Float, Kind, Node, Scalar};
+use crate::{
+    Compound, Event, ExternalEnumReader, ModelError, ModelPath, ReadHint, Scalar as EventScalar,
+    Shape, TemporalKind, ValueReader,
 };
-use purrdf_lex::allocation::{Ceiling, Memory};
-
-use super::Account;
-use crate::{Float, Kind, Node, Scalar};
 
 /// A model event reader backed by the validated TOML arena.
 ///
-/// Enums use the external representation of [`ExternalEnumReader`].
+/// Enums use the external representation of [`ExternalEnumReader`]. The
+/// alias reaches the operations of that adapter: [`ExternalEnumReader::get_ref`]
+/// and [`ExternalEnumReader::get_mut`] lend the inner arena reader, whose type
+/// cannot be named outside this crate and which reads events without the
+/// enum representation. [`ExternalEnumReader::new`] needs such an inner
+/// reader, which only the TOML codec builds.
+pub type Reader = ExternalEnumReader<Accounted<Arena>>;
+
+/// A reader of validated nodes whose storage `max_model_bytes` bounds.
+pub(super) fn reader(nodes: Vec<Node>, max_model_bytes: u64) -> Reader {
+    ExternalEnumReader::new(Accounted {
+        account: Account::new(max_model_bytes),
+        state: Arena {
+            nodes,
+            stack: Vec::new(),
+            started: false,
+        },
+    })
+}
+
+/// The validated nodes of one TOML document and the reader's place in them.
 #[derive(Debug)]
-pub struct Reader {
-    events: ExternalEnumReader<Arena>,
-}
-
-impl Reader {
-    pub(super) fn new(nodes: Vec<Node>, max_model_bytes: u64) -> Self {
-        Self {
-            events: ExternalEnumReader::new(Arena::new(nodes, max_model_bytes)),
-        }
-    }
-}
-
-impl<'de> ValueReader<'de> for Reader {
-    fn read(
-        &mut self,
-        path: &ModelPath<'_>,
-        hint: ReadHint,
-    ) -> Result<Option<Event<'de>>, ModelError> {
-        self.events.read(path, hint)
-    }
-}
-
-#[derive(Debug)]
-struct Arena {
+pub struct Arena {
     nodes: Vec<Node>,
     stack: Vec<Frame>,
-    account: Account,
     started: bool,
 }
 
@@ -52,6 +45,8 @@ enum Mode {
     Map,
     Sequence,
     Wrapped,
+    /// A newtype around the key of the node, which reads as its text.
+    KeyWrapped,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -62,27 +57,7 @@ struct Frame {
     has_key: bool,
 }
 
-impl DocumentStorage for Arena {
-    type Admission = Ceiling;
-
-    fn document_memory<T, E>(
-        &mut self,
-        body: impl FnOnce(&mut Memory<'_, Ceiling>) -> Result<T, E>,
-    ) -> Result<T, E> {
-        self.account.memory(body)
-    }
-}
-
-impl Arena {
-    fn new(nodes: Vec<Node>, max_model_bytes: u64) -> Self {
-        Self {
-            nodes,
-            account: Account::new(max_model_bytes),
-            stack: Vec::new(),
-            started: false,
-        }
-    }
-
+impl Accounted<Arena> {
     fn begin<'de>(
         &mut self,
         path: &ModelPath<'_>,
@@ -95,7 +70,7 @@ impl Arena {
         // traversal state, not TOML nesting, and share this stack's byte ceiling.
         self.account.admit(path, |memory| {
             memory.push(
-                &mut self.stack,
+                &mut self.state.stack,
                 Frame {
                     node,
                     mode,
@@ -118,7 +93,8 @@ impl Arena {
     ) -> Result<Event<'de>, ModelError> {
         let shape = match hint {
             ReadHint::Value(shape) => Some(shape),
-            ReadHint::Any => None,
+            // A validated TOML value has a reading of any shape.
+            ReadHint::Any | ReadHint::PassOver => None,
             _ => return Err(ModelError::mismatch(path, "TOML value")),
         };
         if let Some(shape) = shape {
@@ -131,7 +107,7 @@ impl Arena {
                 return self.begin(path, node, Mode::Wrapped, wrapper, 1);
             }
         }
-        let item = &mut self.nodes[node];
+        let item = &mut self.state.nodes[node];
         let members = item.children.len();
         match &mut item.kind {
             Kind::Scalar(scalar) => read_scalar(scalar, shape, path).map(Event::Scalar),
@@ -149,19 +125,40 @@ impl Arena {
             }
         }
     }
+
+    /// The key of a map member: its text, or a newtype around it.
+    fn key<'de>(
+        &mut self,
+        path: &ModelPath<'_>,
+        node: usize,
+        hint: ReadHint,
+    ) -> Result<Event<'de>, ModelError> {
+        if matches!(
+            hint,
+            ReadHint::Value(Shape::Newtype(_) | Shape::MappedNewtype(_))
+        ) {
+            return self.begin(path, node, Mode::KeyWrapped, Compound::Newtype, 1);
+        }
+        let key = self.state.nodes[node]
+            .key
+            .as_mut()
+            .ok_or_else(|| ModelError::mismatch(path, "named TOML member"))?;
+        let key = std::mem::take(&mut key.decoded);
+        read_text(key, hint, path).map(Event::Scalar)
+    }
 }
 
-impl<'de> ValueReader<'de> for Arena {
+impl<'de> ValueReader<'de> for Accounted<Arena> {
     fn read(
         &mut self,
         path: &ModelPath<'_>,
         hint: ReadHint,
     ) -> Result<Option<Event<'de>>, ModelError> {
-        let Some(frame) = self.stack.last_mut() else {
-            if self.started {
+        let Some(frame) = self.state.stack.last_mut() else {
+            if self.state.started {
                 return Ok(None);
             }
-            self.started = true;
+            self.state.started = true;
             return self.value(path, 0, hint).map(Some);
         };
         if matches!(frame.mode, Mode::Wrapped) && frame.next == 0 {
@@ -169,26 +166,34 @@ impl<'de> ValueReader<'de> for Arena {
             let node = frame.node;
             return self.value(path, node, hint).map(Some);
         }
-        let Some(&child) = self.nodes[frame.node]
+        if matches!(frame.mode, Mode::KeyWrapped) {
+            if frame.next == 0 {
+                frame.next = 1;
+                let node = frame.node;
+                return self.key(path, node, hint).map(Some);
+            }
+            self.state.stack.pop();
+            return Ok(Some(Event::End));
+        }
+        let Some(&child) = self.state.nodes[frame.node]
             .children
             .get(frame.next)
             .filter(|_| !matches!(frame.mode, Mode::Wrapped))
         else {
-            self.stack.pop();
+            self.state.stack.pop();
             return Ok(Some(Event::End));
         };
         if !frame.has_key && matches!(frame.mode, Mode::Record | Mode::Map) {
-            let key = self.nodes[child]
+            frame.has_key = true;
+            if matches!(frame.mode, Mode::Map) {
+                return self.key(path, child, hint).map(Some);
+            }
+            let key = self.state.nodes[child]
                 .key
                 .as_mut()
                 .ok_or_else(|| ModelError::mismatch(path, "named TOML member"))?;
-            frame.has_key = true;
             let key = std::mem::take(&mut key.decoded);
-            let event = match frame.mode {
-                Mode::Record => Event::Field(Cow::Owned(key)),
-                _ => Event::Scalar(read_text(key, hint, path)?),
-            };
-            return Ok(Some(event));
+            return Ok(Some(Event::Field(Cow::Owned(key))));
         }
         frame.has_key = false;
         frame.next += 1;

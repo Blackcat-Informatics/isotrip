@@ -190,6 +190,36 @@ pub enum ReadHint {
     Field,
     /// Read the compound's end.
     End,
+    /// Pass over a value that no model reads. The reader reports the
+    /// structure of any value that is well-formed in its format, within its
+    /// bounds, and gives it no model reading. A malformed value is refused.
+    ///
+    /// The readers of this crate deliver:
+    ///
+    /// - JSON: a number of any range as [`Scalar::Unit`], and an object as
+    ///   [`Compound::Record`] with [`Event::Field`] names;
+    /// - TOML: a table as [`Compound::Record`] with [`Event::Field`] names,
+    ///   and any other value as it reads without a shape;
+    /// - YAML: a number value of any range, one that is not finite and a
+    ///   scalar with a tag that the Core schema does not resolve as
+    ///   [`Scalar::Unit`], a collection with such a tag as without it, and a
+    ///   mapping as [`Compound::Map`] with keys of any kind;
+    /// - CBOR: a tag as its content, a map as [`Compound::Map`] with keys of
+    ///   any kind, text and bytes as such, and any other scalar as
+    ///   [`Scalar::Unit`];
+    /// - XML: the content as its mapping projects it, an element with
+    ///   children as [`Compound::Record`] with [`Event::Field`] names, and
+    ///   text as [`Scalar::Text`].
+    ///
+    /// A repeated key in a passed-over value is refused only where the
+    /// reader itself compares keys: JSON compares every name, the TOML
+    /// parser every key, YAML every scalar key, a number without a model
+    /// reading or one that is not finite by its spelling, and the XML
+    /// mapping refuses a repeated child element that it does not map as a
+    /// sequence. A map whose keys the model would compare is not checked:
+    /// the keys of a CBOR map, and a YAML key that is a collection or has a
+    /// tag that the Core schema does not resolve.
+    PassOver,
 }
 
 impl ReadHint {
