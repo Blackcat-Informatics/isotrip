@@ -14,7 +14,10 @@
   its terminating zero, and a value that is not at its alignment. A stream whose
   table has its vtable before the offset that leads to the table is read, where
   it was refused. A stream with two faults can report the other fault and
-  another code than before.
+  another code than before. Reading takes 310 more instructions for each
+  record batch, which verify its metadata before a row is reserved; the
+  [trade-offs](crates/isotrip-columnar/OPTIMIZATIONS.md#trade-offs) state
+  the measurements.
 - The Parquet reader of `isotrip-columnar` refuses as `Code::Type` nine
   forms of Thrift metadata that it accepted before: a field that declares
   another wire type than its definition, a list that declares another
@@ -41,7 +44,12 @@
   rows remain in its column chunk, and is refused before its level vectors
   are made. The level vectors of a page are charged to scratch, those of a
   repeated column are bounded by `Cells`, and a column that is neither
-  repeated nor nullable makes none.
+  repeated nor nullable makes none. The reader does less work on every
+  measured file. A program that reads many Parquet files in one process
+  with the default settings of glibc can still take longer than before, by
+  up to 46 % as measured; the
+  [trade-offs](crates/isotrip-columnar/OPTIMIZATIONS.md#trade-offs) state
+  the files, the cause and the remedy.
 - [Conversion reports](docs/capabilities/README.md#conversion-reports)
   compare what each step observably lost with its contract and its
   prediction. `Step::realized` and `Step::returned` are optional, and

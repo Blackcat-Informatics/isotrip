@@ -54,3 +54,51 @@ level vectors are made; the levels of a repeated column are bounded by
 Inferred Parquet fields carry no independent semantic authority. A profile
 adds checks and a generated dataset. Both routes require supported physical
 variants, including uncompressed IPC or PLAIN Parquet pages.
+
+The figures below compare the crate's own metadata codecs with the same
+reader and writer on the outside codecs that they replace. They are
+measurements on a loaded host and state no limit.
+
+The Arrow IPC reader verifies the metadata of every record batch before it
+reserves a row. Each table and its vtable lie inside the message, each
+field lies inside its table, and `Batch::admit` refuses a row count that
+the nodes and buffers of the batch do not hold. A hostile stream therefore
+reserves no row that its own bytes do not back, and malformed metadata is
+refused with a kind and an offset. This costs 310 more instructions for
+each batch read: 16 % on batches of one row, and at most 0.19 % from 100
+rows a batch. The writer takes 3 more instructions for each text value,
+which is 1 % to 3 % of the write of a text column.
+
+The Parquet reader retires fewer instructions on every measured input, and
+allocates no more. It can still take longer when a program makes many
+reads in one process with the default settings of glibc. glibc returns the
+heap to the system when the table of a read is freed, and maps it again
+for the next read. The reader on the outside codec keeps more of its
+heap, because a small freed block that the per-thread cache of glibc holds
+lies near the top of it. Where that block comes from is inferred from the
+order of the reads and is not traced. With the per-thread cache off, both
+readers fault alike. With fixed thresholds (`MALLOC_TRIM_THRESHOLD_`,
+`MALLOC_MMAP_THRESHOLD_` and `MALLOC_TOP_PAD_`) this reader is the faster
+one on each of six shapes of integer columns, by 4 % to 55 %.
+
+A program that reads many Parquet files in one process can be up to 23 %
+slower on files of one kind, and up to 46 % slower when it reads files of
+different shapes in turn. Such a host can fix the thresholds above.
+
+Each row is the median of 40 interleaved pairs at a host load of 57 to 64,
+outside codec against this crate. Faults are page faults for each read.
+
+| Input | Reads in one process | Faults | Time, microseconds | Difference |
+| --- | --- | ---: | ---: | ---: |
+| One integer column, 100 row groups of 2,000 rows | six shapes in turn, 16 of each | 255 / 3,074 | 7,187 / 10,482 | +46 % |
+| One integer column, 1,000 row groups of 200 rows | six shapes in turn, 16 of each | 0 / 3,264 | 9,215 / 11,704 | +27 % |
+| One text column, 100 row groups of 800 rows | 16 of this file | 329 / 1,856 | 8,736 / 10,748 | +23 % |
+| One nullable list of texts, 100 row groups of 200 rows | 16 of this file | 64 / 495 | 4,290 / 4,692 | +9 % |
+| One integer column of nulls, one row group of 80,000 rows | 16 of this file | 1,006 / 1,378 | 3,528 / 3,747 | +6 % |
+| One list of texts, 100 row groups of 200 rows | 16 of this file | 357 / 519 | 5,991 / 5,965 | 0 % |
+
+This crate is faster in 16 of the 40 pairs of the last row. The four
+other shapes that are read in turn are 6 % to 49 % faster with this crate.
+Two earlier measurements of the first two rows, at other loads, gave
+4,814 / 7,296 and 6,496 / 9,097 microseconds, and 4,513 / 6,214 and
+5,870 / 7,991.
