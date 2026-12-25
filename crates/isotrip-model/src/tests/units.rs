@@ -3,7 +3,7 @@
 
 use std::{num::NonZeroU64, sync::Arc};
 
-use purrdf_core::RdfDatasetBuilder;
+use purrdf_core::{RdfDataset, RdfDatasetBuilder, TermId, ir::import::DatasetImporter};
 
 use super::{LIMITS, trig};
 use crate::{
@@ -59,6 +59,53 @@ fn equality_separates_order_metadata_source_and_overlay() {
     )
     .expect("lift");
     assert!(units_equal(&first, &lifted, LIMITS, &stop).expect("round trip"));
+}
+
+/// The same facts under another numbering: the terms enter in reverse order.
+fn renumbered(data: &RdfDataset) -> Arc<RdfDataset> {
+    let mut builder = RdfDatasetBuilder::new();
+    let mut import = DatasetImporter::new(&mut builder, data).expect("import");
+    for index in (0..data.term_count()).rev() {
+        let id = TermId::from_index(u32::try_from(index).expect("few terms")).expect("term");
+        import.term(id).expect("term");
+    }
+    import.append().expect("rows");
+    builder.freeze().expect("freeze")
+}
+
+/// Each identifier names the same term in both datasets, and every family of
+/// rows is the same list.
+fn numbered_alike(left: &RdfDataset, right: &RdfDataset) -> bool {
+    left.term_count() == right.term_count()
+        && (0..left.term_count()).all(|index| {
+            let id = TermId::from_index(u32::try_from(index).expect("few terms")).expect("term");
+            left.term_value(id) == right.term_value(id)
+        })
+        && left.quads().eq(right.quads())
+        && left.reifier_quads().eq(right.reifier_quads())
+        && left.annotation_quads().eq(right.annotation_quads())
+        && left.named_graphs().eq(right.named_graphs())
+}
+
+/// A lifted unit expands its overlay as `attach` does, whatever the numbering
+/// of the supplied expansion, so the unit read from its Archive, which attaches
+/// the overlay, expands to the same order of terms.
+#[test]
+fn a_lifted_unit_expands_its_overlay_as_attach_does() {
+    let stop = Cancellation::default();
+    let assets = vec![asset(2, "text/csv", b"a,b\r\n1,2\r\n")];
+    let overlay = r#"<urn:z> <urn:p> "x" . _:b <urn:p> _:b ~ <urn:r> {| <urn:src> "s" |} ."#;
+    let held = attach(overlay, assets.clone());
+    let supplied = renumbered(held.expanded());
+    assert!(!numbered_alike(&supplied, held.expanded()));
+    let mut limits = LIMITS;
+    limits.input.bytes = 65_536;
+    let lifted =
+        Unit::lift(Arc::clone(&supplied), assets.clone(), limits.input, &stop).expect("lift");
+    assert!(datasets_equal(lifted.expanded(), &supplied, limits, &stop).expect("same facts"));
+    let again =
+        Unit::attach(Arc::clone(lifted.explicit()), assets, limits.input, &stop).expect("attach");
+    assert!(numbered_alike(lifted.expanded(), again.expanded()));
 }
 
 #[test]

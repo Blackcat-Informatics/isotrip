@@ -144,6 +144,7 @@ impl Error {
                 | Native::Allocation(_)
                 | Native::Comparison(_),
             ) => "E_LIMIT".into(),
+            Self::Rdf(Native::Read { .. }) => "E_IO".into(),
             Self::Columnar(_) | Self::Rdf(_) => "E_EVIDENCE".into(),
             _ => self.to_string(),
         }

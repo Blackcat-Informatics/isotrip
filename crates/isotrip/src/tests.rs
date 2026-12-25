@@ -441,3 +441,53 @@ fn controls_keep_their_number_range_and_variant_spellings() -> Check {
     );
     Ok(())
 }
+
+#[test]
+fn transcode_replies_with_a_refusal_and_its_evidence() -> Check {
+    let stop = Cancellation::default();
+    let reply = |from: &str, to: &str, source: &[u8]| {
+        let command: Value = Object::new()
+            .with("op", "transcode")
+            .with("from", from)
+            .with("to", to)
+            .with("source", hex::encode(source).as_str())
+            .into();
+        tree(&execute(json::write_compact(&command).as_bytes(), &stop))
+    };
+    // A table cell drops the datatype of a literal, which a strict policy
+    // refuses. The reply names the refusal and holds its evidence.
+    let typed = b"<urn:a> <urn:p> \"1\"^^<urn:t> .\n";
+    let strict = reply("nt", "json+strict", typed)?;
+    assert_eq!(strict["status"], "refused");
+    assert_eq!(strict["error"]["code"], "E_LOSS");
+    assert_eq!(strict["error"]["step"], 1_u64);
+    assert_eq!(
+        strict["error"]["reason"],
+        "strict conversion would lose information"
+    );
+    assert_eq!(strict["error"]["occurrence"], "assertion 1");
+    assert_eq!(strict["ledger"]["refusal"]["code"], "E_LOSS");
+    assert_eq!(strict["ledger"]["steps"].as_array().map(Vec::len), Some(2));
+    assert!(strict.get("primary").is_none() && strict.get("witness").is_none());
+    // The default policy converts the same input and reports the loss.
+    let useful = reply("nt", "json", typed)?;
+    assert_eq!(useful["status"], "converted");
+    assert_eq!(useful["ledger"]["status"], "committed");
+    // A record that lacks a source cell and a target that cannot hold an
+    // empty graph are refused by the writer, with the same reply.
+    for (from, to, source, code, loss) in [
+        ("csv", "json", &b"a,a\r\n1,2\r\n"[..], "E_LOSS", "cell"),
+        ("trig", "nq", b"<urn:g> {}", "E_LOSS", "empty-named-graph"),
+    ] {
+        let refused = reply(from, to, source)?;
+        assert_eq!(refused["status"], "refused", "{from} to {to}");
+        assert_eq!(refused["error"]["code"], code);
+        assert_eq!(refused["error"]["loss"], loss);
+        assert_eq!(refused["ledger"]["steps"][1]["realized"], Value::Null);
+    }
+    // Any other failure keeps the plain error reply.
+    let unknown = reply("nt", "nowhere", typed)?;
+    assert_eq!(unknown["status"], "error");
+    assert_eq!(unknown["error"]["code"], "E_ROUTE");
+    Ok(())
+}

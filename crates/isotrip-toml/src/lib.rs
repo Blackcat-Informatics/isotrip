@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
 //! TOML 1.1 authoring as a typed, ordered source model and verified RDF 1.2 cover.
+//! The parser, its syntax nodes and the typed reading and writing of TOML are
+//! the module [`isotrip_value::toml`]; this package builds the source model,
+//! its projection to a dataset and the edit path on them.
 //! Models borrow original UTF-8 bytes; decoded scalar values remain distinct
 //! from their spelling. Tables and containers occupy a flat arena, including
 //! implicit tables and individual array-of-table elements. Parsing, projection,
@@ -13,57 +16,28 @@
 //! Lossless TOML 1.1 model and verified RDF 1.2 byte-cover codec.
 
 mod codec;
-mod cost;
 mod edit;
 mod model;
-mod parse;
 mod profile;
-pub mod typed;
 
 pub use codec::{decode_document, encode, project};
-pub use model::{Document, Float, Key, Kind, Node, Scalar, SourceDocument, Statement, TableOrigin};
-pub use profile::{Bounds, Profile, SPECIFICATION_VERSION, STANDARD_NAMESPACE, Vocabulary};
+pub use model::{Document, SourceDocument};
+pub use profile::{Profile, SPECIFICATION_VERSION, STANDARD_NAMESPACE, Vocabulary};
 
+use isotrip_value::toml::{Retain, parse_bytes};
 use purrdf_core::{BaseIri, ContentDigest};
-
-/// A source location, measured in bytes with one-based line and scalar column.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Location {
-    /// Zero-based byte offset.
-    pub byte: usize,
-    /// One-based source line.
-    pub line: usize,
-    /// One-based Unicode scalar column.
-    pub column: usize,
-}
 
 /// Original typed failure from grammar, resource, profile or RDF reconstruction.
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum TomlError {
-    /// Original physical allocation/admission refusal from the shared kernel.
+    /// The TOML parser refused the source: a physical storage refusal while
+    /// parsing, invalid UTF-8, a grammar or table-definition conflict, or an
+    /// exhausted bound.
+    Parse(isotrip_value::toml::Error),
+    /// Original physical allocation or admission refusal from the shared
+    /// kernel while building the RDF product or its cover.
     Storage(purrdf_lex::allocation::StorageError),
-    /// Invalid UTF-8 at the first unrecognized byte.
-    Utf8 {
-        /// Byte offset.
-        at: usize,
-    },
-    /// Grammar or table-definition conflict.
-    Syntax {
-        /// Original location.
-        location: Location,
-        /// Required production or violated rule.
-        expected: &'static str,
-    },
-    /// An explicit caller bound was exhausted before more work was retained.
-    Limit {
-        /// Original location.
-        location: Location,
-        /// Resource being admitted.
-        resource: &'static str,
-        /// Caller maximum.
-        limit: u64,
-    },
     /// Invalid profile or vocabulary configuration.
     Profile(&'static str),
     /// A source/vocabulary identifier is not an absolute IRI.
@@ -79,22 +53,8 @@ pub enum TomlError {
 impl std::fmt::Display for TomlError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::Parse(cause) => cause.fmt(f),
             Self::Storage(cause) => cause.fmt(f),
-            Self::Utf8 { at } => write!(f, "TOML invalid UTF-8 at byte {at}"),
-            Self::Syntax { location, expected } => write!(
-                f,
-                "TOML {}:{} (byte {}): {expected}",
-                location.line, location.column, location.byte
-            ),
-            Self::Limit {
-                location,
-                resource,
-                limit,
-            } => write!(
-                f,
-                "TOML {}:{} (byte {}): {resource} exceeds {limit}",
-                location.line, location.column, location.byte
-            ),
             Self::Profile(reason) => write!(f, "TOML profile: {reason}"),
             Self::Iri(cause) => cause.fmt(f),
             Self::Rdf(cause) => cause.fmt(f),
@@ -104,29 +64,43 @@ impl std::fmt::Display for TomlError {
     }
 }
 
-purrdf_hash::error_sources!(TomlError, Storage, Iri, Rdf, Cover);
+purrdf_hash::error_sources!(TomlError, Parse, Storage, Iri, Rdf, Cover);
 
 impl purrdf_hash::error::StructuredError for TomlError {
-    purrdf_hash::error_visit! {
-        Storage(cause) => "toml-storage" { "cause" => Cause(cause) },
-        Utf8 { at } => "toml-utf8" { "at" => ByteCount(*at as u128) },
-        Syntax { location, expected } => "toml-syntax" {
-            "at" => ByteCount(location.byte as u128), "line" => Unsigned(location.line as u128),
-            "column" => Unsigned(location.column as u128), "expected" => Text(expected)
-        },
-        Limit { location, resource, limit } => "toml-limit" {
-            "at" => ByteCount(location.byte as u128), "line" => Unsigned(location.line as u128),
-            "column" => Unsigned(location.column as u128), "resource" => Code(resource), "limit" => Unsigned(u128::from(*limit))
-        },
-        Profile(reason) => "toml-profile" { "reason" => Text(reason) },
-        Iri(cause) => "toml-iri" { "cause" => Cause(cause) },
-        Rdf(cause) => "toml-rdf" { "cause" => Cause(cause) },
-        Cover(cause) => "toml-cover" { "cause" => Cause(cause) },
-        Metadata(reason) => "toml-metadata" { "reason" => Text(reason) },
+    fn visit<'error>(&'error self, visitor: &mut dyn purrdf_hash::error::ErrorVisitor<'error>) {
+        use purrdf_hash::error::ErrorValue;
+        match self {
+            Self::Parse(cause) => cause.visit(visitor),
+            Self::Storage(cause) => {
+                visitor.variant("toml-storage");
+                visitor.value(Some("cause"), ErrorValue::Cause(cause));
+            }
+            Self::Profile(reason) => {
+                visitor.variant("toml-profile");
+                visitor.value(Some("reason"), ErrorValue::Text(reason));
+            }
+            Self::Iri(cause) => {
+                visitor.variant("toml-iri");
+                visitor.value(Some("cause"), ErrorValue::Cause(cause));
+            }
+            Self::Rdf(cause) => {
+                visitor.variant("toml-rdf");
+                visitor.value(Some("cause"), ErrorValue::Cause(cause));
+            }
+            Self::Cover(cause) => {
+                visitor.variant("toml-cover");
+                visitor.value(Some("cause"), ErrorValue::Cause(cause));
+            }
+            Self::Metadata(reason) => {
+                visitor.variant("toml-metadata");
+                visitor.value(Some("reason"), ErrorValue::Text(reason));
+            }
+        }
     }
 }
 
 purrdf_lex::variant_from!(TomlError {
+    Parse(isotrip_value::toml::Error),
     Storage(purrdf_lex::allocation::StorageError),
     Iri(purrdf_core::IriError), Rdf(purrdf_core::RdfDiagnostic),
     Cover(purrdf_core::cover::ReconstructError)
@@ -141,7 +115,7 @@ pub fn analyze<'a>(
 ) -> Result<Document<'a>, TomlError> {
     BaseIri::parse(source.id)?;
     let (text, (nodes, statements, keys)) =
-        parse::parse_bytes(source.bytes, profile.bounds(), parse::Retain::Source)?;
+        parse_bytes(source.bytes, profile.bounds(), Retain::Source)?;
     let digest = ContentDigest::of(source.bytes);
     let id = profile.document_id(source.id, digest);
     Ok(Document {

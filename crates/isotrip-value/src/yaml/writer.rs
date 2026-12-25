@@ -58,6 +58,8 @@ enum Kind {
     Map,
     Some,
     Newtype,
+    /// A newtype around a map key, which writes its one scalar as the key.
+    KeyNewtype,
 }
 
 struct Frame {
@@ -155,6 +157,13 @@ impl Writer {
                 }
                 false
             }
+            Kind::KeyNewtype => {
+                return Err(ModelError::malformed(
+                    path,
+                    "scalar YAML key",
+                    Refusal::CollectionKey,
+                ));
+            }
         };
         frame.count += 1;
         if null
@@ -192,9 +201,12 @@ impl Writer {
         } else {
             scalar
         };
+        // A key inside newtype wrappers belongs to the mapping below them.
         let frame = self
             .frames
-            .last_mut()
+            .iter_mut()
+            .rev()
+            .find(|frame| frame.kind != Kind::KeyNewtype)
             .ok_or_else(|| ModelError::mismatch(path, "YAML mapping frame"))?;
         if frame.kind != kind || frame.waiting_for_value || frame.expected == Some(frame.count) {
             return Err(ModelError::mismatch(path, "YAML map key position"));
@@ -314,12 +326,60 @@ impl Writer {
         }
     }
 
-    fn scalar(&mut self, path: &ModelPath<'_>, scalar: &Scalar<'_>) -> Result<(), ModelError> {
-        if self
+    /// Close the innermost compound.
+    fn end(&mut self, path: &ModelPath<'_>) -> Result<(), ModelError> {
+        let frame = self
             .frames
-            .last()
-            .is_some_and(|frame| frame.kind == Kind::Map && !frame.waiting_for_value)
-        {
+            .pop()
+            .ok_or_else(|| ModelError::mismatch(path, "open YAML compound"))?;
+        self.scratch
+            .document_memory(|memory| frame.keys.release(memory))
+            .map_err(|cause| ModelError::storage(path, cause))?;
+        let expect = if matches!(frame.kind, Kind::Some | Kind::Newtype | Kind::KeyNewtype) {
+            Some(1)
+        } else {
+            frame.expected
+        };
+        if frame.waiting_for_value || expect.is_some_and(|count| count != frame.count) {
+            return Err(ModelError::mismatch(path, "complete YAML compound"));
+        }
+        let closing = match frame.kind {
+            Kind::Array => "]",
+            Kind::Map | Kind::Record => "}",
+            Kind::Some | Kind::Newtype => "",
+            Kind::KeyNewtype => {
+                // The key fills every newtype around it.
+                if let Some(outer) = self.frames.last_mut()
+                    && outer.kind == Kind::KeyNewtype
+                {
+                    outer.count = 1;
+                }
+                ""
+            }
+        };
+        if !closing.is_empty() {
+            self.depth -= 1;
+        }
+        self.emit(path, closing)
+    }
+
+    /// Whether the next value is a map key: the innermost frame is a map that
+    /// waits for a key, or an empty newtype around such a key.
+    fn awaiting_key(&self) -> bool {
+        self.frames.last().is_some_and(|frame| match frame.kind {
+            Kind::Map => !frame.waiting_for_value,
+            Kind::KeyNewtype => frame.count == 0,
+            _ => false,
+        })
+    }
+
+    fn scalar(&mut self, path: &ModelPath<'_>, scalar: &Scalar<'_>) -> Result<(), ModelError> {
+        if self.awaiting_key() {
+            if let Some(frame) = self.frames.last_mut()
+                && frame.kind == Kind::KeyNewtype
+            {
+                frame.count = 1;
+            }
             return self.key(path, Kind::Map, scalar);
         }
         self.value(path, matches!(scalar, Scalar::Unit | Scalar::None))?;
@@ -333,11 +393,15 @@ impl ValueWriter for Writer {
             Event::Scalar(value) => self.scalar(path, &value),
             Event::Field(name) => self.key(path, Kind::Record, &Scalar::Text(Cow::Borrowed(&name))),
             Event::Begin { kind, members } => {
-                if self
-                    .frames
-                    .last()
-                    .is_some_and(|frame| frame.kind == Kind::Map && !frame.waiting_for_value)
-                {
+                if self.awaiting_key() {
+                    if matches!(kind, Compound::Newtype) {
+                        return self
+                            .scratch
+                            .document_memory(|memory| {
+                                memory.push(&mut self.frames, Frame::new(Kind::KeyNewtype, members))
+                            })
+                            .map_err(|cause| ModelError::storage(path, cause));
+                    }
                     return Err(ModelError::malformed(
                         path,
                         "scalar YAML key",
@@ -373,32 +437,7 @@ impl ValueWriter for Writer {
                     .map_err(|cause| ModelError::storage(path, cause))?;
                 self.emit(path, opening)
             }
-            Event::End => {
-                let frame = self
-                    .frames
-                    .pop()
-                    .ok_or_else(|| ModelError::mismatch(path, "open YAML compound"))?;
-                self.scratch
-                    .document_memory(|memory| frame.keys.release(memory))
-                    .map_err(|cause| ModelError::storage(path, cause))?;
-                let expect = if matches!(frame.kind, Kind::Some | Kind::Newtype) {
-                    Some(1)
-                } else {
-                    frame.expected
-                };
-                if frame.waiting_for_value || expect.is_some_and(|count| count != frame.count) {
-                    return Err(ModelError::mismatch(path, "complete YAML compound"));
-                }
-                let closing = match frame.kind {
-                    Kind::Array => "]",
-                    Kind::Map | Kind::Record => "}",
-                    Kind::Some | Kind::Newtype => "",
-                };
-                if !closing.is_empty() {
-                    self.depth -= 1;
-                }
-                self.emit(path, closing)
-            }
+            Event::End => self.end(path),
         }
     }
 

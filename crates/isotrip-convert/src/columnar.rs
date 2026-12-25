@@ -7,9 +7,10 @@
 //! under a declared physical binding. Two typed ends exchange rows without an
 //! intermediate CSV or JSON document.
 
+use super::records::Charges;
 use super::{
-    Asset, Cancellation, Engine, Error, Field, Format, Ledger, Operation, Preset, Product, Result,
-    Step, Unit, check_size, portable_limits, records, report, units_equal,
+    Asset, Cancellation, Engine, Error, Field, Format, Ledger, Operation, Preset, Product, Refusal,
+    Result, Step, Unit, check_size, portable_limits, records, report, units_equal,
 };
 use isotrip_profile::{Cell, Field as Column, Kind, Row, Table};
 pub use isotrip_profile::{Codec, Direction, Pin, Profile};
@@ -115,9 +116,11 @@ pub struct Route {
     pub pins: Vec<Pin>,
 }
 
-/// A request that the engine refuses before it produces any bytes.
+/// A request that the engine refuses before it produces any bytes. It carries
+/// no report. A loss that a conversion refuses is a
+/// [`Refusal`](super::Refusal), which holds the evidence.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Refusal {
+pub enum TypedRefusal {
     /// The host supplies no function for this direction.
     Unsupplied {
         /// The requested format.
@@ -183,7 +186,7 @@ const fn direction_name(direction: Direction) -> &'static str {
     }
 }
 
-impl std::fmt::Display for Refusal {
+impl std::fmt::Display for TypedRefusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Unsupplied { format, direction } => write!(
@@ -235,7 +238,7 @@ impl std::fmt::Display for Refusal {
     }
 }
 
-impl std::error::Error for Refusal {}
+impl std::error::Error for TypedRefusal {}
 
 impl Format {
     /// The physical codec of a typed file format.
@@ -258,7 +261,7 @@ const UNIT_ASSETS: usize = 2;
 /// writer checks each value against the target's nullability, labels and
 /// interval.
 fn fits(format: Format, source: &[Column], target: &[Column]) -> Result<()> {
-    let refuse = |field: &str, reason| Refusal::Schema {
+    let refuse = |field: &str, reason| TypedRefusal::Schema {
         format,
         field: field.to_owned(),
         reason,
@@ -312,14 +315,14 @@ impl<'a> Engine<'a> {
     /// binding for each codec.
     ///
     /// # Errors
-    /// Returns [`Refusal::Duplicate`] when the codec already has a binding.
+    /// Returns [`TypedRefusal::Duplicate`] when the codec already has a binding.
     pub fn with_binding(mut self, profile: &'a Profile) -> Result<Self> {
         if self.binding(profile.codec()).is_some() {
             let format = match profile.codec() {
                 Codec::Parquet => Format::Parquet,
                 Codec::ArrowIpc => Format::Arrow,
             };
-            return Err(Refusal::Duplicate { format }.into());
+            return Err(TypedRefusal::Duplicate { format }.into());
         }
         self.bindings.push(profile);
         Ok(self)
@@ -363,14 +366,14 @@ impl<'a> Engine<'a> {
     }
 
     fn decoder(&self, format: Format) -> Result<Decoder<'a>> {
-        let codec = format.codec().ok_or(Refusal::Cover { format })?;
-        let read = self.physical.readers[slot(codec)].ok_or(Refusal::Unsupplied {
+        let codec = format.codec().ok_or(TypedRefusal::Cover { format })?;
+        let read = self.physical.readers[slot(codec)].ok_or(TypedRefusal::Unsupplied {
             format,
             direction: Direction::Read,
         })?;
         if let Some(profile) = self.binding(codec) {
             if !profile.directions().contains(&Direction::Read) {
-                return Err(Refusal::Incompatible {
+                return Err(TypedRefusal::Incompatible {
                     format,
                     direction: Direction::Read,
                 }
@@ -378,7 +381,7 @@ impl<'a> Engine<'a> {
             }
             return Ok(Decoder::Declared(profile, read));
         }
-        let infer = self.physical.inferers[slot(codec)].ok_or(Refusal::Unbound {
+        let infer = self.physical.inferers[slot(codec)].ok_or(TypedRefusal::Unbound {
             format,
             direction: Direction::Read,
         })?;
@@ -387,15 +390,15 @@ impl<'a> Engine<'a> {
 
     /// The write function and binding of a typed target.
     pub(super) fn writer(&self, format: Format) -> Result<(TypedWriter, &'a Profile)> {
-        let codec = format.codec().ok_or(Refusal::Cover { format })?;
+        let codec = format.codec().ok_or(TypedRefusal::Cover { format })?;
         let direction = Direction::Write;
-        let write =
-            self.physical.writers[slot(codec)].ok_or(Refusal::Unsupplied { format, direction })?;
+        let write = self.physical.writers[slot(codec)]
+            .ok_or(TypedRefusal::Unsupplied { format, direction })?;
         let profile = self
             .binding(codec)
-            .ok_or(Refusal::Unbound { format, direction })?;
+            .ok_or(TypedRefusal::Unbound { format, direction })?;
         if !profile.directions().contains(&direction) {
-            return Err(Refusal::Incompatible { format, direction }.into());
+            return Err(TypedRefusal::Incompatible { format, direction }.into());
         }
         Ok((write, profile))
     }
@@ -429,7 +432,7 @@ impl<'a> Engine<'a> {
 
     /// Admit a typed file as a unit. The unit carries the file's own bytes as
     /// its first asset and a readable CSV of its rows as its second.
-    pub(super) fn admit(&self, format: Format, bytes: &[u8]) -> Result<Unit> {
+    pub(super) fn admit_file(&self, format: Format, bytes: &[u8]) -> Result<Unit> {
         let typed = self.decode(format, bytes)?;
         self.typed_unit(format, bytes, typed)
     }
@@ -446,7 +449,7 @@ impl<'a> Engine<'a> {
             Asset {
                 profile: 2,
                 media: Format::Csv.media().to_owned(),
-                source: records::csv(&rows)?,
+                source: records::csv(&rows)?.exact()?,
             },
         ];
         let data = match typed.dataset {
@@ -461,14 +464,18 @@ impl<'a> Engine<'a> {
         )?)
     }
 
-    /// Reopen the original file of a typed unit and spell its rows. Record each
+    /// Reopen the original file of a typed unit and spell its rows. Charge each
     /// null and list occurrence at its one-based cell number.
-    pub(super) fn reread(&self, original: &Asset, step: &mut Step) -> Result<Vec<Vec<String>>> {
-        let format = typed_format(&original.media).ok_or(Refusal::Cover {
+    pub(super) fn reread(
+        &self,
+        original: &Asset,
+        charges: &mut Charges,
+    ) -> Result<Vec<Vec<String>>> {
+        let format = typed_format(&original.media).ok_or(TypedRefusal::Cover {
             format: Format::Parquet,
         })?;
         let typed = self.decode(format, &original.source)?;
-        readable(&typed.fields, &typed.rows, Some(step), self.stop)
+        readable(&typed.fields, &typed.rows, Some(charges), self.stop)
     }
 
     /// Deliver a typed file from the unit's source file. The same format
@@ -487,11 +494,11 @@ impl<'a> Engine<'a> {
             }
             _ => None,
         }
-        .ok_or(Refusal::Cover { format: target })?;
+        .ok_or(TypedRefusal::Cover { format: target })?;
         self.preflight(source, target)?;
         if source == target {
             step.operation = Operation::Original;
-            let admitted = self.admit(source, &original.source)?;
+            let admitted = self.admit_file(source, &original.source)?;
             if !units_equal(unit, &admitted, portable_limits().2.comparison, self.stop)? {
                 return Err(format!(
                     "{} source file does not reproduce the unit; reopen the unit under the binding it was read with",
@@ -499,11 +506,12 @@ impl<'a> Engine<'a> {
                 )
                 .into());
             }
+            step.exact();
             return Ok(original.source.clone());
         }
         let typed = self.decode(source, &original.source)?;
         let spelled = readable(&typed.fields, &typed.rows, None, self.stop)?;
-        if records::csv(&spelled)? != records.source {
+        if records::csv(&spelled)?.exact()? != records.source {
             return Err("typed record projection does not match the source file".into());
         }
         drop(spelled);
@@ -511,7 +519,7 @@ impl<'a> Engine<'a> {
         self.typed_step(&typed, explicit, unit.assets().len(), target, step)
     }
 
-    /// Write a new typed file from decoded rows. Record the omitted dataset,
+    /// Write a new typed file from decoded rows. Charge the omitted dataset,
     /// its empty graphs and the omitted assets, and refuse a source schema
     /// that the target binding does not hold exactly.
     fn typed_step(
@@ -524,13 +532,17 @@ impl<'a> Engine<'a> {
     ) -> Result<Vec<u8>> {
         step.operation = Operation::Typed;
         step.permit(report::TYPED_FILE);
+        let mut charges = Charges::default();
         if let Some(explicit) = explicit {
-            records::overlay_losses(explicit, step);
+            self.overlay_losses(explicit, &mut charges)?;
         }
-        step.assets(assets);
+        charges.assets(assets);
         let (write, profile) = self.writer(target)?;
         fits(target, &typed.fields, profile.fields())?;
-        self.write_rows(write, profile, &typed.rows)
+        charges.predict(step);
+        let bytes = self.write_rows(write, profile, &typed.rows)?;
+        charges.observe_reopened(step);
+        Ok(bytes)
     }
 
     fn write_rows(&self, write: TypedWriter, profile: &Profile, rows: &[Row]) -> Result<Vec<u8>> {
@@ -545,7 +557,9 @@ impl<'a> Engine<'a> {
     /// decoded once and no CSV or JSON document stands between the two
     /// files. The step equals the export of the unit admitted from the
     /// input, so recovery replays it. Build the recovery archive, which holds
-    /// the readable records, only when the preset needs one.
+    /// the readable records, only when the preset needs one. A direction or a
+    /// schema that cannot be served returns a [`TypedRefusal`], and a loss that
+    /// the preset refuses returns a [`Refusal`] with its evidence.
     pub(super) fn transfer(
         &self,
         mut ledger: Ledger,
@@ -555,17 +569,18 @@ impl<'a> Engine<'a> {
         preset: Preset,
     ) -> Result<Product> {
         let typed = self.decode(source, bytes)?;
-        ledger.exact(source.name(), "unit", bytes)?;
+        // The admitted unit carries the input bytes as its source asset.
+        ledger.exact(source.name(), "unit", bytes, true)?;
         let mut step = Step::new("unit", target.format.name(), preset);
         let explicit = typed.dataset.as_deref();
         let primary = self.typed_step(&typed, explicit, UNIT_ASSETS, target.format, &mut step)?;
-        let mut result = self.publish_with(
-            || self.archive(&self.typed_unit(source, bytes, typed)?),
-            target,
-            preset,
-            step,
-            primary,
-        )?;
+        let archive = || self.archive(&self.typed_unit(source, bytes, typed)?);
+        let mut result = self
+            .publish_with(archive, target, preset, step, primary)
+            .map_err(|error| match error.downcast::<Refusal>() {
+                Ok(refusal) => (*refusal).after(&ledger).into(),
+                Err(error) => error,
+            })?;
         result.admission.clone_from(&ledger.steps);
         ledger.steps.append(&mut result.ledger.steps);
         result.ledger = ledger;
@@ -575,25 +590,26 @@ impl<'a> Engine<'a> {
     /// Write the grouped values of a field mapping as a new typed file. Each
     /// value is read as the declared type of its column. A value that the type
     /// cannot hold exactly refuses the file, and a spelling that the cell does
-    /// not keep is recorded as a loss at its cell number.
+    /// not keep is charged as a loss at its cell number.
     pub(super) fn mapped_file(
         &self,
         target: Format,
         fields: &[Field],
         groups: &[Vec<Option<&str>>],
+        mut charges: Charges,
         step: &mut Step,
     ) -> Result<Vec<u8>> {
         let (write, profile) = self.writer(target)?;
         let columns = profile.fields();
         if columns.len() != fields.len() {
-            return Err(Refusal::Fields {
+            return Err(TypedRefusal::Fields {
                 format: target,
                 reason: "the field counts differ",
             }
             .into());
         }
         if columns.iter().zip(fields).any(|(c, f)| c.name != f.name) {
-            return Err(Refusal::Fields {
+            return Err(TypedRefusal::Fields {
                 format: target,
                 reason: "the names or their order differ",
             }
@@ -605,7 +621,7 @@ impl<'a> Engine<'a> {
             self.stop.check()?;
             let mut row = Vec::with_capacity(columns.len());
             for (c, (column, value)) in columns.iter().zip(group).enumerate() {
-                let refuse = |reason: &'static str| Refusal::Value {
+                let refuse = |reason: &'static str| TypedRefusal::Value {
                     column: column.name.clone(),
                     row: r,
                     reason,
@@ -620,7 +636,7 @@ impl<'a> Engine<'a> {
                     Some(text) => {
                         let cell = column.parse_cell(text).map_err(refuse)?;
                         if column.display_cell(&cell).as_deref() != Ok(*text) {
-                            step.record(report::SCALE, "cell", r * columns.len() + c + 1);
+                            charges.charge(report::SCALE, "cell", r * columns.len() + c + 1, None);
                         }
                         cell
                     }
@@ -628,24 +644,27 @@ impl<'a> Engine<'a> {
             }
             rows.push(row);
         }
-        self.write_rows(write, profile, &rows)
+        charges.predict(step);
+        let bytes = self.write_rows(write, profile, &rows)?;
+        charges.observe_reopened(step);
+        Ok(bytes)
     }
 }
 
-/// Spell a header and the rows as text. Record each null and list occurrence
+/// Spell a header and the rows as text. Charge each null and list occurrence
 /// at its one-based cell number in row order, excluding the header, and the
 /// omitted schema once.
 pub(super) fn readable(
     fields: &[Column],
     rows: &[Row],
-    mut evidence: Option<&mut Step>,
+    mut evidence: Option<&mut Charges>,
     stop: &Cancellation,
 ) -> Result<Vec<Vec<String>>> {
     if fields.is_empty() {
         return Err("empty columnar schema".into());
     }
-    if let Some(step) = evidence.as_deref_mut() {
-        step.record(report::SCHEMA, "schema", 1);
+    if let Some(charges) = evidence.as_deref_mut() {
+        charges.charge(report::SCHEMA, "schema", 1, None);
     }
     let mut spelled = Vec::with_capacity(rows.len() + 1);
     spelled.push(fields.iter().map(|f| f.name.clone()).collect());
@@ -663,8 +682,8 @@ pub(super) fn readable(
                 Cell::List(_) => Some(report::LIST),
                 _ => None,
             };
-            if let (Some(definition), Some(step)) = (loss, evidence.as_deref_mut()) {
-                step.record(definition, "cell", index);
+            if let (Some(definition), Some(charges)) = (loss, evidence.as_deref_mut()) {
+                charges.charge(definition, "cell", index, None);
             }
             cells.push(field.display_cell(cell)?);
         }

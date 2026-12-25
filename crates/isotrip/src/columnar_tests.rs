@@ -7,7 +7,7 @@
 
 use crate::convert::{
     Cancellation, Codec, Direction, Endpoint, Engine, Error, Field, Format, Operation, Physical,
-    Preset, Product, Profile, Refusal, Resolution, Step, Typed, Unit, loss,
+    Preset, Product, Profile, Resolution, Step, Typed, TypedRefusal, Unit, loss,
     loss::conversion as report, portable_limits,
 };
 use crate::{Context, PriorStore, engine, execute, transcode};
@@ -100,6 +100,8 @@ fn files(parquet: &Profile, arrow: &Profile) -> Outcome<(Vec<u8>, Vec<u8>)> {
 fn origins(step: &Step, definition: (&str, &str)) -> Vec<usize> {
     let mut cells: Vec<usize> = step
         .realized
+        .as_deref()
+        .expect("an observed step")
         .entries()
         .iter()
         .filter(|entry| entry.code == definition.0)
@@ -120,8 +122,10 @@ fn codec_error(error: &Error) -> &isotrip_profile::Error {
     }
 }
 
-fn refusal(error: &Error) -> &Refusal {
-    error.downcast_ref::<Refusal>().expect("a typed refusal")
+fn refusal(error: &Error) -> &TypedRefusal {
+    error
+        .downcast_ref::<TypedRefusal>()
+        .expect("a typed refusal")
 }
 
 fn endpoint(name: &str) -> Endpoint {
@@ -175,7 +179,7 @@ fn arrow_ipc_converts_to_ordered_json_only_under_a_declared_binding() -> Outcome
     let error = unbound.expect_err("no schema without a binding");
     assert_eq!(
         refusal(&error),
-        &Refusal::Unbound {
+        &TypedRefusal::Unbound {
             format: Format::Arrow,
             direction: Direction::Read
         }
@@ -267,6 +271,20 @@ fn typed_mapping_writes_both_files_and_reports_losses_at_their_cells() -> Outcom
         assert_eq!(origins(written, report::IDENTITY), [1, 2], "{name}");
         assert!(origins(written, report::MISSING).is_empty(), "{name}");
         assert!(origins(written, report::SCHEMA).is_empty(), "{name}");
+
+        // The RDF report classifies the spelling loss as lexical.
+        let trig = product.ledger.trig()?;
+        let report = engine.read(Format::Rdf(isotrip_rdf::Syntax::TriG), trig.as_bytes())?;
+        let data = report.explicit();
+        let ends = |id, suffix: &str| matches!(data.resolve(id), purrdf_core::TermRef::Iri(iri) if iri.ends_with(suffix));
+        assert!(
+            data.quads().any(|q| {
+                ends(q.s, ":step:0:realized:decimal-spelling-normalized")
+                    && ends(q.p, "/affectedFeature")
+                    && ends(q.o, "/distinctionLexical")
+            }),
+            "{name}"
+        );
     }
     Ok(())
 }
@@ -289,6 +307,16 @@ fn a_matching_table_never_claims_the_original_bytes() -> Outcome {
     assert_eq!(operations, [Operation::Exact, Operation::Typed]);
     assert_eq!(origins(&product.ledger.steps()[1], report::ASSET), [1, 2]);
     assert!(product.witness.is_none());
+    // The transfer omits the source assets, so a strict request is refused
+    // with evidence that counts from the admission step.
+    let error = engine
+        .convert(&Format::Parquet.into(), &parquet, &target, Preset::Strict)
+        .expect_err("a strict transfer");
+    let refused = error
+        .downcast_ref::<crate::convert::Refusal>()
+        .expect("a refusal with evidence");
+    assert_eq!((refused.code, refused.step), ("E_LOSS", 1));
+    assert_eq!(refused.evidence.steps().len(), 2);
 
     let unit = engine.read(Format::Parquet, &parquet)?;
     let original = engine.export(&unit, &Format::Parquet.into(), Preset::Strict)?;
@@ -387,7 +415,7 @@ fn an_incompatible_direction_or_unsupported_value_refuses_without_a_product() ->
         .expect_err("a read-only binding");
     assert_eq!(
         refusal(&error),
-        &Refusal::Incompatible {
+        &TypedRefusal::Incompatible {
             format: Format::Parquet,
             direction: Direction::Write
         }
@@ -418,7 +446,7 @@ fn an_incompatible_direction_or_unsupported_value_refuses_without_a_product() ->
             )
             .expect_err("an unsupported value");
         assert!(matches!(refusal(&error),
-            Refusal::Value { column: c, row: r, .. } if c == column && *r == row));
+            TypedRefusal::Value { column: c, row: r, .. } if c == column && *r == row));
     }
     Ok(())
 }
@@ -525,7 +553,7 @@ fn a_typed_transfer_refuses_another_scale_or_column_order() -> Outcome {
     let rows = [vec![Cell::Text("A".into()), Cell::Scaled(150)]];
     let error = disagreeing(&scaled("2"), &scaled("3"), &rows)?;
     assert!(matches!(refusal(&error),
-        Refusal::Schema { format: Format::Arrow, field, .. } if field == "v"));
+        TypedRefusal::Schema { format: Format::Arrow, field, .. } if field == "v"));
 
     let ordered = |first: &str, second: &str| {
         format!(
@@ -539,7 +567,7 @@ fn a_typed_transfer_refuses_another_scale_or_column_order() -> Outcome {
         .to_vec()];
     let error = disagreeing(&ordered("from", "to"), &ordered("to", "from"), &rows)?;
     assert!(matches!(refusal(&error),
-        Refusal::Schema { format: Format::Arrow, field, .. } if field == "from"));
+        TypedRefusal::Schema { format: Format::Arrow, field, .. } if field == "from"));
     Ok(())
 }
 
@@ -638,7 +666,7 @@ fn the_command_converts_arrow_ipc_and_parquet_under_declared_roots() -> Outcome 
     let unbound = transcode("arrow", "json", &arrow, &[], &stop).expect_err("no binding");
     assert_eq!(
         refusal(&unbound),
-        &Refusal::Unbound {
+        &TypedRefusal::Unbound {
             format: Format::Arrow,
             direction: Direction::Read
         }
@@ -731,7 +759,7 @@ fn a_host_without_a_writer_advertises_and_serves_only_what_it_supplies() -> Outc
         .expect_err("no Parquet writer");
     assert_eq!(
         refusal(&error),
-        &Refusal::Unsupplied {
+        &TypedRefusal::Unsupplied {
             format: Format::Parquet,
             direction: Direction::Write
         }

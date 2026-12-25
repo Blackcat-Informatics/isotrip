@@ -3,22 +3,27 @@
 
 //! Profile U logical units and dataset equality over stable `PurRDF` snapshots.
 
+mod keys;
 mod profiles;
 mod projection;
+mod rows;
 mod unit;
 
 pub use isotrip_gpd as gpd;
+pub use keys::{canonical_integer, datatype_is_implied, unit_blank_label};
 pub use profiles::csv_reader;
+pub use rows::ArchiveRows;
 pub use unit::{
     Asset, Unit, UnitError, UnitOptions, intern_unit_blank, intern_unit_blank_with_memory,
     units_equal,
 };
 
-pub use isotrip_core::{Cancellation, Interrupt, Limits};
+pub use isotrip_core::{Budget, Cancellation, Interrupt, Limits};
 use purrdf_core::{
     FallibleDatasetView, StopSignal,
-    canonical_labelling::{LabellingCapacity, Limit, Scope, ViewError, label_view_with_capacity},
+    canonical_labelling::{LabellingCapacity, ViewError},
 };
+use std::cell::RefCell;
 
 /// Inclusive limits for one dataset comparison.
 #[derive(Debug, Clone, Copy)]
@@ -48,7 +53,7 @@ pub enum ComparisonError {
     Interrupted(Interrupt),
     /// The source failed, including an iterator ending after a failed read.
     Read {
-        /// Snapshot being projected.
+        /// Snapshot being read.
         side: Side,
         /// Original provider error.
         source: Box<dyn std::error::Error + Send + Sync>,
@@ -57,14 +62,7 @@ pub enum ComparisonError {
     GraphsUnavailable(Side),
     /// A literal's datatype did not resolve to an IRI.
     InvalidDatatype(Side),
-    /// A projected dataset failed structural validation.
-    InvalidProjection {
-        /// Snapshot being projected.
-        side: Side,
-        /// Original validation failure.
-        source: Box<purrdf_core::RdfDiagnostic>,
-    },
-    /// The private comparison dataset could not be built.
+    /// The working storage of the comparison was refused.
     Storage(purrdf_lex::allocation::StorageError),
     /// The canonical labelling engine refused the comparison, including
     /// [`ViewError::Exhausted`] on exhausted work credit.
@@ -82,9 +80,6 @@ impl std::fmt::Display for ComparisonError {
             Self::InvalidDatatype(value) => {
                 write!(f, "invalid datatype reference on the {value:?} dataset")
             }
-            Self::InvalidProjection { side, .. } => {
-                write!(f, "invalid RDF projection of the {side:?} dataset")
-            }
             Self::Storage(_) => f.write_str("comparison storage refused"),
             Self::Canonical(_) => f.write_str("dataset comparison refused"),
         }
@@ -96,7 +91,6 @@ impl std::error::Error for ComparisonError {
         match self {
             Self::Interrupted(e) => std::error::Error::source(e),
             Self::Read { source, .. } => Some(source.as_ref()),
-            Self::InvalidProjection { source, .. } => Some(source.as_ref()),
             Self::Storage(e) => Some(e),
             Self::Canonical(e) => Some(e.as_ref()),
             _ => None,
@@ -139,43 +133,37 @@ where
 /// Configure backend I/O limits on each view. The input and labelling limits
 /// bound logical work, independent of the provider's memory and I/O charges.
 ///
+/// The canonical labelling reads the rows of each view once, through an
+/// adapter that charges the input limits and renames explicit datatypes as
+/// it reads. No dataset is built from either input. The working state is the
+/// labelling's own: for each side, its interned constants and lines and the
+/// canonical line sequence, held until the verdict.
+///
+/// Each view must give language tags in lower case and one identifier for
+/// each term. A tag that differs only in case is a different literal, so the
+/// verdict is `false`. A term with two identifiers can present one row
+/// twice, and the labelling refuses a repeated row.
+///
 /// # Errors
 /// Returns [`ComparisonError`] on failed reads, exhausted resources, cancellation
-/// or a refused projection or labelling. Only a completed comparison returns
-/// a boolean. There is no panic for inputs satisfying the view contract.
+/// or a refused labelling. Only a completed comparison returns a boolean.
+/// There is no panic for inputs satisfying the view contract.
 pub fn datasets_equal<A: FallibleDatasetView, B: FallibleDatasetView>(
     left: &A,
     right: &B,
     limits: ComparisonLimits,
     stop: &Cancellation,
 ) -> Result<bool, ComparisonError> {
-    let mut budget = limits.input.start(stop);
-    let a = projection::project(left, Side::Left, &mut budget)?;
-    let b = projection::project(right, Side::Right, &mut budget)?;
-    stop.check()?;
-    let signal = Stop(stop);
+    let budget = RefCell::new(limits.input.start(stop));
+    let halt = projection::Halt::new(stop);
     // Compare the complete sequence. An empty graph has a canonical
     // line but no N-Quads spelling. A digest alone cannot prove equality.
     // The engine limit alone exempts some inputs. Debit all work for
     // both sides from a single caller-controlled account.
     let mut capacity = LabellingCapacity::new(limits.input.items as u64, limits.label_bytes)
-        .with_credit(limits.credit, Some(&signal));
-    let mut label = |dataset: &purrdf_core::RdfDataset| {
-        label_view_with_capacity(
-            dataset,
-            &[],
-            Scope::Dataset,
-            Limit::ENGINE,
-            Some(&signal),
-            &mut capacity,
-        )
-        .map_err(|error| match error {
-            ViewError::Stopped => ComparisonError::Interrupted(Interrupt::Cancelled),
-            other => ComparisonError::Canonical(Box::new(other)),
-        })
-    };
-    let left_labels = label(&a)?;
-    let right_labels = label(&b)?;
+        .with_credit(limits.credit, Some(&halt));
+    let left_labels = projection::label(left, Side::Left, &budget, &halt, &mut capacity)?;
+    let right_labels = projection::label(right, Side::Right, &budget, &halt, &mut capacity)?;
     let equal = left_labels.labelled().lines == right_labels.labelled().lines;
     projection::checkpoint(left, Side::Left)?;
     projection::checkpoint(right, Side::Right)?;

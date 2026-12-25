@@ -12,8 +12,8 @@ use isotrip_profile::{Amounts, Pin, Store};
 use purrdf_hash::sha2::Sha256;
 use std::{env, fs, path::Path};
 use {
-    isotrip_exchange as _, isotrip_model as _, isotrip_wire as _, purrdf_alloc_probe as _,
-    purrdf_core as _, purrdf_lex as _,
+    isotrip_exchange as _, isotrip_model as _, isotrip_wire as _, purrdf_core as _,
+    purrdf_lex as _, thin_rust_alloc_probe as _,
 };
 
 /// The columns of the observer's typed files.

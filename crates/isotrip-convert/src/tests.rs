@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
 use super::*;
+use isotrip_ledger::LossLedger;
 use isotrip_rdf::Syntax;
 use isotrip_value::Model;
 use purrdf_core::{RdfDataset, RdfDatasetBuilder};
@@ -15,11 +16,18 @@ fn losses_survive_stack_and_recovery() -> Result<()> {
     let bytes = br#"<urn:empty> {} <urn:g> { _:a <urn:p> "one, two"@en . _:a <urn:q> 1 . }"#;
     let mut result = engine.convert(&from, bytes, &to, Preset::Sidecar)?;
     let projection = &result.ledger.steps[1];
-    assert!(projection.returned.is_empty());
+    assert!(
+        projection
+            .returned
+            .as_deref()
+            .is_some_and(LossLedger::is_empty)
+    );
     for code in [report::LANGUAGE, report::DATATYPE, report::EMPTY] {
         assert!(
             projection
                 .realized
+                .as_deref()
+                .ok_or("not observed")?
                 .entries()
                 .iter()
                 .any(|e| e.code == code.0)
@@ -75,6 +83,8 @@ fn csv_overlay_preserves_reifier_evidence_and_replays_the_assertion_union() -> R
         assert_eq!(
             product.ledger.steps()[0]
                 .realized
+                .as_deref()
+                .ok_or("not observed")?
                 .entries()
                 .iter()
                 .filter(|e| e.code == report::TRIPLE.0)
@@ -83,6 +93,79 @@ fn csv_overlay_preserves_reifier_evidence_and_replays_the_assertion_union() -> R
         );
         let recovered = engine.recover(&product, &target)?;
         assert_eq!(recovered.explicit().rdf_row_count(), 1);
+    }
+    Ok(())
+}
+
+/// The physical reader of a Parquet file with one row, which no real file backs.
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the signature is that of a `TypedInferer`"
+)]
+fn one_row(_: &[u8], _: &Cancellation) -> std::result::Result<Typed, Error> {
+    let column = |name: &str| isotrip_profile::Field {
+        name: name.into(),
+        predicate: format!("urn:{name}"),
+        distinction: "Semantic".into(),
+        nullable: false,
+        kind: isotrip_profile::Kind::Text,
+    };
+    let cell = |text: &str| isotrip_profile::Cell::Text(text.into());
+    Ok(Typed {
+        fields: vec![column("a"), column("b")],
+        rows: vec![vec![cell("1"), cell("2")]],
+        dataset: None,
+    })
+}
+
+/// The reading direction that a host of [`one_row`] supplies. A file without a
+/// binding goes to the inferer, so no request reaches this function.
+fn bound_read(_: &Profile, _: &[u8], _: &Cancellation) -> std::result::Result<Typed, Error> {
+    Err("no binding is declared".into())
+}
+
+/// A Parquet unit charges each row of its overlay as unmapped, numbered and
+/// named by graph in the order of an Archive. The overlay holds a reifier row
+/// in a named graph whose subject was numbered before the subject of an
+/// ordinary row of the default graph, so the unit read from its Archive
+/// recovers the ledger only when both number the rows in that one order.
+#[test]
+fn a_parquet_overlay_numbers_its_losses_in_the_order_of_an_archive() -> Result<()> {
+    let stop = Cancellation::default();
+    let host = Physical::new()
+        .reading(Codec::Parquet, bound_read)
+        .inferring(Codec::Parquet, one_row);
+    let engine = Engine::new(&stop).with_physical(host);
+    let mut builder = RdfDatasetBuilder::new();
+    let reifier = builder.intern_iri("urn:reifier")?;
+    let subject = builder.intern_iri("urn:subject")?;
+    let predicate = builder.intern_iri("urn:predicate")?;
+    let triple = builder.intern_triple(subject, predicate, subject)?;
+    let graph = builder.intern_iri("urn:graph")?;
+    let later = builder.intern_iri("urn:later")?;
+    builder.push_quad(later, predicate, subject, None)?;
+    builder.push_reifier_in_graph(reifier, triple, Some(graph))?;
+    let assets = vec![
+        Asset {
+            profile: 0,
+            media: Format::Parquet.media().into(),
+            source: b"PAR1".to_vec(),
+        },
+        Asset {
+            profile: 2,
+            media: Format::Csv.media().into(),
+            source: b"a,b\r\n1,2\r\n".to_vec(),
+        },
+    ];
+    let limits = portable_limits().2.unit;
+    let unit = Unit::attach(builder.freeze()?, assets, limits, &stop)?;
+    let target = Format::Csv.into();
+    for preset in [Preset::Archive, Preset::Sidecar] {
+        let product = engine.export(&unit, &target, preset)?;
+        assert!(product.witness.is_some());
+        engine
+            .recover(&product, &target)
+            .map_err(|error| format!("{preset:?}: {error}"))?;
     }
     Ok(())
 }
@@ -104,7 +187,13 @@ fn documents_reopen_after_wire_transfer() -> Result<()> {
         let output = engine.convert(&Format::Itp.into(), &bytes, &format.into(), Preset::Strict)?;
         assert_eq!(output.primary, source.as_bytes());
         assert_eq!(output.ledger.count(), 0);
+        // The document returns from its verified cover.
+        let delivered = output.ledger.steps.last().map(|step| step.operation);
+        assert_eq!(delivered, Some(Operation::Original));
     }
+    let raw = Endpoint::from(Format::Bytes);
+    let output = engine.convert(&raw, b"raw", &raw, Preset::Strict)?;
+    assert_eq!(output.ledger.steps[0].operation, Operation::Exact);
     for format in [Format::Json, Format::Toml, Format::Yaml] {
         let unit = engine.value(
             format,
@@ -346,3 +435,7 @@ fn rust_values_retain_fields_through_json_and_itp() -> Result<()> {
     assert!(output.ledger.count() > 0);
     Ok(())
 }
+
+mod blanks;
+mod losses;
+mod views;

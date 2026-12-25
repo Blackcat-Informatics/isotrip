@@ -92,6 +92,8 @@ mod tests {
             assert_eq!(
                 product.ledger.steps()[0]
                     .realized
+                    .as_deref()
+                    .ok_or("not observed")?
                     .entries()
                     .iter()
                     .filter(|entry| entry.code == loss.0)

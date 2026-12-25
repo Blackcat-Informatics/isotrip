@@ -204,14 +204,20 @@ fn product(bytes: Option<&[u8]>) -> Field<'_> {
 impl Context<'_> {
     /// The compact reply object with `members`, given in name order.
     fn reply(&self, members: &[(&str, Field<'_>)]) -> Result<Vec<u8>> {
+        self.reply_within(COMMAND_BYTES, members)
+    }
+
+    /// The compact reply object with `members`, given in name order, of at
+    /// most `limit` bytes.
+    fn reply_within(&self, limit: usize, members: &[(&str, Field<'_>)]) -> Result<Vec<u8>> {
         let size = members.iter().fold(2_usize, |size, (name, field)| {
             size.saturating_add(name.len() + 4)
                 .saturating_add(field.reserve())
         });
-        let mut out = String::with_capacity(size.min(COMMAND_BYTES));
+        let mut out = String::with_capacity(size.min(limit));
         let mut resident = Resident;
         let written = Sink {
-            limit: COMMAND_BYTES as u64,
+            limit: limit as u64,
             memory: &mut Memory::resume(&mut resident, out.capacity()),
             out: &mut out,
         }
@@ -268,6 +274,68 @@ impl Context<'_> {
         self.delivery(&chain.exchange, Some(&chain.steps))
     }
 
+    /// The parsed JSON report of a conversion, with every object in name
+    /// order.
+    fn ledger_value(
+        &self,
+        text: std::result::Result<String, crate::convert::Error>,
+    ) -> Result<Value> {
+        let text = text.map_err(|_conflict| Code::Evidence)?;
+        let mut ledger = document::read(&text, json::Limits::DEFAULT, self.stop).map_err(
+            |refusal| match refusal {
+                document::Refusal::Cancelled => Code::Cancel,
+                _ => Code::Evidence,
+            },
+        )?;
+        record::sorted_last_wins(&mut ledger);
+        Ok(ledger)
+    }
+
+    /// The reply for a conversion that the ledger refused: the diagnostic in
+    /// `error` and the evidence gathered before the refusal in `ledger`. No
+    /// product accompanies it. Evidence that does not fit the reply, or that
+    /// cannot be rendered, is `null`: the diagnostic is the part that the
+    /// reply must keep.
+    fn refusal(&self, refusal: &crate::convert::Refusal) -> Result<Vec<u8>> {
+        self.refusal_within(COMMAND_BYTES, refusal)
+    }
+
+    /// [`Self::refusal`] with a reply of at most `limit` bytes.
+    fn refusal_within(&self, limit: usize, refusal: &crate::convert::Refusal) -> Result<Vec<u8>> {
+        let mut error = Value::from(
+            Object::new()
+                .with("code", refusal.code)
+                .with("loss", refusal.loss.as_str())
+                .with("occurrence", refusal.occurrence.as_str())
+                .with("offset", None::<&str>)
+                .with("reason", refusal.reason.as_str())
+                .with("record", None::<&str>)
+                .with("step", refusal.step),
+        );
+        error.sort_keys();
+        let with_evidence = self.ledger_value(refusal.json()).and_then(|ledger| {
+            self.reply_within(
+                limit,
+                &[
+                    ("error", Field::Value(&error)),
+                    ("ledger", Field::Value(&ledger)),
+                    ("status", Field::Text("refused")),
+                ],
+            )
+        });
+        match with_evidence {
+            Err(failure) if failure.code != "E_CANCEL" => self.reply_within(
+                limit,
+                &[
+                    ("error", Field::Value(&error)),
+                    ("ledger", Field::Null),
+                    ("status", Field::Text("refused")),
+                ],
+            ),
+            reply => reply,
+        }
+    }
+
     /// Convert under the declared bindings of `roots` and `store`, which take
     /// the shapes, checks and refusal codes of the profile command. Both
     /// members are present or both are absent.
@@ -286,19 +354,16 @@ impl Context<'_> {
                 })?,
             _ => return Err(Code::Bind.into()),
         };
-        let converted = crate::transcode(from, to, &decode(source)?, &bindings, self.stop)
-            .map_err(|_failure| Code::Route)?;
-        let text = converted
-            .ledger
-            .json()
-            .map_err(|_conflict| Code::Evidence)?;
-        let mut ledger = document::read(&text, json::Limits::DEFAULT, self.stop).map_err(
-            |refusal| match refusal {
-                document::Refusal::Cancelled => Code::Cancel,
-                _ => Code::Evidence,
-            },
-        )?;
-        record::sorted_last_wins(&mut ledger);
+        let converted = match crate::transcode(from, to, &decode(source)?, &bindings, self.stop) {
+            Ok(converted) => converted,
+            Err(error) => {
+                let refusal = error
+                    .downcast::<crate::convert::Refusal>()
+                    .map_err(|_failure| Code::Route)?;
+                return self.refusal(&refusal);
+            }
+        };
+        let ledger = self.ledger_value(converted.ledger.json())?;
         self.reply(&[
             ("ledger", Field::Value(&ledger)),
             ("primary", Field::Hex(&converted.primary)),
@@ -466,5 +531,44 @@ pub fn execute(command: &[u8], stop: &Cancellation) -> Vec<u8> {
                 .with("error", error.value())
                 .with("status", "error"),
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    type Check = std::result::Result<(), Box<dyn std::error::Error>>;
+
+    #[test]
+    fn a_refusal_whose_evidence_exceeds_the_reply_bound_keeps_its_diagnostic() -> Check {
+        let stop = Cancellation::default();
+        let store = PriorStore::new();
+        let context = Context::portable(&stop, &store, &[], &[]);
+        // A strict conversion refuses the datatype of one typed row.
+        let typed = b"<urn:a> <urn:p> \"1\"^^<urn:t> .\n";
+        let refusal = crate::transcode("nt", "json+strict", typed, &[], &stop)
+            .expect_err("a strict conversion that loses a datatype")
+            .downcast::<crate::convert::Refusal>()
+            .map_err(|_other| "expected a refusal")?;
+        let whole = json::read_slice(&context.refusal(&refusal)?, json::Limits::DEFAULT)?;
+        assert_eq!(whole["status"], "refused");
+        assert_eq!(whole["ledger"]["steps"].as_array().map(Vec::len), Some(2));
+        // Under a bound of a few hundred bytes the evidence no longer fits,
+        // and the reply keeps the same diagnostic with a `null` ledger.
+        let bound = 400;
+        let reply = context.refusal_within(bound, &refusal)?;
+        assert!(reply.len() <= bound);
+        let tight = json::read_slice(&reply, json::Limits::DEFAULT)?;
+        assert_eq!(tight["status"], "refused");
+        assert_eq!(tight["ledger"], Value::Null);
+        assert_eq!(tight["error"], whole["error"]);
+        assert_eq!(tight["error"]["code"], "E_LOSS");
+        // A bound that the diagnostic itself exceeds is the plain limit.
+        let failure = context
+            .refusal_within(40, &refusal)
+            .expect_err("a diagnostic that does not fit");
+        assert_eq!(failure.code, "E_LIMIT");
+        Ok(())
     }
 }

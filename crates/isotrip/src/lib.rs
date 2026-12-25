@@ -89,6 +89,7 @@ enum Code {
     Loss,
     Limit,
     Cancel,
+    Io,
     Chain,
     Selection,
     Route,

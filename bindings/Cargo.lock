@@ -243,6 +243,7 @@ dependencies = [
  "purrdf-hash",
  "purrdf-iri",
  "purrdf-lex",
+ "thin-rust-error",
 ]
 
 [[package]]
@@ -312,10 +313,13 @@ name = "isotrip-rdf"
 version = "0.1.0"
 dependencies = [
  "isotrip-model",
+ "isotrip-value",
  "purrdf-core",
+ "purrdf-hash",
  "purrdf-iri",
  "purrdf-lex",
  "purrdf-rdf",
+ "purrdf-xsd",
 ]
 
 [[package]]
@@ -866,6 +870,12 @@ dependencies = [
  "rustix",
  "windows-sys 0.61.2",
 ]
+
+[[package]]
+name = "thin-rust-error"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7799c10efcbe003c7270d5bafcec00140090c136519ce1c25c8d79551200ff11"
 
 [[package]]
 name = "unicode-ident"

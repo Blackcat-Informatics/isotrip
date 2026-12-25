@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Blackcat Informatics Inc. <paudley@blackcatinformatics.ca>
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
+use purrdf_lex::allocation::{Memory, Resident};
+
 use crate::{
     Compound, Encode, Event, ModelError, ModelPath, ReadHint, Shape, ValueReader, ValueWriter,
 };
@@ -65,9 +67,15 @@ pub trait DecodeRecord<'de>: RecordNames + Sized {
 
     /// Read the value of the field named by a label that is already consumed.
     ///
+    /// A name that no field claims is refused with
+    /// [`ModelErrorKind::UnknownField`](crate::ModelErrorKind::UnknownField),
+    /// unless the record ignores unknown fields; then its value is passed
+    /// over with [`skip_value`].
+    ///
     /// # Errors
-    /// Refuse unclaimed, ambiguous or duplicate fields and propagate reader
-    /// and value errors unchanged.
+    /// Refuse unclaimed names of a record that does not ignore them, and
+    /// ambiguous or duplicate fields; propagate reader and value errors
+    /// unchanged.
     fn decode_field(
         fields: &mut Self::Fields,
         name: &str,
@@ -80,6 +88,63 @@ pub trait DecodeRecord<'de>: RecordNames + Sized {
     /// # Errors
     /// Refuse missing required fields and propagate errors from child records.
     fn finish_fields(fields: Self::Fields, path: &ModelPath<'_>) -> Result<Self, ModelError>;
+}
+
+/// Pass over one complete value of any shape and discard it.
+///
+/// A record that ignores unknown fields calls this for a field that it does
+/// not name. The reader reads with [`ReadHint::PassOver`], so any value that is
+/// well-formed in its format passes, whatever its shape: keys that are not
+/// text and numbers that no model type represents included. The value is
+/// consumed to its closing boundary within the reader's bounds, so the next
+/// field starts at its own label.
+///
+/// # Errors
+/// Propagate reader errors, such as a malformed value or an exceeded bound.
+/// Refuse input that ends inside the value.
+pub fn skip_value(
+    path: &ModelPath<'_>,
+    reader: &mut dyn ValueReader<'_>,
+) -> Result<(), ModelError> {
+    let mut depth = 0_usize;
+    loop {
+        match reader.read(path, ReadHint::PassOver)? {
+            Some(Event::Begin { .. }) => depth += 1,
+            Some(Event::End) => {
+                depth = depth
+                    .checked_sub(1)
+                    .ok_or_else(|| ModelError::mismatch(path, "value to skip"))?;
+            }
+            Some(Event::Scalar(_) | Event::Field(_)) => {}
+            None => return Err(ModelError::mismatch(path, "complete value to skip")),
+        }
+        if depth == 0 {
+            return Ok(());
+        }
+    }
+}
+
+/// A function that calls its argument once for each name a record accepts.
+type VisitNames<'a> =
+    dyn Fn(&mut dyn FnMut(&'static str) -> Result<(), ModelError>) -> Result<(), ModelError> + 'a;
+
+/// Refuse a field that a record does not name, listing the names it accepts.
+///
+/// `path` is the place of the field, which ends in its name. `names` calls its
+/// argument once for each accepted name, aliases included, as
+/// [`RecordNames::visit_names`] does.
+#[must_use]
+pub fn unknown_field(path: &ModelPath<'_>, name: &str, names: &VisitNames<'_>) -> ModelError {
+    let mut known = Vec::new();
+    let collected = names(&mut |accepted| {
+        Memory::new(&mut Resident)
+            .push(&mut known, accepted)
+            .map_err(|cause| ModelError::storage(path, cause))
+    });
+    match collected {
+        Ok(()) => ModelError::unknown_field(path, name, &known),
+        Err(error) => error,
+    }
 }
 
 /// Reject record names shared by more than one field or reserved by the adapter.

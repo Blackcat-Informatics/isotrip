@@ -9,8 +9,10 @@ use crate::convert::{Cancellation, Error, Preset, Product, Profile};
 /// `bindings` are the declared physical bindings of the request, at most one
 /// for each columnar codec. Arrow IPC and every typed write need one.
 /// # Errors
-/// Reject unknown formats or policies, a second binding for one codec and
-/// propagate all conversion failures.
+/// Reject unknown formats or policies and propagate all conversion failures.
+/// A second binding for one codec returns a
+/// [`TypedRefusal`](crate::convert::TypedRefusal); `Engine::convert` states
+/// when a conversion returns it or a [`Refusal`](crate::convert::Refusal).
 pub fn transcode(
     from: &str,
     to: &str,

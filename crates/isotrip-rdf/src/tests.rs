@@ -3,7 +3,15 @@
 
 //! Native adapter boundary and independently reproducible §N.3 witnesses.
 
-use isotrip_model::datasets_equal;
+use isotrip_model::{Side, datasets_equal};
+use purrdf_core::term_fixture::BudgetedView;
+use purrdf_core::{
+    CanonicalizationControl, DatasetView, GraphMatch, PackBuilder, PackView, QuadIds,
+    RdfStoreCapabilities, SearchPolicy, TermId, TermRef, TermValue, TripleDatasetBuilder,
+    ViewOperationStatus,
+};
+use std::cell::Cell;
+use std::convert::Infallible;
 
 use super::*;
 
@@ -77,6 +85,36 @@ fn independent_native_documents_preserve_direction_and_quoted_graph_scope() {
             short.write(&data, syntax),
             Err(Error::Interrupted(Interrupt::Bytes))
         ));
+    }
+}
+
+/// Each blank node is written under its Archive key, so two sources that
+/// differ only in their blank labels write the same bytes in every target,
+/// and no source label reaches the output.
+#[test]
+fn written_blank_labels_do_not_depend_on_source_labels() {
+    let stop = Cancellation::default();
+    let adapter = Adapter {
+        limits: LIMITS,
+        stop: &stop,
+    };
+    let texts = [
+        r#"_:z <urn:p> _:a . _:a <urn:q> <<( _:z <urn:p> "7"^^<urn:t> )>> ."#,
+        r#"_:a <urn:p> _:z . _:z <urn:q> <<( _:a <urn:p> "7"^^<urn:t> )>> ."#,
+    ];
+    for target in [
+        Syntax::TriG,
+        Syntax::Turtle,
+        Syntax::NQuads,
+        Syntax::NTriples,
+    ] {
+        let [first, second] = texts.map(|text| {
+            let data = adapter.read(source(Syntax::TriG, text)).expect("fixture");
+            adapter.write(&data, target).expect("written")
+        });
+        assert_eq!(first, second, "{target:?}");
+        let text = String::from_utf8(first).expect("text");
+        assert!(!text.contains("_:a") && !text.contains("_:z"), "{text}");
     }
 }
 
@@ -273,4 +311,252 @@ fn stop_limits_and_bad_terms_refuse_the_whole_document() {
         adapter.write(&data, Syntax::Turtle),
         Err(Error::Interrupted(Interrupt::Cancelled))
     ));
+}
+
+/// A view that ends early after admission, a refused output sink and a
+/// cancellation each return an error and no bytes, and no frozen dataset.
+#[test]
+fn late_view_failure_refused_sink_and_cancellation_publish_nothing() {
+    let stop = Cancellation::default();
+    let adapter = Adapter {
+        limits: LIMITS,
+        stop: &stop,
+    };
+    let data = adapter
+        .read(source(
+            Syntax::TriG,
+            r#"<urn:empty> {} <urn:g> { <urn:s> <urn:p> "o"@en--ltr . } <urn:s> <urn:p> <urn:o> ."#,
+        ))
+        .expect("fixture");
+    let rows = data.quads().count();
+    // Admission reads every row; the next pass finds the view exhausted.
+    let late = || BudgetedView::new(Arc::clone(&data), rows);
+    assert!(matches!(
+        adapter.write(&late(), Syntax::TriG),
+        Err(Error::Read {
+            checkpoint: Some(DrainCheckpoint::After),
+            ..
+        })
+    ));
+    assert!(matches!(
+        adapter.freeze(&late()),
+        Err(Error::Read {
+            checkpoint: Some(DrainCheckpoint::After),
+            ..
+        })
+    ));
+    let mut control = CanonicalizationControl::new(SearchPolicy::Finite(10_000), None);
+    let packed = PackBuilder::build_bytes(&data, &mut control).expect("pack");
+    let pack = PackView::from_bytes(&packed).expect("open pack");
+    let emitted = adapter.write(&pack, Syntax::TriG).expect("pack view");
+    let short = Adapter {
+        limits: RdfLimits {
+            output: emitted.len() - 1,
+            ..LIMITS
+        },
+        stop: &stop,
+    };
+    assert!(matches!(
+        short.write(&pack, Syntax::TriG),
+        Err(Error::Interrupted(Interrupt::Bytes))
+    ));
+    stop.cancel();
+    assert!(matches!(
+        adapter.write(&pack, Syntax::TriG),
+        Err(Error::Interrupted(Interrupt::Cancelled))
+    ));
+}
+
+/// A dataset that cancels `stop` when a read reaches row `at`, counted over
+/// every row and declaration that any read yields, and counts the reads that
+/// follow the one that cancels.
+struct Cancelling<'a> {
+    data: Arc<RdfDataset>,
+    at: Cell<usize>,
+    stop: &'a Cancellation,
+    after: Cell<usize>,
+}
+
+impl Cancelling<'_> {
+    fn tick<T>(&self, item: T) -> T {
+        match self.at.get().checked_sub(1) {
+            Some(at) => self.at.set(at),
+            None if self.stop.requested() => self.after.set(self.after.get() + 1),
+            None => self.stop.cancel(),
+        }
+        item
+    }
+}
+
+impl DatasetView for Cancelling<'_> {
+    type Id = TermId;
+    type ReadError = Infallible;
+    type TermGuard<'g>
+        = TermRef<'g, TermId>
+    where
+        Self: 'g;
+    type ProbePlan = ();
+
+    fn quads(&self) -> impl Iterator<Item = QuadIds> + '_ {
+        DatasetView::quads(self.data.as_ref()).map(|row| self.tick(row))
+    }
+
+    fn reifier_quads(&self) -> impl Iterator<Item = QuadIds> + '_ {
+        DatasetView::reifier_quads(self.data.as_ref()).map(|row| self.tick(row))
+    }
+
+    fn annotation_quads(&self) -> impl Iterator<Item = QuadIds> + '_ {
+        DatasetView::annotation_quads(self.data.as_ref()).map(|row| self.tick(row))
+    }
+
+    fn named_graphs(&self) -> impl Iterator<Item = TermId> + '_ {
+        DatasetView::named_graphs(self.data.as_ref()).map(|graph| self.tick(graph))
+    }
+
+    fn resolve(&self, id: TermId) -> Result<TermRef<'_, TermId>, Infallible> {
+        DatasetView::resolve(self.data.as_ref(), id)
+    }
+
+    fn term_id_by_value(&self, value: &TermValue) -> Result<Option<TermId>, Infallible> {
+        DatasetView::term_id_by_value(self.data.as_ref(), value)
+    }
+
+    fn capabilities(&self) -> RdfStoreCapabilities {
+        DatasetView::capabilities(self.data.as_ref())
+    }
+
+    fn probe_plan(&self, _s: bool, _p: bool, _o: bool, _g: GraphMatch) {}
+
+    fn quads_for_pattern_with_plan(
+        &self,
+        _plan: &(),
+        s: Option<TermId>,
+        p: Option<TermId>,
+        o: Option<TermId>,
+        g: GraphMatch,
+    ) -> impl Iterator<Item = QuadIds> + '_ {
+        DatasetView::quads_for_pattern(self.data.as_ref(), s, p, o, g)
+    }
+
+    fn term_count(&self) -> u64 {
+        DatasetView::term_count(self.data.as_ref())
+    }
+}
+
+impl FallibleDatasetView for Cancelling<'_> {
+    type Error = Infallible;
+    type Evidence = ();
+
+    fn operation_status(&self) -> ViewOperationStatus<Infallible, ()> {
+        ViewOperationStatus::Ready { evidence: () }
+    }
+}
+
+/// A cancellation that arrives while the admission, the listing of statement
+/// rows, the numbering of the blank nodes, the serializer or the comparison
+/// reads the view returns a cancellation and no bytes. The admission, the
+/// listing and the numbering read no row after the one that cancels. The
+/// serializer and the comparison of `PurRDF` poll the signal on their own
+/// schedule, and stop within one pass over the view.
+#[test]
+fn cancellation_in_each_read_phase_returns_no_bytes() {
+    let fixture = Cancellation::default();
+    let data = Adapter {
+        limits: LIMITS,
+        stop: &fixture,
+    }
+    .read(source(
+        Syntax::TriG,
+        r#"<urn:empty> {} <urn:g> { _:b <urn:p> "o"@en ~ <urn:r> {| <urn:q> _:b |} . }"#,
+    ))
+    .expect("fixture");
+    // The rows and declarations a write reads, and whether it was cancelled.
+    let write = |at: usize| {
+        let stop = Cancellation::default();
+        let view = Cancelling {
+            data: Arc::clone(&data),
+            at: Cell::new(at),
+            stop: &stop,
+            after: Cell::new(0),
+        };
+        let written = Adapter {
+            limits: LIMITS,
+            stop: &stop,
+        }
+        .write(&view, Syntax::TriG);
+        let cancelled = stop.check().is_err();
+        (written, at - view.at.get(), view.after.get(), cancelled)
+    };
+    // Admission reads every row and declaration first, the listing of
+    // statement rows reads every row, and the numbering of the blank nodes
+    // reads every row and declaration. The serializer reads next, and the
+    // comparison reads every row and declaration last.
+    let rows = DatasetView::quads(data.as_ref()).count()
+        + DatasetView::reifier_quads(data.as_ref()).count()
+        + DatasetView::annotation_quads(data.as_ref()).count();
+    let whole = rows + DatasetView::named_graphs(data.as_ref()).count();
+    let serialization = 2 * whole + rows;
+    let (written, reads, _, cancelled) = write(usize::MAX);
+    assert!(
+        written.is_ok() && !cancelled,
+        "an uncancelled write succeeds"
+    );
+    assert!(reads > serialization + whole, "{reads} reads of {whole}");
+    for (phase, at, most) in [
+        ("admission", 0, 0),
+        ("statement rows", whole, 0),
+        ("numbering", whole + rows, 0),
+        ("serialization", serialization, whole - 1),
+        ("comparison", reads - whole, whole - 1),
+    ] {
+        let (written, _, after, cancelled) = write(at);
+        assert!(cancelled, "{phase}");
+        assert!(
+            after <= most,
+            "{phase}: {after} reads follow the cancellation"
+        );
+        assert!(
+            matches!(
+                written,
+                Err(Error::Interrupted(Interrupt::Cancelled)
+                    | Error::Comparison(ComparisonError::Interrupted(Interrupt::Cancelled)))
+            ),
+            "{phase}: {written:?}"
+        );
+    }
+}
+
+/// A view that cannot enumerate its graph declarations is refused before an
+/// equality claim, while the same triple in a dataset is written.
+#[test]
+fn a_view_without_graph_declarations_is_refused() {
+    let stop = Cancellation::default();
+    let adapter = Adapter {
+        limits: LIMITS,
+        stop: &stop,
+    };
+    let mut builder = TripleDatasetBuilder::default();
+    let s = builder.intern_iri("urn:s").expect("subject");
+    let p = builder.intern_iri("urn:p").expect("predicate");
+    builder.push_triple(s, p, s).expect("triple");
+    let triples = builder.freeze().expect("triples");
+    let view = triples.read().expect("read session");
+    assert!(matches!(
+        adapter.write(&view, Syntax::NTriples),
+        Err(Error::Comparison(ComparisonError::GraphsUnavailable(
+            Side::Left
+        )))
+    ));
+    assert!(matches!(
+        adapter.freeze(&view),
+        Err(Error::Comparison(ComparisonError::GraphsUnavailable(
+            Side::Left
+        )))
+    ));
+    let data = adapter
+        .read(source(Syntax::NTriples, "<urn:s> <urn:p> <urn:s> .\n"))
+        .expect("dataset");
+    adapter
+        .write(&data, Syntax::NTriples)
+        .expect("declarations enumerable");
 }

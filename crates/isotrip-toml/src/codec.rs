@@ -1,9 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Blackcat Informatics Inc. <paudley@blackcatinformatics.ca>
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
-use crate::{
-    Document, Float, Kind, Profile, Scalar, SourceDocument, TableOrigin, TomlError, analyze,
-};
+use crate::{Document, Profile, SourceDocument, TomlError, analyze};
+use isotrip_value::toml::{Float, Kind, Scalar, TableOrigin};
 use purrdf_core::{
     BaseIri, ContentDigest, DatasetView, GraphMatch, TermRef,
     cover::{VerbatimSpan, reconstruct},

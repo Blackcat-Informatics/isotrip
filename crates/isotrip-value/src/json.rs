@@ -8,7 +8,10 @@
 //! keys have no implicit JSON representation. Unit and absence use `null`,
 //! and newtypes and present options are transparent. A present option cannot
 //! contain a value that would itself encode as `null`. Integer destinations
-//! require integer lexemes and never round a value through a float. Enums use
+//! require integer lexemes and never round a value through a float. A float
+//! destination rounds the lexeme once, to the nearest value of its own type,
+//! and refuses a lexeme beyond the range of the type; the writer refuses a
+//! float that is not finite. Enums use
 //! the external representation of [`ExternalEnumWriter`]: a unit variant is
 //! its name as a string, and any other variant is an object with one member,
 //! the variant name, whose value is the payload (`{"Name":[1,2]}`). A unit
@@ -106,10 +109,24 @@ fn number(
             lex::Error::new(cause.kind(), at + cause.offset()),
         )
     })?;
-    let expected = "a representable JSON number";
-    project_number(path, hint.shape(), value, expected, || {
-        Some(lex::Error::new(ErrorKind::Expected(expected), at))
-    })
+    if matches!(hint, ReadHint::PassOver) {
+        // A well-formed number of any range passes without a model reading.
+        return Ok(Scalar::Unit);
+    }
+    // The model error reads "value is not a readable {expected}", and the
+    // Lex error reads "expected {what}", so each takes its own article.
+    project_number(
+        path,
+        hint.shape(),
+        value,
+        "representable JSON number",
+        || {
+            Some(lex::Error::new(
+                ErrorKind::Expected("a representable JSON number"),
+                at,
+            ))
+        },
+    )
 }
 
 #[derive(Debug)]
@@ -304,7 +321,7 @@ impl<'de> Lexed<'de> {
                 &mut Memory::resume(&mut Resident, name_storage),
             )
             .map_err(|cause| malformed(&key_path, "unique JSON object member", cause))?;
-        Ok(if matches!(hint, ReadHint::Field) {
+        Ok(if matches!(hint, ReadHint::Field | ReadHint::PassOver) {
             Event::Field(text)
         } else if matches!(
             hint,

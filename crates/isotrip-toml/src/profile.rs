@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
 use crate::TomlError;
+use isotrip_value::toml::Bounds;
 use purrdf_core::{BaseIri, ContentDigest};
 use purrdf_hash::{Domain, frame::frame_le};
 
@@ -82,33 +83,6 @@ impl Vocabulary {
             return Err(TomlError::Profile("unknown vocabulary term"));
         }
         Ok(format!("{}{local}", self.0))
-    }
-}
-
-/// Explicit portable resource contract, included in profile identity.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Bounds {
-    /// Maximum original source bytes.
-    pub max_source_bytes: u64,
-    /// Maximum semantic nodes and, separately, authored statements.
-    pub max_nodes: u32,
-    /// Maximum semantic nesting including dotted keys and array elements.
-    pub max_depth: u32,
-    /// Maximum retained model/path/key/scalar work in bytes.
-    pub max_model_bytes: u64,
-}
-
-impl Bounds {
-    /// Explicit standard contract: 16 MiB input, one million nodes, depth 256,
-    /// and 256 MiB model admission. No parser uses native recursive descent.
-    #[must_use]
-    pub const fn standard() -> Self {
-        Self {
-            max_source_bytes: 16 * 1024 * 1024,
-            max_nodes: 1_048_576,
-            max_depth: 256,
-            max_model_bytes: 256 * 1024 * 1024,
-        }
     }
 }
 

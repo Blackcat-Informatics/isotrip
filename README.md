@@ -33,6 +33,11 @@ gzip. Each successful conversion returns a ledger. For example,
 `csv.gz+sidecar` requests a readable compressed CSV and a recovery
 archive when information would otherwise be lost.
 
+The typed model and its derive also serve a program that uses no RDF, such
+as one that reads its settings from a TOML file into a derived structure.
+The [foundations](docs/architecture/README.md#foundations) state how far
+its dependencies are free of RDF today.
+
 ## Explore the design
 
 The design extends the draft toward computable profiles. A publisher can
@@ -83,13 +88,89 @@ make test
 ```
 
 `make build` builds the release libraries. The hook runs `make precommit`
-for staged prose, workspace policy, formatting, dependency sources and
-Census with production Clippy. `make check` adds all-target Clippy and a WebAssembly
+for staged prose, workspace policy, outside packages, formatting, dependency
+sources and Census with production Clippy. `make check` adds all-target Clippy and a WebAssembly
 compile check. Hosted CI runs the portable checks with `make portable`.
 `make test` runs release tests, including the [dataset, datatype and wire cases](vectors/README.md).
 Use `make conformance` for the dataset observers and wire fixture checks.
 For the Rust observer without the Python dependency, run
 `python3 -B conformance/run.py --observer rust`.
+
+### Outside packages
+
+An outside package belongs to none of PurRDF, thin-rust, EntailKit, GMEOW
+Ontology and isotrip. [`deny.toml`](deny.toml) names every outside package
+that `Cargo.lock`, `bindings/Cargo.lock` and
+`conformance/identity/Cargo.lock` may hold. The entries are the `features`
+list of `[bans]`. `make policy` runs the gate, and this command runs it
+alone:
+
+```sh
+python3 -B tools/check.py outside
+```
+
+The gate reads the three lockfiles and, from the workspace manifests, the
+name and version of each member. It reads no dependency table of a manifest.
+It needs no network and no build. It checks all three workspaces.
+`cargo deny` checks the root workspace only: `make policy` runs
+`cargo deny --locked check bans sources` there. `bindings` is not checked
+now, because `tempfile`, through `rustix`, brings a second version of
+`windows-sys` and of `windows-link` into it, and the duplicate check of
+`cargo deny` fails on them. The change that removes `tempfile` adds
+`bindings` to the `cargo deny` run. The gate fails on:
+
+- an outside package without an entry, a path or Git package that has the
+  name of one of ours included, and an entry that no lockfile holds;
+- a member of a workspace that depends directly on an outside package, in a
+  normal, build or development dependency, whose entry does not name the
+  member under `chosen by`;
+- a member under `chosen by`, or a package under `brought by`, that depends
+  on the package in no lockfile, and a package under `brought by` that is
+  not an outside package with an entry of the same mark;
+- a `through` clause that differs from the set that the lockfiles give;
+- a mark other than the three, an `inherited` entry with a `chosen by`
+  clause or without a `through` clause, an entry marked `approved` or
+  `due for removal` with neither a `chosen by` nor a `brought by` clause, and
+  an entry with a key other than `crate` and `reason`;
+- a dependency in a lockfile that names no one package of that lockfile.
+
+Each failure names the lockfile or the entry and the package, and ends with
+what to do. For a package without an entry it also gives the chain of
+dependencies that brings it. The
+[architecture](docs/architecture/README.md#every-outside-crate-needs-approval)
+states the rule, how the gate recognizes our own packages and where that
+recognition stops.
+
+The reason of an entry has one form, with the clauses that hold and in this
+order:
+
+```text
+MARK: chosen by NAME, NAME; brought by NAME, NAME; through NAME, NAME
+```
+
+`MARK` is `approved`, `due for removal` or `inherited`. Only `pyo3` and
+`wasm-bindgen`, with the packages that they bring, are `approved`, and only
+for `isotrip-python` and `isotrip-wasm`. An entry marked `due for removal` or
+`inherited` is no approval. `chosen by` names the members that depend on the
+package directly, `brought by` names outside packages with the same mark
+that depend on it directly and need not name every one, and `through` names
+our own published crates that bring it by a path of outside packages. The
+architecture document defines the marks and the clauses.
+
+A dependency that a manifest of `bindings` or of `conformance/identity` adds
+is seen when its lockfile is updated, because the gate reads no dependency
+table. In the root workspace, `make policy` refuses a manifest whose lockfile
+is out of date, because `cargo tree --locked` in the workspace check and
+`cargo deny --locked` fail on it.
+
+A package enters the list in the pull request that adds it to a lockfile.
+Add one entry with its name and its reason, and state the approval of the
+package in the pull request. A member that takes a direct dependency on a
+package that is already listed needs the same approval, and its name joins
+`chosen by` in the entry. A package leaves the list in the change that
+removes it from the last lockfile, and a name leaves a clause in the change
+that removes the dependency or the package: the gate fails until the entry is
+true again.
 
 ### Duplicate code
 
@@ -123,6 +204,59 @@ fingerprint or integer and its provider symbol, and its earlier file and
 local symbol hold one occurrence fewer. After removing or moving copies, run
 `make census-shrink` and review the changed rows. Missing records and
 missing providers fail the check.
+
+### thin-rust libraries
+
+`isotrip-ledger` reports and inspects its errors through `thin-rust-error`,
+and no other package uses it.
+[`deny.toml`](deny.toml) bans `anyhow`, `eyre`, `miette`, `snafu` and
+`thiserror`, and `cargo deny --locked check bans sources` enforces the ban.
+The ban covers the root workspace; `bindings` and `conformance/identity`
+are outside it.
+
+`make census` also compares the root workspace with every `thin-rust-*`
+library in the root lockfile, including the development-only
+`thin-rust-alloc-probe`. RAF seals the whole family, so the audit manifest
+gives it each locked archive. Cargo resolves the features. A body of seven
+tokens or more that equals a `thin-rust-*` body fails the check, and no
+record holds it. So does a forwarding wrapper whose wrapper print equals
+that of a `thin-rust-*` wrapper. RAF gives a wrapper print only to a body
+that is one call without `self` and has 6 to 29 tokens. Other shorter
+bodies, such as a one-line field accessor or one call on `self`, pass,
+because no shared function can replace them. A shared large integer fails
+at any size. The PurRDF comparison and the local record keep the one-token
+minimum.
+
+The [thin-rust rules](tools/census-thin-rust.ttl) give each `thin-rust-*`
+library that member code uses one enforced job. The check fails when the jobs
+and those libraries differ. The `thin-rust-error` job forbids paths into the
+banned packages. It also forbids a second inspection trait, recognized as a
+trait method without a body whose parameters are `&self` or `&'a self` and
+one `&mut dyn` visitor whose one generic argument is a lifetime. The visitor
+is named by one, two or three path segments with no leading `::`, the
+parameter list may end with the comma that `rustfmt` adds when it wraps the
+signature, and the semicolon follows the parameter list. A forbidden match
+fails the check, and no record holds it. A match outside a function body,
+such as a trait method declaration or an attribute, stops RAF's index. The
+refusal reports a dangling reference and names the item, or the module for
+a `use` or an implementation header.
+
+Other shapes of a second inspection trait pass, among them a visitor
+without a lifetime parameter or with a further generic argument, a visitor
+path of four or more segments or with a leading `::`, a visitor in
+parentheses with a lifetime bound, a `&mut self` receiver, a further
+parameter, a `where` clause, a method that returns a value, a generic or
+`impl` visitor, a provided method with a body, and a method that returns a
+list of fields. No check proves that each pattern still matches its shape.
+RAF's index refuses a match in a declaration without naming the rule, and
+the pass runs no other query, so a probe in the pass cannot tell the
+patterns apart.
+
+Types in seven packages still implement the `purrdf_hash::error` traits,
+and the rules accept them. A token pattern cannot tell the PurRDF
+`ErrorVisitor` from the `thin-rust-error` one. A rule that forbids the
+PurRDF traits and their macros waits until PurRDF 6 moves those types to
+`thin-rust-error`.
 
 ### Optimization guides
 

@@ -122,12 +122,45 @@ cargo run --manifest-path bindings/Cargo.toml -p isotrip-cli -- convert bytes by
 
 Append `.gz` once per gzip layer before the tradeoff suffix. A witness
 uses the output path with `.itp` appended. The CLI prints a summary on
-stderr. The optional last argument names a JSON ledger or a TriG graph
-containing the same evidence as an RDF JSON literal. Every successful
-operation returns a ledger, including exact conversions. Each step
-records the permitted losses, the projection, the realized occurrences
-and the losses remaining after recovery. An absent projection means
-unknown. An empty projection predicts zero occurrences.
+stderr. The optional last argument names a JSON ledger or a TriG report
+in the interchange vocabulary, both defined by the
+[conversion report contract](../docs/capabilities/README.md#conversion-reports).
+Every successful operation returns a ledger, including exact conversions.
+Each step records the permitted losses, the prediction, the observed
+occurrences and the occurrences remaining after recovery.
+
+A conversion is refused when its observation exceeds its contract, its
+prediction or its policy, or when the target cannot hold the selection. A
+refused conversion has no primary and no witness. The `transcode` reply
+then has the status `refused`, an `error` object and the `ledger` of the
+refusal:
+
+| Member of `error` | Content |
+| --- | --- |
+| `code` | `E_LOSS` or `E_EVIDENCE`. |
+| `loss` | The refused loss code, or the name of what the target lacks. |
+| `step` | The ordinal of the refused step in the ledger. |
+| `occurrence` | The first offending occurrence. |
+| `reason` | What was refused. |
+| `record`, `offset` | `null`, because a refusal has no byte position. |
+
+The `ledger` is the refused JSON report: the evidence gathered before the
+refusal, the refused step included. Given a ledger path, the CLI writes the
+refused report in the form that the path names and then exits with the
+failure, which it prints as one line with the code, the reason, the loss,
+the step and the occurrence. The reason, the loss and the occurrence each
+show at most 160 characters, with control characters written as escapes
+and an ellipsis in place of the rest, so a long or odd column name cannot
+lengthen or break the line. The ledger keeps the exact text. When the
+ledger cannot be written, that line also names the reason. A conversion
+that fails for any other reason replies with the status `error` and the
+code `E_ROUTE`.
+
+A reply holds at most 64 MiB. A conversion whose
+[report](../docs/capabilities/README.md#report-size) does not fit replies
+with the code `E_LIMIT`. A refusal whose evidence does not fit still
+replies with its `error` and the status `refused`, and its `ledger` is
+`null`.
 
 For RDF 1.2 use `ttl`, `trig`, `nt` or `nq`. The ordinary CSV and JSON
 exports produce one record per distinct assertion, including reifier and

@@ -5,11 +5,199 @@
 
 ## Unreleased packages
 
+- [Conversion reports](docs/capabilities/README.md#conversion-reports)
+  compare what each step observably lost with its contract and its
+  prediction. `Step::realized` and `Step::returned` are optional, and
+  `Refusal` reports `E_LOSS` or `E_EVIDENCE` with the evidence gathered so
+  far and no product. `Ledger::counts` gives the count view,
+  `Ledger::standing` the losses that stand with their origin, and
+  `Engine::convert_after` continues a ledger through a later repack.
+  `Ledger::json` writes version 2, which states each observed occurrence
+  once, and `Ledger::trig` states the report in the GMEOW interchange
+  vocabulary. A language-tagged literal is charged for its tag and not its
+  datatype, a triple term is charged once, and an assertion that a mapping
+  does not select is charged only as unmapped.
+- A table that lacks a source cell after it is reopened, and an RDF text
+  target that cannot hold a named or empty graph, are refused with a
+  `Refusal` that holds the admission, the contract and the prediction. The
+  `transcode` host operation replies to a refusal with the status `refused`,
+  the diagnostic and the refused report, and the CLI writes the requested
+  ledger before it exits with the failure and prints one line for it, with
+  control characters escaped and each text cut at 160 characters.
+- `Carried::archive` names the archive of an earlier operation that
+  recovers a standing loss. The RDF report states as delivered only the
+  witness of its own operation, names the refused step as `reportSubject`,
+  and takes its node names from the SHA-256 of what it states.
+- `isotrip-ledger` inspects its values through `thin-rust-error`. The loss
+  types implement `thin_rust_error::StructuredError` in place of
+  `purrdf_hash::error::StructuredError`, and the fields `iri` and `datatype`
+  of a loss graph name and a loss term report the kind `Identifier` in place
+  of `Iri`. Codes and field names do not change. The other packages keep the
+  traits of `purrdf-hash` until isotrip adopts PurRDF version 6, so that each
+  published package changes its error traits once. The tests and examples
+  that count allocations use `thin-rust-alloc-probe` in place of
+  `purrdf-alloc-probe`.
 - [Field mappings](docs/capabilities/README.md#field-mappings) resolve exact
   and explicitly bound predicates without a reasoner. `correspond`, `mapped`
   and `recover_mapped` take a `Resolution` in place of a schema dataset.
   RDFS inference is opt-in through the `isotrip-rdfs` package, which closes a
   schema together with the documents that it imports.
+- [Borrowed dataset views](docs/capabilities/README.md#borrowed-dataset-views)
+  such as pack readers and composites export through `Engine::export_view`
+  and `Engine::mapped_view` with a `Carrier`. `Engine::freeze` keeps one
+  frozen unit in the carrier for every target that needs it. A native RDF
+  target reads the view without a frozen copy until the carrier holds a
+  unit, and then reads the unit. `Product` gains `exclusions` and
+  `dependencies`, and `Unit::owned_graphs` names the graphs that the assets
+  own. `Adapter::write` takes any `FallibleDatasetView`, `Adapter::freeze`
+  and `Adapter::export_view` are added, and `isotrip_rdf::Error` gains
+  `Read` for a failed view. A direct export builds no dataset of the input,
+  and its peak is still above that of a freeze: the serializer's model, the
+  output read back and the labelling state of each side of the comparison
+  each hold the text for a time. For a pack view of 1,024 rows with
+  1,048,576 bytes of literal text, a direct `TriG` export peaks at 8,274,589
+  bytes and a freeze of the same view at 1,234,585 bytes.
+- [Blank node labels](docs/capabilities/README.md#blank-node-labels-in-rdf-text)
+  in RDF text change. `Adapter::write`, and so `Adapter::export`,
+  `Adapter::transcode` and every `Engine` export to Turtle, `TriG`,
+  N-Triples or N-Quads, writes each blank node as `_:N`, where `N` is the
+  key that an Archive of this writer gives the node: its rank among the
+  terms of the Archive dictionary. For a unit, under either selection, that
+  is the key in the Archive of its explicit dataset, which the witness of a
+  product holds. A source label such as `_:b1` no longer reaches the output.
+  A unit read from an Archive of this writer holds each node under the label
+  of its key and writes that label again, while a unit read from an Archive
+  that numbers its nodes otherwise writes the rank of each node. Reifier and
+  annotation rows are written as ordinary rows, as an Archive carries them,
+  and the assertion and mapped exports to CSV and JSON read every row family
+  once, in the order of the Archive writer. A unit read from RDF text and
+  the unit read from its Archive write the same bytes, so `Engine::recover`
+  and `Engine::recover_mapped` accept a product whose source labelled its
+  blank nodes or holds reifiers. Capture the source bytes to keep their
+  spelling. When a native RDF product carries a witness,
+  `Engine::export_view` freezes the carrier and writes the text of the
+  frozen unit. A composite literal that spells a blank label inside its
+  lexical form keeps that spelling, so the label no longer names the node.
+  `isotrip_model` exports `canonical_integer`, `datatype_is_implied` and
+  `unit_blank_label`, which the Archive writer and reader share with the
+  text writers.
+- An Archive of a dataset with reifiers or annotations holds the set of its
+  rows in the order of a frozen dataset, by subject, predicate, object and
+  graph identifier, so the unit read back writes the same Archive.
+  `Unit::attach` transfers the terms of such a dataset into its expansion in
+  the same row order. The earlier writer emitted the ordinary rows, then the
+  reifiers, then the annotations, each row once at its first occurrence.
+  Where that order differs from the sorted one, as when a reifier row sorts
+  before an ordinary row, the Archive has new bytes and a new root;
+  elsewhere its bytes are unchanged. An Archive of a dataset without
+  reifiers or annotations keeps its bytes, the wire edition stays 0.3 and
+  every Archive written before still reads.
+- `Unit::lift` builds its expanded view as `Unit::attach` does: it rebuilds
+  the expansion from the verified explicit dataset and the generated graphs,
+  so `expanded()` holds the facts of the supplied dataset under the
+  numbering that `Unit::attach` gives that explicit dataset, and no longer
+  returns the supplied dataset. That view holds a reifier or an annotation
+  as an ordinary row, so its reifier and annotation rows are empty where
+  the supplied dataset had some. A lifted unit, and a dataset view or a pack
+  view of an expansion with assets, which `Engine::freeze` lifts, now
+  recover their CSV, JSON and mapped products. A pack view of an expansion
+  was refused before even for a source without blank nodes or reifiers.
+  `isotrip_model` exports `ArchiveRows`, the one order of rows that the
+  Archive writer, the expansion of a unit and the table exports share. A
+  CSV or JSON export of a Parquet unit numbers the overlay rows that it
+  leaves out in that order, so its witness recovers the ledger when the
+  overlay holds reifiers in named graphs.
+- `datasets_equal` reads the rows of each input once, through canonical
+  labelling, and builds no dataset from either input. For each side it holds
+  the labelling state: the interned constants and lines and the canonical
+  line sequence. `ComparisonError::InvalidProjection` is removed, and
+  `isotrip_model` exports `Budget`.
+- The [`Model` derive](crates/isotrip-derive/src/lib.rs) takes a field
+  default as a value: `#[model(default = 14)]`,
+  `#[model(default = "Berkeley Mono")]`, `#[model(default = Weight::Bold)]`
+  or a call such as `#[model(default = fallback())]`. A string literal is
+  the text itself and converts into the type of the field.
+  `#[model(default)]` on a structure, or on one variant of an enum, writes
+  `Default` from the same field defaults, so an empty record reads as
+  `Default::default()`. This changes the meaning of `default = path` and
+  `default = "path"`, which called the function `path`. A bare path is now
+  a value and fails to compile where it names a function. A string fails to
+  compile on a field whose type has no conversion from `&str`. On a text
+  field such as `String` a string still compiles, and the field takes the
+  path as its text. Search with the pattern `default *= *"` to find those
+  uses and write each function as a call, `default = path()`.
+- [Typed resources](docs/capabilities/README.md#typed-resources) are the
+  module `isotrip_rdf::resource`. It holds `Mapping`, `Field`,
+  `ResourceRef`, `ResourceModel`, `read_resource`, `write_resource`,
+  `open_resource_edit`, `NativeTerm`, `ModelLiteral` and `LayoutBinding`,
+  under the item names of `purrdf_rdf::resource`. A derived type names the
+  module with `#[model(resource = ::isotrip_rdf::resource)]`. `isotrip-rdf`
+  depends on `isotrip-value`, `purrdf-xsd` and `purrdf-hash`.
+- The [`Model` derive](crates/isotrip-derive/src/lib.rs) gains these
+  settings, and its rustdoc maps every `serde` attribute to its counterpart
+  with each difference in behavior:
+  - `skip_if = PREDICATE` and `skip_if_default` leave a named field out on
+    writing. Both need a default on the field, so that the field reads back.
+  - `rename_all = "RULE"` takes the eight case rules of `serde` on a
+    structure, an enum or a variant with named fields.
+  - `ignore_unknown_fields` on a structure with named fields, or on an enum
+    with a record variant, passes over a field that the record does not
+    name: the reader reads its value whole, within the format's bounds, and
+    drops it. The record that holds a `flatten` field decides for the
+    fields of the flattened record.
+  - `from = TYPE` and `try_from = TYPE` read through another type, and a
+    refusal keeps its original error in a `ConversionError`. `into = TYPE`
+    writes through `From<&Self> for TYPE`, a borrowed conversion. A wrong
+    type in one of these settings, or in `encode_with` and `decode_with`,
+    is reported at the setting.
+  - `encode_with = path` and `decode_with = path` replace one direction of
+    a field's mapping.
+  - `transparent` writes and reads a structure as its one field, also as a
+    map key.
+  - `deny_unknown_fields` fails to compile with a message that refusal is
+    the default; remove the setting.
+- A derived record refuses a field that it does not name, as before. The
+  refusal is now `ModelErrorKind::UnknownField` in place of a mismatch that
+  expects a "unique known model field". It names the field and every
+  accepted name, and its path still ends in the field.
+- `ReadHint` gains `PassOver`, which reads a value that no model reads: any
+  value that is well-formed in the format arrives without a model reading,
+  and a malformed value is refused. Every reader of `isotrip-value` answers
+  it; a reader written elsewhere meets it in its arm for other hints, which
+  `#[non_exhaustive]` already requires.
+- `isotrip-value` maps `BTreeMap`, `HashMap`, `BTreeSet` and `HashSet`. A
+  map or set is written in key order, so the key type of a `HashMap` or
+  `HashSet` needs `Ord`. A repeated key or set member is refused on reading.
+  YAML carries keys of integer types. JSON and TOML hold text keys and
+  refuse an integer key, and every format takes a unit variant, a newtype
+  of text and a `transparent` structure of text as a key.
+- The typed reading and writing of TOML moves from `isotrip-toml` into
+  `isotrip-value` as the module `toml`, beside `json` and `yaml`, so a
+  program that reads its settings from TOML resolves no RDF model.
+  `isotrip_toml::typed::{Toml, Reader, Writer, LocalDate, LocalDateTime,
+  LocalTime, OffsetDateTime}` become `isotrip_value::toml::{...}` under the
+  same names, and so do `isotrip_toml::{Bounds, Float, Key, Kind, Location,
+  Node, Scalar, Statement, TableOrigin}`. The parser is public as
+  `isotrip_value::toml::parse_bytes` with `Retain` and `Parsed`. The parser's
+  refusals are `isotrip_value::toml::Error`, which `TomlError::Parse`
+  carries in place of the variants `Utf8`, `Syntax` and `Limit`; their
+  diagnostic codes are unchanged. A storage refusal while parsing is
+  `TomlError::Parse(Error::Storage)`, so a match on `TomlError::Storage`
+  sees only a storage refusal outside the parser. `source()` of a
+  `TomlError::Parse` returns the parser's error, whose text equals the
+  outer text, so a printed chain of causes shows the text twice.
+  `Node::sealed` is public, as `isotrip-toml` reads it from another
+  package. `python3 -B tools/check.py workspace`
+  refuses any PurRDF package other than `purrdf-hash`, `purrdf-lex` and
+  `purrdf-xsd` among the resolved dependencies of the example program
+  `crates/isotrip-value/examples/settings.rs`.
+- The JSON reader of `isotrip-value` words its refusal of a number that the
+  destination type cannot hold as `value is not a readable representable JSON
+  number`, in place of `value is not a readable a representable JSON number`.
+  The `expected` of `ModelErrorKind::Malformed` is `representable JSON
+  number` in place of `a representable JSON number`, as the YAML reader
+  words its own. The cause keeps its text, `expected a representable JSON
+  number`. No other message changes.
 - [Typed files](docs/capabilities/README.md#typed-files) take part in
   ordinary conversion. The engine reads and writes Parquet and Arrow IPC
   under a declared physical binding, and `mapped` writes either from a
@@ -19,8 +207,11 @@
   binding. `isotrip::transcode` takes compiled bindings, and the
   `transcode` command declares them in `roots` and `store` members in the
   shapes of the profile command. A target binding that does not hold the
-  source columns exactly returns `Refusal::Schema`. Each ledger step
-  names its operation: `original`, `projection` or `typed`. The isotrip
+  source columns exactly returns
+  `TypedRefusal::Schema`. `Step` gains the public field
+  `operation`, and each step of version 2 of the JSON report gains the member
+  `operation`: `exact`, `original`, `projection` or `typed`. A strict typed
+  conversion returns a `Refusal` with its evidence. The isotrip
   loss profile, `isotrip_ledger::isotrip_profile`, registers
   `decimal-spelling-normalized` and the losses of a typed file beside the
   builtin registry. `ParquetReader`, `ParquetCell`, `with_parquet_reader`
