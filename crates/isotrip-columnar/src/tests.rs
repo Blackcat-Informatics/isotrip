@@ -163,6 +163,21 @@ fn matrix_requires_one_schema_and_explicit_end_even_with_zero_rows() {
 }
 
 #[test]
+fn damaged_ipc_metadata_is_refused_with_its_fault_and_offset() {
+    let limits = Amounts::default();
+    let stop = Cancellation::default();
+    let mut data = write_matrix(&[vec!["a".into()]], limits, &stop).expect("matrix");
+    // The root offset follows the continuation marker and the metadata length.
+    data[8..12].copy_from_slice(&u32::MAX.to_le_bytes());
+    let error = read_matrix(&data, limits, &stop).expect_err("damaged root");
+    assert!(matches!(error, Error::Ipc(refusal) if refusal.at == 0));
+    assert_eq!(
+        error.to_string(),
+        "E_TABLE: FlatBuffers offset or length outside the buffer at byte 0"
+    );
+}
+
+#[test]
 fn parquet_refuses_external_chunks_and_conflicting_legacy_annotations() {
     use parquet_format_safe::{
         ConvertedType, FileMetaData,

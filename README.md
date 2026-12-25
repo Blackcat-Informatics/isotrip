@@ -73,7 +73,7 @@ examples and the exact drafts used to produce them.
 ## Build and check the Rust library
 
 Use rustup with the repository toolchain, Git, Make, Python 3.11 or later
-and cargo-deny. Install the [independent observer](conformance/README.md)
+and cargo-deny. Install the [independent observers](conformance/README.md)
 in an active Python virtual environment for Census and the test gate. The local
 commit hook also requires the Stage commands `text-check` and `prose-check`
 on the search path.
@@ -92,7 +92,8 @@ for staged prose, workspace policy, outside packages, formatting, dependency
 sources and Census with production Clippy. `make check` adds all-target Clippy and a WebAssembly
 compile check. Hosted CI runs the portable checks with `make portable`.
 `make test` runs release tests, including the [dataset, datatype and wire cases](vectors/README.md).
-Use `make conformance` for the dataset observers and wire fixture checks.
+Use `make conformance` for the dataset observers, wire fixture checks and
+columnar cross-read.
 For the Rust observer without the Python dependency, run
 `python3 -B conformance/run.py --observer rust`.
 

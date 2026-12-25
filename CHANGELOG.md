@@ -5,6 +5,16 @@
 
 ## Unreleased packages
 
+- `isotrip-columnar` reads and writes the Arrow IPC messages with its own
+  FlatBuffers codec. The bytes of every written Arrow IPC stream change, with
+  the same schema and values and an equal or smaller size. `Error::Ipc` carries
+  `IpcRefusal`, whose `IpcFault` names the fault. Damaged streams of four forms
+  are newly refused: a vtable or table size that leaves the buffer or is below
+  the header, a field beyond the declared size of its table, a string without
+  its terminating zero, and a value that is not at its alignment. A stream whose
+  table has its vtable before the offset that leads to the table is read, where
+  it was refused. A stream with two faults can report the other fault and
+  another code than before.
 - [Conversion reports](docs/capabilities/README.md#conversion-reports)
   compare what each step observably lost with its contract and its
   prediction. `Step::realized` and `Step::returned` are optional, and

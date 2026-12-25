@@ -7,6 +7,8 @@
 mod ipc;
 mod parquet;
 
+pub use ipc::{Fault as IpcFault, Refusal as IpcRefusal};
+
 use isotrip_core::{Cancellation, Interrupt};
 use isotrip_profile::{
     Amounts, Binding, Cell, Code, Codec, Direction, Field, Kind, Location, Phase, Profile,
@@ -46,8 +48,10 @@ pub enum Error {
     Invalid(&'static str),
     /// The requested direction or physical variant is unavailable.
     Unsupported(&'static str),
-    /// `FlatBuffers` message decoding failure.
-    Ipc(polars_arrow_format::ipc::planus::Error),
+    /// `FlatBuffers` message decoding failure. The offset of the refusal counts
+    /// octets from the start of the metadata of the message that was being
+    /// read, not from the start of the stream.
+    Ipc(ipc::Refusal),
     /// Compact Thrift metadata failure.
     Parquet(parquet_format_safe::thrift::Error),
     /// Invalid string in a value buffer.
@@ -88,8 +92,8 @@ impl From<Interrupt> for Error {
         Self::Cancelled(value)
     }
 }
-impl From<polars_arrow_format::ipc::planus::Error> for Error {
-    fn from(value: polars_arrow_format::ipc::planus::Error) -> Self {
+impl From<ipc::Refusal> for Error {
+    fn from(value: ipc::Refusal) -> Self {
         Self::Ipc(value)
     }
 }

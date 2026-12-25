@@ -21,6 +21,14 @@ IPC buffers can retain unused capacity after slicing. Charge all declared
 bytes, and read only the slots described by the field nodes and offsets.
 Reject trailing bytes outside the stream.
 
+The IPC metadata reader checks each offset, vtable, vector and string against
+its message, requires each value at its alignment and follows tables to a
+depth of 64. A field that holds its default can be absent or stored, and a
+field that a later format release adds to a table is ignored. A union tag,
+byte order, time unit or metadata version that release 20.0.0 does not name is
+refused as `Error::Ipc`. The byte offset of that refusal counts from the start
+of the metadata of the message that was being read, not of the stream.
+
 Use `read_matrix` and `write_matrix` for the ordered string matrix. The
 JSON representation is a separate operation. Reject dictionaries, schema
 changes, extension types, compression, external chunks, indexes, page
@@ -54,19 +62,25 @@ Run `cargo test --locked --release -p isotrip-columnar` for null and empty
 lists, repeated elements, signed values, incompatible annotations, matrix
 boundaries, resource refusal and cancellation.
 
-Cross-read the [climate profiles](../profiles/climate/) with PyArrow.
+`make conformance` cross-reads the [climate profiles](../profiles/climate/)
+and the string matrix with PyArrow. Install the
+[pinned requirements](../conformance/requirements.txt) in a virtual
+environment first. A missing PyArrow, or another version than the pin,
+fails the run. To run this check alone, use this command.
 
 ```sh
-cargo build --locked --release -p isotrip-columnar --example exchange
-uv run --script conformance/columnar.py target/release/examples/exchange
+python3 -B conformance/columnar.py
 ```
 
-PyArrow produces two batches or
-row groups, a variant with repeated flags and a null element, and a
-conflicting decimal schema for each carrier. The Rust
-[example](../crates/isotrip-columnar/examples/exchange.rs) compares the
-decoded rows with the published logical rows and requires each bad schema
-to fail. PyArrow then reads the Rust files and compares every column.
-The native observer uses Arrow C++. Both sides share the declarations and
-logical examples. The Rust directions share the profile compiler, Planus
-FlatBuffers bindings and Compact Thrift bindings.
+The [observer](../conformance/columnar.py) builds and runs the Rust
+[example](../crates/isotrip-columnar/examples/exchange.rs). PyArrow writes
+each climate table as an Arrow IPC stream and as a Parquet file, with two
+batches or row groups. The tables include repeated flags and a null
+element. It also writes a conflicting decimal schema for each carrier and
+two string matrices, one empty, as Arrow IPC streams. The example compares
+the decoded values with the published logical rows and matrices, and
+requires each bad schema to fail. PyArrow then reads the Rust files and
+compares field names, types, nullability and values. The independent
+implementation is Arrow C++. Both sides share the declarations and logical
+examples. The Rust directions share the profile compiler, the
+crate's own FlatBuffers codec and Compact Thrift bindings.

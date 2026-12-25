@@ -106,17 +106,7 @@ features = [
     { crate = "syn", reason = "approved: brought by pyo3-macros, pyo3-macros-backend, wasm-bindgen-macro-support; through purrdf-testkit" },
     { crate = "unicode-ident", reason = "approved: brought by proc-macro2, syn, wasm-bindgen-shared; through purrdf-testkit" },
 
-    # isotrip-columnar depends on polars-arrow-format and parquet-format-safe.
-    { crate = "polars-arrow-format", reason = "due for removal: chosen by isotrip-columnar" },
-    { crate = "planus", reason = "due for removal: brought by polars-arrow-format" },
-    { crate = "array-init-cursor", reason = "due for removal: brought by planus" },
-    { crate = "hashbrown", reason = "due for removal: brought by planus" },
-    { crate = "allocator-api2", reason = "due for removal: brought by hashbrown" },
-    { crate = "equivalent", reason = "due for removal: brought by hashbrown" },
-    { crate = "foldhash", reason = "due for removal: brought by hashbrown" },
-    { crate = "serde", reason = "due for removal: brought by polars-arrow-format" },
-    { crate = "serde_core", reason = "due for removal: brought by serde" },
-    { crate = "serde_derive", reason = "due for removal: brought by serde, serde_core" },
+    # isotrip-columnar depends on parquet-format-safe.
     { crate = "parquet-format-safe", reason = "due for removal: chosen by isotrip-columnar" },
 ]
 

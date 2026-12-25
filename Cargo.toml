@@ -51,7 +51,6 @@ isotrip-columnar = { path = "crates/isotrip-columnar", version = "=0.1.0" }
 isotrip-wire = { path = "crates/isotrip-wire", version = "=0.1.0" }
 isotrip-rdf = { path = "crates/isotrip-rdf", version = "=0.1.0" }
 isotrip-profile = { path = "crates/isotrip-profile", version = "=0.1.0" }
-polars-arrow-format = { version = "0.2.1", default-features = false, features = ["ipc"] }
 parquet-format-safe = "0.2.4"
 isotrip-model = { path = "crates/isotrip-model", version = "=0.1.0" }
 isotrip-gpd = { path = "crates/isotrip-gpd", version = "=0.1.0" }

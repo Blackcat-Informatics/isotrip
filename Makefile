@@ -48,3 +48,4 @@ test: conformance
 conformance:
 	@python3 -B -m unittest discover -s conformance
 	@python3 -B conformance/run.py
+	@python3 -B conformance/columnar.py

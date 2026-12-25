@@ -203,8 +203,8 @@ bans sources` checks the root workspace and `bindings` for banned packages,
 two versions of one package and unknown sources. It does not check
 `conformance/identity`.
 
-**Present state.** The rule is not yet met. Two crates are due for removal,
-and isotrip replaces each by code of its own. These entries start the
+**Present state.** The rule is not yet met. One crate is due for removal,
+and isotrip replaces it by code of its own. These entries start the
 chains of the list:
 
 | Outside crate | Mark | `chosen by` | `through` |
@@ -214,7 +214,7 @@ chains of the list:
 | `windows-sys` | `inherited` | | `purrdf-stack` |
 | `pyo3` | `approved` | `isotrip-python` | |
 | `wasm-bindgen` | `approved` | `isotrip-wasm` | `purrdf-testkit` |
-| `polars-arrow-format`, `parquet-format-safe` | `due for removal` | `isotrip-columnar` | |
+| `parquet-format-safe` | `due for removal` | `isotrip-columnar` | |
 
 Every other entry is a package that one of these crates brings. The list
 holds no entry for the conformance program: its lockfile holds only packages

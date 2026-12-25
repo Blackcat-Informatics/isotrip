@@ -3,55 +3,45 @@
 
 //! One schema, at most one batch, explicit end marker.
 
-use super::{CONTINUE, ipc, planus};
+use super::{
+    CONTINUE,
+    format::{self, Buffer, FieldNode, FieldSpec, SchemaWriter, Type},
+};
 use crate::{Cancellation, Cell, Columns, Error, Kind, Meter, Quantity, Result, Row, short};
 
-fn field(name: String, kind: &Kind, nullable: bool) -> ipc::Field {
-    let mut children = Vec::new();
+/// The child of a list column.
+const ELEMENT: FieldSpec<'static> = FieldSpec {
+    name: "element",
+    nullable: true,
+    physical: Type::Utf8,
+    child: None,
+};
+
+fn field<'a>(name: &'a str, kind: &Kind, nullable: bool) -> FieldSpec<'a> {
     let physical = match kind {
-        Kind::Text | Kind::Enum(_) => ipc::Type::Utf8(Box::new(ipc::Utf8 {})),
-        Kind::Scaled { scale, .. } => ipc::Type::Decimal(Box::new(ipc::Decimal {
+        Kind::Text | Kind::Enum(_) => Type::Utf8,
+        Kind::Scaled { scale, .. } => Type::Decimal {
             precision: 8,
             scale: i32::from(*scale),
             bit_width: 128,
-        })),
-        Kind::Utc => ipc::Type::Timestamp(Box::new(ipc::Timestamp {
-            unit: ipc::TimeUnit::Millisecond,
-            timezone: Some("UTC".to_owned()),
-        })),
-        Kind::List => {
-            children.push(field("element".to_owned(), &Kind::Text, true));
-            ipc::Type::List(Box::new(ipc::List {}))
-        }
+        },
+        Kind::Utc => Type::Timestamp {
+            unit: format::MILLISECOND,
+            timezone: Some("UTC"),
+        },
+        Kind::List => Type::List,
     };
-    ipc::Field {
-        name: Some(name),
+    FieldSpec {
+        name,
         nullable,
-        type_: Some(physical),
-        dictionary: None,
-        children: Some(children),
-        custom_metadata: None,
+        physical,
+        child: matches!(kind, Kind::List).then_some(&ELEMENT),
     }
 }
 
-fn frame(
-    meter: &mut Meter<'_>,
-    out: &mut Vec<u8>,
-    header: ipc::MessageHeader,
-    body: &[u8],
-) -> Result<()> {
-    let message = ipc::Message {
-        version: ipc::MetadataVersion::V5,
-        header: Some(header),
-        body_length: i64::from(short(body.len())?),
-        custom_metadata: None,
-    };
-    let mut builder = planus::Builder::new();
-    let bytes = builder.finish(&message, None);
-    let n = bytes
-        .len()
-        .checked_next_multiple_of(8)
-        .ok_or(Error::Limit(Quantity::Scratch))?;
+fn frame(meter: &mut Meter<'_>, out: &mut Vec<u8>, metadata: &[u8], body: &[u8]) -> Result<()> {
+    // The metadata is already padded to a multiple of eight.
+    let n = metadata.len();
     meter.charge(
         Quantity::Product,
         n.saturating_add(8).saturating_add(body.len()),
@@ -60,16 +50,15 @@ fn frame(
     out.reserve(n + 16 + body.len());
     out.extend(CONTINUE);
     out.extend(short(n)?.to_le_bytes());
-    out.extend_from_slice(bytes);
-    out.resize(out.len() + n - bytes.len(), 0);
+    out.extend_from_slice(metadata);
     out.extend_from_slice(body);
     Ok(())
 }
 
 #[derive(Default)]
 struct Batch {
-    buffers: Vec<ipc::Buffer>,
-    nodes: Vec<ipc::FieldNode>,
+    buffers: Vec<Buffer>,
+    nodes: Vec<FieldNode>,
     bytes: Vec<u8>,
     limit: usize,
 }
@@ -81,7 +70,7 @@ impl Batch {
         if self.bytes.len() > self.limit {
             return Err(Error::Limit(Quantity::Product));
         }
-        self.buffers.push(ipc::Buffer {
+        self.buffers.push(Buffer {
             offset: i64::from(short(start)?),
             length: i64::from(short(self.bytes.len() - start)?),
         });
@@ -110,7 +99,7 @@ impl Batch {
         if null_count == 0 {
             self.bytes.truncate(start);
         }
-        self.nodes.push(ipc::FieldNode {
+        self.nodes.push(FieldNode {
             length: i64::from(short(n)?),
             null_count,
         });
@@ -214,23 +203,12 @@ fn write_batch(
     write_column: impl Fn(&mut Batch, usize, &Kind, &Cancellation) -> Result<()>,
 ) -> Result<Vec<u8>> {
     meter.charge(Quantity::Product, 8)?;
-    let fields = columns
-        .iter()
-        .map(|col| field(col.name.into_owned(), col.kind, col.nullable))
-        .collect();
-    let schema = ipc::Schema {
-        endianness: ipc::Endianness::Little,
-        fields: Some(fields),
-        custom_metadata: None,
-        features: None,
-    };
+    let mut schema = SchemaWriter::new(columns.len());
+    for col in columns.iter() {
+        schema.field(&field(&col.name, col.kind, col.nullable));
+    }
     let mut out = Vec::new();
-    frame(
-        meter,
-        &mut out,
-        ipc::MessageHeader::Schema(Box::new(schema)),
-        &[],
-    )?;
+    frame(meter, &mut out, &schema.finish(), &[])?;
     if count > 0 {
         let mut batch = Batch {
             limit: meter.left[Quantity::Product],
@@ -240,19 +218,10 @@ fn write_batch(
             meter.at.field = Some(i);
             write_column(&mut batch, i, col.kind, meter.stop)?;
         }
-        let header = ipc::RecordBatch {
-            length: i64::from(short(count)?),
-            nodes: Some(batch.nodes),
-            buffers: Some(batch.buffers),
-            compression: None,
-            variadic_buffer_counts: None,
-        };
-        frame(
-            meter,
-            &mut out,
-            ipc::MessageHeader::RecordBatch(Box::new(header)),
-            &batch.bytes,
-        )?;
+        let length = i64::from(short(count)?);
+        let body_length = i64::from(short(batch.bytes.len())?);
+        let metadata = format::record_batch(length, &batch.nodes, &batch.buffers, body_length);
+        frame(meter, &mut out, &metadata, &batch.bytes)?;
     }
     out.extend(CONTINUE);
     out.extend([0; 4]);
