@@ -15,8 +15,8 @@ Find reproducibility experiments in `binary-study/`, `stream-study/`, and
 
 ## Foundations
 
-Two rules bound every change. Their reasons, the test of the first rule and
-the present state are in the
+Three rules bound every change. Their reasons, the tests of the first and
+the third and the present state are in the
 [architecture](docs/architecture/README.md#foundations).
 
 - **The typed model stands alone.** The model and its derive are usable
@@ -26,6 +26,13 @@ the present state are in the
   readers and writers of JSON, TOML and YAML belong in `thin-rust`. Add no
   new general reader or writer here, and use the `thin-rust` one once it
   exists.
+- **Every outside crate needs approval.** A package that belongs to none of
+  PurRDF, thin-rust, EntailKit, GMEOW Ontology and isotrip enters a manifest
+  only with approval, stated in the pull request. Name each new package in
+  `deny.toml` in the same change, marked `approved`, `due for removal` or
+  `inherited`. Only `approved` approves, and only for the members under
+  `chosen by`. A member depends directly on a listed package only where its
+  entry names the member.
 
 ## Build and Run Checks
 

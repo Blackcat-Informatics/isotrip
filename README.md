@@ -88,13 +88,89 @@ make test
 ```
 
 `make build` builds the release libraries. The hook runs `make precommit`
-for staged prose, workspace policy, formatting, dependency sources and
-Census with production Clippy. `make check` adds all-target Clippy and a WebAssembly
+for staged prose, workspace policy, outside packages, formatting, dependency
+sources and Census with production Clippy. `make check` adds all-target Clippy and a WebAssembly
 compile check. Hosted CI runs the portable checks with `make portable`.
 `make test` runs release tests, including the [dataset, datatype and wire cases](vectors/README.md).
 Use `make conformance` for the dataset observers and wire fixture checks.
 For the Rust observer without the Python dependency, run
 `python3 -B conformance/run.py --observer rust`.
+
+### Outside packages
+
+An outside package belongs to none of PurRDF, thin-rust, EntailKit, GMEOW
+Ontology and isotrip. [`deny.toml`](deny.toml) names every outside package
+that `Cargo.lock`, `bindings/Cargo.lock` and
+`conformance/identity/Cargo.lock` may hold. The entries are the `features`
+list of `[bans]`. `make policy` runs the gate, and this command runs it
+alone:
+
+```sh
+python3 -B tools/check.py outside
+```
+
+The gate reads the three lockfiles and, from the workspace manifests, the
+name and version of each member. It reads no dependency table of a manifest.
+It needs no network and no build. It checks all three workspaces.
+`cargo deny` checks the root workspace only: `make policy` runs
+`cargo deny --locked check bans sources` there. `bindings` is not checked
+now, because `tempfile`, through `rustix`, brings a second version of
+`windows-sys` and of `windows-link` into it, and the duplicate check of
+`cargo deny` fails on them. The change that removes `tempfile` adds
+`bindings` to the `cargo deny` run. The gate fails on:
+
+- an outside package without an entry, a path or Git package that has the
+  name of one of ours included, and an entry that no lockfile holds;
+- a member of a workspace that depends directly on an outside package, in a
+  normal, build or development dependency, whose entry does not name the
+  member under `chosen by`;
+- a member under `chosen by`, or a package under `brought by`, that depends
+  on the package in no lockfile, and a package under `brought by` that is
+  not an outside package with an entry of the same mark;
+- a `through` clause that differs from the set that the lockfiles give;
+- a mark other than the three, an `inherited` entry with a `chosen by`
+  clause or without a `through` clause, an entry marked `approved` or
+  `due for removal` with neither a `chosen by` nor a `brought by` clause, and
+  an entry with a key other than `crate` and `reason`;
+- a dependency in a lockfile that names no one package of that lockfile.
+
+Each failure names the lockfile or the entry and the package, and ends with
+what to do. For a package without an entry it also gives the chain of
+dependencies that brings it. The
+[architecture](docs/architecture/README.md#every-outside-crate-needs-approval)
+states the rule, how the gate recognizes our own packages and where that
+recognition stops.
+
+The reason of an entry has one form, with the clauses that hold and in this
+order:
+
+```text
+MARK: chosen by NAME, NAME; brought by NAME, NAME; through NAME, NAME
+```
+
+`MARK` is `approved`, `due for removal` or `inherited`. Only `pyo3` and
+`wasm-bindgen`, with the packages that they bring, are `approved`, and only
+for `isotrip-python` and `isotrip-wasm`. An entry marked `due for removal` or
+`inherited` is no approval. `chosen by` names the members that depend on the
+package directly, `brought by` names outside packages with the same mark
+that depend on it directly and need not name every one, and `through` names
+our own published crates that bring it by a path of outside packages. The
+architecture document defines the marks and the clauses.
+
+A dependency that a manifest of `bindings` or of `conformance/identity` adds
+is seen when its lockfile is updated, because the gate reads no dependency
+table. In the root workspace, `make policy` refuses a manifest whose lockfile
+is out of date, because `cargo tree --locked` in the workspace check and
+`cargo deny --locked` fail on it.
+
+A package enters the list in the pull request that adds it to a lockfile.
+Add one entry with its name and its reason, and state the approval of the
+package in the pull request. A member that takes a direct dependency on a
+package that is already listed needs the same approval, and its name joins
+`chosen by` in the entry. A package leaves the list in the change that
+removes it from the last lockfile, and a name leaves a clause in the change
+that removes the dependency or the package: the gate fails until the entry is
+true again.
 
 ### Duplicate code
 
