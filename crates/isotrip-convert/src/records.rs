@@ -284,7 +284,27 @@ impl Engine<'_> {
             blanks: HashMap::new(),
             remaining: portable_limits().0.bytes,
         };
-        let mut seen = HashSet::new();
+        // A unit read from an Archive holds each row once, as an ordinary row,
+        // in the order of a frozen dataset, which is the order the Archive
+        // writer emits. Read every row family once in that order, so that the
+        // unit and the one read from its Archive number each loss alike.
+        let families = data.rdf_row_count() != data.quad_count();
+        let mut union = Vec::new();
+        if families {
+            union.try_reserve_exact(data.rdf_row_count())?;
+            for q in data
+                .quads()
+                .chain(data.reifier_quads())
+                .chain(data.annotation_quads())
+            {
+                self.stop.check()?;
+                union.push(q);
+            }
+            union.sort_unstable_by_key(|q| (q.s, q.p, q.o, q.g));
+            union.dedup();
+            self.stop.check()?;
+        }
+        let plain = (!families).then(|| data.quads());
         let mut empty = data
             .named_graphs()
             .collect::<std::collections::BTreeSet<_>>();
@@ -293,15 +313,8 @@ impl Engine<'_> {
                 .map(Cow::Borrowed)
                 .to_vec(),
         ];
-        for q in data
-            .quads()
-            .chain(data.reifier_quads())
-            .chain(data.annotation_quads())
-        {
+        for q in union.iter().copied().chain(plain.into_iter().flatten()) {
             self.stop.check()?;
-            if !seen.insert((q.g, q.s, q.p, q.o)) {
-                continue;
-            }
             let index = rows.len();
             if index > portable_limits().0.items / 4 {
                 return Err("assertion cell limit".into());

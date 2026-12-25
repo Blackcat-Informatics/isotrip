@@ -7,12 +7,15 @@ use std::io::{self, Write};
 
 use isotrip_model::datasets_equal;
 use purrdf_rdf::{
-    SerializeGraph, SerializeOptions, StatementLayer, empty_named_graphs_dropped,
-    serialize_dataset_to_writer_with,
+    NativeRdfFormat, SerializeGraph, SerializeOptions, SerializeReport, StatementLayer,
+    empty_named_graphs_dropped, serialize_dataset_to_writer_with,
 };
 
-use purrdf_core::{FallibleDatasetView, checkpointed_drain};
+use purrdf_core::{
+    DatasetView, FallibleDatasetView, RdfDataset, RdfDiagnostic, checkpointed_drain,
+};
 
+use super::names::{Naming, Presented};
 use super::{Adapter, Cancellation, Error, Interrupt, Source, Syntax};
 
 struct Staging<'a> {
@@ -49,9 +52,41 @@ impl Write for Staging<'_> {
     }
 }
 
+/// Serialize the whole dataset in `format` into `staged`.
+fn serialize<D: DatasetView>(
+    data: &D,
+    format: NativeRdfFormat,
+    staged: &mut Staging<'_>,
+) -> Result<SerializeReport, RdfDiagnostic> {
+    serialize_dataset_to_writer_with(
+        data,
+        format,
+        None,
+        &SerializeOptions {
+            selection: SerializeGraph::Dataset,
+            statement_layer: StatementLayer::Emit,
+            jsonld_options: None,
+        },
+        staged,
+    )
+}
+
 impl Adapter<'_> {
     /// Encode a dataset view without an external base. Reopen the staged bytes
     /// in the target grammar and compare them with the view under Profile U.
+    ///
+    /// Each blank node is written as `_:N`, where `N` is the key that an Archive
+    /// of the view gives the node: its rank among the terms that the Archive
+    /// dictionary holds, ordered by term identifier. Reifier and annotation rows
+    /// are written as ordinary rows, and a row that occurs in more than one row
+    /// family is written once, because an Archive carries no row kind. A source
+    /// label never reaches the output, so the bytes are a function of the rows
+    /// of the view, the order of its identifiers and the target. A unit read
+    /// from RDF text and the unit read from its Archive write the same bytes,
+    /// because the Archive reader restores a node as the label of its key and
+    /// keeps the order of the dictionary. The comparison reads the view itself,
+    /// so it holds one bijection between the nodes of the view and the nodes
+    /// written.
     ///
     /// A frozen dataset, a pack reader and a composite all take this one path.
     /// No dataset is built from the view. Admission keeps one entry for each
@@ -68,6 +103,16 @@ impl Adapter<'_> {
     /// the comparison, so a view that fails at either checkpoint, or that stops
     /// yielding rows after a late failure, returns no bytes.
     ///
+    /// A view that holds a blank node is walked once more, before the serializer
+    /// reads it, to number its blank nodes. The walk holds one entry for each
+    /// dictionary term until it has ranked them, and the serializer then reads
+    /// the view through one entry for each blank node. A view with reifier or
+    /// annotation rows is read once more to list those that no ordinary row
+    /// repeats; only their identifiers are copied. Any other view reaches the
+    /// serializer as it is. The numbering follows the order of the identifiers
+    /// of the view, which a unit and a frozen copy of a view share, and which two
+    /// views of one dataset can differ in.
+    ///
     /// # Errors
     /// Refuses invalid or unrepresentable datasets, a view that cannot name its
     /// graphs, exhausted budgets, cancellation, codec errors, a refused output
@@ -79,11 +124,27 @@ impl Adapter<'_> {
         data: &V,
         target: Syntax,
     ) -> Result<Vec<u8>, Error> {
-        checkpointed_drain(data, |data| self.stage(data, target)).map_err(Error::from)?
+        self.write_named(data, None, target)
     }
 
-    fn stage<V: FallibleDatasetView>(&self, data: &V, target: Syntax) -> Result<Vec<u8>, Error> {
-        self.admit(data)?;
+    /// Write `data` as [`Self::write`] does, naming each blank node by its key
+    /// in `names` when it is given. `names` holds every blank node of `data`.
+    pub(super) fn write_named<V: FallibleDatasetView>(
+        &self,
+        data: &V,
+        names: Option<&RdfDataset>,
+        target: Syntax,
+    ) -> Result<Vec<u8>, Error> {
+        checkpointed_drain(data, |data| self.stage(data, names, target)).map_err(Error::from)?
+    }
+
+    fn stage<V: FallibleDatasetView>(
+        &self,
+        data: &V,
+        names: Option<&RdfDataset>,
+        target: Syntax,
+    ) -> Result<Vec<u8>, Error> {
+        let blank = self.admit(data)?;
         let format = target.format();
         let (feature, count) = match target {
             Syntax::NTriples | Syntax::Turtle => ("named-graph", data.named_graphs().count()),
@@ -104,17 +165,22 @@ impl Adapter<'_> {
             stop: self.stop,
             refusal: None,
         };
-        let result = serialize_dataset_to_writer_with(
-            data,
-            format,
-            None,
-            &SerializeOptions {
-                selection: SerializeGraph::Dataset,
-                statement_layer: StatementLayer::Emit,
-                jsonld_options: None,
-            },
-            &mut staged,
-        );
+        let statements = self.statements(data)?;
+        let naming = match (blank, names) {
+            (false, _) => None,
+            (true, None) => Some(Naming::Own(self.keys(data)?)),
+            (true, Some(names)) => Some(Naming::Of(names, self.keys(names)?)),
+        };
+        let result = if naming.is_none() && statements.is_empty() {
+            serialize(data, format, &mut staged)
+        } else {
+            let presented = Presented {
+                original: data,
+                statements,
+                naming,
+            };
+            serialize(&presented, format, &mut staged)
+        };
         if let Some(error) = staged.refusal {
             return Err(error);
         }

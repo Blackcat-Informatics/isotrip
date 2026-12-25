@@ -3,11 +3,13 @@
 
 //! Profile U logical units and dataset equality over stable `PurRDF` snapshots.
 
+mod keys;
 mod profiles;
 mod projection;
 mod unit;
 
 pub use isotrip_gpd as gpd;
+pub use keys::{canonical_integer, datatype_is_implied, unit_blank_label};
 pub use profiles::csv_reader;
 pub use unit::{
     Asset, Unit, UnitError, UnitOptions, intern_unit_blank, intern_unit_blank_with_memory,

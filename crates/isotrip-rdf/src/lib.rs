@@ -5,6 +5,7 @@
 //! choose a view explicitly and verify each staged target before release.
 
 mod admit;
+mod names;
 mod read;
 #[cfg(test)]
 mod tests;
@@ -365,24 +366,40 @@ impl Adapter<'_> {
 
     /// Export only the selected dataset and count all excluded assets.
     ///
+    /// Under either selection each blank node is written under its key in an
+    /// Archive of the unit, which holds the explicit dataset. The generated
+    /// graphs of the expanded dataset hold no blank node, so the text of either
+    /// selection labels a node as the witness of the unit numbers it.
+    ///
     /// # Errors
-    /// Returns the same refusals as [`Self::write`].
+    /// Returns the same refusals as [`Self::write`], and refuses a blank node
+    /// of the expanded dataset that the explicit dataset does not hold.
     pub fn export(
         &self,
         unit: &Unit,
         view: View,
         target: Syntax,
     ) -> Result<Product<Vec<u8>>, Error> {
-        let data = match view {
-            View::Explicit => unit.explicit(),
-            View::Expanded => unit.expanded(),
+        let (data, names) = match view {
+            View::Explicit => (unit.explicit(), None),
+            View::Expanded if Arc::ptr_eq(unit.expanded(), unit.explicit()) => {
+                (unit.expanded(), None)
+            }
+            View::Expanded => (unit.expanded(), Some(unit.explicit().as_ref())),
         };
-        self.export_view(data, view, unit.assets().len(), target)
+        let value = self.write_named(data, names, target)?;
+        Ok(Product {
+            value,
+            exclusions: excluded(view, unit.assets().len()),
+        })
     }
 
     /// Export a view that stands for the selected dataset of a logical unit with
     /// `assets` ordered assets. The view reaches the writer directly, so no frozen
-    /// copy is made, and the product counts what the selection leaves out.
+    /// copy is made, and the product counts what the selection leaves out. Each
+    /// blank node is written under its key in an Archive of the view itself, as
+    /// [`Self::write`] writes it; [`Self::export`] labels the nodes of a unit by
+    /// their keys in the Archive of its explicit dataset.
     ///
     /// # Errors
     /// Returns the same refusals as [`Self::write`].
@@ -394,15 +411,10 @@ impl Adapter<'_> {
         target: Syntax,
     ) -> Result<Product<Vec<u8>>, Error> {
         let value = self.write(data, target)?;
-        let other = match selected {
-            View::Explicit => View::Expanded,
-            View::Expanded => View::Explicit,
-        };
-        let mut exclusions = vec![Exclusion::View(other)];
-        if assets != 0 {
-            exclusions.push(Exclusion::Assets(assets));
-        }
-        Ok(Product { value, exclusions })
+        Ok(Product {
+            value,
+            exclusions: excluded(selected, assets),
+        })
     }
 
     /// Re-encode the explicit dataset under the chosen target syntax.
@@ -416,4 +428,18 @@ impl Adapter<'_> {
             exclusions: vec![Exclusion::SourceBytes(source.bytes.len())],
         })
     }
+}
+
+/// What an export of the `selected` dataset of a unit with `assets` assets
+/// leaves out: the other selection, and the assets.
+fn excluded(selected: View, assets: usize) -> Vec<Exclusion> {
+    let other = match selected {
+        View::Explicit => View::Expanded,
+        View::Expanded => View::Explicit,
+    };
+    let mut exclusions = vec![Exclusion::View(other)];
+    if assets != 0 {
+        exclusions.push(Exclusion::Assets(assets));
+    }
+    exclusions
 }

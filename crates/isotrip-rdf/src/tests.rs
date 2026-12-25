@@ -88,6 +88,36 @@ fn independent_native_documents_preserve_direction_and_quoted_graph_scope() {
     }
 }
 
+/// Each blank node is written under its Archive key, so two sources that
+/// differ only in their blank labels write the same bytes in every target,
+/// and no source label reaches the output.
+#[test]
+fn written_blank_labels_do_not_depend_on_source_labels() {
+    let stop = Cancellation::default();
+    let adapter = Adapter {
+        limits: LIMITS,
+        stop: &stop,
+    };
+    let texts = [
+        r#"_:z <urn:p> _:a . _:a <urn:q> <<( _:z <urn:p> "7"^^<urn:t> )>> ."#,
+        r#"_:a <urn:p> _:z . _:z <urn:q> <<( _:a <urn:p> "7"^^<urn:t> )>> ."#,
+    ];
+    for target in [
+        Syntax::TriG,
+        Syntax::Turtle,
+        Syntax::NQuads,
+        Syntax::NTriples,
+    ] {
+        let [first, second] = texts.map(|text| {
+            let data = adapter.read(source(Syntax::TriG, text)).expect("fixture");
+            adapter.write(&data, target).expect("written")
+        });
+        assert_eq!(first, second, "{target:?}");
+        let text = String::from_utf8(first).expect("text");
+        assert!(!text.contains("_:a") && !text.contains("_:z"), "{text}");
+    }
+}
+
 #[test]
 fn named_graph_and_empty_graph_require_different_target_capabilities() {
     let stop = Cancellation::default();
@@ -419,8 +449,9 @@ impl FallibleDatasetView for Cancelling<'_> {
     }
 }
 
-/// A cancellation that arrives while the admission, the serializer or the
-/// comparison reads the view returns a cancellation and no bytes.
+/// A cancellation that arrives while the admission, the listing of statement
+/// rows, the numbering of the blank nodes, the serializer or the comparison
+/// reads the view returns a cancellation and no bytes.
 #[test]
 fn cancellation_in_each_read_phase_returns_no_bytes() {
     let fixture = Cancellation::default();
@@ -448,21 +479,26 @@ fn cancellation_in_each_read_phase_returns_no_bytes() {
         .write(&view, Syntax::TriG);
         (written, at - view.at.get(), stop.check().is_err())
     };
-    // Admission reads every row and declaration first, and the comparison
-    // reads them all last. The serializer reads between the two.
-    let whole = DatasetView::quads(data.as_ref()).count()
+    // Admission reads every row and declaration first, the listing of
+    // statement rows reads every row, and the numbering of the blank nodes
+    // reads every row and declaration. The serializer reads next, and the
+    // comparison reads every row and declaration last.
+    let rows = DatasetView::quads(data.as_ref()).count()
         + DatasetView::reifier_quads(data.as_ref()).count()
-        + DatasetView::annotation_quads(data.as_ref()).count()
-        + DatasetView::named_graphs(data.as_ref()).count();
+        + DatasetView::annotation_quads(data.as_ref()).count();
+    let whole = rows + DatasetView::named_graphs(data.as_ref()).count();
+    let serialization = 2 * whole + rows;
     let (written, reads, cancelled) = write(usize::MAX);
     assert!(
         written.is_ok() && !cancelled,
         "an uncancelled write succeeds"
     );
-    assert!(reads > 2 * whole, "{reads} reads of {whole}");
+    assert!(reads > serialization + whole, "{reads} reads of {whole}");
     for (phase, at) in [
         ("admission", 0),
-        ("serialization", whole),
+        ("statement rows", whole),
+        ("numbering", whole + rows),
+        ("serialization", serialization),
         ("comparison", reads - whole),
     ] {
         let (written, _, cancelled) = write(at);

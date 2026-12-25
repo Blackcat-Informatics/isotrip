@@ -347,4 +347,5 @@ fn rust_values_retain_fields_through_json_and_itp() -> Result<()> {
     Ok(())
 }
 
+mod blanks;
 mod views;

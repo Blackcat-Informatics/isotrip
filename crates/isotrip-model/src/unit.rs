@@ -15,7 +15,37 @@ use purrdf_lex::allocation::{Admission, Memory, Resident, StorageError};
 
 use crate::{
     Cancellation, ComparisonError, ComparisonLimits, Interrupt, Limits, datasets_equal, profiles,
+    unit_blank_label,
 };
+
+/// The rows of a dataset with reifier or annotation rows as one set, in the
+/// order of a frozen dataset: by subject, predicate, object and graph
+/// identifier. A dataset without those rows has none.
+///
+/// An Archive carries no row kind, so a unit read from one holds this set as
+/// its ordinary rows, and an expansion of that unit transfers the terms of
+/// each row in this order. An expansion of the dataset itself would transfer
+/// them family by family. Transferring the terms of these rows first gives
+/// both expansions one order of identifiers.
+fn archive_rows(data: &RdfDataset, stop: &Cancellation) -> Result<Vec<QuadIds>, UnitError> {
+    let mut rows = Vec::new();
+    if data.rdf_row_count() == data.quad_count() {
+        return Ok(rows);
+    }
+    rows.try_reserve_exact(data.rdf_row_count())?;
+    for row in data
+        .quads()
+        .chain(data.reifier_quads())
+        .chain(data.annotation_quads())
+    {
+        stop.check()?;
+        rows.push(row);
+    }
+    rows.sort_unstable_by_key(|row| (row.s, row.p, row.o, row.g));
+    rows.dedup();
+    stop.check()?;
+    Ok(rows)
+}
 
 /// One source witness. Equality includes profile, exact media and every byte.
 /// Compare just `source` for §2 source equality. Admission occurs at the unit boundary.
@@ -169,7 +199,7 @@ pub fn intern_unit_blank_with_memory<S: Admission + ?Sized>(
     memory: &mut Memory<'_, S>,
 ) -> Result<TermId, StorageError> {
     let mut digits = NumBuffer::new();
-    let label = key.get().format_into(&mut digits);
+    let label = unit_blank_label(key, &mut digits);
     builder.intern_blank_with_memory(label, BlankScope::DEFAULT, memory)
 }
 
@@ -243,7 +273,13 @@ impl Unit {
         let expanded = if generated.names.is_empty() {
             Arc::clone(&explicit)
         } else {
-            DatasetImporter::new(&mut builder, explicit.as_ref())?.append()?;
+            let mut importer = DatasetImporter::new(&mut builder, explicit.as_ref())?;
+            for row in archive_rows(&explicit, stop)? {
+                for id in [row.s, row.p, row.o].into_iter().chain(row.g) {
+                    importer.term(id)?;
+                }
+            }
+            importer.append()?;
             freeze(builder)?
         };
         stop.check()?;

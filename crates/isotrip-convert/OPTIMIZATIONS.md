@@ -14,11 +14,13 @@ entries.
 
 Use `Engine::dataset` for an existing frozen RDF snapshot. Carry a borrowed
 view such as a pack reader in a `Carrier` and call `Engine::export_view`: a
-native RDF target reads the view without a frozen copy. Use
-`Engine::mapped` with a field correspondence for one row per subject and
-graph. A repeated value without an aggregation policy is refused. Exact and
-bound predicates resolve without a reasoner. Supply a `Semantics` only for
-fields that need inference.
+native RDF target reads the view without a frozen copy unless its product
+carries a witness. A witnessed product freezes the view first and writes the
+text of the frozen unit, so that the text labels each blank node by its key in
+the witness. Use `Engine::mapped` with a field correspondence for one row per
+subject and graph. A repeated value without an aggregation policy is refused.
+Exact and bound predicates resolve without a reasoner. Supply a `Semantics`
+only for fields that need inference.
 
 ## Maximum throughput
 
@@ -34,7 +36,10 @@ rereads the physical source and checks the cached records before use.
 Choose `Preset::Useful` when declared losses are acceptable and recovery
 evidence is unnecessary. An RDF target of a carrier without assets freezes
 nothing unless the preset is `Archive`. Inspect `Ledger::steps` without serializing the
-report. Each gzip layer needs its own output buffer.
+report. Each gzip layer needs its own output buffer. A CSV or JSON assertion
+export, and a mapped export, of a dataset with reifiers or annotations sorts the
+identifiers of every row once, 16 bytes for each row, so that it reads the rows
+in the order of the Archive writer.
 
 ## Trade-offs
 
