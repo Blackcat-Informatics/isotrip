@@ -91,6 +91,8 @@ make test
 for staged prose, workspace policy, outside packages, formatting, dependency
 sources and Census with production Clippy. `make check` adds all-target Clippy and a WebAssembly
 compile check. Hosted CI runs the portable checks with `make portable`.
+Its `minimum` job builds every package with the minimum supported Rust
+version, which the three workspace manifests declare as `rust-version`.
 `make test` runs release tests, including the [dataset, datatype and wire cases](vectors/README.md).
 Use `make conformance` for the dataset observers, wire fixture checks and
 columnar cross-read.

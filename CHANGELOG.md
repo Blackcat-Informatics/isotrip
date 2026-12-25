@@ -211,6 +211,8 @@
   number` in place of `a representable JSON number`, as the YAML reader
   words its own. The cause keeps its text, `expected a representable JSON
   number`. No other message changes.
+- The minimum supported Rust version of every package is 1.101.0, in place
+  of 1.98.
 
 ## Edition 0.3 working draft
 
