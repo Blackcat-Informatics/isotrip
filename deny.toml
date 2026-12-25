@@ -11,6 +11,129 @@ deny = [
     { crate = "thiserror", reason = "errors are reported and inspected through thin-rust-error" },
 ]
 
+# Outside packages. An outside package belongs to none of PurRDF, thin-rust,
+# EntailKit, GMEOW Ontology and isotrip. Each entry of `features` names one
+# that `Cargo.lock`, `bindings/Cargo.lock` or `conformance/identity/Cargo.lock`
+# may hold. The reason of an entry has one form, with the clauses that hold and
+# in this order:
+#
+#   MARK: chosen by NAME, NAME; brought by NAME, NAME; through NAME, NAME
+#
+# MARK is one of three:
+#
+#   approved         `pyo3` or `wasm-bindgen`, for the members under its
+#                    `chosen by`, or a package that an approved package brings
+#   due for removal  a crate that isotrip replaces by its own code, or a
+#                    package that such a crate brings; the entry records a use
+#                    that ends
+#   inherited        no member chooses it, and one of our own published
+#                    crates depends on it directly or through other
+#                    `inherited` packages; that arrival ends in the repository
+#                    of the crate, and another listed package may bring it too
+#
+# An entry marked `due for removal` or `inherited` is no approval.
+#
+# The clauses are:
+#
+#   chosen by   the members of the three workspaces that depend on the package
+#               directly; the mark says whether that use is approved
+#   brought by  outside packages that depend on it directly and have an entry
+#               with the same mark; no package of ours stands here, and the
+#               clause names packages through which the mark holds, without
+#               naming every one
+#   through     our own published crates that bring it: the packages outside
+#               the three workspaces from which a path of outside packages
+#               leads to it, a direct dependency included, taken over the
+#               three lockfiles together
+#
+# A package that packages of several marks bring has one entry, with the first
+# of these marks that applies: inherited, then approved, then due for removal.
+#
+# `python3 -B tools/check.py outside` fails on:
+#
+#   - an outside package without an entry, a path or Git package that has the
+#     name of one of ours included, and an entry that no lockfile holds;
+#   - a member that depends directly on an outside package, in any kind of
+#     dependency, where the entry of the package does not name the member
+#     under `chosen by`;
+#   - a member under `chosen by`, or a package under `brought by`, that
+#     depends on the package in no lockfile, and a package under `brought by`
+#     that is not an outside package with an entry of the same mark;
+#   - a `through` clause that differs from the set that the lockfiles give;
+#   - a mark other than these three, an `inherited` entry with `chosen by` or
+#     without `through`, an entry marked `approved` or `due for removal` with
+#     neither `chosen by` nor `brought by`, and an entry with a key other than
+#     `crate` and `reason`;
+#   - a dependency in a lockfile that names no one package of that lockfile.
+#
+# cargo-deny refuses a table that it does not know, and its `allow` list
+# matches whole names, so it would refuse every PurRDF package. The list is
+# therefore held as `features` entries that restrict no feature: cargo-deny
+# accepts them and acts on nothing in them. Every entry of `features` belongs
+# to this list.
+features = [
+    # purrdf-sparql-eval depends on getrandom, and purrdf-stack on libc and
+    # windows-sys.
+    { crate = "getrandom", reason = "inherited: through purrdf-sparql-eval" },
+    { crate = "cfg-if", reason = "inherited: brought by getrandom; through purrdf-sparql-eval, purrdf-testkit" },
+    { crate = "r-efi", reason = "inherited: brought by getrandom; through purrdf-sparql-eval" },
+    { crate = "libc", reason = "inherited: brought by getrandom; through purrdf-sparql-eval, purrdf-stack" },
+    { crate = "windows-sys", reason = "inherited: through purrdf-stack" },
+    { crate = "windows-link", reason = "inherited: brought by windows-sys; through purrdf-stack" },
+
+    # isotrip-python depends on pyo3.
+    { crate = "pyo3", reason = "approved: chosen by isotrip-python" },
+    { crate = "pyo3-build-config", reason = "approved: brought by pyo3, pyo3-ffi" },
+    { crate = "pyo3-ffi", reason = "approved: brought by pyo3" },
+    { crate = "pyo3-macros", reason = "approved: brought by pyo3" },
+    { crate = "pyo3-macros-backend", reason = "approved: brought by pyo3-macros" },
+    { crate = "heck", reason = "approved: brought by pyo3-macros-backend" },
+    { crate = "once_cell", reason = "approved: brought by pyo3" },
+    { crate = "portable-atomic", reason = "approved: brought by pyo3" },
+    { crate = "target-lexicon", reason = "approved: brought by pyo3-build-config" },
+    # isotrip-wasm depends on wasm-bindgen, so `bindings/Cargo.lock` holds it.
+    # purrdf-testkit depends on it too, so `Cargo.lock` holds it for the tests.
+    # Its packages follow it into both.
+    { crate = "wasm-bindgen", reason = "approved: chosen by isotrip-wasm; through purrdf-testkit" },
+    { crate = "wasm-bindgen-macro", reason = "approved: brought by wasm-bindgen; through purrdf-testkit" },
+    { crate = "wasm-bindgen-macro-support", reason = "approved: brought by wasm-bindgen-macro; through purrdf-testkit" },
+    { crate = "wasm-bindgen-shared", reason = "approved: brought by wasm-bindgen, wasm-bindgen-macro-support; through purrdf-testkit" },
+    { crate = "bumpalo", reason = "approved: brought by wasm-bindgen-macro-support; through purrdf-testkit" },
+    { crate = "rustversion", reason = "approved: brought by wasm-bindgen; through purrdf-testkit" },
+    # pyo3 and wasm-bindgen both bring the packages of their macros.
+    { crate = "proc-macro2", reason = "approved: brought by pyo3-macros, pyo3-macros-backend, wasm-bindgen-macro-support; through purrdf-testkit" },
+    { crate = "quote", reason = "approved: brought by pyo3-macros, pyo3-macros-backend, wasm-bindgen-macro, wasm-bindgen-macro-support; through purrdf-testkit" },
+    { crate = "syn", reason = "approved: brought by pyo3-macros, pyo3-macros-backend, wasm-bindgen-macro-support; through purrdf-testkit" },
+    { crate = "unicode-ident", reason = "approved: brought by proc-macro2, syn, wasm-bindgen-shared; through purrdf-testkit" },
+
+    # isotrip-columnar depends on polars-arrow-format and parquet-format-safe.
+    { crate = "polars-arrow-format", reason = "due for removal: chosen by isotrip-columnar" },
+    { crate = "planus", reason = "due for removal: brought by polars-arrow-format" },
+    { crate = "array-init-cursor", reason = "due for removal: brought by planus" },
+    { crate = "hashbrown", reason = "due for removal: brought by planus" },
+    { crate = "allocator-api2", reason = "due for removal: brought by hashbrown" },
+    { crate = "equivalent", reason = "due for removal: brought by hashbrown" },
+    { crate = "foldhash", reason = "due for removal: brought by hashbrown" },
+    { crate = "serde", reason = "due for removal: brought by polars-arrow-format" },
+    { crate = "serde_core", reason = "due for removal: brought by serde" },
+    { crate = "serde_derive", reason = "due for removal: brought by serde, serde_core" },
+    { crate = "parquet-format-safe", reason = "due for removal: chosen by isotrip-columnar" },
+    # isotrip-cli depends on tempfile and ctrlc.
+    { crate = "tempfile", reason = "due for removal: chosen by isotrip-cli" },
+    { crate = "fastrand", reason = "due for removal: brought by tempfile" },
+    { crate = "rustix", reason = "due for removal: brought by tempfile" },
+    { crate = "errno", reason = "due for removal: brought by rustix" },
+    { crate = "linux-raw-sys", reason = "due for removal: brought by rustix" },
+    { crate = "ctrlc", reason = "due for removal: chosen by isotrip-cli" },
+    { crate = "nix", reason = "due for removal: brought by ctrlc" },
+    { crate = "cfg_aliases", reason = "due for removal: brought by nix" },
+    { crate = "dispatch2", reason = "due for removal: brought by ctrlc" },
+    { crate = "block2", reason = "due for removal: brought by dispatch2" },
+    { crate = "objc2", reason = "due for removal: brought by block2, dispatch2" },
+    { crate = "objc2-encode", reason = "due for removal: brought by objc2" },
+    { crate = "bitflags", reason = "due for removal: brought by rustix, nix, dispatch2" },
+]
+
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"

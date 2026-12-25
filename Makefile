@@ -16,6 +16,7 @@ documents:
 policy:
 	python3 -B -m unittest discover -s tools
 	python3 -B tools/check.py workspace
+	python3 -B tools/check.py outside
 	cargo fmt --all --check
 	cargo deny --locked check bans sources
 
