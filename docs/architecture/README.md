@@ -14,6 +14,70 @@ The [working drafts](../../spec/README.md) define the contract. The
 Follow the [Rust workspace](../../crates/README.md) from the profile
 compiler through [exchange and verification](../capabilities/README.md).
 
+## Foundations
+
+Two rules bound every design in this repository. A change that cannot keep
+them states the conflict before it is written.
+
+### The typed model stands alone
+
+The typed model and its derive are usable without RDF. A program that reads
+its settings from a TOML file into a derived structure needs the model, the
+derive and that one format. It needs no RDF and no PurRDF package.
+
+**Reason.** Most programs that read and write structured files hold no
+graph. A model that brings a graph library with it is not chosen by them,
+and the account of what a conversion loses then reaches only the programs
+that already use RDF.
+
+**Test.** Take a program that depends on [`isotrip-value`](../../crates/isotrip-value/src/lib.rs),
+[`isotrip-derive`](../../crates/isotrip-derive/src/lib.rs) and one format.
+The rule holds when the resolved dependencies of that program name no
+PurRDF package and the program reads and writes its file.
+
+**Present state.** The rule is not yet met, and no check enforces it.
+
+| Package | PurRDF packages among its resolved dependencies | What it takes from them |
+| --- | --- | --- |
+| `isotrip-derive` | `purrdf-hash` | one hexadecimal helper |
+| `isotrip-value` | `purrdf-hash`, `purrdf-lex`, `purrdf-xsd` | error inspection, hexadecimal text, BLAKE3 digests with their domains and frames, and macros; storage accounting, byte scanning and the lexical rules of the text formats; one integer helper |
+| `isotrip-toml`, `isotrip-json`, `isotrip-yaml` | those three and `purrdf-cdt`, `purrdf-core`, `purrdf-deflate`, `purrdf-events`, `purrdf-iri`, `purrdf-regex`, `purrdf-stack` | the RDF model, for the conversion of a document to a dataset |
+
+The typed reading of TOML is part of `isotrip-toml`, the package that also
+converts a TOML document to a dataset. A program that wants only the typed
+reading therefore resolves the RDF model.
+
+The rule is met when both of these hold:
+
+1. The helpers that the model and the derive take from PurRDF come from
+   packages that hold no RDF, or are part of the model.
+2. The typed reading and writing of each format stands in a package, or
+   behind a boundary, that knows nothing of datasets and whose resolved
+   dependencies name no PurRDF package. The conversion of a document to a
+   dataset builds on it, in a package that depends on the RDF model.
+
+The second condition is a change in isotrip. No release of another project
+meets it.
+
+### isotrip owns the model, the derive and the account of loss
+
+isotrip owns three things: the typed model, its derive and the account of
+what a conversion loses. The basic readers and writers of JSON, TOML and
+YAML belong in `thin-rust`, and isotrip uses them from there once they
+exist.
+
+**Reason.** A reader of a format is a general part that many programs need
+without a model or a ledger. One home for it gives one implementation to
+correct and to measure. isotrip then spends its work on what no general
+library does: stating what a structure means, and proving what a change of
+format kept.
+
+**Present state.** isotrip has its own readers and writers today: the JSON,
+YAML, XML and CBOR modules of `isotrip-value`, and the document packages
+`isotrip-json`, `isotrip-toml` and `isotrip-yaml`. isotrip adds no new
+general reader or writer of its own, and it moves to the `thin-rust` reader
+of a format when that reader is published.
+
 ## From a declaration to an exchange
 
 ```mermaid

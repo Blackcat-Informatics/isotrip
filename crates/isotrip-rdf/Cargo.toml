@@ -17,7 +17,13 @@ workspace = true
 
 [dependencies]
 isotrip-model.workspace = true
+isotrip-value.workspace = true
 purrdf-core.workspace = true
+purrdf-hash.workspace = true
 purrdf-lex.workspace = true
 purrdf-iri.workspace = true
 purrdf-rdf.workspace = true
+purrdf-xsd.workspace = true
+
+[dev-dependencies]
+purrdf-testkit.workspace = true

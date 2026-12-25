@@ -57,3 +57,12 @@ results, including any checks you could not run.
 Contribute only material you have the right to share under the
 [applicable licenses](LICENSING.md). Preserve attribution and record the
 source and terms of imported material in [Provenance](PROVENANCE.md).
+
+## Contributor License Agreement
+
+Contributions are accepted under the Blackcat Informatics® Inc. Individual
+Contributor License Agreement:
+https://gist.github.com/paudley/9dc0e45e79ad668b4c74b6c55a93e710
+
+CLA Assistant asks for your signature on your first pull request. One
+signature covers every Blackcat Informatics® repository that refers to it.

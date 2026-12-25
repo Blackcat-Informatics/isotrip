@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Blackcat Informatics Inc. <paudley@blackcatinformatics.ca>
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
+use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::fmt::{self, Write};
 
@@ -13,6 +14,7 @@ const SOME: &str = "::core::option::Option::Some";
 const NONE: &str = "::core::option::Option::None";
 const OK: &str = "::core::result::Result::Ok";
 const ERR: &str = "::core::result::Result::Err";
+const TRAIT_DEFAULT: &str = "::core::default::Default::default()";
 
 #[expect(
     clippy::expect_used,
@@ -30,6 +32,11 @@ pub(crate) fn generate(item: &Item) -> Result<TokenStream, Diagnostic> {
                 "Model could not generate a mapping for this Rust declaration",
             )
         })?;
+    let items = splice(
+        items,
+        &format!("{}default_", emitter.local),
+        &emitter.authored.borrow(),
+    );
     let mut scope = binding_shield(&items, &emitter.local);
     scope.extend(items);
     let mut output = "const _: () ="
@@ -40,6 +47,34 @@ pub(crate) fn generate(item: &Item) -> Result<TokenStream, Diagnostic> {
         TokenTree::Punct(Punct::new(';', Spacing::Alone)),
     ]);
     Ok(output)
+}
+
+/// Put each authored default in the place of its generated name, so that the
+/// compiler reports the value at the attribute that states it.
+fn splice(items: TokenStream, prefix: &str, authored: &[Vec<TokenTree>]) -> TokenStream {
+    let mut out = TokenStream::new();
+    for token in items {
+        match token {
+            TokenTree::Ident(name) => {
+                let tokens = name
+                    .to_string()
+                    .strip_prefix(prefix)
+                    .and_then(|index| authored.get(index.parse::<usize>().ok()?));
+                match tokens {
+                    Some(tokens) => out.extend(tokens.iter().cloned()),
+                    None => out.extend([TokenTree::Ident(name)]),
+                }
+            }
+            TokenTree::Group(group) => {
+                let mut new =
+                    Group::new(group.delimiter(), splice(group.stream(), prefix, authored));
+                new.set_span(group.span());
+                out.extend([TokenTree::Group(new)]);
+            }
+            other => out.extend([other]),
+        }
+    }
+    out
 }
 
 #[expect(
@@ -103,6 +138,8 @@ struct Emitter<'a> {
     base: String,
     state_name: String,
     local: String,
+    /// The authored tokens of each emitted default, by generated name.
+    authored: RefCell<Vec<Vec<TokenTree>>>,
 }
 
 impl<'a> Emitter<'a> {
@@ -169,6 +206,7 @@ impl<'a> Emitter<'a> {
             base,
             state_name,
             local,
+            authored: RefCell::default(),
         }
     }
 
@@ -202,7 +240,81 @@ impl<'a> Emitter<'a> {
             Body::Struct(fields) => out.push_str(&self.positional_struct(fields)),
             Body::Enum(variants) => out.push_str(&self.enumeration(variants)),
         }
+        let default = match &self.item.body {
+            Body::Struct(fields) => self
+                .item
+                .attributes
+                .builds_default
+                .map(|_| ("Self".to_owned(), fields)),
+            Body::Enum(variants) => variants
+                .iter()
+                .find(|variant| variant.attributes.builds_default.is_some())
+                .map(|variant| (format!("Self::{}", variant.name), &variant.fields)),
+        };
+        if let Some((constructor, fields)) = default {
+            out.push_str(&self.default_impl(&constructor, fields));
+        }
         out
+    }
+
+    /// The value of a field that the input does not supply, or nothing for a
+    /// field without a default. Every use of one field emits this expression.
+    fn default_value(&self, field: &Field) -> Option<String> {
+        let (convert, tokens) = match field.attributes.default.as_ref()? {
+            DefaultValue::Trait => return Some(TRAIT_DEFAULT.to_owned()),
+            DefaultValue::Text(text) => ("::core::convert::Into::into", vec![text.clone()]),
+            DefaultValue::Expression(tokens) => ("", tokens.clone()),
+        };
+        let local = &self.local;
+        let mut authored = self.authored.borrow_mut();
+        // The generated name stands for the authored tokens until the text is
+        // parsed. The field type then makes the compiler report a value of
+        // another type at those tokens.
+        let value = format!(
+            "{{ let {local}value: {} = {convert}({local}default_{}); {local}value }}",
+            field.ty,
+            authored.len()
+        );
+        authored.push(tokens);
+        Some(value)
+    }
+
+    /// `Default` from the field defaults of a structure or of the default variant.
+    fn default_impl(&self, constructor: &str, fields: &Fields) -> String {
+        let value = |field: &Field| {
+            self.default_value(field)
+                .unwrap_or_else(|| TRAIT_DEFAULT.to_owned())
+        };
+        let built = match fields {
+            Fields::Unit => constructor.to_owned(),
+            Fields::Tuple(fields) => {
+                let mut members = String::new();
+                for field in fields {
+                    append(&mut members, format_args!("{},", value(field)));
+                }
+                format!("{constructor}({members})")
+            }
+            Fields::Record(fields) => {
+                let mut members = String::new();
+                for field in fields {
+                    let name = field.name.as_deref().unwrap_or_default();
+                    append(&mut members, format_args!("{name}: {},", value(field)));
+                }
+                format!("{constructor} {{ {members} }}")
+            }
+        };
+        let generics = &self.item.generics;
+        let bounds = field_list(fields)
+            .iter()
+            .filter(|field| takes_default(&field.attributes))
+            .map(|field| format!("{}: ::core::default::Default", field.ty))
+            .collect();
+        format!(
+            "impl{} ::core::default::Default for {} {} {{ fn default() -> Self {{ {built} }} }}",
+            brackets(&generics.declarations),
+            self.target,
+            where_clause(&generics.predicates, bounds)
+        )
     }
 
     #[expect(clippy::expect_used, reason = "Invariant: resource derive.")]
@@ -273,17 +385,10 @@ impl<'a> Emitter<'a> {
                 bounds.insert(format!("{}: {trait_}", field.ty));
             }
         }
-        let mut predicates = Vec::new();
-        if !generics.predicates.is_empty() {
-            predicates.push(generics.predicates.clone());
-        }
-        predicates.extend(bounds);
-        let where_clause = if predicates.is_empty() {
-            String::new()
-        } else {
-            format!("where {}", predicates.join(", "))
-        };
-        (brackets(&params), where_clause)
+        (
+            brackets(&params),
+            where_clause(&generics.predicates, bounds),
+        )
     }
 
     fn implementation(&self, trait_: &str, mode: Mode, body: &str) -> String {
@@ -381,9 +486,10 @@ impl<'a> Emitter<'a> {
             let member = field.name.as_deref().expect("named resource field");
             let key = field_name(field);
             if field.attributes.skip.is_some() {
-                let default = default_fn(&field.attributes)
-                    .unwrap_or_else(|| "::core::default::Default::default".to_owned());
-                append(&mut read, format_args!("{member}: {default}(),"));
+                let default = self
+                    .default_value(field)
+                    .unwrap_or_else(|| TRAIT_DEFAULT.to_owned());
+                append(&mut read, format_args!("{member}: {default},"));
             } else if field.attributes.flatten.is_some() {
                 append(
                     &mut read,
@@ -611,17 +717,16 @@ impl<'a> Emitter<'a> {
             let primary = field_name(field);
             let ty = &field.ty;
             let slot = format!("{local}values.{index}");
+            let default = self.default_value(field);
             let expr = if field.attributes.skip.is_some() {
-                default_fn(&field.attributes).map_or_else(
-                    || "::core::default::Default::default()".to_owned(),
-                    |f| format!("{f}()"),
-                )
+                default.unwrap_or_else(|| TRAIT_DEFAULT.to_owned())
             } else if field.attributes.flatten.is_some() {
                 format!("<{ty} as {base}::DecodeRecord<{de}>>::finish_fields({slot}, {local}path)?")
             } else {
-                default_fn(&field.attributes).map_or_else(
+                // The closure runs only for an absent field.
+                default.map_or_else(
                     || format!("{slot}.ok_or_else(|| {base}::ModelError::mismatch(&{local}path.field({primary:?}), \"required model field\"))?"),
-                    |f| format!("{slot}.unwrap_or_else({f})"),
+                    |value| format!("{slot}.unwrap_or_else(|| {value})"),
                 )
             };
             append(&mut values, format_args!("{name}: {expr},"));
@@ -639,18 +744,17 @@ impl<'a> Emitter<'a> {
         for (index, field) in fields.iter().enumerate() {
             let variable = format!("{local}member_{index}");
             append(&mut values, format_args!("{variable},"));
+            let default = self.default_value(field);
             if field.attributes.skip.is_some() {
-                let default = default_fn(&field.attributes)
-                    .unwrap_or_else(|| "::core::default::Default::default".to_owned());
-                append(&mut steps, format_args!("let {variable} = {default}();"));
+                let default = default.unwrap_or_else(|| TRAIT_DEFAULT.to_owned());
+                append(&mut steps, format_args!("let {variable} = {default};"));
                 continue;
             }
             let describe = field_operation(field, &format!("{base}::Describe"), "describe");
             let decode = field_operation(field, &format!("{base}::Decode<{de}>"), "decode");
-            let value = default_fn(&field.attributes).map_or_else(
-                || format!("return {ERR}({base}::ModelError::mismatch(&{local}at, \"required positional model field\"))"),
-                |f| format!("{f}()"),
-            );
+            let value = default.unwrap_or_else(|| {
+                format!("return {ERR}({base}::ModelError::mismatch(&{local}at, \"required positional model field\"))")
+            });
             append(&mut steps, format_args!(
                 "let {local}at = {local}path.index({position});
                  let {variable} = match {base}::read_position(&mut {local}ended, &{local}at, {local}reader, {describe}().shape, {decode})? {{
@@ -844,11 +948,16 @@ fn takes_default(attrs: &Attributes) -> bool {
         || (attrs.skip.is_some() && attrs.default.is_none())
 }
 
-fn default_fn(attrs: &Attributes) -> Option<String> {
-    match &attrs.default {
-        Some(DefaultValue::Function(path)) => Some(path.clone()),
-        Some(DefaultValue::Trait) => Some("::core::default::Default::default".to_owned()),
-        None => None,
+fn where_clause(declared: &str, bounds: BTreeSet<String>) -> String {
+    let mut predicates = Vec::new();
+    if !declared.is_empty() {
+        predicates.push(declared.to_owned());
+    }
+    predicates.extend(bounds);
+    if predicates.is_empty() {
+        String::new()
+    } else {
+        format!("where {}", predicates.join(", "))
     }
 }
 

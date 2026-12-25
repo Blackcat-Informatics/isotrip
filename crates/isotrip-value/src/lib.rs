@@ -17,6 +17,40 @@ use purrdf_lex::allocation::{Memory, Resident};
 
 /// Generate the public encode, decode and description traits.
 ///
+/// A default is a value on its field, and `#[model(default)]` on the
+/// structure writes `Default` from the same values. An empty record then
+/// reads as `Default::default()`.
+///
+/// ```
+/// use isotrip_value::{InputLimits, Model, decode, json::Json};
+/// #[derive(Debug, PartialEq, Model)]
+/// #[model(default)]
+/// struct FontFeatures {
+///     #[model(default = "calt")]
+///     ligatures: String,
+/// }
+/// #[derive(Debug, PartialEq, Model)]
+/// #[model(default)]
+/// struct FontSettings {
+///     #[model(default = "Berkeley Mono")]
+///     family: String,
+///     #[model(default = 14)]
+///     size: u16,
+///     #[model(default)]
+///     features: FontFeatures,
+/// }
+/// let limits = InputLimits { max_bytes: 64 };
+/// let read: FontSettings = decode(&Json::default(), br#"{"features":{}}"#, limits)?;
+/// assert_eq!(read, FontSettings::default());
+/// assert_eq!(read.features.ligatures, "calt");
+/// # Ok::<(), isotrip_value::ModelError>(())
+/// ```
+///
+/// A string literal is the text itself and converts into the field type. A
+/// function is written as a call, `default = fallback()`, and a bare path is
+/// a value. [`derive@isotrip_derive::Model`] states the grammar of `default`,
+/// the rules for `Default` and the counterparts of the `serde` attributes.
+///
 /// A supported declaration may combine a field alias with a default, a
 /// flattened child with separate fields, or both names of an adjacent tag.
 ///
@@ -127,6 +161,46 @@ use purrdf_lex::allocation::{Memory, Resident};
 /// #[derive(Model)]
 /// #[model(tag = "kind")]
 /// enum InternalCollision { Value { kind: u32 } }
+/// ```
+///
+/// A default of another type fails at the default. So does a string on a
+/// field that takes no text, and a bare path that names a function.
+///
+/// ```compile_fail,E0308
+/// use isotrip_value::Model;
+/// #[derive(Model)]
+/// struct Record { #[model(default = true)] size: u16 }
+/// ```
+///
+/// ```compile_fail,E0277
+/// use isotrip_value::Model;
+/// #[derive(Model)]
+/// struct Record { #[model(default = "fourteen")] size: u16 }
+/// ```
+///
+/// ```compile_fail,E0308
+/// use isotrip_value::Model;
+/// fn size() -> u16 { 14 }
+/// #[derive(Model)]
+/// struct Record { #[model(default = size)] size: u16 }
+/// ```
+///
+/// `#[model(default)]` on a structure refuses a field without a default, and
+/// a flattened field refuses a default.
+///
+/// ```compile_fail
+/// use isotrip_value::Model;
+/// #[derive(Model)]
+/// #[model(default)]
+/// struct Record { #[model(default = 14)] size: u16, family: String }
+/// ```
+///
+/// ```compile_fail
+/// use isotrip_value::Model;
+/// #[derive(Model)]
+/// struct Child { separate: bool }
+/// #[derive(Model)]
+/// struct Record { #[model(flatten, default = Child { separate: true })] child: Child }
 /// ```
 pub use isotrip_derive::Model;
 pub use purrdf_hash::error;

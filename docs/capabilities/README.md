@@ -367,6 +367,48 @@ without a wildcard needs an arm for `Error::Read`. Admission charges the
 terms that rows and graph declarations reach, in place of every term in
 the dictionary of a frozen dataset.
 
+## Typed resources
+
+[`isotrip_rdf::resource`](../../crates/isotrip-rdf/src/resource.rs) reads
+and writes a typed record as one resource in one RDF graph. The caller
+supplies the vocabulary and the identity. A `Mapping` names the class and
+one `Field` for each property: its predicate, its `Cardinality` and the
+`ValueKind` of an object. A `ResourceRef` names the subject and one exact
+graph.
+
+| Entry point | Result |
+| --- | --- |
+| `read_resource` | The typed value and its `StatementLayer`, or no resource when the graph does not assert the class for the subject |
+| `write_resource` | A new frozen dataset. A refusal publishes no dataset and changes no existing one |
+| `open_resource_edit` | A `ResourceEdit` bound to the facts that it read. `ResourceEditPlan::apply` refuses when the class assertion is gone or when a field that the edit changes no longer has the facts that were read. It does not refuse a change to another field, and a plan without a change checks nothing |
+| `LayoutBinding` | The canonical term of a field in an [`isotrip_value::layout`](../../crates/isotrip-value/src/layout.rs) image, and the stored value of a term |
+
+Only ordinary assertions in the selected graph feed the fields and the RDF
+list spines. A reference keeps its graph and its class, and only
+`ResourceRef::follow` reads its target. Reifiers and annotations stay in
+the statement layer, with the assertion state of each quoted statement. A
+field of type `String`, `char`, `bool`, an integer, a float or `Bytes`
+holds a canonical XSD literal, and `ModelLiteral` holds one for another
+scalar of the typed model. A field holds the original term through
+`NativeTerm` or `TermValue` where the lexical form, the language, the
+direction, the scope of a blank node or a triple term must survive.
+
+A type implements `ResourceModel` by hand or derives it. The derive names
+the module.
+
+```rust
+#[derive(::isotrip_value::Model)]
+#[model(crate = ::isotrip_value, resource = ::isotrip_rdf::resource)]
+pub struct Entry {
+    label: String,
+}
+```
+
+A `PurRDF` shapes generator that takes the paths of the derive, the model
+crate and the resource module is given the same three for the types that
+it writes: `::isotrip_value::Model`, `::isotrip_value` and
+`::isotrip_rdf::resource`.
+
 ## Decision and commit boundaries
 
 1. Discovery lists options. The caller selects an exact route and direction.

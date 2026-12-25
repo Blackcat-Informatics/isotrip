@@ -57,7 +57,7 @@ flowchart TD
     API --> Model[isotrip-model]
     Exchange --> Columnar & Profile & RDF & Model & Core
     Columnar --> Profile & Core
-    RDF --> Model
+    RDF --> Model & Value
     Wire --> Model & Core
     Profile --> Model & GPD & Core
     Model --> GPD[isotrip-gpd]
