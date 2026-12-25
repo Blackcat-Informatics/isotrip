@@ -112,12 +112,9 @@ python3 -B tools/check.py outside
 The gate reads the three lockfiles and, from the workspace manifests, the
 name and version of each member. It reads no dependency table of a manifest.
 It needs no network and no build. It checks all three workspaces.
-`cargo deny` checks the root workspace only: `make policy` runs
-`cargo deny --locked check bans sources` there. `bindings` is not checked
-now, because `tempfile`, through `rustix`, brings a second version of
-`windows-sys` and of `windows-link` into it, and the duplicate check of
-`cargo deny` fails on them. The change that removes `tempfile` adds
-`bindings` to the `cargo deny` run. The gate fails on:
+`make policy` also runs `cargo deny --locked check bans sources` on the root
+workspace and on `bindings`, but not on `conformance/identity`. The gate
+fails on:
 
 - an outside package without an entry, a path or Git package that has the
   name of one of ours included, and an entry that no lockfile holds;
@@ -211,8 +208,8 @@ missing providers fail the check.
 and no other package uses it.
 [`deny.toml`](deny.toml) bans `anyhow`, `eyre`, `miette`, `snafu` and
 `thiserror`, and `cargo deny --locked check bans sources` enforces the ban.
-The ban covers the root workspace; `bindings` and `conformance/identity`
-are outside it.
+The ban covers the root workspace and `bindings`; `conformance/identity`
+is outside it.
 
 `make census` also compares the root workspace with every `thin-rust-*`
 library in the root lockfile, including the development-only

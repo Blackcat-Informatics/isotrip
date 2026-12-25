@@ -2,11 +2,25 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
 //! Run one file command and publish its complete reply to a new file.
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 #![expect(
     clippy::disallowed_methods,
     reason = "the binary owns the process streams and has no console"
 )]
+
+#[cfg_attr(
+    not(target_os = "wasi"),
+    expect(
+        unsafe_code,
+        reason = "the standard library has no call that handles an interrupt"
+    )
+)]
+#[cfg_attr(
+    all(test, unix),
+    expect(dead_code, reason = "only `tests/interrupt.rs` sends the signal")
+)]
+mod interrupt;
+mod publish;
 
 use isotrip::Cancellation;
 use isotrip::convert::{Error, Refusal};
@@ -18,7 +32,8 @@ use std::{
     process::ExitCode,
     sync::Arc,
 };
-use tempfile::NamedTempFile;
+
+use publish::Staged;
 
 /// Run the command and report a failure by the message of the error, never
 /// by its debugging form, which holds the evidence of a refusal. The message
@@ -53,8 +68,7 @@ fn run() -> Result<(), Error> {
     if let [op, rest @ ..] = args.as_slice()
         && op == "convert"
     {
-        #[cfg(not(target_os = "wasi"))]
-        cancel_on_interrupt(&stop)?;
+        interrupt::install(&stop)?;
         return convert(rest, &stop);
     }
     let (source, target) = match args.as_slice() {
@@ -66,31 +80,18 @@ fn run() -> Result<(), Error> {
         _ => return Err("usage: isotrip --version | [--cancel] COMMAND.json REPLY.json".into()),
     };
     let pre_cancelled = stop.requested();
-    #[cfg(not(target_os = "wasi"))]
-    cancel_on_interrupt(&stop)?;
+    interrupt::install(&stop)?;
     let mut bytes = Vec::new();
     File::open(source)?
         .take(64 * 1024 * 1024 + 1)
         .read_to_end(&mut bytes)?;
     let result = isotrip::execute(&bytes, &stop);
-    let parent = Path::new(target)
-        .parent()
-        .ok_or("expected an output file")?;
-    let mut stage = NamedTempFile::new_in(parent)?;
-    stage.write_all(&result)?;
-    stage.flush()?;
+    let stage = Staged::new(Path::new(target), &result)?;
     if !pre_cancelled {
         stop.check()?;
     }
-    stage.persist_noclobber(target)?;
+    stage.publish()?;
     Ok(())
-}
-
-/// Requests cancellation when the user interrupts the process.
-#[cfg(not(target_os = "wasi"))]
-fn cancel_on_interrupt(stop: &Arc<Cancellation>) -> Result<(), ctrlc::Error> {
-    let signal = Arc::clone(stop);
-    ctrlc::set_handler(move || signal.cancel())
 }
 
 /// Render the report that a ledger path names by its extension.
@@ -108,20 +109,18 @@ fn rendered(
 
 /// Write each file to its new path. Every file is staged before the first
 /// one appears, and an existing or repeated path writes nothing.
-fn publish(files: Vec<(PathBuf, Vec<u8>)>, stop: &Cancellation) -> Result<(), Error> {
+fn publish_all(files: Vec<(PathBuf, Vec<u8>)>, stop: &Cancellation) -> Result<(), Error> {
     let mut stages = Vec::new();
     for (path, content) in files {
         if path.try_exists()? || stages.iter().any(|(p, _)| p == &path) {
             return Err(format!("output exists or repeats: {}", path.display()).into());
         }
-        let mut stage = NamedTempFile::new_in(path.parent().ok_or("expected a file")?)?;
-        stage.write_all(&content)?;
-        stage.flush()?;
+        let stage = Staged::new(&path, &content)?;
         stages.push((path, stage));
     }
     stop.check()?;
-    for (path, stage) in stages {
-        stage.persist_noclobber(path)?;
+    for (_, stage) in stages {
+        stage.publish()?;
     }
     Ok(())
 }
@@ -149,7 +148,7 @@ fn convert(args: &[std::ffi::OsString], stop: &Cancellation) -> Result<(), Error
             // ledger cannot be written, the failure names both.
             if let (Some(path), Some(refusal)) = (ledger, error.downcast_ref::<Refusal>()) {
                 let written = rendered(path, || refusal.json(), || refusal.trig())
-                    .and_then(|report| publish(vec![(path.to_owned(), report)], stop));
+                    .and_then(|report| publish_all(vec![(path.to_owned(), report)], stop));
                 if let Err(unwritten) = written {
                     return Err(
                         format!("{refusal}; the ledger was not written: {unwritten}").into(),
@@ -170,7 +169,7 @@ fn convert(args: &[std::ffi::OsString], stop: &Cancellation) -> Result<(), Error
         files.push((path.into(), witness));
     }
     files.push((target.into(), product.primary));
-    publish(files, stop)?;
+    publish_all(files, stop)?;
     let mut stderr = std::io::stderr().lock();
     writeln!(
         stderr,

@@ -83,6 +83,9 @@
   under the item names of `purrdf_rdf::resource`. A derived type names the
   module with `#[model(resource = ::isotrip_rdf::resource)]`. `isotrip-rdf`
   depends on `isotrip-value`, `purrdf-xsd` and `purrdf-hash`.
+- The `isotrip` command refuses to publish on a filesystem without hard
+  links, such as FAT, exFAT or some network mounts. The message tells the
+  user to write to a filesystem that has hard links and to copy the file.
 
 ## Edition 0.3 working draft
 

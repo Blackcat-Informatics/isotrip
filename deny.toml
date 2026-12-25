@@ -118,20 +118,6 @@ features = [
     { crate = "serde_core", reason = "due for removal: brought by serde" },
     { crate = "serde_derive", reason = "due for removal: brought by serde, serde_core" },
     { crate = "parquet-format-safe", reason = "due for removal: chosen by isotrip-columnar" },
-    # isotrip-cli depends on tempfile and ctrlc.
-    { crate = "tempfile", reason = "due for removal: chosen by isotrip-cli" },
-    { crate = "fastrand", reason = "due for removal: brought by tempfile" },
-    { crate = "rustix", reason = "due for removal: brought by tempfile" },
-    { crate = "errno", reason = "due for removal: brought by rustix" },
-    { crate = "linux-raw-sys", reason = "due for removal: brought by rustix" },
-    { crate = "ctrlc", reason = "due for removal: chosen by isotrip-cli" },
-    { crate = "nix", reason = "due for removal: brought by ctrlc" },
-    { crate = "cfg_aliases", reason = "due for removal: brought by nix" },
-    { crate = "dispatch2", reason = "due for removal: brought by ctrlc" },
-    { crate = "block2", reason = "due for removal: brought by dispatch2" },
-    { crate = "objc2", reason = "due for removal: brought by block2, dispatch2" },
-    { crate = "objc2-encode", reason = "due for removal: brought by objc2" },
-    { crate = "bitflags", reason = "due for removal: brought by rustix, nix, dispatch2" },
 ]
 
 [sources]

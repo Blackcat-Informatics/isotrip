@@ -190,12 +190,12 @@ cargo-deny refuses a table or a key that it does not know. Its `allow` list
 matches whole names and exempts only the members of one workspace, so it
 would refuse every PurRDF package. The list is therefore held as `features`
 entries that restrict no feature: cargo-deny accepts them and acts on nothing
-in them. This uses the key beside its purpose. cargo-deny runs on the root
-workspace only: `cargo deny --locked check bans sources` checks it
-for two versions of one package and for unknown sources, and it does not
-check `bindings` or `conformance/identity`.
+in them. This uses the key beside its purpose. `cargo deny --locked check
+bans sources` checks the root workspace and `bindings` for banned packages,
+two versions of one package and unknown sources. It does not check
+`conformance/identity`.
 
-**Present state.** The rule is not yet met. Four crates are due for removal,
+**Present state.** The rule is not yet met. Two crates are due for removal,
 and isotrip replaces each by code of its own. These entries start the
 chains of the list:
 
@@ -207,7 +207,6 @@ chains of the list:
 | `pyo3` | `approved` | `isotrip-python` | |
 | `wasm-bindgen` | `approved` | `isotrip-wasm` | `purrdf-testkit` |
 | `polars-arrow-format`, `parquet-format-safe` | `due for removal` | `isotrip-columnar` | |
-| `tempfile`, `ctrlc` | `due for removal` | `isotrip-cli` | |
 
 Every other entry is a package that one of these crates brings. The list
 holds no entry for the conformance program: its lockfile holds only packages

@@ -19,6 +19,7 @@ policy:
 	python3 -B tools/check.py outside
 	cargo fmt --all --check
 	cargo deny --locked check bans sources
+	cargo deny --locked --manifest-path bindings/Cargo.toml check bans sources
 
 # RAF captures the production Clippy invocation and binds it to the checked inputs.
 clippy: census

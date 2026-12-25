@@ -9,6 +9,7 @@ export RUSTFLAGS="-D warnings"
 out="$CARGO_TARGET_DIR/hosts"
 native="$CARGO_TARGET_DIR/release"
 cargo test --locked --release -p isotrip-capi --lib
+cargo test --locked --release -p isotrip-cli
 python3 -B c/abi.py "$native/libisotrip_c.so"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
