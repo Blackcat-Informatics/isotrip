@@ -47,6 +47,7 @@ pub(crate) struct Field {
     pub(crate) name: Option<String>,
     pub(crate) ty: String,
     pub(crate) attributes: Attributes,
+    span: Span,
 }
 
 #[derive(Default)]
@@ -56,6 +57,8 @@ pub(crate) struct Attributes {
     pub(crate) rename: Option<Name>,
     pub(crate) aliases: Vec<Name>,
     pub(crate) default: Option<DefaultValue>,
+    /// The structure or variant whose field defaults build `Default`.
+    pub(crate) builds_default: Option<Span>,
     pub(crate) flatten: Option<Span>,
     pub(crate) skip: Option<Span>,
     pub(crate) tag: Option<Name>,
@@ -70,8 +73,12 @@ pub(crate) struct Name {
 }
 
 pub(crate) enum DefaultValue {
+    /// The `Default` value of the field type.
     Trait,
-    Function(String),
+    /// A string literal, converted into the field type.
+    Text(TokenTree),
+    /// Any other expression of the field type, with its authored spans.
+    Expression(Vec<TokenTree>),
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -124,6 +131,7 @@ pub(crate) fn parse(input: TokenStream) -> Result<Item> {
             let (before, group) = final_body(tail, Delimiter::Brace)?;
             generics.predicates = where_clause(before)?;
             let variants = variants(group)?;
+            check_default_variant(&variants)?;
             if attributes.tag.is_some() && attributes.content.is_none() {
                 for variant in &variants {
                     match &variant.fields {
@@ -165,6 +173,9 @@ pub(crate) fn parse(input: TokenStream) -> Result<Item> {
                     fields(group, Context::NamedField)?
                 }
             };
+            if attributes.builds_default.is_some() {
+                check_field_defaults(&fields)?;
+            }
             Body::Struct(fields)
         }
         _ => return Err(Diagnostic::new(keyword.span(), "invalid Model declaration")),
@@ -202,14 +213,9 @@ fn collect_field_path_identifiers(fields: &Fields, names: &mut BTreeSet<String>)
 
 #[expect(clippy::expect_used, reason = "Invariant: validated Model path.")]
 fn collect_path_identifiers(attrs: &Attributes, names: &mut BTreeSet<String>) {
-    let default = match &attrs.default {
-        Some(DefaultValue::Function(path)) => Some(path),
-        _ => None,
-    };
     for path in [&attrs.crate_path, &attrs.with, &attrs.resource]
         .into_iter()
         .filter_map(Option::as_ref)
-        .chain(default)
     {
         // String-valued paths are checked by the attribute parser.
         collect_identifiers(path.parse().expect("validated Model path"), names);
@@ -349,6 +355,7 @@ fn fields(group: &Group, context: Context) -> Result<Fields> {
             name,
             ty,
             attributes: attrs,
+            span: location(clean),
         });
     }
     if context == Context::NamedField {
@@ -435,6 +442,50 @@ fn check_names<'a>(entries: impl Iterator<Item = (&'a str, &'a Attributes)>) -> 
                 ));
             }
         }
+    }
+    Ok(())
+}
+
+/// Refuse a second default variant and a default variant that lacks a field default.
+fn check_default_variant(variants: &[Variant]) -> Result<()> {
+    let mut chosen = variants
+        .iter()
+        .filter(|variant| variant.attributes.builds_default.is_some());
+    let Some(variant) = chosen.next() else {
+        return Ok(());
+    };
+    if let Some(span) = chosen.find_map(|other| other.attributes.builds_default) {
+        return Err(Diagnostic::new(
+            span,
+            "only one Model variant can be the default",
+        ));
+    }
+    check_field_defaults(&variant.fields)
+}
+
+/// Refuse a generated `Default` that would have to invent a field value.
+fn check_field_defaults(fields: &Fields) -> Result<()> {
+    let (Fields::Tuple(fields) | Fields::Record(fields)) = fields else {
+        return Ok(());
+    };
+    for (position, field) in fields.iter().enumerate() {
+        let attributes = &field.attributes;
+        if attributes.default.is_some() || attributes.skip.is_some() {
+            continue;
+        }
+        let name = field
+            .name
+            .as_ref()
+            .map_or_else(|| position.to_string(), |name| format!("`{name}`"));
+        let reason = if attributes.flatten.is_some() {
+            "is flattened and takes no default"
+        } else {
+            "has no default"
+        };
+        return Err(Diagnostic::new(
+            field.span,
+            format!("Model cannot write `Default`: field {name} {reason}"),
+        ));
     }
     Ok(())
 }
@@ -570,11 +621,10 @@ fn attributes(attrs: &[Attribute], context: Context) -> Result<Attributes> {
                 parsed.aliases.push(name_value(attr)?);
             }
             (Context::NamedField | Context::TupleField, "default") => {
-                parsed.default = Some(if attr.value.is_some() {
-                    DefaultValue::Function(path_value(attr)?)
-                } else {
-                    DefaultValue::Trait
-                });
+                parsed.default = Some(default_value(attr));
+            }
+            (Context::Struct | Context::Variant, "default") => {
+                parsed.builds_default = Some(flag(attr)?);
             }
             (Context::NamedField | Context::TupleField, "skip") => parsed.skip = Some(flag(attr)?),
             (Context::NamedField, "flatten") => parsed.flatten = Some(flag(attr)?),
@@ -674,6 +724,20 @@ fn name_value(attr: &Attribute) -> Result<Name> {
         text,
         span: value.span(),
     })
+}
+
+/// Classify a field default. Only a lone string literal is text; a function
+/// is written as a call and a bare path is a value.
+fn default_value(attr: &Attribute) -> DefaultValue {
+    match attr.value.as_deref() {
+        None => DefaultValue::Trait,
+        Some([text @ TokenTree::Literal(literal)])
+            if string_literal(&literal.to_string()).is_some() =>
+        {
+            DefaultValue::Text(text.clone())
+        }
+        Some(tokens) => DefaultValue::Expression(tokens.to_vec()),
+    }
 }
 
 fn path_value(attr: &Attribute) -> Result<String> {
