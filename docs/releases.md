@@ -35,7 +35,9 @@ interrupt handler.
 ## Configure trusted publishing
 
 Protect release tags and create the GitHub environment `release`.
-Restrict deployments to tags matching `v*` and require approval.
+Restrict deployments to tags matching `v*` and require approval. Enable
+immutable releases for the repository, so that publication locks the files
+of a GitHub release.
 Review the workflow at the selected tag before approving a deployment.
 A dispatch uses the workflow definition from that ref.
 
@@ -63,9 +65,10 @@ these exact values.
   existing project, use its Publishing settings.
 
 Only the registry publication jobs request an OpenID Connect token for a
-registry. The attestation job requests one to sign attestations. Only
-the GitHub release job can write repository contents. Keep registry
-credentials out of GitHub secrets.
+registry. The attestation job requests one to sign attestations. The
+`source` job reads workflow runs to check CI. Only the GitHub release job
+can write repository contents. Keep registry credentials out of GitHub
+secrets.
 
 ## Rehearse
 
@@ -159,8 +162,21 @@ sha256sum --check --ignore-missing SHA256SUMS
 
 After the selected checks pass and the corresponding publishers are
 configured, obtain release authorization. Tag the reviewed commit on
-`main`. Dispatch **Release** on that tag with `publish` enabled.
-Pushing a tag alone has no effect.
+`main`, the last commit of its push, after the
+[Rust workflow](../.github/workflows/rust.yml) succeeded on it. Dispatch
+**Release** on that tag with `publish` enabled. Pushing a tag alone has no
+effect.
+
+A publishing dispatch requires that the Rust workflow succeeded in its run
+for the push of the tagged commit to `main`. The `source` job reads that run
+before any job builds, so a commit without a run, with a failed or
+cancelled run or with a run in progress stops the release. A run for a pull
+request does not count, because a pull request can change the workflow that
+checks it. GitHub starts the workflow for the last commit of a push only.
+Each push to `main` has a run in a group of its own, so a later push neither
+cancels nor replaces it. Run the workflow again before the release if a
+person cancelled the run of the tagged commit. A rehearsal reads no CI
+result.
 
 | Target | Tag | Publication order |
 | --- | --- | --- |
@@ -178,40 +194,78 @@ The `bindings` and `rust` targets create no GitHub release. After them,
 the `github` target releases the command archives, the bill of materials
 and `SHA256SUMS` from the `v<version>` tag. It attaches no registry
 package: the registries hold those files, and the runs that published
-them hold their attestations. The job requires an existing tag and fails
-if the release exists.
+them hold their attestations. The job requires an existing tag.
 
-The crates.io job packages the crates again and publishes only when
-every digest is in `SHA256SUMS`. Cargo publishes in dependency order.
-A crate the registry already holds at this version must be the attested
-file, or the job stops. npm and PyPI upload the attested archives.
-If interrupted, wait for registry
-index updates, then rerun failed jobs on the same run. Cargo skips
-only identical, available versions. Investigate any checksum mismatch
-or yanked version. For an ambiguous host upload, check the registry
-digest against the saved artifact before retrying. Never move a
-release tag or replace a published version.
+## Repeat and finish a release
+
+Each publication job reads what its destination holds for the version
+before it uploads, and again after it uploads.
+
+| Destination | Read | Compared with the built file |
+| --- | --- | --- |
+| crates.io | The sparse index entry of each crate | SHA-256 checksum |
+| npm | The version document of `isotrip` | SHA-512 integrity |
+| PyPI | The JSON document of the `isotrip` version | SHA-256 of each file |
+| GitHub release | The files of the release, downloaded | SHA-256 of each file |
+
+A job uploads only what its destination lacks. A file that the
+destination holds with the built digest stays as it is. The run stops at a
+file with another digest and at a yanked version. For npm, PyPI and the
+GitHub release it also stops at a file that this run did not build. It
+replaces nothing. The crates.io job packages the crates again and
+publishes only when every digest is in `SHA256SUMS`. Cargo publishes in
+dependency order.
+
+The GitHub release job creates the release as a draft when none exists
+for the tag, uploads the files that the draft lacks, downloads the draft
+and compares it with the built files, and publishes it last. Publication
+locks the files of the release, so nothing is published while the release
+is partial. A rerun finds the draft by its tag and resumes it. The job
+stops when a release for the tag exists and cannot be read, so that it
+creates no second draft. A published release that holds every built file
+with the built digest passes without a change. A published release that
+lacks a file, or holds a file with other contents, stops the job with a
+message that names the file, because GitHub takes no file for a published
+release.
+
+After the upload, a job requires that the destination serves each built
+file with the built digest. The run stops at a digest that differs. npm
+and PyPI can serve a new version late, so the job reads them every fifteen
+seconds for about ten minutes and stops at a file that stays absent. The
+GitHub release job downloads the files of the draft before it publishes
+and the files of the published release after, compares each set with the
+built files, and stops at a missing, extra or different file.
+
+A release that stops partway is finished by rerunning the failed jobs of
+the same run. They use the files of that run, so the digests match, and
+each uploads only what its destination lacks. Wait for the registry index
+to update before a rerun that follows an interrupted crates.io upload. An
+upload to the GitHub draft that stops partway can leave an empty or
+unusable file in the draft, and the rerun stops at that file. A person
+deletes the file from the draft and reruns the job. A new dispatch builds
+files of its own, and a destination that holds a file with other contents
+stops it. Investigate any stop at a digest or a yanked version, and check
+the registry digest against the saved artifact before retrying an
+ambiguous upload. If the files of the run are gone or must change,
+release a new version. Never move a release tag or replace a published
+version.
 
 ## Publish with PurRDF
 
-The document crates of PurRDF become thin crates over `isotrip-json`,
-`isotrip-toml`, `isotrip-yaml`, `isotrip-org`, `isotrip-markdown`,
-`isotrip-mime`, `isotrip-value` and `isotrip-derive`. Those isotrip
-crates require other PurRDF crates. A registry accepts a package only
-after its dependencies, and one dependency graph holds one 5.x release
-of a crate. The two projects therefore publish in this order.
+Every isotrip crate except `isotrip-core` and `isotrip-radio` requires
+PurRDF crates. A registry accepts a package only after its dependencies,
+and one dependency graph holds one 5.x release of a crate. A release of
+isotrip therefore needs every PurRDF release that it requires to be
+published first.
 
-1. PurRDF registers the loss rows of the `unit` source and the `itp`
-   codec in `purrdf-core`, on its 5.1 line and on its next release line.
-2. PurRDF publishes a release with those rows.
-3. isotrip publishes a release in which `isotrip-ledger` re-exports the
-   loss registry of `purrdf-core`. Its PurRDF requirement admits the 5.1
-   line and the next release line.
-4. PurRDF publishes the thin crates in its next release line only.
+`isotrip-ledger` keeps its own loss registry, which holds the loss rows of
+the `unit` source and the `itp` codec. Publish a release in which
+`isotrip-ledger` re-exports the loss registry of `purrdf-core` only after a
+published release of `purrdf-core` registers those rows. That isotrip
+release requires the PurRDF release that holds the rows. Raise the PurRDF
+requirements of the workspace to it, and build and test isotrip against it
+before the release.
 
-Until step 2, `isotrip-ledger` keeps its own registry. Before step 3,
-build and test isotrip against both PurRDF lines. Widen the requirement
-if the next release line is not a 5.x release. The
-[identity comparison](../conformance/README.md#compare-document-identities)
-shows that each isotrip crate mints the identities of the PurRDF crate
-it replaces.
+The [identity comparison](../conformance/README.md#compare-document-identities)
+runs the same inputs through isotrip crates and through PurRDF 5.1.3 crates
+from the registry, and requires equal identities.
