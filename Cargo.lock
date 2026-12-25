@@ -65,10 +65,10 @@ dependencies = [
  "isotrip-profile",
  "isotrip-rdf",
  "isotrip-wire",
- "purrdf-alloc-probe",
  "purrdf-core",
  "purrdf-hash",
  "purrdf-lex",
+ "thin-rust-alloc-probe",
 ]
 
 [[package]]
@@ -156,6 +156,7 @@ dependencies = [
  "purrdf-hash",
  "purrdf-iri",
  "purrdf-lex",
+ "thin-rust-error",
 ]
 
 [[package]]
@@ -171,11 +172,11 @@ dependencies = [
 name = "isotrip-mime"
 version = "0.1.0"
 dependencies = [
- "purrdf-alloc-probe",
  "purrdf-core",
  "purrdf-hash",
  "purrdf-lex",
  "purrdf-xsd",
+ "thin-rust-alloc-probe",
 ]
 
 [[package]]
@@ -334,12 +335,6 @@ dependencies = [
  "purrdf-ed25519",
  "purrdf-hash",
 ]
-
-[[package]]
-name = "purrdf-alloc-probe"
-version = "5.1.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "84fa0cc632821b2aefe08be258d29505ddd3c300dda16276fd918c5937992fde"
 
 [[package]]
 name = "purrdf-cdt"
@@ -673,6 +668,18 @@ dependencies = [
  "quote",
  "unicode-ident",
 ]
+
+[[package]]
+name = "thin-rust-alloc-probe"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "86d2d6a707e02169284e4df712ce6057b0084454613b61f8707dd89af2954dfe"
+
+[[package]]
+name = "thin-rust-error"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7799c10efcbe003c7270d5bafcec00140090c136519ce1c25c8d79551200ff11"
 
 [[package]]
 name = "unicode-ident"

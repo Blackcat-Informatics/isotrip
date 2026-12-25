@@ -124,6 +124,59 @@ local symbol hold one occurrence fewer. After removing or moving copies, run
 `make census-shrink` and review the changed rows. Missing records and
 missing providers fail the check.
 
+### thin-rust libraries
+
+`isotrip-ledger` reports and inspects its errors through `thin-rust-error`,
+and no other package uses it.
+[`deny.toml`](deny.toml) bans `anyhow`, `eyre`, `miette`, `snafu` and
+`thiserror`, and `cargo deny --locked check bans sources` enforces the ban.
+The ban covers the root workspace; `bindings` and `conformance/identity`
+are outside it.
+
+`make census` also compares the root workspace with every `thin-rust-*`
+library in the root lockfile, including the development-only
+`thin-rust-alloc-probe`. RAF seals the whole family, so the audit manifest
+gives it each locked archive. Cargo resolves the features. A body of seven
+tokens or more that equals a `thin-rust-*` body fails the check, and no
+record holds it. So does a forwarding wrapper whose wrapper print equals
+that of a `thin-rust-*` wrapper. RAF gives a wrapper print only to a body
+that is one call without `self` and has 6 to 29 tokens. Other shorter
+bodies, such as a one-line field accessor or one call on `self`, pass,
+because no shared function can replace them. A shared large integer fails
+at any size. The PurRDF comparison and the local record keep the one-token
+minimum.
+
+The [thin-rust rules](tools/census-thin-rust.ttl) give each `thin-rust-*`
+library that member code uses one enforced job. The check fails when the jobs
+and those libraries differ. The `thin-rust-error` job forbids paths into the
+banned packages. It also forbids a second inspection trait, recognized as a
+trait method without a body whose parameters are `&self` or `&'a self` and
+one `&mut dyn` visitor whose one generic argument is a lifetime. The visitor
+is named by one, two or three path segments with no leading `::`, the
+parameter list may end with the comma that `rustfmt` adds when it wraps the
+signature, and the semicolon follows the parameter list. A forbidden match
+fails the check, and no record holds it. A match outside a function body,
+such as a trait method declaration or an attribute, stops RAF's index. The
+refusal reports a dangling reference and names the item, or the module for
+a `use` or an implementation header.
+
+Other shapes of a second inspection trait pass, among them a visitor
+without a lifetime parameter or with a further generic argument, a visitor
+path of four or more segments or with a leading `::`, a visitor in
+parentheses with a lifetime bound, a `&mut self` receiver, a further
+parameter, a `where` clause, a method that returns a value, a generic or
+`impl` visitor, a provided method with a body, and a method that returns a
+list of fields. No check proves that each pattern still matches its shape.
+RAF's index refuses a match in a declaration without naming the rule, and
+the pass runs no other query, so a probe in the pass cannot tell the
+patterns apart.
+
+Types in seven packages still implement the `purrdf_hash::error` traits,
+and the rules accept them. A token pattern cannot tell the PurRDF
+`ErrorVisitor` from the `thin-rust-error` one. A rule that forbids the
+PurRDF traits and their macros waits until PurRDF 6 moves those types to
+`thin-rust-error`.
+
 ### Optimization guides
 
 Each library and binding keeps an `OPTIMIZATIONS.md` linked from the

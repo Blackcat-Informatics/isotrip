@@ -7,11 +7,11 @@
 use isotrip::convert::{Cancellation, Carrier, Engine, Error, Format, Preset, portable_limits};
 use isotrip_model::datasets_equal;
 use isotrip_rdf::{Adapter, RdfLimits, Source, Syntax};
-use purrdf_alloc_probe::{CountingAllocator, CurrentThreadWindow, Measurement};
 use purrdf_core::{CanonicalizationControl, PackBuilder, PackView, SearchPolicy};
 use purrdf_hash::sha2::Sha256;
 use std::fmt::Write as _;
 use std::io::Write as _;
+use thin_rust_alloc_probe::{CountingAllocator, CurrentThreadWindow, Measurement};
 use {
     isotrip_columnar as _, isotrip_exchange as _, isotrip_profile as _, isotrip_wire as _,
     purrdf_lex as _,

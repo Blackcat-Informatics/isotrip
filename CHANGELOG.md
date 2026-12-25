@@ -5,6 +5,15 @@
 
 ## Unreleased packages
 
+- `isotrip-ledger` inspects its values through `thin-rust-error`. The loss
+  types implement `thin_rust_error::StructuredError` in place of
+  `purrdf_hash::error::StructuredError`, and the fields `iri` and `datatype`
+  of a loss graph name and a loss term report the kind `Identifier` in place
+  of `Iri`. Codes and field names do not change. The other packages keep the
+  traits of `purrdf-hash` until isotrip adopts PurRDF version 6, so that each
+  published package changes its error traits once. The tests and examples
+  that count allocations use `thin-rust-alloc-probe` in place of
+  `purrdf-alloc-probe`.
 - [Field mappings](docs/capabilities/README.md#field-mappings) resolve exact
   and explicitly bound predicates without a reasoner. `correspond`, `mapped`
   and `recover_mapped` take a `Resolution` in place of a schema dataset.
