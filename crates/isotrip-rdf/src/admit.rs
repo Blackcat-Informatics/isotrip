@@ -17,6 +17,8 @@ struct Walk<'a, V: DatasetView> {
     stop: &'a Cancellation,
     /// Every term reached so far. The flag marks a triple term.
     seen: FastMap<V::Id, bool>,
+    /// Whether a blank node has been reached.
+    blank: bool,
     /// Terms whose components are not all seen yet. A triple term can nest
     /// without a bound, so the walk keeps this list instead of recursing.
     pending: Vec<V::Id>,
@@ -50,7 +52,10 @@ impl<V: DatasetView> Walk<'_, V> {
             let guard = data.resolve(id).map_err(Error::read)?;
             match guard.term() {
                 TermRef::Iri(iri) => self.leaf(id, iri.len())?,
-                TermRef::Blank { label, .. } => self.leaf(id, label.len())?,
+                TermRef::Blank { label, .. } => {
+                    self.blank = true;
+                    self.leaf(id, label.len())?;
+                }
                 TermRef::Literal {
                     lexical,
                     datatype,
@@ -110,7 +115,8 @@ impl Adapter<'_> {
     /// a tag that fails BCP 47 well-formedness, a triple term as the subject of a
     /// row or of another triple term, and a view that cannot name its graphs,
     /// because an equality claim over such a view would ignore declarations.
-    pub(super) fn admit<V: DatasetView>(&self, data: &V) -> Result<(), Error> {
+    /// Return whether the view holds a blank node.
+    pub(super) fn admit<V: DatasetView>(&self, data: &V) -> Result<bool, Error> {
         if !data.supports_named_graphs() {
             return Err(Error::Comparison(ComparisonError::GraphsUnavailable(
                 Side::Left,
@@ -121,6 +127,7 @@ impl Adapter<'_> {
             budget: self.limits.model.start(self.stop),
             stop: self.stop,
             seen: FastMap::default(),
+            blank: false,
             pending: Vec::new(),
         };
         for graph in data.named_graphs() {
@@ -135,7 +142,7 @@ impl Adapter<'_> {
         {
             walk.row(row)?;
         }
-        Ok(())
+        Ok(walk.blank)
     }
 
     /// Charge the size a view reports for itself before a copy reserves storage for it.

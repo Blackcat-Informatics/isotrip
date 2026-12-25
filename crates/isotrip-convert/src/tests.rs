@@ -97,6 +97,49 @@ fn csv_overlay_preserves_reifier_evidence_and_replays_the_assertion_union() -> R
     Ok(())
 }
 
+/// The physical reader of a Parquet file with one row, which no real file backs.
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the signature is that of a `ParquetReader`"
+)]
+fn one_row(_: &[u8], _: &Cancellation) -> std::result::Result<Vec<Vec<ParquetCell>>, Error> {
+    let cells = |first: &str, second: &str| {
+        Vec::from([first, second].map(|cell| ParquetCell::Scalar(cell.to_owned())))
+    };
+    Ok(vec![cells("a", "b"), cells("1", "2")])
+}
+
+/// A Parquet unit charges each row of its overlay as unmapped, numbered and
+/// named by graph in the order of an Archive. The overlay holds a reifier row
+/// in a named graph whose subject was numbered before the subject of an
+/// ordinary row of the default graph, so the unit read from its Archive
+/// recovers the ledger only when both number the rows in that one order.
+#[test]
+fn a_parquet_overlay_numbers_its_losses_in_the_order_of_an_archive() -> Result<()> {
+    let stop = Cancellation::default();
+    let engine = Engine::new(&stop).with_parquet_reader(one_row);
+    let mut builder = RdfDatasetBuilder::new();
+    let reifier = builder.intern_iri("urn:reifier")?;
+    let subject = builder.intern_iri("urn:subject")?;
+    let predicate = builder.intern_iri("urn:predicate")?;
+    let triple = builder.intern_triple(subject, predicate, subject)?;
+    let graph = builder.intern_iri("urn:graph")?;
+    let later = builder.intern_iri("urn:later")?;
+    builder.push_quad(later, predicate, subject, None)?;
+    builder.push_reifier_in_graph(reifier, triple, Some(graph))?;
+    let rows: Vec<Vec<String>> = vec![vec!["a".into(), "b".into()], vec!["1".into(), "2".into()]];
+    let unit = engine.parquet_records(b"PAR1", &rows, builder.freeze()?)?;
+    let target = Format::Csv.into();
+    for preset in [Preset::Archive, Preset::Sidecar] {
+        let product = engine.export(&unit, &target, preset)?;
+        assert!(product.witness.is_some());
+        engine
+            .recover(&product, &target)
+            .map_err(|error| format!("{preset:?}: {error}"))?;
+    }
+    Ok(())
+}
+
 #[test]
 fn documents_reopen_after_wire_transfer() -> Result<()> {
     let stop = Cancellation::default();
@@ -357,5 +400,6 @@ fn rust_values_retain_fields_through_json_and_itp() -> Result<()> {
     Ok(())
 }
 
+mod blanks;
 mod losses;
 mod views;

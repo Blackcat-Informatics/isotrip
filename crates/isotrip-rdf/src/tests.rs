@@ -88,6 +88,36 @@ fn independent_native_documents_preserve_direction_and_quoted_graph_scope() {
     }
 }
 
+/// Each blank node is written under its Archive key, so two sources that
+/// differ only in their blank labels write the same bytes in every target,
+/// and no source label reaches the output.
+#[test]
+fn written_blank_labels_do_not_depend_on_source_labels() {
+    let stop = Cancellation::default();
+    let adapter = Adapter {
+        limits: LIMITS,
+        stop: &stop,
+    };
+    let texts = [
+        r#"_:z <urn:p> _:a . _:a <urn:q> <<( _:z <urn:p> "7"^^<urn:t> )>> ."#,
+        r#"_:a <urn:p> _:z . _:z <urn:q> <<( _:a <urn:p> "7"^^<urn:t> )>> ."#,
+    ];
+    for target in [
+        Syntax::TriG,
+        Syntax::Turtle,
+        Syntax::NQuads,
+        Syntax::NTriples,
+    ] {
+        let [first, second] = texts.map(|text| {
+            let data = adapter.read(source(Syntax::TriG, text)).expect("fixture");
+            adapter.write(&data, target).expect("written")
+        });
+        assert_eq!(first, second, "{target:?}");
+        let text = String::from_utf8(first).expect("text");
+        assert!(!text.contains("_:a") && !text.contains("_:z"), "{text}");
+    }
+}
+
 #[test]
 fn named_graph_and_empty_graph_require_different_target_capabilities() {
     let stop = Cancellation::default();
@@ -338,17 +368,20 @@ fn late_view_failure_refused_sink_and_cancellation_publish_nothing() {
 }
 
 /// A dataset that cancels `stop` when a read reaches row `at`, counted over
-/// every row and declaration that any read yields.
+/// every row and declaration that any read yields, and counts the reads that
+/// follow the one that cancels.
 struct Cancelling<'a> {
     data: Arc<RdfDataset>,
     at: Cell<usize>,
     stop: &'a Cancellation,
+    after: Cell<usize>,
 }
 
 impl Cancelling<'_> {
     fn tick<T>(&self, item: T) -> T {
         match self.at.get().checked_sub(1) {
             Some(at) => self.at.set(at),
+            None if self.stop.requested() => self.after.set(self.after.get() + 1),
             None => self.stop.cancel(),
         }
         item
@@ -419,8 +452,12 @@ impl FallibleDatasetView for Cancelling<'_> {
     }
 }
 
-/// A cancellation that arrives while the admission, the serializer or the
-/// comparison reads the view returns a cancellation and no bytes.
+/// A cancellation that arrives while the admission, the listing of statement
+/// rows, the numbering of the blank nodes, the serializer or the comparison
+/// reads the view returns a cancellation and no bytes. The admission, the
+/// listing and the numbering read no row after the one that cancels. The
+/// serializer and the comparison of `PurRDF` poll the signal on their own
+/// schedule, and stop within one pass over the view.
 #[test]
 fn cancellation_in_each_read_phase_returns_no_bytes() {
     let fixture = Cancellation::default();
@@ -440,33 +477,44 @@ fn cancellation_in_each_read_phase_returns_no_bytes() {
             data: Arc::clone(&data),
             at: Cell::new(at),
             stop: &stop,
+            after: Cell::new(0),
         };
         let written = Adapter {
             limits: LIMITS,
             stop: &stop,
         }
         .write(&view, Syntax::TriG);
-        (written, at - view.at.get(), stop.check().is_err())
+        let cancelled = stop.check().is_err();
+        (written, at - view.at.get(), view.after.get(), cancelled)
     };
-    // Admission reads every row and declaration first, and the comparison
-    // reads them all last. The serializer reads between the two.
-    let whole = DatasetView::quads(data.as_ref()).count()
+    // Admission reads every row and declaration first, the listing of
+    // statement rows reads every row, and the numbering of the blank nodes
+    // reads every row and declaration. The serializer reads next, and the
+    // comparison reads every row and declaration last.
+    let rows = DatasetView::quads(data.as_ref()).count()
         + DatasetView::reifier_quads(data.as_ref()).count()
-        + DatasetView::annotation_quads(data.as_ref()).count()
-        + DatasetView::named_graphs(data.as_ref()).count();
-    let (written, reads, cancelled) = write(usize::MAX);
+        + DatasetView::annotation_quads(data.as_ref()).count();
+    let whole = rows + DatasetView::named_graphs(data.as_ref()).count();
+    let serialization = 2 * whole + rows;
+    let (written, reads, _, cancelled) = write(usize::MAX);
     assert!(
         written.is_ok() && !cancelled,
         "an uncancelled write succeeds"
     );
-    assert!(reads > 2 * whole, "{reads} reads of {whole}");
-    for (phase, at) in [
-        ("admission", 0),
-        ("serialization", whole),
-        ("comparison", reads - whole),
+    assert!(reads > serialization + whole, "{reads} reads of {whole}");
+    for (phase, at, most) in [
+        ("admission", 0, 0),
+        ("statement rows", whole, 0),
+        ("numbering", whole + rows, 0),
+        ("serialization", serialization, whole - 1),
+        ("comparison", reads - whole, whole - 1),
     ] {
-        let (written, _, cancelled) = write(at);
+        let (written, _, after, cancelled) = write(at);
         assert!(cancelled, "{phase}");
+        assert!(
+            after <= most,
+            "{phase}: {after} reads follow the cancellation"
+        );
         assert!(
             matches!(
                 written,
