@@ -13,6 +13,20 @@ reports in `chain/`. The C99 field codec and its tests live in `radio/`.
 Find reproducibility experiments in `binary-study/`, `stream-study/`, and
 `ontology/`.
 
+## Foundations
+
+Two rules bound every change. Their reasons, the test of the first rule and
+the present state are in the
+[architecture](docs/architecture/README.md#foundations).
+
+- **The typed model stands alone.** The model and its derive are usable
+  without RDF. Add no PurRDF dependency to `isotrip-value` or
+  `isotrip-derive`, and tie no new typed reader or writer to the RDF model.
+- **isotrip owns the model, the derive and the account of loss.** The basic
+  readers and writers of JSON, TOML and YAML belong in `thin-rust`. Add no
+  new general reader or writer here, and use the `thin-rust` one once it
+  exists.
+
 ## Build and Run Checks
 
 Run `cd reference/isotrip-0.3` from the repository root. Use Python 3.11+

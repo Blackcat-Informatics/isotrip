@@ -33,6 +33,11 @@ gzip. Each successful conversion returns a ledger. For example,
 `csv.gz+sidecar` requests a readable compressed CSV and a recovery
 archive when information would otherwise be lost.
 
+The typed model and its derive also serve a program that uses no RDF, such
+as one that reads its settings from a TOML file into a derived structure.
+The [foundations](docs/architecture/README.md#foundations) state how far
+its dependencies are free of RDF today.
+
 ## Explore the design
 
 The design extends the draft toward computable profiles. A publisher can
