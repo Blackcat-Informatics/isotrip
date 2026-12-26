@@ -242,8 +242,8 @@ impl Engine<'_> {
         preset: Preset,
     ) -> Result<Execution> {
         let data = super::carrier::selected(unit, carrier.selection);
-        // The matches borrow from the answers, which live until the writer
-        // returns.
+        // The matches borrow from the answers, which hold the cells that a
+        // selected template reads and live until the writer returns.
         let mut answers = Vec::new();
         answers.resize_with(select.bindings.len(), || None);
         let matched = self.final_match(select, data, plan.limits.items, &mut answers)?;
@@ -286,9 +286,10 @@ impl Engine<'_> {
     }
 
     /// Evaluate every binding and validate every value that a selected
-    /// template reads, at most `items` of them. Each answer stays in its slot
-    /// of `answers`, and the matches borrow from it. No record exists before
-    /// the last value is validated.
+    /// template reads, at most `items` of them. Each answer keeps the cells
+    /// that a selected template reads and stays in its slot of `answers`, and
+    /// the matches borrow from it. No record exists before the last value is
+    /// validated.
     fn final_match<'a>(
         &self,
         select: &Select,
@@ -323,7 +324,7 @@ impl Engine<'_> {
                     binding: binding.id.clone(),
                     diagnostic: diagnostic.to_string(),
                 })?;
-            let result = match outcome {
+            let mut result = match outcome {
                 GovernedOutcome::Complete { result, .. } => result,
                 GovernedOutcome::BudgetExhausted(exhausted) => {
                     if matches!(exhausted.tripped, TrippedGovernor::Stopped { .. }) {
@@ -336,6 +337,7 @@ impl Engine<'_> {
                     .into());
                 }
             };
+            release(binding, &mut result);
             let answer = slot.insert(result);
             validate(index, binding, &select.names, answer, items, &mut matched)?;
         }
@@ -481,6 +483,41 @@ fn overlaps(bindings: &[&SuppliedBinding]) -> Vec<Overlap> {
             holders,
         })
         .collect()
+}
+
+/// Release every cell of an answer that no selected template of the binding
+/// reads, with the name of its variable. The ceilings of the evaluator count
+/// cells and not bytes, so such a cell could hold text of any length until the
+/// writer returns.
+fn release(binding: &Binding, result: &mut SparqlResult) {
+    let SparqlResult::Solutions {
+        variables, rows, ..
+    } = result
+    else {
+        return;
+    };
+    let read: Vec<bool> = variables
+        .iter()
+        .map(|name| {
+            binding
+                .templates
+                .iter()
+                .any(|(_, subject, value)| subject == name || value == name)
+        })
+        .collect();
+    if !read.contains(&false) {
+        return;
+    }
+    let keep = |at: &mut usize| {
+        *at += 1;
+        read.get(*at - 1).copied().unwrap_or(false)
+    };
+    for row in rows.iter_mut() {
+        let mut at = 0;
+        row.retain(|_| keep(&mut at));
+    }
+    let mut at = 0;
+    variables.retain(|_| keep(&mut at));
 }
 
 /// Validate each value of the answer that a selected template reads and keep

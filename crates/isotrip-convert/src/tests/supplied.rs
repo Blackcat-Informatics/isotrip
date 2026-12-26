@@ -304,6 +304,31 @@ fn csv(engine: &Engine<'_>, bindings: &[SuppliedBinding], unit: &Unit) -> Result
     run(engine, &plan, unit)
 }
 
+/// A variable that the selection projects and no selected template reads is
+/// released from the answer, and each template still reads its own variable,
+/// also where a released variable stands before it.
+#[test]
+fn a_variable_that_no_template_reads_changes_no_record() -> Result<()> {
+    let stop = Arc::new(Cancellation::default());
+    let engine = Engine::shared(&stop);
+    let unit = turtle(&engine, FIRST)?;
+    let wide = [binding(
+        "b",
+        1,
+        "SELECT ?o ?s ?p ?t ?a WHERE { ?s <urn:title> ?t . ?s ?p ?t .
+            OPTIONAL { ?s <urn:other> ?o } OPTIONAL { ?s <urn:author> ?a } }",
+    )];
+    let narrow = [binding("b", 1, SELECTION)];
+    let (wide, narrow) = (csv(&engine, &wide, &unit)?, csv(&engine, &narrow, &unit)?);
+    assert_eq!(
+        wide.product.primary,
+        b"b-title,b-author\r\nAlpha,Ann\r\nBeta,\"\"\r\n"
+    );
+    assert_eq!(wide.product.primary, narrow.product.primary);
+    assert_eq!(wide.records, narrow.records);
+    Ok(())
+}
+
 /// Two values that differ in datatype, language, direction or kind of term
 /// are two values for one field, and a repeated solution of one term is one.
 #[test]

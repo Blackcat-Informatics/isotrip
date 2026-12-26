@@ -314,9 +314,10 @@
   before it writes any record. A selected variable that the selection does
   not project is `MapRefusal::Unprojected` at preparation, and an engine
   without a shared cancellation token, or whose `stop` holds another token
-  at a run, is `MapRefusal::Unshared`. A supplied run holds each answer once,
-  and the item limit of the plan bounds its matches, one for each solution
-  that a selected template reads.
+  at a run, is `MapRefusal::Unshared`. A supplied run holds once the cells
+  of each answer that a selected template reads and releases the others when
+  their binding is evaluated. The item limit of the plan bounds its matches,
+  one for each solution that a selected template reads.
   `isotrip::shared_engine` writes Parquet and Arrow from a supplied plan.
   A supplied plan charges every assertion of its dataset as
   `unmapped-assertion`, an upper bound, and `Execution::notes` returns the
