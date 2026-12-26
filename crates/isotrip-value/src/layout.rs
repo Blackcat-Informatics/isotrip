@@ -87,7 +87,7 @@ impl Pin {
 
 impl fmt::Display for Pin {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        purrdf_hash::hex::Lower(&self.0).fmt(f)
+        thin_rust_hex::Lower(&self.0).fmt(f)
     }
 }
 

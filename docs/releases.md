@@ -35,10 +35,11 @@ interrupt handler.
 ## Configure trusted publishing
 
 Protect release tags and create the GitHub environment `release`.
-Restrict deployments to tags matching `v*` and require approval. Enable
+Restrict deployments to tags matching `v*`. The environment requires no
+approval, so a publishing run publishes without a pause. Enable
 immutable releases for the repository, so that publication locks the files
 of a GitHub release.
-Review the workflow at the selected tag before approving a deployment.
+Review the workflow at the selected tag before starting a publishing run.
 A dispatch uses the workflow definition from that ref.
 
 Register GitHub Actions as the publisher for **each** package using
@@ -197,7 +198,7 @@ commit without a run or with a failed run passes. The job stops when
 GitHub does not answer the query.
 
 The `release` environment admits release tags only. A rehearsal job
-therefore enters no environment and waits for no approval. The permissions
+therefore enters no environment. The permissions
 of a job are the same in both kinds of run, and no step of a rehearsal
 requests an identity token or writes repository contents. Each trusted
 publisher names the `release` environment, so a registry accepts no token
@@ -247,10 +248,18 @@ nothing of it.
 
 | Target | Tag | Publication order |
 | --- | --- | --- |
-| `all` | `v<version>` | Rust, then npm and PyPI, then the GitHub release |
-| `bindings` | `v<version>` | npm and PyPI from the locked dependencies |
+| `all` | `v<version>` | Rust, npm and PyPI at the same time, then the GitHub release |
+| `bindings` | `v<version>` | npm and PyPI at the same time, from the locked dependencies |
 | `rust` | `v<version>-rust` | Rust only, after the registry dependencies are available |
 | `github` | `v<version>` | GitHub release only, with the command archives |
+
+The registry jobs of a target start at the same time, after the
+attestation job, and no registry goes first. The npm archive and the wheel
+hold the compiled library, so neither needs the crates at crates.io. A
+registry job that stops does not stop the others, so npm and PyPI can hold
+a version that crates.io lacks until the `crates-io` job is run again. For
+the `all` target the `github` job runs only after the `crates-io`, `npm`
+and `pypi` jobs succeed.
 
 Use the split targets when the bindings qualify ahead of their Rust
 registry dependencies. The Rust follow-up also runs binding parity
@@ -263,6 +272,19 @@ and `SHA256SUMS` from the `v<version>` tag. It attaches no registry
 package: the registries hold those files, and the runs that published
 them hold their attestations. The job creates a release only for an
 existing tag.
+
+## Authorize the publication
+
+A publishing run publishes without a pause. The `release` environment
+admits release tags and requires no approval, so each registry job uploads
+without waiting for one. A release needs its authorization before it
+starts: push no release tag and start no publishing run without it.
+
+The `crates-io`, `npm` and `pypi` jobs name the `release` environment in a
+publishing run and start at the same time. For the `all` target the
+`github` job names no environment and runs only after all three registry
+jobs succeed. For the `github` target it names the `release` environment
+in a publishing run.
 
 ## Repeat and finish a release
 
@@ -278,7 +300,7 @@ read only.
 | GitHub release | The files of the release, downloaded | SHA-256 of each file |
 
 A job uploads only what its destination lacks. A file that the
-destination holds with the built digest stays as it is. The run stops at a
+destination holds with the built digest stays as it is. The job stops at a
 file with another digest and at a yanked version. For npm, PyPI and the
 GitHub release it also stops at a file that this run did not build. It
 replaces nothing. The crates.io job packages the crates again and
@@ -298,7 +320,7 @@ message that names the file, because GitHub takes no file for a published
 release.
 
 After the upload, a job requires that the destination serves each built
-file with the built digest. The run stops at a digest that differs. npm
+file with the built digest. The job stops at a digest that differs. npm
 and PyPI can serve a new version late, so the job reads them every fifteen
 seconds for about ten minutes and stops at a file that stays absent. The
 GitHub release job downloads the files of the draft before it publishes
@@ -312,12 +334,12 @@ to update before a rerun that follows an interrupted crates.io upload. An
 upload to the GitHub draft that stops partway can leave an empty or
 unusable file in the draft, and the rerun stops at that file. A person
 deletes the file from the draft and reruns the job. A new dispatch builds
-files of its own, and a destination that holds a file with other contents
-stops it. Investigate any stop at a digest or a yanked version, and check
-the registry digest against the saved artifact before retrying an
-ambiguous upload. If the files of the run are gone or must change,
-release a new version. Never move a release tag or replace a published
-version.
+files of its own, and the job of a destination that holds a file with
+other contents stops. Investigate any stop at a digest or a yanked
+version, and check the registry digest against the saved artifact before
+retrying an ambiguous upload. If the files of the run are gone or must
+change, release a new version. Never move a release tag or replace a
+published version.
 
 ## Publish with PurRDF
 

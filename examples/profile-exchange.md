@@ -87,7 +87,7 @@ rejects truncated products and absent witnesses.
 ```sh
 cargo test --locked --release -p isotrip-exchange
 cargo build --locked --release -p isotrip --example operation
-uv run --script conformance/profile_exchange.py target/release/examples/operation
+uv run --no-project --with rdflib==7.2.1 --with-requirements conformance/requirements.txt python -B conformance/profile_exchange.py target/release/examples/operation
 ```
 
 The tests also reject reordered context ordinals and rounded temperatures

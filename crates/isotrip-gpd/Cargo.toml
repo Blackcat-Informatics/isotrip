@@ -17,6 +17,7 @@ workspace = true
 
 [dependencies]
 isotrip-core.workspace = true
-purrdf-hash.workspace = true
 purrdf-xsd.workspace = true
 purrdf-lex.workspace = true
+thin-rust-hex.workspace = true
+thin-rust-sha2.workspace = true

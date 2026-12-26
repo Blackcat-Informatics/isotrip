@@ -7,9 +7,9 @@ use isotrip_ledger::{
     isotrip_profile,
 };
 use isotrip_wire::Hex;
-use purrdf_hash::sha2::Sha256;
 use std::collections::BTreeMap;
 use std::{fmt::Write as _, sync::Arc};
+use thin_rust_sha2::Sha256;
 
 pub(super) use isotrip_ledger::conversion::{
     ASSET, DATATYPE, DIRECTION, EMPTY, IDENTITY, LANGUAGE, LIST, MISSING, NULL, SCHEMA, TERM,

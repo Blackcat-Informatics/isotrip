@@ -24,6 +24,7 @@ purrdf-lex.workspace = true
 purrdf-iri.workspace = true
 purrdf-rdf.workspace = true
 purrdf-xsd.workspace = true
+thin-rust-hex.workspace = true
 
 [dev-dependencies]
 purrdf-testkit.workspace = true

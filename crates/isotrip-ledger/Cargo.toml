@@ -21,3 +21,4 @@ purrdf-hash.workspace = true
 purrdf-iri.workspace = true
 purrdf-lex.workspace = true
 thin-rust-error.workspace = true
+thin-rust-hex.workspace = true

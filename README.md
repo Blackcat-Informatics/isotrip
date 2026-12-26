@@ -73,7 +73,7 @@ examples and the exact drafts used to produce them.
 ## Build and check the Rust library
 
 Use rustup with the repository toolchain, Git, Make, Python 3.11 or later
-and cargo-deny. Install the [independent observer](conformance/README.md)
+and cargo-deny. Install the [independent observers](conformance/README.md)
 in an active Python virtual environment for Census and the test gate. The local
 commit hook also requires the Stage commands `text-check` and `prose-check`
 on the search path.
@@ -90,9 +90,15 @@ make test
 `make build` builds the release libraries. The hook runs `make precommit`
 for staged prose, workspace policy, outside packages, formatting, dependency
 sources and Census with production Clippy. `make check` adds all-target Clippy and a WebAssembly
-compile check. Hosted CI runs the portable checks with `make portable`.
-`make test` runs release tests, including the [dataset, datatype and wire cases](vectors/README.md).
-Use `make conformance` for the dataset observers and wire fixture checks.
+compile check. Formatting and all-target Clippy cover the root workspace and the
+`bindings` workspace. Hosted CI runs the portable checks and the tests with
+`make portable test`.
+Its `minimum` job builds every package with the minimum supported Rust
+version, which the three workspace manifests declare as `rust-version`.
+`make test` runs release tests, including the [dataset, datatype and wire cases](vectors/README.md)
+and, through `sh bindings/test.sh`, the Rust tests of the C interface and the command.
+Use `make conformance` for the dataset observers, wire fixture checks and
+columnar cross-read.
 For the Rust observer without the Python dependency, run
 `python3 -B conformance/run.py --observer rust`.
 
@@ -112,12 +118,9 @@ python3 -B tools/check.py outside
 The gate reads the three lockfiles and, from the workspace manifests, the
 name and version of each member. It reads no dependency table of a manifest.
 It needs no network and no build. It checks all three workspaces.
-`cargo deny` checks the root workspace only: `make policy` runs
-`cargo deny --locked check bans sources` there. `bindings` is not checked
-now, because `tempfile`, through `rustix`, brings a second version of
-`windows-sys` and of `windows-link` into it, and the duplicate check of
-`cargo deny` fails on them. The change that removes `tempfile` adds
-`bindings` to the `cargo deny` run. The gate fails on:
+`make policy` also runs `cargo deny --locked check bans sources` on the root
+workspace and on `bindings`, but not on `conformance/identity`. The gate
+fails on:
 
 - an outside package without an entry, a path or Git package that has the
   name of one of ours included, and an entry that no lockfile holds;
@@ -191,7 +194,8 @@ forwarding wrappers and shared constants stay in scope.
 The gate also compares every shipping package with every direct, development
 and transitive `purrdf-*` library in the root lockfile. Cargo resolves the
 features. A temporary manifest gives RAF direct access to each locked archive
-for checksum verification. Batches keep the index under RAF's memory limit.
+for checksum verification and requests each library with exactly those
+features. Batches keep the index under RAF's memory limit.
 No audit dependency enters a shipped package.
 
 The [reference record](purrdf-copies.tsv) identifies each matching source
@@ -208,29 +212,38 @@ missing providers fail the check.
 ### thin-rust libraries
 
 `isotrip-ledger` reports and inspects its errors through `thin-rust-error`,
-and no other package uses it.
+and no other package uses it directly. The SHA-2 digests that isotrip
+computes itself come from `thin-rust-sha2`, and the hexadecimal text that
+it renders and reads itself comes from `thin-rust-hex`. The gzip layer of
+a conversion endpoint comes from `thin-rust-deflate`. The content digest
+of the RDF model is `purrdf_core::ContentDigest`, and PurRDF computes it
+and its hexadecimal text. One decode in `isotrip-mime` uses
+`purrdf_hash::hex`, because `TransferFailure` holds its error as a cause.
 [`deny.toml`](deny.toml) bans `anyhow`, `eyre`, `miette`, `snafu` and
 `thiserror`, and `cargo deny --locked check bans sources` enforces the ban.
-The ban covers the root workspace; `bindings` and `conformance/identity`
-are outside it.
+The ban covers the root workspace and `bindings`; `conformance/identity`
+is outside it.
 
 `make census` also compares the root workspace with every `thin-rust-*`
-library in the root lockfile, including the development-only
-`thin-rust-alloc-probe`. RAF seals the whole family, so the audit manifest
-gives it each locked archive. Cargo resolves the features. A body of seven
-tokens or more that equals a `thin-rust-*` body fails the check, and no
-record holds it. So does a forwarding wrapper whose wrapper print equals
-that of a `thin-rust-*` wrapper. RAF gives a wrapper print only to a body
-that is one call without `self` and has 6 to 29 tokens. Other shorter
-bodies, such as a one-line field accessor or one call on `self`, pass,
-because no shared function can replace them. A shared large integer fails
-at any size. The PurRDF comparison and the local record keep the one-token
-minimum.
+library in the root lockfile. That includes `thin-rust-alloc-probe`, which
+only tests and examples use, and `thin-rust-crc32`, which enters only
+through `thin-rust-deflate`. RAF seals the whole family, so the audit
+manifest gives it each locked archive. Cargo resolves the features, and the
+audit manifest requests exactly those. A body of seven tokens or more that
+equals a `thin-rust-*` body fails the check, and no record holds it. So
+does a forwarding wrapper whose wrapper print equals that of a
+`thin-rust-*` wrapper. RAF gives a wrapper print only to a body that is one
+call without `self` and has 6 to 29 tokens. Other shorter bodies, such as a
+one-line field accessor or one call on `self`, pass, because no shared
+function can replace them. A shared large integer fails at any size. The
+PurRDF comparison and the local record keep the one-token minimum.
 
 The [thin-rust rules](tools/census-thin-rust.ttl) give each `thin-rust-*`
 library that member code uses one enforced job. The check fails when the jobs
-and those libraries differ. The `thin-rust-error` job forbids paths into the
-banned packages. It also forbids a second inspection trait, recognized as a
+and those libraries differ. The `thin-rust-deflate`, `thin-rust-hex` and
+`thin-rust-sha2` jobs hold no forbidding pattern. The `thin-rust-error` job
+forbids paths into the banned packages. It also forbids a second inspection
+trait, recognized as a
 trait method without a body whose parameters are `&self` or `&'a self` and
 one `&mut dyn` visitor whose one generic argument is a lifetime. The visitor
 is named by one, two or three path segments with no leading `::`, the

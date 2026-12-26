@@ -18,9 +18,7 @@ workspace = true
 [dependencies]
 isotrip-core.workspace = true
 isotrip-profile.workspace = true
-polars-arrow-format.workspace = true
-parquet-format-safe.workspace = true
 purrdf-xsd.workspace = true
 
 [dev-dependencies]
-purrdf-hash.workspace = true
+thin-rust-sha2.workspace = true

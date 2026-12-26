@@ -17,8 +17,9 @@ use isotrip_core::{Cancellation, Interrupt, Limits};
 use isotrip_model::{ComparisonError, ComparisonLimits};
 use isotrip_profile::{Amounts, Digest, Pin, Profile, Projection, Quantity, Source};
 use isotrip_rdf::{Adapter, RdfLimits, Syntax};
-use purrdf_hash::{hex, sha2::Sha256};
 use purrdf_lex::json::{self, Object, Value};
+use thin_rust_hex as hex;
+use thin_rust_sha2::Sha256;
 
 const FILE: usize = 1 << 20;
 const COMMAND: usize = 16 << 20;

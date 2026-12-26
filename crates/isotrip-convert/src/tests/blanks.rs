@@ -14,8 +14,8 @@ use purrdf_core::{
     CanonicalizationControl, CompositeDatasetView, DatasetView, FallibleDatasetView, PackBuilder,
     PackView, SearchPolicy, TermRef, ViewLimits,
 };
-use purrdf_hash::sha2::Sha256;
 use std::collections::BTreeSet;
+use thin_rust_sha2::Sha256;
 
 /// A source name, its text and whether it holds a named graph, which only
 /// `TriG` and N-Quads can carry.
@@ -90,7 +90,7 @@ fn parsed(engine: &Engine<'_>, target: &Endpoint, bytes: &[u8]) -> Result<Arc<Rd
     let text = if target.encodings.is_empty() {
         bytes.to_vec()
     } else {
-        purrdf_deflate::gzip::decompress_with_limit(bytes, portable_limits().0.bytes as u64)?
+        thin_rust_deflate::gzip::decompress_with_limit(bytes, portable_limits().0.bytes as u64)?
     };
     let Format::Rdf(syntax) = target.format else {
         return Err("an RDF target".into());

@@ -20,3 +20,4 @@ isotrip-value.workspace = true
 purrdf-core.workspace = true
 purrdf-hash.workspace = true
 purrdf-lex.workspace = true
+thin-rust-hex.workspace = true

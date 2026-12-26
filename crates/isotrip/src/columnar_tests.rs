@@ -13,9 +13,10 @@ use crate::convert::{
 use crate::{Context, PriorStore, engine, execute, transcode};
 use isotrip_columnar::{BINDINGS, read, write};
 use isotrip_profile::{Amounts, Binding, Cell, Code, Pin, Quantity, Source, Store};
-use purrdf_hash::{hex, sha2::Sha256};
 use purrdf_lex::json;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use thin_rust_hex as hex;
+use thin_rust_sha2::Sha256;
 
 type Outcome<T = ()> = Result<T, Error>;
 

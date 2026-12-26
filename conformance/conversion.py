@@ -22,6 +22,10 @@ import tempfile
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from run import require_pin
+
+require_pin(pa, "pyarrow")
+
 ROOT = Path(__file__).resolve().parents[1]
 NAMES = pa.list_(pa.field("element", pa.string()))
 WHEN = pa.timestamp("ms", "UTC")

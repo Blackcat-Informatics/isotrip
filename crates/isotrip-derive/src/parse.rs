@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 
 use proc_macro::{Delimiter, Group, Spacing, Span, TokenStream, TokenTree};
-use purrdf_hash::hex::nibble;
+use thin_rust_hex::nibble;
 
 use crate::Diagnostic;
 

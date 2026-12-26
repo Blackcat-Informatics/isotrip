@@ -440,6 +440,11 @@ fn refusals_report_their_codes_and_fields() {
         refuse(b"Content-Transfer-Encoding: quoted-printable\r\n\r\n=ZZ")
             .contains("cause=(mime-transfer-hex cause=(hex-invalid-digit")
     );
+    // The offset in the refusal is that of the digit within its pair.
+    assert!(
+        refuse(b"Content-Transfer-Encoding: quoted-printable\r\n\r\nab=AZ")
+            .ends_with("cause=(mime-transfer-hex cause=(hex-invalid-digit offset=b1 byte=u90))")
+    );
     assert!(
         refuse(b"Content-Transfer-Encoding: quoted-printable\r\n\r\n=\xffA")
             .contains("cause=(mime-transfer-utf8 cause=(std-utf8")

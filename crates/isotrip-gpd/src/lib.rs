@@ -15,12 +15,13 @@ pub use isotrip_core::{Budget, Cancellation, Interrupt, Limits};
 pub use purrdf_xsd::exact::{Integer, Rational};
 pub use value::{Typed, Value};
 
-use purrdf_hash::{hex, sha2::Sha256};
 use purrdf_lex::{
     allocation::{Memory, Resident},
     json::{self, Value as Json},
     json_escape::JsonEscapeErrorKind,
 };
+use thin_rust_hex as hex;
+use thin_rust_sha2::Sha256;
 
 /// Stable §U.6 identifier shared with generated binding graphs.
 pub const MAPPING: &str = "https://isotrip.dev/0.2/gpd-2007-v1";

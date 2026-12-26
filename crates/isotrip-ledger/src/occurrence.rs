@@ -277,9 +277,7 @@ impl LossSubject {
         match self {
             Self::Absent => None,
             Self::Term(term) => Some(term.to_string()),
-            Self::Row { kind, digest } => {
-                Some(format!("{kind} {}", purrdf_hash::hex::Lower(digest)))
-            }
+            Self::Row { kind, digest } => Some(format!("{kind} {}", thin_rust_hex::Lower(digest))),
             Self::Resource { kind, identifier } => Some(format!("{kind} {identifier}")),
             Self::Graph(graph) => Some(graph.to_string()),
             Self::Path(steps) => {
@@ -585,7 +583,7 @@ impl LossSubject {
                 let _ = write!(
                     out,
                     "concerning {kind} row {}",
-                    purrdf_hash::hex::Lower(digest)
+                    thin_rust_hex::Lower(digest)
                 );
             }
             Self::Resource { kind, identifier } => {
@@ -839,7 +837,7 @@ impl<'out> JsonWriter<'out> {
                 self.member("row_kind");
                 self.string(kind);
                 self.member("digest");
-                let _ = write!(self.out, "\"{}\"", purrdf_hash::hex::Lower(digest));
+                let _ = write!(self.out, "\"{}\"", thin_rust_hex::Lower(digest));
             }
             LossSubject::Resource { kind, identifier } => {
                 self.open("resource");

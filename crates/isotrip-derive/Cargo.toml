@@ -19,4 +19,4 @@ workspace = true
 proc-macro = true
 
 [dependencies]
-purrdf-hash.workspace = true
+thin-rust-hex.workspace = true

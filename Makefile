@@ -18,7 +18,9 @@ policy:
 	python3 -B tools/check.py workspace
 	python3 -B tools/check.py outside
 	cargo fmt --all --check
+	cargo fmt --all --check --manifest-path bindings/Cargo.toml
 	cargo deny --locked check bans sources
+	cargo deny --locked --manifest-path bindings/Cargo.toml check bans sources
 
 # RAF captures the production Clippy invocation and binds it to the checked inputs.
 clippy: census
@@ -31,6 +33,7 @@ census-shrink:
 
 clippy-all:
 	cargo clippy --locked --workspace --all-targets -- -D warnings
+	cargo clippy --locked --workspace --all-targets --manifest-path bindings/Cargo.toml -- -D warnings
 
 wasm:
 	cargo check --locked --release -p isotrip -p isotrip-model -p isotrip-wire -p isotrip-radio -p isotrip-rdf -p isotrip-rdfs -p isotrip-profile -p isotrip-columnar --target wasm32-unknown-unknown
@@ -43,7 +46,9 @@ test: export RUSTFLAGS = -D warnings
 test: conformance
 	cargo test --locked --workspace --release
 	cargo test --locked --release --manifest-path conformance/identity/Cargo.toml --target-dir target/identity
+	sh bindings/test.sh
 
 conformance:
 	@python3 -B -m unittest discover -s conformance
 	@python3 -B conformance/run.py
+	@python3 -B conformance/columnar.py

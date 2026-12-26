@@ -1,11 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
 # SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
-# /// script
-# requires-python = ">=3.11"
-# dependencies = ["pyarrow==27.0.0", "rdflib==7.2.1"]
-# ///
-
 """Read both carriers and both RDF named graphs outside the converter."""
 
 import argparse

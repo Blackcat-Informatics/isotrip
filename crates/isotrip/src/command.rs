@@ -8,10 +8,10 @@ use super::{
     Result, Sink, Step,
 };
 use isotrip_exchange::document::{self, Fields, items, members, string, strings};
-use purrdf_hash::hex;
 use purrdf_lex::allocation::{Memory, Resident};
 use purrdf_lex::json::{self, Object, Value, record};
 use std::collections::BTreeMap;
+use thin_rust_hex as hex;
 
 const COMMAND_BYTES: usize = 64 << 20;
 

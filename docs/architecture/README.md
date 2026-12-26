@@ -46,8 +46,8 @@ check.
 
 | Package | PurRDF packages among its resolved dependencies | What it takes from them |
 | --- | --- | --- |
-| `isotrip-derive` | `purrdf-hash` | one hexadecimal helper |
-| `isotrip-value` | `purrdf-hash`, `purrdf-lex`, `purrdf-xsd` | error inspection, hexadecimal text, BLAKE3 digests with their domains and frames, and macros; storage accounting, byte scanning and the lexical rules of the text formats; one integer helper and the RFC 3339 rules of the TOML dates and times |
+| `isotrip-derive` | none | nothing |
+| `isotrip-value` | `purrdf-hash`, `purrdf-lex`, `purrdf-xsd` | error inspection, BLAKE3 digests with their domains and frames, and macros; storage accounting, byte scanning and the lexical rules of the text formats; one integer helper and the RFC 3339 rules of the TOML dates and times |
 | `isotrip-toml`, `isotrip-json`, `isotrip-yaml` | those three and `purrdf-cdt`, `purrdf-core`, `purrdf-deflate`, `purrdf-events`, `purrdf-iri`, `purrdf-regex`, `purrdf-stack` | the RDF model, for the conversion of a document to a dataset |
 
 `isotrip-toml` converts a TOML document to a dataset with the parser and the
@@ -198,14 +198,16 @@ cargo-deny refuses a table or a key that it does not know. Its `allow` list
 matches whole names and exempts only the members of one workspace, so it
 would refuse every PurRDF package. The list is therefore held as `features`
 entries that restrict no feature: cargo-deny accepts them and acts on nothing
-in them. This uses the key beside its purpose. cargo-deny runs on the root
-workspace only: `cargo deny --locked check bans sources` checks it
-for two versions of one package and for unknown sources, and it does not
-check `bindings` or `conformance/identity`.
+in them. This uses the key beside its purpose. `cargo deny --locked check
+bans sources` checks the root workspace and `bindings` for banned packages,
+two versions of one package and unknown sources. It does not check
+`conformance/identity`.
 
-**Present state.** The rule is not yet met. Four crates are due for removal,
-and isotrip replaces each by code of its own. These entries start the
-chains of the list:
+**Present state.** No entry is marked `due for removal`. The members of the
+three workspaces depend directly on two outside crates, `pyo3` and
+`wasm-bindgen`, and both are `approved`. The `inherited` entries arrive
+through our own published crates and end in the repositories of those
+crates. These entries start the chains of the list:
 
 | Outside crate | Mark | `chosen by` | `through` |
 | --- | --- | --- | --- |
@@ -214,8 +216,6 @@ chains of the list:
 | `windows-sys` | `inherited` | | `purrdf-stack` |
 | `pyo3` | `approved` | `isotrip-python` | |
 | `wasm-bindgen` | `approved` | `isotrip-wasm` | `purrdf-testkit` |
-| `polars-arrow-format`, `parquet-format-safe` | `due for removal` | `isotrip-columnar` | |
-| `tempfile`, `ctrlc` | `due for removal` | `isotrip-cli` | |
 
 Every other entry is a package that one of these crates brings. The list
 holds no entry for the conformance program: its lockfile holds only packages

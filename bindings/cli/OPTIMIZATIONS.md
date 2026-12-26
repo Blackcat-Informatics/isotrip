@@ -31,6 +31,7 @@ space for the decoded unit, product and witness.
 
 ## Trade-offs
 
-Temporary files require free space at each destination. Publication uses
-individual file operations. A late failure can leave earlier files in place,
-so inspect the destinations before retrying.
+Temporary files require free space at each destination, which must be on a
+filesystem with hard links. Publication uses individual file operations. A
+late failure can leave earlier files in place, so inspect the destinations
+before retrying.
