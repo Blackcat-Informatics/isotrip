@@ -15,8 +15,8 @@
   that the release does not name is refused as `Code::Type`; a logical
   type union with one named member and such a field is therefore newly
   refused. The reader decodes a `TIME` as it does a `TIMESTAMP`, so one
-  that lacks a required field or has a malformed unit is refused as
-  `Code::Type`.
+  that lacks a required field, or whose unit is a union without a field or
+  with two, is refused as `Code::Type`.
 - `isotrip-columnar` reads and writes the Arrow IPC messages with its own
   FlatBuffers codec. The bytes of every written Arrow IPC stream change, with
   the same schema and values and an equal or smaller size. `Error::Ipc` carries
