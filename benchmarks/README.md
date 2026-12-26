@@ -23,58 +23,73 @@ smaller partial read cannot demonstrate a faster full validation.
 ## Conversion allocations
 
 Measure a warmed, single-threaded export and its JSON loss report separately.
-Choose a new output path for each run.
 
 ```sh
-export RUSTFLAGS="-D warnings -C target-cpu=native"
+make allocations
+```
+
+The command builds the
+[probe](../crates/isotrip/examples/conversion_allocations.rs) with the
+settings below, runs it and compares every window with the table. It fails
+on a difference. Under another compiler or target it refuses and compares
+nothing. It is a measurement: no commit hook, merge gate or hosted job runs
+it, and a [release](../docs/releases.md#rehearse) runs it first.
+
+After a change that moves a figure, `make allocations-refresh` measures
+under the installed compiler and writes the settings and the table. State
+the cause of each moved figure in that change.
+
+To keep the output of one run, give the probe a new path.
+
+```sh
+export RUSTFLAGS="-D warnings"
 cargo run --release --locked -p isotrip --example conversion_allocations -- allocations.txt
 ```
 
-The [probe](../crates/isotrip/examples/conversion_allocations.rs) builds
-1,024 language-tagged assertions and 1,024 CSV records, and reads a three-row
-Parquet fixture. The useful projection includes forward verification, loss
-accounting and the primary digest. The report measures serialization of
+The probe builds 1,024 language-tagged assertions and 1,024 CSV records, and
+reads a three-row Parquet fixture. The useful projection includes forward
+verification, loss accounting and the primary digest. Each `export` window
+measures one projection, and its `ledger` window measures serialization of
 that ledger. Each output must equal the warm run. Compare both SHA-256
-digests across builds before comparing allocation counts.
-
-These release measurements on Linux x86-64 use rustc 1.103.0-nightly
-(`47a8f579a`), native CPU settings and the same inputs before and after the
-engine reads validated CSV records in place and the allocation reductions on
-the Parquet path and in the record writers. All eight digests agree.
-
-| Operation | Allocation calls before | Allocation calls after | Requested bytes before | Requested bytes after |
-| --- | ---: | ---: | ---: | ---: |
-| RDF to CSV | 15,433 | 12,353 | 2,742,783 | 2,724,383 |
-| RDF to JSON | 33,877 | 20,550 | 5,177,333 | 4,400,523 |
-| CSV to JSON | 56,522 | 18,608 | 7,374,824 | 4,804,138 |
-| Parquet to CSV | 306 | 217 | 33,579 | 29,098 |
-| RDF to CSV report | 29 | 29 | 5,533,981 | 5,533,981 |
-| RDF to JSON report | 29 | 29 | 5,552,420 | 5,552,420 |
-| CSV to JSON report | 15 | 15 | 4,217 | 4,217 |
-| Parquet to CSV report | 20 | 20 | 23,543 | 23,543 |
-
-The windows exclude initial parsing, warm-up, probe output and digest
-comparison. Requested bytes include repeated allocations. Use the separate
-peak and retained counts for working memory. These measurements say nothing
-about elapsed time or throughput on larger Parquet files.
+digests across builds before comparing figures.
 
 The probe then packs 1,024 rows, each with a distinct 1,024-byte literal,
-and measures the `view-trig` lines on that pack view. `export` is a native
+and measures the `view-trig` windows on that pack view. `export` is a native
 `TriG` export through `Engine::export_view`, and `freeze` copies the same
 view through `Adapter::freeze`. `reopen` and `compare` repeat the last two
 phases of the export on their own: the read of the staged output, and the
-comparison of the view with the dataset read back. The same compiler, CPU
-settings and host gave these figures.
+comparison of the view with the dataset read back.
 
-| Operation | Peak working bytes | Retained bytes |
-| --- | ---: | ---: |
-| Native `TriG` export from the view | 8,274,589 | 2,085,144 |
-| Freeze of the view | 1,234,585 | 1,153,742 |
-| Read of the staged output | 6,190,029 | 1,153,742 |
-| Comparison of the view with that dataset | 5,000,900 | 0 |
+The figures hold for one compiler, one target and one value of `RUSTFLAGS`.
+No `-C target-cpu` flag is set, so the code is that of the default CPU of
+the target. On the x86-64 Linux host of the measurement, the probe writes
+the same output with `-C target-cpu=native`.
 
-The export reaches its peak while it reads the staged output back. The
-staged output occupies a buffer of 2,084,480 bytes, and with the parser's
-working state the read holds 8,274,509 bytes. The comparison that follows
-holds the staged output, the dataset read back and the labelling state of
-both sides: 8,239,122 bytes. No phase holds a dataset built from the view.
+```text
+compiler: rustc 1.103.0-nightly (47a8f579a)
+target: x86_64-unknown-linux-gnu
+flags: -D warnings
+```
+
+| Window | Allocation calls | Requested bytes | Retained bytes | Peak working bytes |
+| --- | ---: | ---: | ---: | ---: |
+| `rdf-csv export` | 15,446 | 3,248,647 | 1,505,000 | 1,987,776 |
+| `rdf-csv ledger` | 137 | 8,747,782 | 2,482,060 | 3,669,428 |
+| `rdf-json export` | 23,645 | 4,923,802 | 1,605,354 | 2,088,130 |
+| `rdf-json ledger` | 137 | 8,760,110 | 2,490,274 | 3,673,535 |
+| `csv-json export` | 18,620 | 4,808,743 | 69,284 | 1,424,711 |
+| `csv-json ledger` | 39 | 7,278 | 1,755 | 3,545 |
+| `parquet-csv export` | 237 | 47,793 | 9,234 | 10,914 |
+| `parquet-csv ledger` | 108 | 45,158 | 14,538 | 16,755 |
+| `view-trig export` | 55,002 | 37,603,320 | 2,085,464 | 8,274,829 |
+| `view-trig freeze` | 29 | 1,380,751 | 1,153,742 | 1,234,585 |
+| `view-trig reopen` | 17,665 | 16,034,745 | 1,153,742 | 6,190,029 |
+| `view-trig compare` | 35,248 | 15,777,280 | 0 | 5,000,900 |
+
+The windows exclude initial parsing, warm-up, probe output and digest
+comparison. Requested bytes include repeated allocations. Use the peak and
+retained counts for working memory. These measurements say nothing about
+elapsed time or throughput on larger Parquet files.
+
+The export from the view reaches its peak while it reads the staged output
+back. No phase holds a dataset built from the view.
