@@ -14,8 +14,8 @@ use purrdf_core::{
     CanonicalizationControl, CompositeDatasetView, DatasetView, FallibleDatasetView, PackBuilder,
     PackView, SearchPolicy, TermRef, ViewLimits,
 };
-use purrdf_hash::sha2::Sha256;
 use std::collections::BTreeSet;
+use thin_rust_sha2::Sha256;
 
 /// A source name, its text and whether it holds a named graph, which only
 /// `TriG` and N-Quads can carry.

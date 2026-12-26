@@ -208,7 +208,12 @@ missing providers fail the check.
 ### thin-rust libraries
 
 `isotrip-ledger` reports and inspects its errors through `thin-rust-error`,
-and no other package uses it.
+and no other package uses it directly. The SHA-2 digests that isotrip
+computes itself come from `thin-rust-sha2`, and the hexadecimal text that
+it renders and reads itself comes from `thin-rust-hex`. The content digest
+of the RDF model is `purrdf_core::ContentDigest`, and PurRDF computes it
+and its hexadecimal text. One decode in `isotrip-mime` uses
+`purrdf_hash::hex`, because `TransferFailure` holds its error as a cause.
 [`deny.toml`](deny.toml) bans `anyhow`, `eyre`, `miette`, `snafu` and
 `thiserror`, and `cargo deny --locked check bans sources` enforces the ban.
 The ban covers the root workspace; `bindings` and `conformance/identity`
@@ -229,7 +234,8 @@ minimum.
 
 The [thin-rust rules](tools/census-thin-rust.ttl) give each `thin-rust-*`
 library that member code uses one enforced job. The check fails when the jobs
-and those libraries differ. The `thin-rust-error` job forbids paths into the
+and those libraries differ. The `thin-rust-hex` and `thin-rust-sha2` jobs
+hold no forbidding pattern. The `thin-rust-error` job forbids paths into the
 banned packages. It also forbids a second inspection trait, recognized as a
 trait method without a body whose parameters are `&self` or `&'a self` and
 one `&mut dyn` visitor whose one generic argument is a lifetime. The visitor

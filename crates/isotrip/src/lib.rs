@@ -23,11 +23,11 @@ mod transfer;
 use control::{Control, ORDER, Observations};
 use isotrip_exchange::document::{self, Refusal};
 use ledger::{Digests, Gap};
-use purrdf_hash::hex;
 use purrdf_lex::allocation::{Memory, Resident};
 use purrdf_lex::json::{self, Object, Value};
 use purrdf_lex::json_escape::JsonEscapes;
 use std::borrow::Cow;
+use thin_rust_hex as hex;
 
 pub use control::Method;
 pub use isotrip_model::{Cancellation, ComparisonLimits, Limits};

@@ -16,9 +16,10 @@ mod scan;
 pub use error::{EditFault, GraphFault, IdentityFault, ProfileFault};
 pub use graph::{author, decode_document, project};
 use purrdf_core::{BaseIri, ContentDigest};
-use purrdf_hash::{Domain, frame::frame_le_into, sha2::Sha256};
+use purrdf_hash::{Domain, frame::frame_le_with};
 use purrdf_lex::allocation::{Memory, Resident};
 use std::ops::Range;
+use thin_rust_sha2::Sha256;
 
 const PROFILE_DOMAIN: Domain = Domain::new(b"purrdf-org-profile-v1");
 const DOCUMENT_DOMAIN: Domain = Domain::new(b"purrdf-org-document-v1");
@@ -155,8 +156,8 @@ impl<'a> Profile<'a> {
         }
         BaseIri::parse(base)?;
         let mut bytes = Sha256::new();
-        frame_le_into(&mut bytes, PROFILE_DOMAIN.as_bytes());
-        frame_le_into(&mut bytes, base.as_bytes());
+        frame_le_with(PROFILE_DOMAIN.as_bytes(), &mut |part| bytes.update(part));
+        frame_le_with(base.as_bytes(), &mut |part| bytes.update(part));
         for (i, word) in tasks.iter().enumerate() {
             if word.is_empty() {
                 return fault(ProfileFault::TaskEmpty(i));
@@ -170,7 +171,7 @@ impl<'a> Profile<'a> {
             if tasks[..i].contains(word) {
                 return fault(ProfileFault::TaskDuplicate(i));
             }
-            frame_le_into(&mut bytes, word.as_bytes());
+            frame_le_with(word.as_bytes(), &mut |part| bytes.update(part));
         }
         for value in [limits.bytes, limits.nodes, limits.depth] {
             bytes.update(&value.to_le_bytes());
@@ -468,8 +469,8 @@ pub fn analyze<'a>(
     let nodes = scan::parse(text, profile)?;
     let digest = ContentDigest::of(bytes);
     let mut key = Sha256::new();
-    frame_le_into(&mut key, DOCUMENT_DOMAIN.as_bytes());
-    frame_le_into(&mut key, source.as_bytes());
+    frame_le_with(DOCUMENT_DOMAIN.as_bytes(), &mut |part| key.update(part));
+    frame_le_with(source.as_bytes(), &mut |part| key.update(part));
     key.update(profile.identity.as_bytes());
     key.update(digest.as_bytes());
     let revision = ContentDigest::from_raw(key.finalize());
