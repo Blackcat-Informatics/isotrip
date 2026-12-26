@@ -78,6 +78,10 @@ dependency pins, CLI, Python and JavaScript manifests and lockfiles.
 Refresh `conformance/identity/Cargo.lock`, which records the version of
 each document crate.
 Run `python3 -B tools/release.py check` to check package identities.
+Run `make allocations` to compare the allocation probe with the
+[stated figures](../benchmarks/README.md#conversion-allocations). When it
+fails or refuses, run `make allocations-refresh`, state the cause of each
+moved figure in that change and merge it before the rehearsal.
 Dispatch the rehearsal on the merged commit.
 
 ```sh

@@ -468,9 +468,9 @@ that of a freeze. Beside the staged output it holds three transient copies
 of the text, each for a part of the export: the serializer's model, the
 output read back, and the labelling state of each side of the comparison.
 The [allocation probe](../../benchmarks/README.md#conversion-allocations)
-packs 1,024 rows with 1,048,576 bytes of literal text. A direct `TriG`
-export of that pack view peaks at 8,274,589 bytes while it reads the output
-back, and a freeze of the same view peaks at 1,234,585 bytes.
+packs 1,024 rows with 1,048,576 bytes of literal text. Its table states the
+peak of a direct `TriG` export of that pack view and the peak of a freeze of
+the same view. The export reaches its peak while it reads the output back.
 
 ### Migrate callers of the native writer
 

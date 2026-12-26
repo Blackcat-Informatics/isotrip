@@ -20,6 +20,23 @@ independently versioned language `isotrip-profile-1`. Its compiler exposes
 preservation obligations to the [loss ledger](loss-ledger/README.md).
 These contracts add no edition 0.3 wire or report fields.
 
+## Document formats
+
+Each document crate but `isotrip-yaml` carries the specification of its
+format beside its source. These contracts are versioned on their own and add no edition 0.3
+wire or report fields. [Provenance](../PROVENANCE.md#document-specifications)
+names the source revision of each.
+
+| Format | Authority |
+| --- | --- |
+| JSON | [Ordered JSON byte-cover contract](../crates/isotrip-json/SPEC.md) |
+| TOML | [Lossless TOML profile](../crates/isotrip-toml/SPEC.md) |
+| Org | [Org structural profile](../crates/isotrip-org/SPEC.md) |
+| Markdown | [Structural Markdown slicing law](../crates/isotrip-markdown/SPEC.md) |
+| MIME | [Original-byte MIME carrier](../crates/isotrip-mime/SPEC.md) |
+| YAML | [YAML source schema](https://github.com/Blackcat-Informatics/purrdf/blob/fddc38f678c0b5da682d93d4200b608b4b33ece2/crates/yaml/SPEC.md) in PurRDF |
+| XML for a typed model | [XML mapping](../crates/isotrip-value/XML.md) |
+
 ## Design work
 
 The following documents guide implementation and future standardization.
