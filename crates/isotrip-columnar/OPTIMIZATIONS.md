@@ -76,6 +76,24 @@ rows and 4 columns of text takes about 4 more instructions for each value,
 0.54 %, and its write about 3 more, 0.32 %. This part of the cost buys
 nothing.
 
+The cost program `crates/isotrip/examples/columnar_allocations.rs` has 24
+lines. No line allocates more. By retired instructions for one operation,
+with both programs run from one path, 19 lines are at or below the outside
+codecs and five are above them:
+
+| Line | More instructions | Reason |
+| --- | ---: | --- |
+| `nulls arrow read` | 366, 0.03 % | verification of each batch |
+| `required arrow read` | 277, 0.06 % | verification of each batch |
+| `bounds arrow read` | 606, 0.25 % | verification of each batch |
+| `matrix-4096x4 arrow read` | 67,814, 0.54 % | the loop over a text value |
+| `matrix-4096x4 arrow write` | 43,986, 0.32 % | the loop over a text value |
+
+A second count gives 290 for `required arrow read` and 968 for
+`bounds arrow read`. Between the two counts the figure of the outside
+codec moves by 352 instructions on `bounds arrow read`, and the figure of
+this crate by 10.
+
 The Parquet reader retires fewer instructions on every measured input, and
 allocates no more. It can still take longer when a program makes many
 reads in one process with the default settings of glibc. glibc returns the
