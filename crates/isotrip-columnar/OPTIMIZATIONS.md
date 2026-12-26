@@ -70,8 +70,8 @@ of 200 rows and 0.02 % on batches of 2,000 rows.
 
 The loops that read and write one text value have the source that they had
 on the outside codec, and the compiler builds them with more saves of
-registers. The writer takes 3 more instructions for each text value, which
-is 1 % to 3 % of the write of a text column. A read of a matrix of 4,096
+registers. The writer takes up to 3 more instructions for each text value,
+which is 1 % to 3 % of the write of a text column. A read of a matrix of 4,096
 rows and 4 columns of text takes about 4 more instructions for each value,
 0.54 %, and its write about 3 more, 0.32 %. This part of the cost buys
 nothing.
