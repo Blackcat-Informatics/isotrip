@@ -343,3 +343,17 @@ fn numbers_take_their_admitted_spelling_or_are_refused() {
         assert_eq!(read(refused).err(), Some(Refusal::Invalid), "{refused}");
     }
 }
+
+/// A cancelled compilation of bindings is refused before it reads a
+/// declaration, also when the command declares none.
+#[test]
+fn a_cancelled_compilation_of_bindings_is_refused_without_a_declaration() {
+    let none = || Value::Array(Vec::new());
+    let stop = Cancellation::default();
+    assert!(bindings(none(), none(), &stop).is_ok_and(|profiles| profiles.is_empty()));
+    stop.cancel();
+    let Err(refused) = bindings(none(), none(), &stop) else {
+        panic!("a cancelled compilation returns no profiles");
+    };
+    assert_eq!(refused.code, "E_CANCEL");
+}

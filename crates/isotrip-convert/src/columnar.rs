@@ -13,7 +13,7 @@ use super::{
     Result, Step, Unit, check_size, portable_limits, records, report, units_equal,
 };
 use isotrip_profile::{Cell, Field as Column, Kind, Row, Table};
-pub use isotrip_profile::{Codec, Direction, Pin, Profile};
+pub use isotrip_profile::{Codec, Direction, Pin, Profile, Quantity};
 use purrdf_core::RdfDataset;
 use std::sync::Arc;
 
@@ -172,6 +172,14 @@ pub enum TypedRefusal {
         /// Why the type refuses it.
         reason: &'static str,
     },
+    /// The rows of a field mapping exceed a ceiling of the target binding. No
+    /// value beyond the ceiling is copied, and the writer does not run.
+    Ceiling {
+        /// The target format.
+        format: Format,
+        /// The exhausted quantity: rows, cells or text bytes.
+        quantity: Quantity,
+    },
     /// The unit carries no typed source file.
     Cover {
         /// The requested format.
@@ -229,6 +237,11 @@ impl std::fmt::Display for TypedRefusal {
                 row,
                 reason,
             } => write!(f, "column {column}, record {row}: {reason}"),
+            Self::Ceiling { format, quantity } => write!(
+                f,
+                "the mapped rows exceed the {quantity:?} ceiling of the declared {} binding",
+                format.name()
+            ),
             Self::Cover { format } => write!(
                 f,
                 "the unit has no {} source file; write a new typed file with Engine::mapped",
@@ -590,7 +603,11 @@ impl<'a> Engine<'a> {
     /// Write the grouped values of a field mapping as a new typed file. Each
     /// value is read as the declared type of its column. A value that the type
     /// cannot hold exactly refuses the file, and a spelling that the cell does
-    /// not keep is charged as a loss at its cell number.
+    /// not keep is charged as a loss at its cell number. The rows, the cells
+    /// and the text bytes are charged to the ceilings of the target binding
+    /// before a value is copied, so a mapping of one value to many columns is
+    /// refused and never held in memory. The writer then applies the same
+    /// ceilings to its own work.
     pub(super) fn mapped_file(
         &self,
         target: Format,
@@ -616,9 +633,22 @@ impl<'a> Engine<'a> {
             .into());
         }
         step.operation = Operation::Typed;
+        let limits = profile.limits();
+        let beyond = |quantity| TypedRefusal::Ceiling {
+            format: target,
+            quantity,
+        };
+        if groups.len() > limits[Quantity::Rows] {
+            return Err(beyond(Quantity::Rows).into());
+        }
+        let (mut cells, mut text_bytes) = (0_usize, 0_usize);
         let mut rows = Vec::with_capacity(groups.len());
         for (r, group) in groups.iter().enumerate() {
             self.stop.check()?;
+            cells = cells.saturating_add(columns.len());
+            if cells > limits[Quantity::Cells] {
+                return Err(beyond(Quantity::Cells).into());
+            }
             let mut row = Vec::with_capacity(columns.len());
             for (c, (column, value)) in columns.iter().zip(group).enumerate() {
                 let refuse = |reason: &'static str| TypedRefusal::Value {
@@ -634,6 +664,12 @@ impl<'a> Engine<'a> {
                         );
                     }
                     Some(text) => {
+                        if matches!(column.kind, Kind::Text | Kind::Enum(_)) {
+                            text_bytes = text_bytes.saturating_add(text.len());
+                            if text_bytes > limits[Quantity::Text] {
+                                return Err(beyond(Quantity::Text).into());
+                            }
+                        }
                         let cell = column.parse_cell(text).map_err(refuse)?;
                         if column.display_cell(&cell).as_deref() != Ok(*text) {
                             charges.charge(report::SCALE, "cell", r * columns.len() + c + 1, None);

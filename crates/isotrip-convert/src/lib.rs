@@ -14,7 +14,7 @@ mod report;
 
 pub use carrier::Carrier;
 pub use columnar::{
-    Codec, Direction, Physical, Pin, Profile, Route, Typed, TypedInferer, TypedReader,
+    Codec, Direction, Physical, Pin, Profile, Quantity, Route, Typed, TypedInferer, TypedReader,
     TypedRefusal, TypedWriter,
 };
 pub use fields::{

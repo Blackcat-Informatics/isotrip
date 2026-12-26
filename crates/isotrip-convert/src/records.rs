@@ -603,7 +603,8 @@ impl Engine<'_> {
     /// returns [`InferenceError`](super::InferenceError) and no product. A typed
     /// target also returns a [`TypedRefusal`](super::TypedRefusal) for an
     /// unsupplied direction, a missing or incompatible binding, fields that
-    /// differ from the binding's columns and a value that a column cannot hold.
+    /// differ from the binding's columns, a value that a column cannot hold
+    /// and rows, cells or text bytes beyond a ceiling of the binding.
     /// A loss that the preset or the reopened target refuses returns a
     /// [`Refusal`](super::Refusal) with its evidence.
     pub fn mapped(

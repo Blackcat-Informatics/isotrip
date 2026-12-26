@@ -252,18 +252,22 @@ impl Field {
 
 /// The coefficient of a decimal spelling at `scale` fractional digits, or
 /// `None` when the spelling is not a plain signed decimal, has more
-/// fractional digits than `scale`, or exceeds 32 bits.
+/// fractional digits than the canonical spelling of [`push_decimal`], or
+/// exceeds 32 bits. The canonical spelling keeps one fractional digit at
+/// scale 0, which is a zero.
 fn decimal_coefficient(text: &str, scale: u8) -> Option<i32> {
     let body = text.strip_prefix('-').unwrap_or(text);
     let (whole, fraction) = body.split_once('.').unwrap_or((body, ""));
     let digits = |part: &str| part.bytes().all(|b| b.is_ascii_digit());
     let dotted = body.len() > whole.len();
-    if whole.is_empty()
-        || !digits(whole)
-        || !digits(fraction)
-        || (dotted && fraction.is_empty())
-        || fraction.len() > scale.into()
-    {
+    let fraction = if scale == 0 && fraction == "0" {
+        ""
+    } else if dotted && fraction.is_empty() {
+        return None;
+    } else {
+        fraction
+    };
+    if whole.is_empty() || !digits(whole) || !digits(fraction) || fraction.len() > scale.into() {
         return None;
     }
     let padding = usize::from(scale) - fraction.len();
@@ -284,7 +288,8 @@ impl Field {
     /// Read the spelling of one value as a cell of this field. Text and enum
     /// labels are taken exactly, a scaled value is a plain signed decimal with
     /// at most the field's fractional digits, and a UTC value is a whole-second
-    /// RFC 3339 instant. A list is not a single spelling. The result lies in
+    /// RFC 3339 instant. A field of scale 0 also takes the one zero digit
+    /// that [`Self::display_cell`] writes. A list is not a single spelling. The result lies in
     /// the declared domain. Compare [`Self::display_cell`] with `text` to
     /// find a spelling that the cell does not keep.
     ///
