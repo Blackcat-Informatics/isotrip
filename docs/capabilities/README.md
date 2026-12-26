@@ -426,13 +426,12 @@ A run keeps once the cells of each answer that a selected template reads,
 and its matches borrow the subject and the value from them. A cell of a
 variable that no selected template reads is released as soon as its binding
 is evaluated, so its text does not stay for the bindings that follow. A match
-is one solution read by one
-selected template. The item limit of the plan bounds the matches of a run,
-also where several fill one cell, and the cells of its records; a run beyond
-either is refused with `mapped cell limit`. The run validates the whole final
-match before it builds a record. A record is named by an IRI, and a value
-is an IRI or a well-formed literal. No output exists after any of these
-refusals:
+is one solution read by one selected template. The item limit of the plan
+bounds the matches of a run, also where several fill one cell, and the cells
+of its records; a run beyond either is refused with `mapped cell limit`. The
+run validates the whole final match before it builds a record. A record is
+named by an IRI, and a value is an IRI or a well-formed literal. No output
+exists after any of these refusals:
 
 | Case | Outcome |
 | --- | --- |

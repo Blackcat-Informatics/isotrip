@@ -304,11 +304,11 @@ fn csv(engine: &Engine<'_>, bindings: &[SuppliedBinding], unit: &Unit) -> Result
     run(engine, &plan, unit)
 }
 
-/// A variable that the selection projects and no selected template reads is
-/// released from the answer, and each template still reads its own variable,
-/// also where a released variable stands before it.
+/// An answer keeps only the variables that a selected template of its binding
+/// reads, and each template still reads its own variable, also where a
+/// released variable stands before it.
 #[test]
-fn a_variable_that_no_template_reads_changes_no_record() -> Result<()> {
+fn an_answer_keeps_only_the_variables_that_a_template_reads() -> Result<()> {
     let stop = Arc::new(Cancellation::default());
     let engine = Engine::shared(&stop);
     let unit = turtle(&engine, FIRST)?;
@@ -318,6 +318,25 @@ fn a_variable_that_no_template_reads_changes_no_record() -> Result<()> {
         "SELECT ?o ?s ?p ?t ?a WHERE { ?s <urn:title> ?t . ?s ?p ?t .
             OPTIONAL { ?s <urn:other> ?o } OPTIONAL { ?s <urn:author> ?a } }",
     )];
+    let schema = Schema::of(unit.expanded());
+    let target = Format::Csv.into();
+    let plan = engine.prepare_supplied(&supplied(&wide, &schema, &target))?;
+    let crate::prepared::Body::Select(select) = &plan.body else {
+        return Err("a supplied plan selects".into());
+    };
+    let mut answers = [None];
+    let matched = engine.final_match(select, unit.expanded(), 16, &mut answers)?;
+    assert_eq!(matched.len(), 4);
+    drop(matched);
+    let Some(purrdf_core::SparqlResult::Solutions {
+        variables, rows, ..
+    }) = &answers[0]
+    else {
+        return Err("the answer is a solution sequence".into());
+    };
+    assert_eq!(variables, &["s", "t", "a"]);
+    assert_eq!(rows.iter().map(Vec::len).collect::<Vec<_>>(), [3, 3]);
+
     let narrow = [binding("b", 1, SELECTION)];
     let (wide, narrow) = (csv(&engine, &wide, &unit)?, csv(&engine, &narrow, &unit)?);
     assert_eq!(

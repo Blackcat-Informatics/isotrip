@@ -114,7 +114,7 @@ impl StopSignal for Halt {
 
 /// One validated solution of a selected template: the record that it names
 /// and its value, or `None` when the value is unbound.
-struct Matched<'a> {
+pub(super) struct Matched<'a> {
     column: usize,
     row: usize,
     binding: usize,
@@ -290,7 +290,7 @@ impl Engine<'_> {
     /// that a selected template reads and stays in its slot of `answers`, and
     /// the matches borrow from it. No record exists before the last value is
     /// validated.
-    fn final_match<'a>(
+    pub(super) fn final_match<'a>(
         &self,
         select: &Select,
         data: &Arc<purrdf_core::RdfDataset>,
@@ -508,16 +508,13 @@ fn release(binding: &Binding, result: &mut SparqlResult) {
     if !read.contains(&false) {
         return;
     }
-    let keep = |at: &mut usize| {
-        *at += 1;
-        read.get(*at - 1).copied().unwrap_or(false)
-    };
+    // A cell beyond the variables has no name, so no template reads it.
     for row in rows.iter_mut() {
-        let mut at = 0;
-        row.retain(|_| keep(&mut at));
+        let mut mask = read.iter();
+        row.retain(|_| mask.next().is_some_and(|read| *read));
     }
-    let mut at = 0;
-    variables.retain(|_| keep(&mut at));
+    let mut mask = read.iter();
+    variables.retain(|_| mask.next().is_some_and(|read| *read));
 }
 
 /// Validate each value of the answer that a selected template reads and keep
