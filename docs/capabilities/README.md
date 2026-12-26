@@ -597,11 +597,15 @@ of scale 0 spells one zero digit, as in `7.0`, and reads it. A value
 the type cannot hold exactly refuses the file.
 
 The engine charges the rows, the cells and the text bytes of the mapping
-to the ceilings of the target binding before it copies a value. A mapping
-beyond a ceiling returns `TypedRefusal::Ceiling` with the quantity, and the
-writer does not run. One value mapped to many columns is therefore never
-copied beyond the text ceiling of the binding. The writer then applies the
-same ceilings to its own work and refuses with its own error.
+to the ceilings of the target binding as it builds the rows. A mapping
+beyond a ceiling returns `TypedRefusal::Ceiling` with the quantity. No value
+beyond the ceiling is copied, and the writer does not run. One value mapped
+to many columns is therefore never copied beyond the text ceiling of the
+binding. The writer then applies the same ceilings to its own work and
+refuses with its own error. The writer of isotrip counts the rows, the cells
+and the text bytes once when it writes and once when it reads its file back,
+and it counts the names of the columns as text. A write therefore needs
+ceilings of at least twice its amounts.
 
 The isotrip loss profile, `isotrip_ledger::isotrip_profile`, registers
 `decimal-spelling-normalized` and the losses of a typed file for the
@@ -621,7 +625,7 @@ report. A loss that the preset does not permit is a
 | Mapping fields that differ from the binding's columns | `TypedRefusal::Fields` |
 | Source columns that the target binding does not hold exactly | `TypedRefusal::Schema` with the first column that differs |
 | A value the target type cannot hold | `TypedRefusal::Value` with its column and zero-based record |
-| Rows, cells or text bytes of a field mapping beyond a ceiling of the target binding | `TypedRefusal::Ceiling` with the quantity, before the value is copied |
+| Rows, cells or text bytes of a field mapping beyond a ceiling of the target binding | `TypedRefusal::Ceiling` with the quantity; no value beyond the ceiling is copied |
 | A typed target for a unit without a typed source file and without a field mapping, such as CSV to Arrow IPC | `TypedRefusal::Cover` |
 | A pin whose declaration has another digest | `Profile::compile` refuses the binding |
 | A file schema, logical value, batch or limit that the binding refuses | The physical function's error |

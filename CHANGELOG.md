@@ -286,8 +286,8 @@
   shapes of the profile command. A target binding that does not hold the
   source columns exactly returns
   `TypedRefusal::Schema`. A field mapping beyond the row, cell or text
-  ceiling of its target binding returns `TypedRefusal::Ceiling` before a
-  value is copied. `Step` gains the public field
+  ceiling of its target binding returns `TypedRefusal::Ceiling`, and no
+  value beyond the ceiling is copied. `Step` gains the public field
   `operation`, and each step of version 2 of the JSON report gains the member
   `operation`: `exact`, `original`, `projection` or `typed`. A strict typed
   conversion returns a `Refusal` with its evidence. The isotrip

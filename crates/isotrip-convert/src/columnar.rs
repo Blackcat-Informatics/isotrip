@@ -605,9 +605,8 @@ impl<'a> Engine<'a> {
     /// cannot hold exactly refuses the file, and a spelling that the cell does
     /// not keep is charged as a loss at its cell number. The rows, the cells
     /// and the text bytes are charged to the ceilings of the target binding
-    /// before a value is copied, so a mapping of one value to many columns is
-    /// refused and never held in memory. The writer then applies the same
-    /// ceilings to its own work.
+    /// as the rows are built, and no value beyond a ceiling is copied. The
+    /// writer then applies the same ceilings to its own work.
     pub(super) fn mapped_file(
         &self,
         target: Format,

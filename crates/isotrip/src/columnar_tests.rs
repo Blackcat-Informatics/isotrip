@@ -291,10 +291,10 @@ fn typed_mapping_writes_both_files_and_reports_losses_at_their_cells() -> Outcom
 }
 
 /// A typed mapping charges its rows, cells and text bytes to the ceilings of
-/// the target binding before it copies a value. At the mapped amount the
-/// engine hands every row to the writer of the host. One below it the engine
-/// refuses and the writer does not run. The writer of this host keeps no
-/// account of its own, so each outcome is the engine's.
+/// the target binding and copies no value beyond a ceiling. At the mapped
+/// amount the engine hands every row to the writer of the host. One below it
+/// the engine refuses and the writer does not run. The writer of this host
+/// keeps no account of its own, so each outcome is the engine's.
 #[test]
 fn a_typed_mapping_stays_within_the_ceilings_of_its_binding() -> Outcome {
     let stop = Cancellation::default();
