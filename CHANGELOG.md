@@ -5,6 +5,18 @@
 
 ## Unreleased packages
 
+- The specifications of the JSON, TOML, Org, Markdown and MIME formats and
+  the guide to the XML mapping of `isotrip-value` are in this repository,
+  each beside its crate and in its package. The
+  [specification index](spec/README.md#document-formats) lists them, and
+  [Provenance](PROVENANCE.md#document-specifications) names their source
+  revision in PurRDF. The documentation of each document crate links its
+  specification. No codec changes.
+- `make wasm` checks the root workspace for `wasm32-unknown-unknown`,
+  where it checked eight named packages. Cargo compiles the procedural
+  macros of `isotrip-derive` for the host. The
+  documentation of the six document crates and of `isotrip-value` states
+  that target.
 - The gzip layer of a conversion endpoint in `isotrip-convert` comes from
   `thin-rust-deflate`. No public type of isotrip names a type of either
   deflate package, and no byte that isotrip writes changes, nor which input

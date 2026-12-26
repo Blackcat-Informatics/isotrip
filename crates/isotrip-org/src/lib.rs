@@ -3,6 +3,9 @@
 
 //! Lossless Org syntax under an explicit vocabulary and bounds.
 //!
+//! [`SPEC.md`](https://github.com/Blackcat-Informatics/isotrip/blob/main/crates/isotrip-org/SPEC.md)
+//! is the contract of this crate. The crate builds for `wasm32-unknown-unknown`.
+//!
 
 #![forbid(unsafe_code)]
 //! Lossless Org document cover, RDF 1.2 projection and checked authoring.

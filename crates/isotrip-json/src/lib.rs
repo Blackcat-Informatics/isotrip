@@ -10,6 +10,9 @@
 //! Object order, duplicate keys, whitespace, escapes and number spellings survive.
 //! A profile and vocabulary are always explicit.
 //!
+//! [`SPEC.md`](https://github.com/Blackcat-Informatics/isotrip/blob/main/crates/isotrip-json/SPEC.md)
+//! is the contract of this crate. The crate builds for `wasm32-unknown-unknown`.
+//!
 
 #![forbid(unsafe_code)]
 //! Lossless ordered JSON to RDF 1.2: queryable occurrences over a verified verbatim byte cover.

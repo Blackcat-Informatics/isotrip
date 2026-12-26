@@ -4,6 +4,10 @@
 //! Source-preserving YAML streams under an explicit profile and vocabulary.
 //! Presentation metadata does not execute tags, merge keys or YAML-LD semantics.
 //!
+//! The contract of this crate is the YAML source schema of `PurRDF`,
+//! [`crates/yaml/SPEC.md`](https://github.com/Blackcat-Informatics/purrdf/blob/fddc38f678c0b5da682d93d4200b608b4b33ece2/crates/yaml/SPEC.md).
+//! The crate builds for `wasm32-unknown-unknown`.
+//!
 
 #![forbid(unsafe_code)]
 //! Source-preserving YAML streams and strict RDF byte-cover reconstruction.
