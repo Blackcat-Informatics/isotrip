@@ -544,6 +544,19 @@ fn parse_cell_keeps_decimals_exact_and_refuses_inexact_spellings() {
     for text in ["1.505", "1e2", "+1", "", ".5", "1.", "10", "-10.00"] {
         assert!(scaled.parse_cell(text).is_err(), "{text:?} is not exact");
     }
+    // A whole number reads its own canonical spelling, which keeps one zero.
+    let whole = field(Kind::Scaled {
+        scale: 0,
+        low: -9,
+        high: 9,
+    });
+    for (text, cell) in [("7", 7), ("7.0", 7), ("-7.0", -7)] {
+        assert_eq!(whole.parse_cell(text), Ok(Cell::Scaled(cell)));
+    }
+    assert_eq!(whole.display_cell(&Cell::Scaled(7)).as_deref(), Ok("7.0"));
+    for text in ["7.5", "7.00", "7.", "10.0"] {
+        assert!(whole.parse_cell(text).is_err(), "{text:?} is not exact");
+    }
     let label = field(Kind::Enum(vec!["A".into()]));
     assert!(label.parse_cell("A").is_ok() && label.parse_cell("B").is_err());
     let when = field(Kind::Utc);

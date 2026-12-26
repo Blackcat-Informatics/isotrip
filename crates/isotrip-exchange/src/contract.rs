@@ -82,6 +82,7 @@ pub(super) fn compile(
     store: Vec<([String; 3], String)>,
     stop: &Cancellation,
 ) -> Result<Vec<Profile>> {
+    stop.check()?;
     let mut declarations = Store::new();
     for (key, data) in store {
         stop.check()?;

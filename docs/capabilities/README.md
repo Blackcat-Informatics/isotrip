@@ -752,8 +752,16 @@ The field names and their order must equal the binding's columns. An
 absent value is a null in a nullable column. A decimal whose spelling
 differs from its column's spelling at the declared scale is recorded at
 its cell as `decimal-spelling-normalized`. Fewer fractional digits than
-the scale, extra leading zeros and a negative zero each differ. A value
+the scale, extra leading zeros and a negative zero each differ. A column
+of scale 0 spells one zero digit, as in `7.0`, and reads it. A value
 the type cannot hold exactly refuses the file.
+
+The engine charges the rows, the cells and the text bytes of the mapping
+to the ceilings of the target binding before it copies a value. A mapping
+beyond a ceiling returns `TypedRefusal::Ceiling` with the quantity, and the
+writer does not run. One value mapped to many columns is therefore never
+copied beyond the text ceiling of the binding. The writer then applies the
+same ceilings to its own work and refuses with its own error.
 
 The isotrip loss profile, `isotrip_ledger::isotrip_profile`, registers
 `decimal-spelling-normalized` and the losses of a typed file for the
@@ -773,6 +781,7 @@ report. A loss that the preset does not permit is a
 | Mapping fields that differ from the binding's columns | `TypedRefusal::Fields` |
 | Source columns that the target binding does not hold exactly | `TypedRefusal::Schema` with the first column that differs |
 | A value the target type cannot hold | `TypedRefusal::Value` with its column and zero-based record |
+| Rows, cells or text bytes of a field mapping beyond a ceiling of the target binding | `TypedRefusal::Ceiling` with the quantity, before the value is copied |
 | A typed target for a unit without a typed source file and without a field mapping, such as CSV to Arrow IPC | `TypedRefusal::Cover` |
 | A pin whose declaration has another digest | `Profile::compile` refuses the binding |
 | A file schema, logical value, batch or limit that the binding refuses | The physical function's error |

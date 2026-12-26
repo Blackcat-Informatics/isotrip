@@ -297,6 +297,53 @@ fn typed_mapping_writes_both_files_and_reports_losses_at_their_cells() -> Outcom
     Ok(())
 }
 
+/// A typed mapping charges its rows, cells and text bytes to the ceilings of
+/// the target binding before it copies a value. One below the mapped amount
+/// the engine refuses and the writer does not run. At the mapped amount the
+/// engine hands the rows to the writer, which applies the ceilings to its own
+/// work.
+#[test]
+fn a_typed_mapping_stays_within_the_ceilings_of_its_binding() -> Outcome {
+    let stop = Cancellation::default();
+    // Compilation charges the text of the declaration to the same ceiling, so
+    // the two identifiers of the unit hold one byte more than that text.
+    let declared = bound("parquet-1", FLAT).charges()[Quantity::Text];
+    let trig = TRIG.replace("\"A\"", &format!("\"{}\"", "A".repeat(declared)));
+    for (quantity, mapped) in [
+        (Quantity::Rows, 2),
+        (Quantity::Cells, 6),
+        (Quantity::Text, declared + 1),
+    ] {
+        for (limit, staged) in [(mapped, true), (mapped - 1, false)] {
+            let mut ceilings = Amounts::default();
+            ceilings[quantity] = limit;
+            let binding = compile("parquet-1", FLAT, &BINDINGS, ceilings);
+            let engine = engine(&stop).with_binding(&binding)?;
+            let unit = mapped_unit(&engine, &trig)?;
+            let refused = engine
+                .mapped(
+                    &unit,
+                    &Resolution::default(),
+                    &mapping(),
+                    &endpoint("parquet"),
+                    Preset::Useful,
+                )
+                .err()
+                .and_then(|error| error.downcast::<TypedRefusal>().ok());
+            let ceiling = TypedRefusal::Ceiling {
+                format: Format::Parquet,
+                quantity,
+            };
+            assert_eq!(
+                refused.as_deref(),
+                (!staged).then_some(&ceiling),
+                "{quantity:?} at {limit}"
+            );
+        }
+    }
+    Ok(())
+}
+
 /// A typed file written from Parquet rows claims no bytes of the original, and
 /// the original file still returns byte for byte from its own unit.
 #[test]
