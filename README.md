@@ -90,10 +90,13 @@ make test
 `make build` builds the release libraries. The hook runs `make precommit`
 for staged prose, workspace policy, outside packages, formatting, dependency
 sources and Census with production Clippy. `make check` adds all-target Clippy and a WebAssembly
-compile check. Hosted CI runs the portable checks with `make portable`.
+compile check. Formatting and all-target Clippy cover the root workspace and the
+`bindings` workspace. Hosted CI runs the portable checks and the tests with
+`make portable test`.
 Its `minimum` job builds every package with the minimum supported Rust
 version, which the three workspace manifests declare as `rust-version`.
-`make test` runs release tests, including the [dataset, datatype and wire cases](vectors/README.md).
+`make test` runs release tests, including the [dataset, datatype and wire cases](vectors/README.md)
+and, through `sh bindings/test.sh`, the Rust tests of the C interface and the command.
 Use `make conformance` for the dataset observers, wire fixture checks and
 columnar cross-read.
 For the Rust observer without the Python dependency, run
