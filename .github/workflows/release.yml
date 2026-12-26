@@ -215,8 +215,8 @@ jobs:
   # steps with `if: inputs.publish` request an identity token, upload or write.
   #
   # The three registry jobs need `attest` only and name the `release` environment in a
-  # publishing run, so they start to wait together and one approval admits them. A job
-  # that starts to wait later asks again. Each `if` holds a status function, so GitHub
+  # publishing run, so they start together. The environment requires no approval, and a
+  # job uploads without waiting for one. Each `if` holds a status function, so GitHub
   # adds no `success()` of its own, and a condition names every result that it requires.
   crates-io:
     needs: attest
@@ -329,11 +329,9 @@ jobs:
         if: inputs.publish
         run: python3 -B tools/release.py verify --registry pypi
 
-  # For the `all` target this job runs only after all three registry jobs succeeded. In a
-  # publishing run each of them waited for the approval, so this job names no environment
-  # there and asks for nothing, and a rejected request leaves it skipped. For the `github`
-  # target it names the `release` environment in a publishing run and is the one job that
-  # waits.
+  # For the `all` target this job runs only after all three registry jobs succeeded, and
+  # it names no environment there. For the `github` target it names the `release`
+  # environment in a publishing run.
   github:
     needs: [attest, crates-io, npm, pypi]
     if: >-
