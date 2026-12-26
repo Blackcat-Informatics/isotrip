@@ -62,11 +62,11 @@ class PlanTest(unittest.TestCase):
                 for target in INCLUDED.findall(text)
             )
         # A program names a file from the repository root, or by its last part in any directory.
-        # The plan itself is no reader.
+        # The plan itself is no reader, and no job runs the allocation measurement.
         for source in tracked("*.py"):
             if source.startswith("reference/") or posixpath.basename(source).startswith("test_"):
                 continue
-            if source == "tools/plan.py":
+            if source in ("tools/plan.py", "tools/allocations.py"):
                 continue
             tree = ast.parse((ROOT / source).read_text(encoding="utf-8"))
             for node in ast.walk(tree):
