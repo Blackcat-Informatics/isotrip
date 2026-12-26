@@ -5,6 +5,53 @@
 
 ## Unreleased packages
 
+- `isotrip-columnar` reads and writes the Arrow IPC messages with its own
+  FlatBuffers codec. The bytes of every written Arrow IPC stream change, with
+  the same schema and values and an equal or smaller size. `Error::Ipc` carries
+  `IpcRefusal`, whose `IpcFault` names the fault. Damaged streams of four forms
+  are newly refused: a vtable or table size that leaves the buffer or is below
+  the header, a field beyond the declared size of its table, a string without
+  its terminating zero, and a value that is not at its alignment. A stream whose
+  table has its vtable before the offset that leads to the table is read, where
+  it was refused. A stream with two faults can report the other fault and
+  another code than before. Reading a record batch of one column takes
+  about 300 more instructions, which verify its metadata before a row is
+  reserved, and a text value can take 4 more instructions to read and 3
+  more to write; the
+  [trade-offs](crates/isotrip-columnar/OPTIMIZATIONS.md#trade-offs) state
+  the measurements.
+- The Parquet reader of `isotrip-columnar` refuses as `Code::Type` nine
+  forms of Thrift metadata that it accepted before: a field that declares
+  another wire type than its definition, a list that declares another
+  element type than its definition, a decoded field that occurs twice in
+  one struct, a field identifier outside 1 to 32767, a stop of any struct
+  of a footer or a page header whose octet is not zero, an `i32` whose
+  varint carries bits above 32, an `i64` whose tenth varint octet exceeds
+  1, a string length, list count or map count wider than 32 bits in a
+  decoded or a skipped field, and an empty list or set in a skipped field
+  that declares the element type 0. `ParquetRefusal` and `ParquetFault`
+  name what `Error::Parquet` carries. Every other file that the reader
+  accepted before reads under the same limits: the footer decoder may take
+  one 8th of the remaining scratch for its lists, which holds every footer
+  that the earlier decoder held with a margin of nearly two. It borrows
+  names from the file. The bytes of the file bound two reservations: a
+  list of the footer is reserved for no more elements than the footer has
+  bytes left, and the rows of a row group are reserved ahead
+  for no more than the bytes of the remaining pages. After reading its
+  levels, a page makes rows ahead: at most one for each value that it
+  declares, no more than its values that take no byte and the bytes left
+  in its body together, and none beyond the rows that the row group
+  declares; for a repeated column these can include rows that a later page
+  begins. A page of a column that is not repeated holds no more values than
+  rows remain in its column chunk, and is refused before its level vectors
+  are made. The level vectors of a page are charged to scratch, those of a
+  repeated column are bounded by `Cells`, and a column that is neither
+  repeated nor nullable makes none. The reader does less work on every
+  measured file. A program that reads many Parquet files in one process
+  with the default settings of glibc can still take longer than before, by
+  up to 46 % as measured; the
+  [trade-offs](crates/isotrip-columnar/OPTIMIZATIONS.md#trade-offs) state
+  the files, the cause and the remedy.
 - The SHA-2 digests that isotrip computes itself come from
   `thin-rust-sha2`, and the hexadecimal text that it renders and reads
   itself comes from `thin-rust-hex`. `purrdf_core::ContentDigest` stays
@@ -145,6 +192,9 @@
   under the item names of `purrdf_rdf::resource`. A derived type names the
   module with `#[model(resource = ::isotrip_rdf::resource)]`. `isotrip-rdf`
   depends on `isotrip-value`, `purrdf-xsd` and `purrdf-hash`.
+- The `isotrip` command refuses to publish on a filesystem without hard
+  links, such as FAT, exFAT or some network mounts. The message tells the
+  user to write to a filesystem that has hard links and to copy the file.
 - The [`Model` derive](crates/isotrip-derive/src/lib.rs) gains these
   settings, and its rustdoc maps every `serde` attribute to its counterpart
   with each difference in behavior:
@@ -210,6 +260,8 @@
   number` in place of `a representable JSON number`, as the YAML reader
   words its own. The cause keeps its text, `expected a representable JSON
   number`. No other message changes.
+- The minimum supported Rust version of every package is 1.101.0, in place
+  of 1.98.
 
 ## Edition 0.3 working draft
 

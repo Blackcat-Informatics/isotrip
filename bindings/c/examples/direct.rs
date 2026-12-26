@@ -3,6 +3,10 @@
 
 //! Exercise the public library without invoking the file adapter.
 #![forbid(unsafe_code)]
+#![expect(
+    clippy::disallowed_methods,
+    reason = "the example owns the process streams and has no console"
+)]
 
 use isotrip::Cancellation;
 use std::io::{self, Read, Write};

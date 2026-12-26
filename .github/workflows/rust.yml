@@ -32,8 +32,35 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: '3.12'
-      - name: Install the independent dataset observer
+      - name: Install the pinned independent observers
         run: |
           python3 -m pip install --only-binary=:all: -r conformance/requirements.txt
       - name: Check production, tests and WebAssembly
         run: make portable test
+
+  minimum:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Read the minimum supported Rust version
+        id: minimum
+        run: |
+          declared="$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml bindings/Cargo.toml conformance/identity/Cargo.toml | sort -u)"
+          if [ "$(printf '%s\n' "$declared" | wc -l)" -ne 1 ] || [ -z "$declared" ]; then
+            echo "The three workspace manifests must declare one rust-version; found: $declared" >&2
+            exit 1
+          fi
+          echo "version=$declared" >> "$GITHUB_OUTPUT"
+      - name: Install that version
+        run: rustup toolchain install "$MINIMUM" --profile minimal
+        env:
+          MINIMUM: ${{ steps.minimum.outputs.version }}
+      - name: Build every package at that version
+        run: |
+          cargo "+$MINIMUM" check --locked --workspace
+          cargo "+$MINIMUM" check --locked --workspace --manifest-path bindings/Cargo.toml
+          cargo "+$MINIMUM" check --locked --manifest-path conformance/identity/Cargo.toml
+        env:
+          MINIMUM: ${{ steps.minimum.outputs.version }}

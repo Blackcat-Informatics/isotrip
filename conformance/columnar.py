@@ -1,14 +1,8 @@
 # SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
 # SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
-# /// script
-# requires-python = ">=3.11"
-# dependencies = ["pyarrow==27.0.0"]
-# ///
+"""Cross-read the columnar files with the native Arrow C++ implementation."""
 
-"""Cross-read both climate carriers with the native Arrow C++ implementation."""
-
-import argparse
 from datetime import datetime
 from decimal import Decimal
 import json
@@ -16,11 +10,22 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-import pyarrow as pa
-import pyarrow.parquet as pq
+from run import require_pin
+
+try:
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    require_pin(pa, "pyarrow")
+except (ImportError, ValueError) as error:
+    raise SystemExit(
+        f"install conformance/requirements.txt for the independent Arrow reader: {error}"
+    ) from error
 
 ROOT = Path(__file__).resolve().parents[1]
 CLIMATE = ROOT / "profiles/climate"
+# The Rust example holds the same two matrices.
+MATRICES = {"empty-matrix": [], "matrix": [["01", ""], ["😀", "1.20"]]}
 
 
 def climate():
@@ -52,10 +57,28 @@ def climate():
     return pa.Table.from_arrays(arrays, schema=pa.schema(fields))
 
 
-def produce(directory, table, stem):
-    # A batch and row group per row expose order and physical boundary errors.
-    with pa.ipc.new_stream(str(directory / f"{stem}.arrow"), table.schema) as out:
+def matrix(rows):
+    """State the string matrix schema of the fidelity contract in PyArrow."""
+    names = [f"c{i}" for i in range(len(rows[0]) if rows else 0)]
+    schema = pa.schema([pa.field(name, pa.string(), nullable=False) for name in names])
+    arrays = [pa.array([row[i] for row in rows], pa.string()) for i in range(len(names))]
+    return pa.Table.from_arrays(arrays, schema=schema)
+
+
+def read_stream(path):
+    with pa.ipc.open_stream(str(path)) as stream:
+        return stream.read_all()
+
+
+def write_stream(path, table):
+    # A batch per row exposes order and physical boundary errors.
+    with pa.ipc.new_stream(str(path), table.schema) as out:
         out.write_table(table, max_chunksize=1)
+
+
+def produce(directory, table, stem):
+    write_stream(directory / f"{stem}.arrow", table)
+    # A row group per row, for the same reason as a batch per row.
     pq.write_table(
         table, directory / f"{stem}.parquet",
         compression="NONE", use_dictionary=False, data_page_version="1.0",
@@ -63,7 +86,7 @@ def produce(directory, table, stem):
     )
 
 
-def exchange(directory, executable):
+def exchange(directory):
     table = climate()
     flags = table.schema.field("flags")
     flagged = table.set_column(
@@ -74,21 +97,43 @@ def exchange(directory, executable):
         produce(directory, case, stem)
     schema = table.schema.set(4, pa.field("temperature", pa.decimal128(9, 3), nullable=False))
     produce(directory, table.cast(schema), "wrong")
-    subprocess.run([executable, directory], check=True, cwd=ROOT)
+    matrices = {stem: matrix(rows) for stem, rows in MATRICES.items()}
+    for stem, case in matrices.items():
+        write_stream(directory / f"{stem}.arrow", case)
+    subprocess.run(
+        [
+            "cargo",
+            "run",
+            "--release",
+            "--locked",
+            "-p",
+            "isotrip-columnar",
+            "--example",
+            "exchange",
+            "--",
+            directory,
+        ],
+        check=True,
+        cwd=ROOT,
+    )
     for stem, case in cases.items():
-        with pa.ipc.open_stream(str(directory / f"rust-{stem}.arrow")) as stream:
-            arrow = stream.read_all()
+        arrow = read_stream(directory / f"rust-{stem}.arrow")
         parquet = pq.read_table(directory / f"rust-{stem}.parquet", use_threads=False)
         for observed in (arrow, parquet):
             if not observed.equals(case):
                 raise ValueError(
                     f"physical round trip changed climate data {observed.schema}"
                 )
+    for stem, case in matrices.items():
+        observed = read_stream(directory / f"rust-{stem}.arrow")
+        if not observed.equals(case):
+            raise ValueError(f"physical round trip changed {stem} {observed.schema}")
+    print(
+        f"PyArrow {pa.__version__} agrees on {len(cases)} profile tables as Arrow IPC "
+        f"and Parquet and on {len(matrices)} Arrow matrix streams"
+    )
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("executable", type=Path, help="compiled Rust exchange example")
-    args = parser.parse_args()
     with tempfile.TemporaryDirectory() as path:
-        exchange(Path(path), args.executable.resolve(strict=True))
+        exchange(Path(path))

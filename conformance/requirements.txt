@@ -1,1 +1,2 @@
+pyarrow==27.0.0
 pyoxigraph==0.5.4

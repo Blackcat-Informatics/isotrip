@@ -247,10 +247,18 @@ nothing of it.
 
 | Target | Tag | Publication order |
 | --- | --- | --- |
-| `all` | `v<version>` | Rust, then npm and PyPI, then the GitHub release |
-| `bindings` | `v<version>` | npm and PyPI from the locked dependencies |
+| `all` | `v<version>` | Rust, npm and PyPI at the same time, then the GitHub release |
+| `bindings` | `v<version>` | npm and PyPI at the same time, from the locked dependencies |
 | `rust` | `v<version>-rust` | Rust only, after the registry dependencies are available |
 | `github` | `v<version>` | GitHub release only, with the command archives |
+
+The registry jobs of a target start at the same time, after the
+attestation job, and no registry goes first. The npm archive and the wheel
+hold the compiled library, so neither needs the crates at crates.io. A
+registry job that stops does not stop the others, so npm and PyPI can hold
+a version that crates.io lacks until the `crates-io` job is run again. For
+the `all` target the `github` job runs only after the `crates-io`, `npm`
+and `pypi` jobs succeed.
 
 Use the split targets when the bindings qualify ahead of their Rust
 registry dependencies. The Rust follow-up also runs binding parity
@@ -263,6 +271,25 @@ and `SHA256SUMS` from the `v<version>` tag. It attaches no registry
 package: the registries hold those files, and the runs that published
 them hold their attestations. The job creates a release only for an
 existing tag.
+
+## Approve the publication
+
+A publishing run asks for one approval. The `crates-io`, `npm` and `pypi`
+jobs name the `release` environment in a publishing run, and each waits
+there before its first step. GitHub asks once for all jobs that wait in
+one environment at the same moment. Wait until every registry job of the
+target is waiting before approving or rejecting, because the answer
+applies only to the jobs that wait at that moment, and a job that starts
+to wait later asks again. A registry job that is run again also asks
+again.
+
+For the `all` target the `github` job names no environment and asks for
+nothing. For the `github` target it names the `release` environment and is
+the one job that waits.
+
+A rejected request publishes nothing. A rejected job runs no step, and the
+`github` job of the `all` target runs only after all three registry jobs
+succeed.
 
 ## Repeat and finish a release
 
@@ -278,7 +305,7 @@ read only.
 | GitHub release | The files of the release, downloaded | SHA-256 of each file |
 
 A job uploads only what its destination lacks. A file that the
-destination holds with the built digest stays as it is. The run stops at a
+destination holds with the built digest stays as it is. The job stops at a
 file with another digest and at a yanked version. For npm, PyPI and the
 GitHub release it also stops at a file that this run did not build. It
 replaces nothing. The crates.io job packages the crates again and
@@ -298,7 +325,7 @@ message that names the file, because GitHub takes no file for a published
 release.
 
 After the upload, a job requires that the destination serves each built
-file with the built digest. The run stops at a digest that differs. npm
+file with the built digest. The job stops at a digest that differs. npm
 and PyPI can serve a new version late, so the job reads them every fifteen
 seconds for about ten minutes and stops at a file that stays absent. The
 GitHub release job downloads the files of the draft before it publishes
@@ -312,12 +339,12 @@ to update before a rerun that follows an interrupted crates.io upload. An
 upload to the GitHub draft that stops partway can leave an empty or
 unusable file in the draft, and the rerun stops at that file. A person
 deletes the file from the draft and reruns the job. A new dispatch builds
-files of its own, and a destination that holds a file with other contents
-stops it. Investigate any stop at a digest or a yanked version, and check
-the registry digest against the saved artifact before retrying an
-ambiguous upload. If the files of the run are gone or must change,
-release a new version. Never move a release tag or replace a published
-version.
+files of its own, and the job of a destination that holds a file with
+other contents stops. Investigate any stop at a digest or a yanked
+version, and check the registry digest against the saved artifact before
+retrying an ambiguous upload. If the files of the run are gone or must
+change, release a new version. Never move a release tag or replace a
+published version.
 
 ## Publish with PurRDF
 

@@ -7,22 +7,42 @@ use super::*;
 use isotrip_profile::{Pin, Store};
 use thin_rust_sha2::Sha256;
 
+/// The fields of the event profile.
+const EVENTS: &str = r#"
+    ["id",["text"],"urn:test:id","Semantic"],
+    ["value",["scaled","2","-999","999"],"urn:test:value","Datatype"],
+    ["when",["utc"],"urn:test:when","Contextual"],
+    ["names",["nullable",["sequence",["nullable",["text"]]]],"urn:test:names","Structural"]
+"#;
+
 fn profile(codec: Codec, limits: Amounts) -> Profile {
+    compiled(codec, limits, EVENTS)
+}
+
+/// Text fields `id`, `c1`, `c2` and onward, `width` in all.
+fn text_fields(width: usize) -> String {
+    (0..width)
+        .map(|i| match i {
+            0 => r#"["id",["text"],"urn:test:id","Semantic"]"#.to_owned(),
+            _ => format!(r#"["c{i}",["text"],"urn:test:c{i}","Semantic"]"#),
+        })
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// A profile of the given fields whose key is the field `id`.
+fn compiled(codec: Codec, limits: Amounts, fields: &str) -> Profile {
     let token = match codec {
         Codec::Parquet => "parquet-1",
         Codec::ArrowIpc => "arrow-ipc-1",
     };
-    let bytes = r#"{
+    let bytes = format!(
+        r#"{{
         "language":"isotrip-profile-1","id":"urn:test:events","revision":"1",
-        "imports":[],"base":"https://example.org/events/","key":"id","codec":"CODEC",
-        "fields":[
-            ["id",["text"],"urn:test:id","Semantic"],
-            ["value",["scaled","2","-999","999"],"urn:test:value","Datatype"],
-            ["when",["utc"],"urn:test:when","Contextual"],
-            ["names",["nullable",["sequence",["nullable",["text"]]]],"urn:test:names","Structural"]
-        ]
-    }"#
-    .replace("CODEC", token)
+        "imports":[],"base":"https://example.org/events/","key":"id","codec":"{token}",
+        "fields":[{fields}]
+    }}"#
+    )
     .into_bytes();
     let pin = Pin {
         id: "urn:test:events".into(),
@@ -163,26 +183,34 @@ fn matrix_requires_one_schema_and_explicit_end_even_with_zero_rows() {
 }
 
 #[test]
+fn damaged_ipc_metadata_is_refused_with_its_fault_and_offset() {
+    let limits = Amounts::default();
+    let stop = Cancellation::default();
+    let mut data = write_matrix(&[vec!["a".into()]], limits, &stop).expect("matrix");
+    // The root offset follows the continuation marker and the metadata length.
+    data[8..12].copy_from_slice(&u32::MAX.to_le_bytes());
+    let error = read_matrix(&data, limits, &stop).expect_err("damaged root");
+    assert!(matches!(error, Error::Ipc(refusal) if refusal.at == 0));
+    assert_eq!(
+        error.to_string(),
+        "E_TABLE: FlatBuffers offset or length outside the buffer at byte 0"
+    );
+}
+
+#[test]
 fn parquet_refuses_external_chunks_and_conflicting_legacy_annotations() {
-    use parquet_format_safe::{
-        ConvertedType, FileMetaData,
-        thrift::protocol::{TCompactInputProtocol, TCompactOutputProtocol},
-    };
+    use crate::parquet::format::{ConvertedType, FileMetaData, Standalone};
     let p = profile(Codec::Parquet, Amounts::default());
     let stop = Cancellation::default();
     let bytes = write(&p, &cases(), false, &stop).expect("valid file");
     let end = bytes.len() - 8;
     let len = number(&mut &bytes[end..]).expect("footer length");
     let start = end - len;
-    let footer = FileMetaData::read_from_in_protocol(&mut TCompactInputProtocol::new(
-        &bytes[start..end],
-        1 << 20,
-    ))
-    .expect("footer");
+    let (footer, _) = FileMetaData::read(&bytes[start..end], 1 << 20).expect("footer");
     for (kind, code) in [(0, Code::Type), (1, Code::Capability), (2, Code::Type)] {
         let mut changed = footer.clone();
         if kind == 1 {
-            changed.row_groups[0].columns[0].file_path = Some("other-file".into());
+            changed.row_groups[0].columns[0].file_path = Some("other-file");
         } else if kind == 2 {
             changed.row_groups[0].columns[0]
                 .meta_data
@@ -191,17 +219,205 @@ fn parquet_refuses_external_chunks_and_conflicting_legacy_annotations() {
                 .encodings
                 .clear();
         } else {
-            changed.schema[1].converted_type = Some(ConvertedType::JSON);
+            // A conflicting legacy annotation: JSON, which is 19.
+            changed.schema[1].converted_type = Some(ConvertedType(19));
         }
         let mut data = bytes[..start].to_vec();
-        changed
-            .write_to_out_protocol(&mut TCompactOutputProtocol::new(&mut data))
-            .expect("footer");
+        changed.write(&mut data).expect("footer");
         data.extend(short(data.len() - start).expect("length").to_le_bytes());
         data.extend(b"PAR1");
         assert!(matches!(
             read(&p, Source::from_bytes(Codec::Parquet, &data), false, &stop),
             Err(Error::Profile(e)) if e.code==code && e.location.field==Some(0)
         ));
+    }
+}
+
+/// The stored file of three rows without nullable columns. Its first page
+/// header starts at 4 and its footer spans 158 to 432.
+const REQUIRED: &[u8] = include_bytes!("../tests/files/required.parquet");
+
+/// Replace the octet `stored` at `at` in [`REQUIRED`] by `damaged`. The
+/// stored file reads; the changed file is refused by the Thrift decoder,
+/// which a profile reports as [`Code::Type`]. Returns the kind of the
+/// refusal.
+fn damaged_thrift(at: usize, stored: u8, damaged: u8) -> ParquetFault {
+    let stop = Cancellation::default();
+    let limits = Amounts::default();
+    assert_eq!(REQUIRED[at], stored);
+    read_parquet(REQUIRED, limits, &stop).expect("stored file");
+    let mut bytes = REQUIRED.to_vec();
+    bytes[at] = damaged;
+    let error = read_parquet(&bytes, limits, &stop).expect_err("damaged file");
+    let Error::Parquet(refusal) = error else {
+        panic!("not a Thrift refusal: {error}");
+    };
+    let reported = contextual(&profile(Codec::Parquet, limits), Location::default(), error);
+    assert!(matches!(reported, Error::Profile(e) if e.code == Code::Type));
+    refusal.kind
+}
+
+/// `PageHeader.type` is an `i32` in the definition. The first page header
+/// of the file declares the field `I64` in its field header.
+#[test]
+fn a_page_header_field_of_another_wire_type_is_refused() {
+    assert_eq!(damaged_thrift(4, 0x15, 0x16), ParquetFault::FieldType(1));
+}
+
+/// `FileMetaData.version` is an `i32` in the definition. The footer
+/// declares the field `I64` in its field header.
+#[test]
+fn a_footer_field_of_another_wire_type_is_refused() {
+    assert_eq!(damaged_thrift(158, 0x15, 0x16), ParquetFault::FieldType(1));
+}
+
+/// `FileMetaData.schema` is a list of structs. Its list header declares
+/// seven `I32` elements.
+#[test]
+fn a_list_of_structs_that_declares_integer_elements_is_refused() {
+    assert_eq!(damaged_thrift(161, 0x7c, 0x75), ParquetFault::ElementType);
+}
+
+/// `ColumnMetaData.encodings` is a list of `i32`. Its list header declares
+/// two binary elements.
+#[test]
+fn a_list_of_integers_that_declares_binary_elements_is_refused() {
+    assert_eq!(damaged_thrift(299, 0x25, 0x28), ParquetFault::ElementType);
+}
+
+/// A struct ends with a stop field, one octet of zero. The last octet of
+/// the footer is `0x80`, a field header of the type `0`, which the
+/// protocol does not define.
+#[test]
+fn a_final_stop_octet_that_is_not_zero_is_refused() {
+    assert_eq!(damaged_thrift(431, 0x00, 0x80), ParquetFault::UnknownType);
+}
+
+/// A table as wide as the default ceiling of `Fields`, 4,096 text columns
+/// in one row group, is written through a profile and read back through it
+/// and by `read_parquet`, all under the default limits. `read_parquet`
+/// decodes the footer a second time after it has charged the footer to
+/// scratch, so its footer allowance is the smaller one.
+#[test]
+fn a_parquet_table_as_wide_as_the_field_ceiling_reads_back_under_the_default_limits() {
+    let limits = Amounts::default();
+    let width = limits[Quantity::Fields];
+    let p = compiled(Codec::Parquet, limits, &text_fields(width));
+    let rows: Table = vec![(0..width).map(|i| Cell::Text(format!("v{i}"))).collect()];
+    let stop = Cancellation::default();
+    let bytes = write(&p, &rows, false, &stop).expect("written through the profile");
+    let opened = read(&p, Source::from_bytes(Codec::Parquet, &bytes), false, &stop)
+        .expect("read through the profile");
+    assert_eq!(opened.rows(), rows);
+    let (fields, inferred) = read_parquet(&bytes, limits, &stop).expect("read without a profile");
+    assert_eq!((fields.len(), inferred), (width, rows));
+}
+
+/// A footer that the allowance of the reader holds under the default
+/// limits: 5,530 row groups of four columns, which one 16th of scratch does
+/// not hold.
+#[test]
+fn footers_of_many_row_groups_decode_under_the_default_allowance() {
+    use crate::parquet::format::{FileMetaData, Standalone};
+    let limits = Amounts::default();
+    let allowance = limits[Quantity::Scratch] / parquet::FOOTER_SHARE;
+    let (groups, width) = (5530, 4);
+    let p = compiled(Codec::Parquet, limits, &text_fields(width));
+    let row = (0..width).map(|i| Cell::Text(format!("v{i}"))).collect();
+    let bytes = write(&p, &[row], false, &Cancellation::default()).expect("one row group");
+    let end = bytes.len() - 8;
+    let len = number(&mut &bytes[end..]).expect("footer length");
+    let (mut footer, _) = FileMetaData::read(&bytes[end - len..end], 1 << 20).expect("footer");
+    footer.row_groups = vec![footer.row_groups[0].clone(); groups];
+    let mut many = Vec::new();
+    footer.write(&mut many).expect("footer of many row groups");
+    let (decoded, used) = FileMetaData::read(&many, allowance).expect("under the allowance");
+    assert_eq!((decoded.row_groups.len(), used), (groups, many.len()));
+}
+
+/// The stops in [`REQUIRED`] of the first page header, of the metadata of
+/// its first column and of its footer.
+const PAGE_STOP: usize = 20;
+const COLUMN_STOP: usize = 317;
+const FOOTER_STOP: usize = 431;
+
+/// [`REQUIRED`] with a field inserted before the stop at `at`, in the long
+/// form of a field header: the Thrift type `wire`, the identifier `id` and
+/// the encoded `value`. A field in the first page header moves the pages
+/// after it, so the footer is written again with the sizes and offsets
+/// that follow.
+fn with_field(at: usize, wire: u8, id: u8, value: &[u8]) -> Vec<u8> {
+    use crate::parquet::format::{FileMetaData, Standalone};
+    let zigzag = u16::from(id) * 2;
+    let low = u8::try_from(zigzag & 0x7f).expect("seven bits");
+    let high = u8::try_from(zigzag >> 7).expect("seven bits");
+    let header = if high == 0 {
+        vec![wire, low]
+    } else {
+        vec![wire, low | 0x80, high]
+    };
+    let field = [header.as_slice(), value].concat();
+    let end = REQUIRED.len() - 8;
+    let mut start = end - number(&mut &REQUIRED[end..]).expect("footer length");
+    let mut bytes = [&REQUIRED[..at], &field, &REQUIRED[at..end]].concat();
+    if at < start {
+        let shift = i64::try_from(field.len()).expect("shift");
+        let (mut meta, _) = FileMetaData::read(&REQUIRED[start..end], 1 << 20).expect("footer");
+        let group = &mut meta.row_groups[0];
+        group.total_byte_size += shift;
+        group.total_compressed_size = group.total_compressed_size.map(|n| n + shift);
+        for (i, chunk) in group.columns.iter_mut().enumerate() {
+            let column = chunk.meta_data.as_mut().expect("column metadata");
+            if i == 0 {
+                column.total_compressed_size += shift;
+                column.total_uncompressed_size += shift;
+            } else {
+                column.data_page_offset += shift;
+            }
+        }
+        start += field.len();
+        bytes.truncate(start);
+        meta.write(&mut bytes).expect("footer");
+    }
+    bytes.extend(short(bytes.len() - start).expect("length").to_le_bytes());
+    bytes.extend(b"PAR1");
+    bytes
+}
+
+/// The fields that a profile file never carries are refused by their
+/// presence alone, as a capability. Each insertion has a valid neighbor:
+/// the same field under the identifier 100, which release 2.10.0 does not
+/// name, is skipped and the file reads. A file whose footer is encrypted
+/// does not begin with `PAR1`; it is not one of these cases.
+#[test]
+fn fields_that_the_profile_refuses_are_refused_by_presence() {
+    let stop = Cancellation::default();
+    let limits = Amounts::default();
+    let p = profile(Codec::Parquet, limits);
+    for (name, at, wire, id, value) in [
+        ("offset of the index page", COLUMN_STOP, 0x06, 10, &[0][..]),
+        ("offset of the dictionary page", COLUMN_STOP, 0x06, 11, &[0]),
+        ("offset of the Bloom filter", COLUMN_STOP, 0x06, 14, &[0]),
+        (
+            "key-value metadata of a column",
+            COLUMN_STOP,
+            0x09,
+            8,
+            &[0x1c, 0x18, 1, b'k', 0],
+        ),
+        ("encryption algorithm", FOOTER_STOP, 0x0c, 8, &[0]),
+        ("signing key", FOOTER_STOP, 0x08, 9, &[1, b'k']),
+        ("header of an index page", PAGE_STOP, 0x0c, 6, &[0]),
+        ("header of a dictionary page", PAGE_STOP, 0x0c, 7, &[0]),
+    ] {
+        let neighbor = with_field(at, wire, 100, value);
+        read_parquet(&neighbor, limits, &stop).expect(name);
+        let error = read_parquet(&with_field(at, wire, id, value), limits, &stop).expect_err(name);
+        assert!(matches!(error, Error::Unsupported(_)), "{name}: {error}");
+        let reported = contextual(&p, Location::default(), error);
+        assert!(
+            matches!(&reported, Error::Profile(e) if e.code == Code::Capability),
+            "{name}: {reported}"
+        );
     }
 }

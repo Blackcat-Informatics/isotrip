@@ -616,7 +616,7 @@ with Node 24 or later and Python assertions enabled.
 
 ```sh
 cargo build --locked --release -p isotrip --example operation
-uv run --no-project --with zstandard==0.25.0 --with pyarrow==27.0.0 --with-requirements conformance/requirements.txt python -B conformance/exchange.py target/release/examples/operation
+uv run --no-project --with zstandard==0.25.0 --with-requirements conformance/requirements.txt python -B conformance/exchange.py target/release/examples/operation
 ```
 
 The [observer](../../conformance/exchange.py) runs the release example
@@ -635,7 +635,8 @@ The release build of `isotrip` 0.1.0 ran on x86_64 Linux with rustc
 1.103.0-nightly, Python 3.13.12 and Node 27.0.0-alpha.0.4.0. The
 edition 0.3 cases use the portable preset above. The
 [profile cases](../../examples/profile-exchange.md) use the separate
-profile ceilings, PyArrow 27.0.0 and RDFLib 7.2.1.
+profile ceilings, the [pinned PyArrow](../../conformance/requirements.txt)
+and RDFLib 7.2.1.
 
 | Conversion cases | Discovered, applicable and attempted | Committed | Expected refusal |
 | --- | ---: | ---: | ---: |

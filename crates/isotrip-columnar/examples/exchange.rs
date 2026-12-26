@@ -1,10 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
-//! Cross the native file boundary using fixtures from the climate profile.
-//! The companion observer supplies its files and grades the Rust outputs.
+//! Cross the native file boundary using fixtures from the climate profile
+//! and two string matrices. The companion observer supplies its files and
+//! grades the Rust outputs.
 
-use isotrip_columnar::{BINDINGS, Error, read, write};
+use isotrip_columnar::{BINDINGS, Error, read, read_matrix, write, write_matrix};
 use isotrip_core::Cancellation;
 use isotrip_profile::{Amounts, Cell, Codec, Pin, Profile, Source, Store};
 use std::{env, fs, path::Path};
@@ -57,10 +58,26 @@ fn exchange(directory: &Path, name: &str, codec: Codec) -> Result<(), Box<dyn st
     Ok(())
 }
 
+fn matrices(directory: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let stop = Cancellation::default();
+    let cells: [&[[&str; 2]]; 2] = [&[], &[["01", ""], ["\u{1f600}", "1.20"]]];
+    for (stem, cells) in ["empty-matrix", "matrix"].into_iter().zip(cells) {
+        let rows: Vec<Vec<String>> = cells.iter().map(|r| r.map(String::from).into()).collect();
+        let input = fs::read(directory.join(format!("{stem}.arrow")))?;
+        if read_matrix(&input, Amounts::default(), &stop)? != rows {
+            return Err("matrix values changed".into());
+        }
+        let output = write_matrix(&rows, Amounts::default(), &stop)?;
+        fs::write(directory.join(format!("rust-{stem}.arrow")), output)?;
+    }
+    Ok(())
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let directory = env::args_os()
         .nth(1)
         .ok_or("expected an exchange directory")?;
+    matrices(Path::new(&directory))?;
     exchange(Path::new(&directory), "arrow", Codec::ArrowIpc)?;
     exchange(Path::new(&directory), "parquet", Codec::Parquet)
 }

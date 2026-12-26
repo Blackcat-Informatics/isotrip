@@ -73,7 +73,7 @@ examples and the exact drafts used to produce them.
 ## Build and check the Rust library
 
 Use rustup with the repository toolchain, Git, Make, Python 3.11 or later
-and cargo-deny. Install the [independent observer](conformance/README.md)
+and cargo-deny. Install the [independent observers](conformance/README.md)
 in an active Python virtual environment for Census and the test gate. The local
 commit hook also requires the Stage commands `text-check` and `prose-check`
 on the search path.
@@ -91,8 +91,11 @@ make test
 for staged prose, workspace policy, outside packages, formatting, dependency
 sources and Census with production Clippy. `make check` adds all-target Clippy and a WebAssembly
 compile check. Hosted CI runs the portable checks with `make portable`.
+Its `minimum` job builds every package with the minimum supported Rust
+version, which the three workspace manifests declare as `rust-version`.
 `make test` runs release tests, including the [dataset, datatype and wire cases](vectors/README.md).
-Use `make conformance` for the dataset observers and wire fixture checks.
+Use `make conformance` for the dataset observers, wire fixture checks and
+columnar cross-read.
 For the Rust observer without the Python dependency, run
 `python3 -B conformance/run.py --observer rust`.
 
@@ -112,12 +115,9 @@ python3 -B tools/check.py outside
 The gate reads the three lockfiles and, from the workspace manifests, the
 name and version of each member. It reads no dependency table of a manifest.
 It needs no network and no build. It checks all three workspaces.
-`cargo deny` checks the root workspace only: `make policy` runs
-`cargo deny --locked check bans sources` there. `bindings` is not checked
-now, because `tempfile`, through `rustix`, brings a second version of
-`windows-sys` and of `windows-link` into it, and the duplicate check of
-`cargo deny` fails on them. The change that removes `tempfile` adds
-`bindings` to the `cargo deny` run. The gate fails on:
+`make policy` also runs `cargo deny --locked check bans sources` on the root
+workspace and on `bindings`, but not on `conformance/identity`. The gate
+fails on:
 
 - an outside package without an entry, a path or Git package that has the
   name of one of ours included, and an entry that no lockfile holds;
@@ -216,8 +216,8 @@ and its hexadecimal text. One decode in `isotrip-mime` uses
 `purrdf_hash::hex`, because `TransferFailure` holds its error as a cause.
 [`deny.toml`](deny.toml) bans `anyhow`, `eyre`, `miette`, `snafu` and
 `thiserror`, and `cargo deny --locked check bans sources` enforces the ban.
-The ban covers the root workspace; `bindings` and `conformance/identity`
-are outside it.
+The ban covers the root workspace and `bindings`; `conformance/identity`
+is outside it.
 
 `make census` also compares the root workspace with every `thin-rust-*`
 library in the root lockfile, including the development-only
