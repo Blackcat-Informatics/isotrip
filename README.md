@@ -191,7 +191,8 @@ forwarding wrappers and shared constants stay in scope.
 The gate also compares every shipping package with every direct, development
 and transitive `purrdf-*` library in the root lockfile. Cargo resolves the
 features. A temporary manifest gives RAF direct access to each locked archive
-for checksum verification. Batches keep the index under RAF's memory limit.
+for checksum verification and requests each library with exactly those
+features. Batches keep the index under RAF's memory limit.
 No audit dependency enters a shipped package.
 
 The [reference record](purrdf-copies.tsv) identifies each matching source
@@ -210,7 +211,8 @@ missing providers fail the check.
 `isotrip-ledger` reports and inspects its errors through `thin-rust-error`,
 and no other package uses it directly. The SHA-2 digests that isotrip
 computes itself come from `thin-rust-sha2`, and the hexadecimal text that
-it renders and reads itself comes from `thin-rust-hex`. The content digest
+it renders and reads itself comes from `thin-rust-hex`. The gzip layer of
+a conversion endpoint comes from `thin-rust-deflate`. The content digest
 of the RDF model is `purrdf_core::ContentDigest`, and PurRDF computes it
 and its hexadecimal text. One decode in `isotrip-mime` uses
 `purrdf_hash::hex`, because `TransferFailure` holds its error as a cause.
@@ -220,23 +222,25 @@ The ban covers the root workspace and `bindings`; `conformance/identity`
 is outside it.
 
 `make census` also compares the root workspace with every `thin-rust-*`
-library in the root lockfile, including the development-only
-`thin-rust-alloc-probe`. RAF seals the whole family, so the audit manifest
-gives it each locked archive. Cargo resolves the features. A body of seven
-tokens or more that equals a `thin-rust-*` body fails the check, and no
-record holds it. So does a forwarding wrapper whose wrapper print equals
-that of a `thin-rust-*` wrapper. RAF gives a wrapper print only to a body
-that is one call without `self` and has 6 to 29 tokens. Other shorter
-bodies, such as a one-line field accessor or one call on `self`, pass,
-because no shared function can replace them. A shared large integer fails
-at any size. The PurRDF comparison and the local record keep the one-token
-minimum.
+library in the root lockfile. That includes `thin-rust-alloc-probe`, which
+only tests and examples use, and `thin-rust-crc32`, which enters only
+through `thin-rust-deflate`. RAF seals the whole family, so the audit
+manifest gives it each locked archive. Cargo resolves the features, and the
+audit manifest requests exactly those. A body of seven tokens or more that
+equals a `thin-rust-*` body fails the check, and no record holds it. So
+does a forwarding wrapper whose wrapper print equals that of a
+`thin-rust-*` wrapper. RAF gives a wrapper print only to a body that is one
+call without `self` and has 6 to 29 tokens. Other shorter bodies, such as a
+one-line field accessor or one call on `self`, pass, because no shared
+function can replace them. A shared large integer fails at any size. The
+PurRDF comparison and the local record keep the one-token minimum.
 
 The [thin-rust rules](tools/census-thin-rust.ttl) give each `thin-rust-*`
 library that member code uses one enforced job. The check fails when the jobs
-and those libraries differ. The `thin-rust-hex` and `thin-rust-sha2` jobs
-hold no forbidding pattern. The `thin-rust-error` job forbids paths into the
-banned packages. It also forbids a second inspection trait, recognized as a
+and those libraries differ. The `thin-rust-deflate`, `thin-rust-hex` and
+`thin-rust-sha2` jobs hold no forbidding pattern. The `thin-rust-error` job
+forbids paths into the banned packages. It also forbids a second inspection
+trait, recognized as a
 trait method without a body whose parameters are `&self` or `&'a self` and
 one `&mut dyn` visitor whose one generic argument is a lifetime. The visitor
 is named by one, two or three path segments with no leading `::`, the

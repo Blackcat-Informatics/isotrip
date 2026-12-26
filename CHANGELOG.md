@@ -5,6 +5,19 @@
 
 ## Unreleased packages
 
+- The gzip layer of a conversion endpoint in `isotrip-convert` comes from
+  `thin-rust-deflate`. No public type of isotrip names a type of either
+  deflate package, and no byte that isotrip writes changes, nor which input
+  it accepts or refuses. The boxed error of a refused gzip layer holds
+  `thin_rust_deflate::Error` in place of `purrdf_deflate::Error`, so a
+  caller that downcasts it names the other type, and it implements
+  `thin_rust_error::StructuredError` and not the PurRDF trait. The text of
+  each such refusal ends in ` at input byte N`, the offset of the fault.
+  Bytes after the last member that begin no other member read `bytes after
+  the last gzip member do not begin another member at input byte N`. A
+  stream that ends inside a dynamic block can read `unassigned code-length
+  code in data`, `unassigned literal/length code in data` or `unassigned
+  distance code in data` where it read `input ended inside the stream`.
 - `isotrip-columnar` reads and writes the Arrow IPC messages with its own
   FlatBuffers codec. The bytes of every written Arrow IPC stream change, with
   the same schema and values and an equal or smaller size. `Error::Ipc` carries

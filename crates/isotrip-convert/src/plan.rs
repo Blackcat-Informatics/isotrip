@@ -3,7 +3,7 @@
 
 use super::{Cancellation, Ledger, Result, check_size, portable_limits};
 use isotrip_rdf::Syntax;
-use purrdf_deflate::{Level, gzip};
+use thin_rust_deflate::{Level, gzip};
 
 /// The interpretation of the innermost byte stream.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
