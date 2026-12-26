@@ -95,6 +95,10 @@ compile check. Formatting and all-target Clippy cover the root workspace and the
 `make portable test`.
 Its `minimum` job builds every package with the minimum supported Rust
 version, which the three workspace manifests declare as `rust-version`.
+Its `plan` job reads the paths that a pull request changes with
+`python3 -B tools/plan.py`. A pull request that changes only Markdown that
+no job reads builds nothing, and the `result` job reports the outcome of
+every run. A push to `main` runs every job.
 `make test` runs release tests, including the [dataset, datatype and wire cases](vectors/README.md)
 and, through `sh bindings/test.sh`, the Rust tests of the C interface and the command.
 Use `make conformance` for the dataset observers, wire fixture checks and

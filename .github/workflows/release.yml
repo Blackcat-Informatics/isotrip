@@ -30,6 +30,7 @@ concurrency:
 jobs:
   source:
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     permissions:
       actions: read
       contents: read
@@ -66,6 +67,7 @@ jobs:
     if: inputs.target == 'all' || inputs.target == 'rust'
     needs: source
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -81,6 +83,7 @@ jobs:
   hosts:
     needs: source
     runs-on: ubuntu-24.04
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -137,6 +140,7 @@ jobs:
           - { target: x86_64-apple-darwin, os: macos-15, run: false }
           - { target: wasm32-wasip1, os: ubuntu-24.04, run: true }
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     env:
       TARGET: ${{ matrix.target }}
     steps:
@@ -172,6 +176,7 @@ jobs:
       id-token: write
       attestations: write
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -228,6 +233,8 @@ jobs:
       contents: read
       id-token: write
     runs-on: ubuntu-24.04
+    # Allows a publishing run, which uploads each crate and waits for the registry to serve it.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -262,6 +269,8 @@ jobs:
       contents: read
       id-token: write
     runs-on: ubuntu-24.04
+    # Allows the whole wait of `release.py verify` for the registry to serve the files.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -301,6 +310,8 @@ jobs:
       contents: read
       id-token: write
     runs-on: ubuntu-24.04
+    # Allows the whole wait of `release.py verify` for the registry to serve the files.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -343,6 +354,7 @@ jobs:
     permissions:
       contents: write
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
