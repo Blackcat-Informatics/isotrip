@@ -35,10 +35,11 @@ interrupt handler.
 ## Configure trusted publishing
 
 Protect release tags and create the GitHub environment `release`.
-Restrict deployments to tags matching `v*` and require approval. Enable
+Restrict deployments to tags matching `v*`. The environment requires no
+approval, so a publishing run publishes without a pause. Enable
 immutable releases for the repository, so that publication locks the files
 of a GitHub release.
-Review the workflow at the selected tag before approving a deployment.
+Review the workflow at the selected tag before starting a publishing run.
 A dispatch uses the workflow definition from that ref.
 
 Register GitHub Actions as the publisher for **each** package using
@@ -197,7 +198,7 @@ commit without a run or with a failed run passes. The job stops when
 GitHub does not answer the query.
 
 The `release` environment admits release tags only. A rehearsal job
-therefore enters no environment and waits for no approval. The permissions
+therefore enters no environment. The permissions
 of a job are the same in both kinds of run, and no step of a rehearsal
 requests an identity token or writes repository contents. Each trusted
 publisher names the `release` environment, so a registry accepts no token
@@ -272,24 +273,18 @@ package: the registries hold those files, and the runs that published
 them hold their attestations. The job creates a release only for an
 existing tag.
 
-## Approve the publication
+## Authorize the publication
 
-A publishing run asks for one approval. The `crates-io`, `npm` and `pypi`
-jobs name the `release` environment in a publishing run, and each waits
-there before its first step. GitHub asks once for all jobs that wait in
-one environment at the same moment. Wait until every registry job of the
-target is waiting before approving or rejecting, because the answer
-applies only to the jobs that wait at that moment, and a job that starts
-to wait later asks again. A registry job that is run again also asks
-again.
+A publishing run publishes without a pause. The `release` environment
+admits release tags and requires no approval, so each registry job uploads
+without waiting for one. A release needs its authorization before it
+starts: push no release tag and start no publishing run without it.
 
-For the `all` target the `github` job names no environment and asks for
-nothing. For the `github` target it names the `release` environment and is
-the one job that waits.
-
-A rejected request publishes nothing. A rejected job runs no step, and the
-`github` job of the `all` target runs only after all three registry jobs
-succeed.
+The `crates-io`, `npm` and `pypi` jobs name the `release` environment in a
+publishing run and start at the same time. For the `all` target the
+`github` job names no environment and runs only after all three registry
+jobs succeed. For the `github` target it names the `release` environment
+in a publishing run.
 
 ## Repeat and finish a release
 
