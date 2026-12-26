@@ -1172,5 +1172,25 @@ fn a_plan_refuses_another_binding_or_columns_the_binding_does_not_hold() -> Outc
             }
         );
     }
+    // The writer of a typed target applies the type of the column, so a fixed
+    // value may spell it another way.
+    let respelled = [
+        Column::forward("id", "urn:test:id"),
+        Column::fixed("value", "1.5").converting(crate::convert::Kind::Scaled {
+            scale: 2,
+            low: -999,
+            high: 999,
+        }),
+        Column::forward("when", "urn:test:when"),
+    ];
+    let written = run_direct(&engine, &unit, &respelled, portable_limits().0.bytes)?;
+    let read = engine.convert(
+        &Format::Parquet.into(),
+        &written.product.primary,
+        &Format::Json.into(),
+        Preset::Useful,
+    )?;
+    let records = json::read(std::str::from_utf8(&read.primary)?)?;
+    assert_eq!(records[0]["value"], "1.50");
     Ok(())
 }

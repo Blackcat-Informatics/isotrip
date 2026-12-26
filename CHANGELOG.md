@@ -301,8 +301,10 @@
   `Prepared::check` compares the schema, scope, dependencies and
   authorization of the input with the plan. A column reads a property
   forward or reversed, or holds a fixed value, and may declare an exact
-  conversion. `Execution::records` names the assertion or solution behind
-  every cell, and overlaps are reported. `Engine::mapped` and
+  conversion. For a readable target, a fixed value that the conversion
+  refuses is a `MapRefusal::Declaration` at preparation.
+  `Execution::records` names the assertion or solution behind every cell,
+  and overlaps are reported. `Engine::mapped` and
   `Engine::recover_mapped` run through the same plan. A repeated value is
   `MapRefusal::Multiple`, which names the field, the record and both
   sources. `Engine::prepare_supplied` prepares the
@@ -311,7 +313,10 @@
   `QueryLimits` and cancellation, and validates the whole final match
   before it writes any record. A selected variable that the selection does
   not project is `MapRefusal::Unprojected` at preparation, and an engine
-  without a shared cancellation token is `MapRefusal::Unshared`.
+  without a shared cancellation token, or whose `stop` holds another token
+  at a run, is `MapRefusal::Unshared`. A supplied run holds each answer once,
+  and the item limit of the plan bounds its matches, one for each solution
+  that a selected template reads.
   `isotrip::shared_engine` writes Parquet and Arrow from a supplied plan.
   A supplied plan charges every assertion of its dataset as
   `unmapped-assertion`, an upper bound, and `Execution::notes` returns the

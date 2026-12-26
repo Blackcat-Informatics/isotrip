@@ -527,3 +527,35 @@ fn a_larger_fixed_value_reports_more_retained_bytes() -> Result<()> {
     assert!(retained(&long)? >= retained("x")? + long.len() - 1);
     Ok(())
 }
+
+/// A fixed value of a converted column is judged when a plan is prepared for a
+/// readable target: a spelling that the type would change refuses the
+/// preparation, and the spelling of the type is written.
+#[test]
+fn a_fixed_value_is_judged_by_its_conversion_at_preparation() -> Result<()> {
+    let stop = Cancellation::default();
+    let engine = Engine::new(&stop);
+    let unit = turtle(&engine, r#"<urn:a> <urn:title> "Alpha" ."#)?;
+    let columns = |price: &str| {
+        [
+            Column::forward("title", "urn:title"),
+            Column::fixed("price", price).converting(Kind::Scaled {
+                scale: 2,
+                low: -100_000,
+                high: 100_000,
+            }),
+        ]
+    };
+    let error = prepare(&engine, &columns("1.5"), &unit, Preset::Useful).expect_err("respelled");
+    assert!(matches!(
+        refusal::<MapRefusal>(&error)?,
+        MapRefusal::Declaration(reason) if reason.contains("field price")
+            && reason.contains("the type would change the spelling of the value")
+    ));
+    let plan = prepare(&engine, &columns("1.50"), &unit, Preset::Useful)?;
+    assert_eq!(
+        run(&engine, &plan, &unit, Preset::Useful)?.product.primary,
+        b"title,price\r\nAlpha,1.50\r\n"
+    );
+    Ok(())
+}

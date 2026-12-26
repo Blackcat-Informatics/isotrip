@@ -92,7 +92,10 @@ impl Engine<'_> {
     /// [`TypedRefusal`](super::TypedRefusal) for an unsupplied direction, a
     /// missing or incompatible binding, columns that differ from the binding's,
     /// a conversion that differs from a column's type and a fixed value that a
-    /// column cannot hold. A requested inference that fails or is cancelled
+    /// column cannot hold. For a CSV or JSON target, a fixed value that the
+    /// declared conversion of its column cannot hold, or whose spelling it
+    /// would change, is a [`MapRefusal::Declaration`] that names the field and
+    /// the reason. A requested inference that fails or is cancelled
     /// returns [`InferenceError`](super::InferenceError).
     pub fn prepare(&self, mapping: &Mapping<'_>) -> Result<Prepared> {
         self.stop.check()?;
@@ -178,7 +181,20 @@ impl Engine<'_> {
                 Read::Reverse { .. } => Source::Reverse(predicate().ok_or("unresolved field")?),
                 Read::Fixed { value } => Source::Fixed(value.clone()),
             };
-            columns.push(planned(column, source));
+            let planned = planned(column, source);
+            // A fixed value has one spelling for every run, so a readable
+            // target judges it here.
+            if mapping.target.format.codec().is_none()
+                && let (Source::Fixed(value), Some(convert)) = (&planned.source, &planned.convert)
+            {
+                exact(convert, value).map_err(|reason| {
+                    MapRefusal::Declaration(format!(
+                        "field {}: the declared conversion refuses the fixed value: {reason}",
+                        planned.name
+                    ))
+                })?;
+            }
+            columns.push(planned);
         }
         let (lookup, overlaps) = tables(&columns);
         Ok((Direct { columns, lookup }, overlaps))
@@ -203,9 +219,14 @@ impl Engine<'_> {
     /// [`MapRefusal`]. A plan of supplied bindings also refuses an exhausted
     /// ceiling, a failed evaluation and a malformed value anywhere in the final
     /// match as a [`MapRefusal`], and returns the engine's cancellation as an
-    /// [`Interrupt`](isotrip_model::Interrupt). A typed target also returns a
-    /// [`TypedRefusal`](super::TypedRefusal) for a value that its column cannot
-    /// hold, and refuses a file longer than the byte limit of the plan. A loss
+    /// [`Interrupt`](isotrip_model::Interrupt). It runs only in an engine made
+    /// by [`Engine::shared`] whose [`stop`](Engine::stop) names the shared
+    /// token, and refuses another with [`MapRefusal::Unshared`]. More matches
+    /// than the item limit of the plan, one for each solution that a selected
+    /// template reads, are refused as `mapped cell limit`. A typed target also
+    /// returns a [`TypedRefusal`](super::TypedRefusal) for a value that its
+    /// column cannot hold and for rows, cells or text bytes beyond a ceiling of
+    /// the binding, and refuses a file longer than the byte limit of the plan. A loss
     /// that the authorization or the reopened target refuses returns a
     /// [`Refusal`](super::Refusal) with its evidence. A refusal produces no
     /// product.
@@ -577,10 +598,20 @@ fn fresh(direct: &Direct) -> Group<'_> {
         .collect()
 }
 
-/// The text of a value under the declared conversion of its column. A readable
-/// target admits a conversion only when it keeps the spelling of the value,
-/// because no registered loss reports a normalized spelling there. A typed
-/// target applies the type of its column when it writes the file.
+/// Whether a readable target can hold a value under a conversion. It admits
+/// the conversion only when it keeps the spelling of the value, because no
+/// registered loss reports a normalized spelling there.
+fn exact(column: &isotrip_profile::Field, value: &str) -> std::result::Result<(), &'static str> {
+    let cell = column.parse_cell(value)?;
+    if column.display_cell(&cell).as_deref() != Ok(value) {
+        return Err("the type would change the spelling of the value");
+    }
+    Ok(())
+}
+
+/// The text of a value under the declared conversion of its column, which
+/// [`exact`] judges for a readable target. A typed target applies the type of
+/// its column when it writes the file.
 fn converted<'r>(
     planned: &Planned,
     value: &'r str,
@@ -590,15 +621,11 @@ fn converted<'r>(
     let Some(column) = planned.convert.as_ref().filter(|_| !typed) else {
         return Ok(Cow::Borrowed(value));
     };
-    let refuse = |reason| MapRefusal::Conversion {
+    exact(column, value).map_err(|reason| MapRefusal::Conversion {
         field: planned.name.clone(),
         assertion,
         reason,
-    };
-    let cell = column.parse_cell(value).map_err(refuse)?;
-    if column.display_cell(&cell).as_deref() != Ok(value) {
-        return Err(refuse("the type would change the spelling of the value").into());
-    }
+    })?;
     Ok(Cow::Borrowed(value))
 }
 

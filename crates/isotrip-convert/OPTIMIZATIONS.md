@@ -51,8 +51,9 @@ for the schema that `Prepared::check` compares, and once in Archive order,
 through a lookup from each predicate to the columns that read it.
 `Engine::mapped` prepares a plan for every call. A supplied plan also
 evaluates each binding once, spells every assertion so that it can charge
-each one, and validates the whole final match before it groups records, so
-it holds every selected value of the answer at once.
+each one, and validates the whole final match before it groups records. It
+holds the whole answer of every binding, with the variables that no template
+reads, until the output is written.
 
 Reuse parsed endpoints and export a checked `Unit` to multiple targets.
 `Engine::export` validates the unit for each call. Reuse one `Carrier` for

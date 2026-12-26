@@ -294,6 +294,8 @@ prepares a `Mapping` once. The `Prepared` plan holds what does not depend
 on an input: the validated columns and their source predicates, the schema,
 the selected dataset, the dependencies, the authorization of losses, the
 target and the pins of its binding, the resource limits and the overlaps.
+It holds the pins of a typed binding and not its ceilings: an engine with
+the same pins runs the plan under the ceilings of its own binding.
 A selected inference runs during preparation and never during a run. A
 plan is immutable, `Send` and `Sync`, so one plan serves every input and
 thread. `Prepared::identity` is the SHA-256 of everything that the plan
@@ -360,7 +362,10 @@ plan charges them to the number of the cell, because a solution names no
 assertion.
 `Column::converting` declares the type that a value of a readable target
 must hold exactly. A value that the type would round, or whose spelling it
-would normalize, is refused with `MapRefusal::Conversion`. A typed target
+would normalize, is refused with `MapRefusal::Conversion`. The same rule
+judges the fixed value of a converted column once, when the plan is prepared
+for a readable target: a value that it refuses is a
+`MapRefusal::Declaration` that names the field and the reason. A typed target
 takes its types from its binding. A declared conversion there must equal
 the type of the column, and a decimal whose spelling the column normalizes
 is charged as `decimal-spelling-normalized`.
@@ -411,9 +416,17 @@ overlap: both run, and the plan names them.
 A run evaluates each binding under the `QueryLimits` of the plan and under
 the cancellation of the engine, so the plan runs in an engine made by
 `Engine::shared`, and an engine made by `Engine::new` is refused at
-preparation with `MapRefusal::Unshared`. A client of the facade that writes
-Parquet or Arrow makes its engine with `isotrip::shared_engine`, which holds
-the physical directions of the host. The run validates the whole final
+preparation with `MapRefusal::Unshared`. The `stop` field of the engine
+stays on the shared token: a run in an engine whose `stop` holds another
+token is refused with `MapRefusal::Unshared` before a query runs. A client of
+the facade that writes Parquet or Arrow makes its engine with
+`isotrip::shared_engine`, which holds the physical directions of the host.
+
+A run keeps the answer of each binding once, and its matches borrow the
+subject and the value from that answer. A match is one solution read by one
+selected template. The item limit of the plan bounds the matches of a run,
+also where several fill one cell, and the cells of its records; a run beyond
+either is refused with `mapped cell limit`. The run validates the whole final
 match before it builds a record. A record is named by an IRI, and a value
 is an IRI or a well-formed literal. No output exists after any of these
 refusals:

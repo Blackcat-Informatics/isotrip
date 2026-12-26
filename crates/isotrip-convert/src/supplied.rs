@@ -94,7 +94,7 @@ pub struct Supplied<'a> {
     /// every assertion of the selected dataset as unmapped, an upper bound, so
     /// `Preset::Strict` refuses every dataset that holds an assertion.
     pub preset: Preset,
-    /// The ceilings of the text and output that the plan builds.
+    /// The ceilings of the matches, cells, text and output that a run builds.
     pub limits: Limits,
     /// The ceilings of the prepared queries.
     pub ceilings: QueryLimits,
@@ -114,19 +114,21 @@ impl StopSignal for Halt {
 
 /// One validated solution of a selected template: the record that it names
 /// and its value, or `None` when the value is unbound.
-struct Matched {
+struct Matched<'a> {
     column: usize,
     row: usize,
     binding: usize,
-    subject: String,
-    value: Option<Value>,
+    subject: &'a str,
+    value: Option<Value<'a>>,
 }
 
-/// The whole term of a value, its spelling and what that spelling leaves out.
-/// Two values are equal only when their terms are.
-struct Value {
-    term: TermValue,
-    text: String,
+/// The whole term of a value, its spelling and what that spelling leaves out,
+/// borrowed from the answer of a binding. Two values are equal only when their
+/// terms are.
+#[derive(Clone, Copy)]
+struct Value<'a> {
+    term: &'a TermValue,
+    text: &'a str,
     features: [Option<report::Definition>; 3],
 }
 
@@ -136,8 +138,9 @@ impl Engine<'_> {
     /// selected templates, declared drops, residue, proof references and
     /// diagnostics are bound into the plan.
     ///
-    /// Run the plan in an engine made by [`Engine::shared`], so that
-    /// cancellation reaches the evaluator.
+    /// Run the plan in an engine made by [`Engine::shared`] whose
+    /// [`stop`](Engine::stop) stays on the shared token, so that cancellation
+    /// reaches the evaluator.
     ///
     /// # Errors
     /// Refuse a reverse flow, a binding with a lowering residue
@@ -239,7 +242,11 @@ impl Engine<'_> {
         preset: Preset,
     ) -> Result<Execution> {
         let data = super::carrier::selected(unit, carrier.selection);
-        let matched = self.final_match(select, data)?;
+        // The matches borrow from the answers, which live until the writer
+        // returns.
+        let mut answers = Vec::new();
+        answers.resize_with(select.bindings.len(), || None);
+        let matched = self.final_match(select, data, plan.limits.items, &mut answers)?;
         let target = &plan.bound.target;
         let typed = target.format.codec().is_some();
         let mut step = Step::new("unit", target.format.name(), preset);
@@ -279,13 +286,22 @@ impl Engine<'_> {
     }
 
     /// Evaluate every binding and validate every value that a selected
-    /// template reads. No record exists before the last value is validated.
-    fn final_match(
+    /// template reads, at most `items` of them. Each answer stays in its slot
+    /// of `answers`, and the matches borrow from it. No record exists before
+    /// the last value is validated.
+    fn final_match<'a>(
         &self,
         select: &Select,
         data: &Arc<purrdf_core::RdfDataset>,
-    ) -> Result<Vec<Matched>> {
-        let shared = self.shared.ok_or(MapRefusal::Unshared)?;
+        items: usize,
+        answers: &'a mut [Option<SparqlResult>],
+    ) -> Result<Vec<Matched<'a>>> {
+        // The evaluator polls the shared pointer and the engine polls `stop`,
+        // so a query runs only while both name one token.
+        let shared = self
+            .shared
+            .filter(|shared| std::ptr::eq(Arc::as_ptr(shared), self.stop))
+            .ok_or(MapRefusal::Unshared)?;
         let governors = QueryGovernors::UNBOUNDED
             .with_fuel(select.ceilings.fuel)
             .with_max_answers(select.ceilings.answers)
@@ -293,7 +309,7 @@ impl Engine<'_> {
             .with_stop_signal(Arc::new(Halt(Arc::clone(shared))));
         let evaluator = NativeSparqlEngine::new();
         let mut matched = Vec::new();
-        for (index, binding) in select.bindings.iter().enumerate() {
+        for ((index, binding), slot) in select.bindings.iter().enumerate().zip(answers) {
             self.stop.check()?;
             let outcome = evaluator
                 .query_prepared_governed_view(
@@ -320,7 +336,8 @@ impl Engine<'_> {
                     .into());
                 }
             };
-            validate(index, binding, &select.names, result, &mut matched)?;
+            let answer = slot.insert(result);
+            validate(index, binding, &select.names, answer, items, &mut matched)?;
         }
         if evaluator.plan_cache_stats().misses != 0 {
             return Err("the evaluator prepared a query while running a prepared plan".into());
@@ -467,13 +484,15 @@ fn overlaps(bindings: &[&SuppliedBinding]) -> Vec<Overlap> {
 }
 
 /// Validate each value of the answer that a selected template reads and keep
-/// it with its position. The first malformed value refuses the execution.
-fn validate(
+/// it with its position. The first malformed value, or the first match beyond
+/// `items`, refuses the execution.
+fn validate<'a>(
     index: usize,
     binding: &Binding,
     names: &[String],
-    result: SparqlResult,
-    matched: &mut Vec<Matched>,
+    result: &'a SparqlResult,
+    items: usize,
+    matched: &mut Vec<Matched<'a>>,
 ) -> Result<()> {
     let SparqlResult::Solutions {
         variables, rows, ..
@@ -509,7 +528,7 @@ fn validate(
         for (number, row) in rows.iter().enumerate() {
             let row_number = number + 1;
             let name = match row.get(subject_at) {
-                Some(Some(TermValue::Iri(iri))) => iri.clone(),
+                Some(Some(TermValue::Iri(iri))) => iri.as_str(),
                 _ => {
                     return Err(
                         malformed(row_number, subject, "a record is named by an IRI").into(),
@@ -524,6 +543,9 @@ fn validate(
                 }
                 _ => None,
             };
+            if matched.len() >= items {
+                return Err("mapped cell limit".into());
+            }
             matched.push(Matched {
                 column: *column,
                 row: row_number,
@@ -537,11 +559,11 @@ fn validate(
 }
 
 /// The text of a value, if the value is well formed and has a stable spelling.
-fn spell(term: &TermValue) -> std::result::Result<Value, String> {
+fn spell(term: &TermValue) -> std::result::Result<Value<'_>, String> {
     match term {
         TermValue::Iri(iri) => Ok(Value {
-            term: term.clone(),
-            text: iri.clone(),
+            term,
+            text: iri,
             features: [None; 3],
         }),
         TermValue::Literal {
@@ -553,8 +575,8 @@ fn spell(term: &TermValue) -> std::result::Result<Value, String> {
             RdfLiteral::validate_components(datatype, language.as_deref(), *direction)
                 .map_err(|error| format!("the literal is malformed: {error}"))?;
             Ok(Value {
-                term: term.clone(),
-                text: lexical_form.clone(),
+                term,
+                text: lexical_form,
                 features: super::records::literal_features(
                     datatype.as_str() == purrdf_core::datatype::XSD_STRING,
                     language.is_some(),
@@ -576,19 +598,19 @@ type Assembled<'m> = (Vec<Vec<Option<&'m str>>>, Vec<Record>);
 fn assemble<'m>(
     plan: &Prepared,
     select: &Select,
-    matched: &'m [Matched],
+    matched: &'m [Matched<'m>],
     charges: &mut Charges,
 ) -> Result<Assembled<'m>> {
     let width = select.names.len();
-    let mut groups: BTreeMap<&str, Vec<Option<(&'m Matched, &'m Value)>>> = BTreeMap::new();
+    let mut groups: BTreeMap<&str, Vec<Option<(&Matched<'m>, Value<'m>)>>> = BTreeMap::new();
     let mut remaining = plan.limits.items;
     for found in matched {
-        let at = groups.entry(found.subject.as_str());
+        let at = groups.entry(found.subject);
         if matches!(at, std::collections::btree_map::Entry::Vacant(_)) {
             remaining = remaining.checked_sub(width).ok_or("mapped cell limit")?;
         }
         let cells = at.or_insert_with(|| vec![None; width]);
-        let Some(value) = &found.value else {
+        let Some(value) = found.value else {
             continue;
         };
         // A solution sequence may repeat a term; only a different term
@@ -600,7 +622,7 @@ fn assemble<'m>(
                 return Err(MapRefusal::Multiple {
                     field: select.names[found.column].clone(),
                     graph: None,
-                    subject: found.subject.clone(),
+                    subject: found.subject.to_owned(),
                     first: held.row,
                     second: found.row,
                 }
@@ -617,7 +639,7 @@ fn assemble<'m>(
         for (c, cell) in cells.into_iter().enumerate() {
             if let Some((held, value)) = cell {
                 charges.cell(r * width + c + 1, value.features);
-                row.push(Some(value.text.as_str()));
+                row.push(Some(value.text));
                 origins.push(Some(Origin::Solution {
                     binding: select.bindings[held.binding].id.clone(),
                     row: held.row,

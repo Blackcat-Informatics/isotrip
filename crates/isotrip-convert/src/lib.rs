@@ -74,7 +74,10 @@ pub struct Product {
 /// Portable conversions use a shared cancellation signal.
 #[derive(Debug)]
 pub struct Engine<'a> {
-    /// Cancellation is sticky across stages.
+    /// Cancellation is sticky across stages. In an engine made by
+    /// [`Engine::shared`], a prepared query runs only while this field names
+    /// the shared token; with another token assigned here, the run is refused
+    /// with [`MapRefusal::Unshared`].
     pub stop: &'a Cancellation,
     /// The shared pointer of `stop`, when the engine was made by
     /// [`Engine::shared`]. A prepared query runs only in such an engine,
@@ -104,6 +107,9 @@ impl<'a> Engine<'a> {
     /// Use the portable document codecs under a shared cancellation token. The
     /// engine stops as [`Engine::new`] does, and it can also run a prepared
     /// query, because the evaluator polls the token through the shared pointer.
+    /// A prepared query runs only while [`stop`](Self::stop) names this token:
+    /// after another token is assigned to it, the run is refused with
+    /// [`MapRefusal::Unshared`].
     #[must_use]
     pub fn shared(stop: &'a Arc<Cancellation>) -> Self {
         Self {

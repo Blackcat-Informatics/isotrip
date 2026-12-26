@@ -6,7 +6,7 @@
 
 use super::prepared::turtle;
 use super::*;
-use isotrip_model::Interrupt;
+use isotrip_model::{Interrupt, Limits};
 
 const FIRST: &str = r#"<urn:a> <urn:title> "Alpha" ; <urn:author> "Ann" .
     <urn:b> <urn:title> "Beta" ; <urn:other> "x" ."#;
@@ -451,5 +451,56 @@ fn an_unprojected_variable_is_refused_at_preparation() -> Result<()> {
         }
     );
     assert!(error.to_string().contains("?typo"));
+    Ok(())
+}
+
+/// The item limit bounds the matches, one for each solution that a selected
+/// template reads, also where they all fill one cell: eight solutions of one
+/// record read by two templates run at sixteen items and are refused at
+/// fifteen.
+#[test]
+fn the_item_limit_bounds_the_matches_of_a_supplied_plan() -> Result<()> {
+    let stop = Arc::new(Cancellation::default());
+    let engine = Engine::shared(&stop);
+    let unit = turtle(&engine, r#"<urn:a> <urn:title> "Alpha" ."#)?;
+    let schema = Schema::of(unit.expanded());
+    let target = Format::Csv.into();
+    let bindings = [binding(
+        "b",
+        1,
+        "SELECT ?s ?t ?a WHERE { ?s <urn:title> ?t . VALUES ?a { 1 1 1 1 1 1 1 1 } }",
+    )];
+    let at = |items| -> Result<Execution> {
+        let limited = Supplied {
+            limits: Limits {
+                items,
+                ..portable_limits().0
+            },
+            ..supplied(&bindings, &schema, &target)
+        };
+        run(&engine, &engine.prepare_supplied(&limited)?, &unit)
+    };
+    assert_eq!(at(16)?.product.primary, b"b-title,b-author\r\nAlpha,1\r\n");
+    let error = at(15).expect_err("sixteen matches");
+    assert_eq!(error.to_string(), "mapped cell limit");
+    Ok(())
+}
+
+/// A supplied plan runs only while the engine polls the token that the
+/// evaluator polls.
+#[test]
+fn a_replaced_stop_token_refuses_a_supplied_run() -> Result<()> {
+    let stop = Arc::new(Cancellation::default());
+    let other = Cancellation::default();
+    let mut engine = Engine::shared(&stop);
+    let unit = turtle(&engine, FIRST)?;
+    let schema = Schema::of(unit.expanded());
+    let target = Format::Csv.into();
+    let bindings = [binding("b", 1, SELECTION)];
+    let plan = engine.prepare_supplied(&supplied(&bindings, &schema, &target))?;
+    run(&engine, &plan, &unit)?;
+    engine.stop = &other;
+    let error = run(&engine, &plan, &unit).expect_err("two tokens");
+    assert_eq!(refusal(&error)?, &MapRefusal::Unshared);
     Ok(())
 }

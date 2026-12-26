@@ -46,8 +46,9 @@ pub struct Column {
     pub read: Read,
     /// The type that each value of a readable target must hold exactly. A
     /// value that the type cannot hold, or whose spelling the type would
-    /// change, is refused. A typed target declares its types in its binding,
-    /// and a conversion there must equal the type of its column.
+    /// change, is refused: a value of an assertion by the run, and a fixed
+    /// value by the preparation. A typed target declares its types in its
+    /// binding, and a conversion there must equal the type of its column.
     pub convert: Option<Kind>,
 }
 
@@ -434,7 +435,10 @@ pub enum MapRefusal {
         variable: String,
     },
     /// A plan of supplied bindings was prepared or run in an engine that cannot
-    /// pass its cancellation to the evaluator.
+    /// pass its cancellation to the evaluator: an engine made by
+    /// [`Engine::new`](super::Engine::new), or a run in an engine whose
+    /// [`stop`](super::Engine::stop) no longer names the token that
+    /// [`Engine::shared`](super::Engine::shared) received.
     Unshared,
 }
 
@@ -506,7 +510,8 @@ impl std::fmt::Display for MapRefusal {
             ),
             Self::Unshared => f.write_str(
                 "a plan of supplied bindings runs in an engine made by Engine::shared, which \
-                 passes its cancellation to the evaluator; make the engine with a shared token",
+                 passes its cancellation to the evaluator; make the engine with a shared token \
+                 and leave its stop field on that token",
             ),
         }
     }
@@ -789,6 +794,7 @@ impl Prepared {
                         .map(|(predicate, readers)| {
                             size_of::<String>()
                                 + predicate.len()
+                                + size_of::<Vec<(usize, bool)>>()
                                 + readers.len() * size_of::<(usize, bool)>()
                         })
                         .sum::<usize>()
@@ -819,7 +825,7 @@ fn list_bytes(items: &[String]) -> usize {
         .sum()
 }
 
-/// The logical bytes of one prepared column beyond its own structure.
+/// The logical bytes of one prepared column, its structure included.
 fn planned_bytes(column: &Planned) -> usize {
     let (Source::Forward(text) | Source::Reverse(text) | Source::Fixed(text)) = &column.source;
     let convert = column.convert.as_ref().map_or(0, |field| {
@@ -827,11 +833,7 @@ fn planned_bytes(column: &Planned) -> usize {
             Kind::Enum(labels) => list_bytes(labels),
             _ => 0,
         };
-        size_of::<isotrip_profile::Field>()
-            + field.name.len()
-            + field.predicate.len()
-            + field.distinction.len()
-            + labels
+        field.name.len() + field.predicate.len() + field.distinction.len() + labels
     });
     size_of::<Planned>()
         + column.name.len()
