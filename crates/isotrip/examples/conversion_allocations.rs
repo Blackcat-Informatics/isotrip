@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
 //! Measure checked exports and ledger rendering separately on one warmed thread,
-//! then the physical decodes and peak working bytes of two outputs from one
-//! admitted Parquet file, then the phases of a native export from a borrowed
-//! pack view.
+//! then two outputs from one admitted Parquet file with their physical decodes
+//! checked, then the phases of a native export from a borrowed pack view. Each
+//! line is one window: its name, its phase, its measurement and one digest.
 
 use isotrip::convert::{
     Cancellation, Carrier, Codec, Engine, Error, Format, Physical, Preset, Typed, portable_limits,
@@ -58,8 +58,11 @@ fn infer(bytes: &[u8], stop: &Cancellation) -> Result<Typed, Error> {
     })
 }
 
-/// Admit one Parquet file, then export it as CSV and as JSON. Report the
-/// physical decodes of each phase and the peak working bytes of the whole.
+/// Admit one Parquet file, then export it as CSV and as JSON, in one window
+/// with the digest of both outputs.
+///
+/// # Panics
+/// Panics unless the admission decodes the file once and each export once.
 fn two_outputs(out: &mut std::fs::File, stop: &Cancellation) -> Result<(), Error> {
     let host = Physical::new()
         .reading(Codec::Parquet, read)
@@ -76,14 +79,16 @@ fn two_outputs(out: &mut std::fs::File, stop: &Cancellation) -> Result<(), Error
     run()?;
     DECODES.store(0, Ordering::Relaxed);
     let ((admitted, csv, json), stats) = measure(run)?;
-    let decodes = DECODES.load(Ordering::Relaxed);
+    let exported = DECODES.load(Ordering::Relaxed) - admitted;
+    assert_eq!(
+        (admitted, exported),
+        (1, 2),
+        "one decode admits the file and each export decodes it once"
+    );
     writeln!(
         out,
-        "parquet-two-outputs admit-decodes {admitted} export-decodes {} peak-working-bytes {} {stats:?} {} {}",
-        decodes - admitted,
-        stats.peak_working_bytes,
-        digest(&csv),
-        digest(&json)
+        "parquet-two-outputs export {stats:?} {}",
+        digest(&[csv, json].concat())
     )?;
     Ok(())
 }
