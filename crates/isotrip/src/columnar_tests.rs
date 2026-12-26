@@ -291,13 +291,20 @@ fn typed_mapping_writes_both_files_and_reports_losses_at_their_cells() -> Outcom
 }
 
 /// A typed mapping charges its rows, cells and text bytes to the ceilings of
-/// the target binding before it copies a value. One below the mapped amount
-/// the engine refuses and the writer does not run. At the mapped amount the
-/// engine hands the rows to the writer, which applies the ceilings to its own
-/// work.
+/// the target binding before it copies a value. At the mapped amount the
+/// engine hands every row to the writer of the host. One below it the engine
+/// refuses and the writer does not run. The writer of this host keeps no
+/// account of its own, so each outcome is the engine's.
 #[test]
 fn a_typed_mapping_stays_within_the_ceilings_of_its_binding() -> Outcome {
     let stop = Cancellation::default();
+    let host = Physical::new().writing(Codec::Parquet, rows_written);
+    let typed = |error: Error| {
+        error
+            .downcast::<TypedRefusal>()
+            .ok()
+            .map(|refusal| *refusal)
+    };
     // Compilation charges the text of the declaration to the same ceiling, so
     // the two identifiers of the unit hold one byte more than that text.
     let declared = bound("parquet-1", FLAT).charges()[Quantity::Text];
@@ -307,13 +314,22 @@ fn a_typed_mapping_stays_within_the_ceilings_of_its_binding() -> Outcome {
         (Quantity::Cells, 6),
         (Quantity::Text, declared + 1),
     ] {
-        for (limit, staged) in [(mapped, true), (mapped - 1, false)] {
+        let ceiling = TypedRefusal::Ceiling {
+            format: Format::Parquet,
+            quantity,
+        };
+        for (limit, expected) in [
+            (mapped, Ok(b"2 rows".to_vec())),
+            (mapped - 1, Err(Some(ceiling))),
+        ] {
             let mut ceilings = Amounts::default();
             ceilings[quantity] = limit;
             let binding = compile("parquet-1", FLAT, &BINDINGS, ceilings);
-            let engine = engine(&stop).with_binding(&binding)?;
+            let engine = Engine::new(&stop)
+                .with_physical(host)
+                .with_binding(&binding)?;
             let unit = mapped_unit(&engine, &trig)?;
-            let refused = engine
+            let outcome = engine
                 .mapped(
                     &unit,
                     &Resolution::default(),
@@ -321,17 +337,9 @@ fn a_typed_mapping_stays_within_the_ceilings_of_its_binding() -> Outcome {
                     &endpoint("parquet"),
                     Preset::Useful,
                 )
-                .err()
-                .and_then(|error| error.downcast::<TypedRefusal>().ok());
-            let ceiling = TypedRefusal::Ceiling {
-                format: Format::Parquet,
-                quantity,
-            };
-            assert_eq!(
-                refused.as_deref(),
-                (!staged).then_some(&ceiling),
-                "{quantity:?} at {limit}"
-            );
+                .map(|product| product.primary)
+                .map_err(typed);
+            assert_eq!(outcome, expected, "{quantity:?} at {limit}");
         }
     }
     Ok(())
