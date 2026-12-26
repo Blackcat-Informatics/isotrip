@@ -3,7 +3,9 @@
 
 """Exercise the comparison of the allocation probe with stated figures on small texts."""
 
+import os
 import unittest
+from unittest import mock
 
 import allocations
 
@@ -74,6 +76,20 @@ class AllocationsTest(unittest.TestCase):
                 with self.assertRaisesRegex(allocations.Refused, "Nothing was compared") as raised:
                     allocations.admit(settings, present)
                 self.assertIn(name, str(raised.exception))
+
+    def test_inherited_flags_and_compiler_do_not_reach_the_build(self):
+        inherited = {
+            "CARGO_ENCODED_RUSTFLAGS": "-Ctarget-cpu=native",
+            "RUSTFLAGS": "-C opt-level=1",
+            "RUSTC": "another-compiler",
+            "CARGO_HOME": "/kept",
+        }
+        with mock.patch.dict(os.environ, inherited):
+            environment = allocations.environment("stated-compiler")
+        self.assertNotIn("CARGO_ENCODED_RUSTFLAGS", environment)
+        self.assertEqual(environment["RUSTFLAGS"], allocations.FLAGS)
+        self.assertEqual(environment["RUSTC"], "stated-compiler")
+        self.assertEqual(environment["CARGO_HOME"], "/kept")
 
     def test_a_refresh_writes_what_a_comparison_reads(self):
         present = allocations.installed(VERSION.replace("release: 1.0.0", "release: 1.0.1"))

@@ -8,6 +8,10 @@ The comparison builds the probe with those flags, runs it and fails on any diffe
 another compiler or target it refuses and compares nothing. `--refresh` measures under the
 installed compiler and writes the settings and the table into the document.
 
+The compiler is the one that `RUSTC` names, or `rustc` on the path, and the target is its host.
+Cargo receives all three settings by name, so no other choice of the environment or of a Cargo
+configuration reaches the build.
+
 This is a measurement. No commit hook, merge gate or hosted job runs it.
 """
 
@@ -23,6 +27,7 @@ DOCUMENT = ROOT / "benchmarks" / "README.md"
 PROBE = ("-p", "isotrip", "--example", "conversion_allocations")
 # The flags of `make test`. Without `-C target-cpu` the code is that of the target's default CPU.
 FLAGS = "-D warnings"
+ENCODED_FLAGS = "CARGO_ENCODED_RUSTFLAGS"
 SETTINGS = ("compiler", "target", "flags")
 COUNTERS = ("allocation calls", "requested bytes", "retained bytes", "peak working bytes")
 HEADER = "| Window | Allocation calls | Requested bytes | Retained bytes | Peak working bytes |"
@@ -145,14 +150,23 @@ def refreshed(document: str, settings: dict[str, str], figures: Figures) -> str:
     return "\n".join(lines) + "\n"
 
 
-def probe() -> str:
-    """Build the probe with the stated flags, run it and return what it wrote."""
+def environment(compiler: str) -> dict[str, str]:
+    """Return the environment in which Cargo builds with this compiler and the stated flags.
+
+    Cargo reads `CARGO_ENCODED_RUSTFLAGS` ahead of `RUSTFLAGS`, so an inherited value goes.
+    """
+    inherited = {name: value for name, value in os.environ.items() if name != ENCODED_FLAGS}
+    return inherited | {"RUSTC": compiler, "RUSTFLAGS": FLAGS}
+
+
+def probe(compiler: str, target: str) -> str:
+    """Build the probe with this compiler for this target, run it and return what it wrote."""
     with tempfile.TemporaryDirectory() as scratch:
         path = Path(scratch) / "allocations.txt"
         subprocess.run(
-            ["cargo", "run", "--release", "--locked", *PROBE, "--", path],
+            ["cargo", "run", "--release", "--locked", "--target", target, *PROBE, "--", path],
             cwd=ROOT,
-            env=os.environ | {"RUSTFLAGS": FLAGS},
+            env=environment(compiler),
             check=True,
         )
         return path.read_text()
@@ -167,13 +181,14 @@ def main() -> None:
     )
     arguments = parser.parse_args()
     document = DOCUMENT.read_text()
-    version = subprocess.check_output(["rustc", "-vV"], cwd=ROOT, text=True)
+    compiler = os.environ.get("RUSTC") or "rustc"
+    version = subprocess.check_output([compiler, "-vV"], cwd=ROOT, text=True)
     try:
         settings, figures = stated(document)
         present = installed(version)
         if not arguments.refresh:
             admit(settings, present)
-        after = measured(probe())
+        after = measured(probe(compiler, present["target"]))
     except Refused as refusal:
         raise SystemExit(f"allocations: {refusal}") from None
     found = differences(figures, after)

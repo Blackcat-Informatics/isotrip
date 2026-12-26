@@ -35,6 +35,12 @@ on a difference. Under another compiler or target it refuses and compares
 nothing. It is a measurement: no commit hook, merge gate or hosted job runs
 it, and a [release](../docs/releases.md#rehearse) runs it first.
 
+The compiler is the one that `RUSTC` names, or `rustc` on the path, and the
+target is the host of that compiler. The command gives Cargo the compiler,
+the target and the flags by name and removes `CARGO_ENCODED_RUSTFLAGS`, so
+a target, a compiler or flags that the environment or a Cargo configuration
+selects do not reach the build.
+
 After a change that moves a figure, `make allocations-refresh` measures
 under the installed compiler and writes the settings and the table. State
 the cause of each moved figure in that change.
@@ -42,8 +48,10 @@ the cause of each moved figure in that change.
 To keep the output of one run, give the probe a new path.
 
 ```sh
+unset CARGO_ENCODED_RUSTFLAGS
 export RUSTFLAGS="-D warnings"
-cargo run --release --locked -p isotrip --example conversion_allocations -- allocations.txt
+cargo run --release --locked --target x86_64-unknown-linux-gnu \
+    -p isotrip --example conversion_allocations -- allocations.txt
 ```
 
 The probe builds 1,024 language-tagged assertions and 1,024 CSV records, and
