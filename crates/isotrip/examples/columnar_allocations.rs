@@ -19,14 +19,14 @@
 
 use isotrip_columnar::{BINDINGS, read, read_matrix, read_parquet, write, write_matrix};
 use isotrip_profile::{Amounts, Cell, Codec, Pin, Profile, Source, Store, Table};
-use purrdf_hash::sha2::Sha256;
 use std::hint::black_box;
 use std::io::Write as _;
 use std::time::Instant;
 use thin_rust_alloc_probe::{CountingAllocator, CurrentThreadWindow};
+use thin_rust_sha2::Sha256;
 use {
     isotrip_convert as _, isotrip_exchange as _, isotrip_model as _, isotrip_rdf as _,
-    isotrip_wire as _, purrdf_core as _, purrdf_lex as _,
+    isotrip_wire as _, purrdf_core as _, purrdf_lex as _, thin_rust_hex as _,
 };
 
 #[global_allocator]

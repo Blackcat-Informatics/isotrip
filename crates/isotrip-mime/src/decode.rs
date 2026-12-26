@@ -103,7 +103,7 @@ impl<'a> Selection<'a> {
             let start = self.number(subject, "byteStart")?;
             let end = self.number(subject, "byteEnd")?;
             let spelling = self.literal(subject, "verbatim", XSD_HEX_BINARY)?;
-            let bytes = purrdf_hash::hex::decode_canonical(spelling)
+            let bytes = thin_rust_hex::decode_canonical(spelling)
                 .map_err(|_invalid| metadata(subject, "verbatim"))?;
             payloads.push(bytes);
             ranges.push((start, end));
@@ -229,7 +229,7 @@ pub fn decode_document(
     };
     let declared_profile = selection.literal(document, "profile", XSD_STRING)?;
     // Only the lowercase spelling names the profile.
-    if purrdf_hash::hex::decode_32_canonical(declared_profile).as_ref()
+    if thin_rust_hex::decode_32_canonical(declared_profile).as_ref()
         != Some(profile.identity().as_bytes())
     {
         return Err(MimeError::DeclaredProfile {

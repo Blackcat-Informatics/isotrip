@@ -32,8 +32,8 @@ use isotrip_core::Cancellation;
 use isotrip_profile::{
     Amounts, Cell, Code, Codec, Field, Kind, Pin, Profile, Quantity, Source, Store, Table,
 };
-use purrdf_hash::sha2::Sha256;
 use purrdf_xsd as _;
+use thin_rust_sha2::Sha256;
 
 /// The first and the last instant that the profile admits.
 const FIRST: i64 = -62_135_596_800_000;

@@ -8,10 +8,10 @@ use isotrip::convert::{Cancellation, Carrier, Engine, Error, Format, Preset, por
 use isotrip_model::datasets_equal;
 use isotrip_rdf::{Adapter, RdfLimits, Source, Syntax};
 use purrdf_core::{CanonicalizationControl, PackBuilder, PackView, SearchPolicy};
-use purrdf_hash::sha2::Sha256;
 use std::fmt::Write as _;
 use std::io::Write as _;
 use thin_rust_alloc_probe::{CountingAllocator, CurrentThreadWindow, Measurement};
+use thin_rust_sha2::Sha256;
 use {
     isotrip_columnar as _, isotrip_exchange as _, isotrip_profile as _, isotrip_wire as _,
     purrdf_lex as _,
@@ -27,7 +27,7 @@ fn measure<T>(operation: impl FnOnce() -> Result<T, Error>) -> Result<(T, Measur
 }
 
 fn digest(bytes: &[u8]) -> String {
-    purrdf_hash::hex::encode(&Sha256::digest(bytes))
+    thin_rust_hex::encode(&Sha256::digest(bytes))
 }
 
 /// A native `TriG` export from a pack view of 1,024 rows, each with a distinct

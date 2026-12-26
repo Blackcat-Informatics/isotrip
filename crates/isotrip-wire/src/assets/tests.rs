@@ -36,7 +36,7 @@ const FIRST: &str = "09eb5e715f8070cea8b619159574d51c18dade5b6cb832a0883a5bb06b1
 const LAST: &[u8] = b"\xef\xbb\xbf,y\n";
 
 fn hex(s: &str) -> Vec<u8> {
-    purrdf_hash::hex::decode_canonical(s).expect("hex fixture")
+    thin_rust_hex::decode_canonical(s).expect("hex fixture")
 }
 
 fn body(kind: u8, key: u64, bytes: &[u8]) -> Body<'_> {

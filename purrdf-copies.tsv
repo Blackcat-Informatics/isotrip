@@ -404,7 +404,6 @@ crates/isotrip-ledger/src/occurrence.rs	isotrip_ledger::occurrence::JsonWriter::
 crates/isotrip-ledger/src/occurrence.rs	isotrip_ledger::occurrence::JsonWriter::optional_string	body/12b1d275691f241bbfa7b83ded24645bd1cec66d3c577d936f528e8e5ab85b2e	purrdf_core::loss::occurrence::JsonWriter::optional_string
 crates/isotrip-ledger/src/occurrence.rs	isotrip_ledger::occurrence::JsonWriter::site	body/b9c26707e4a799c20136eba38827064229610345cd1222a458fe16324da764ca	purrdf_core::loss::occurrence::JsonWriter::site
 crates/isotrip-ledger/src/occurrence.rs	isotrip_ledger::occurrence::JsonWriter::string	body/869d4d3c20c1dd94a7089fd05c534ebb6944a2f4285019f50ef589bab62688bf	purrdf_core::loss::occurrence::JsonWriter::string
-crates/isotrip-ledger/src/occurrence.rs	isotrip_ledger::occurrence::JsonWriter::subject	body/46c8946b675480cdfd6450622bb0b7a17535a7248e6c7df25601a92b1907d982	purrdf_core::loss::occurrence::JsonWriter::subject
 crates/isotrip-ledger/src/occurrence.rs	isotrip_ledger::occurrence::LossDetail::count	body/641337089269839e3bbb06bc6fe00c94be483198074f18e8848eb690b1ccb3c9	purrdf_core::loss::occurrence::LossDetail::count
 crates/isotrip-ledger/src/occurrence.rs	isotrip_ledger::occurrence::LossDetail::count	shim/641337089269839e3bbb06bc6fe00c94be483198074f18e8848eb690b1ccb3c9	purrdf_core::loss::occurrence::LossDetail::count
 crates/isotrip-ledger/src/occurrence.rs	isotrip_ledger::occurrence::LossDetail::graph	body/17567b306083fdf27394927aef232ce8e84b5cbc36937dfc9eece3e3006eb867	purrdf_core::loss::occurrence::LossDetail::graph
@@ -425,8 +424,6 @@ crates/isotrip-ledger/src/occurrence.rs	isotrip_ledger::occurrence::LossPointerE
 crates/isotrip-ledger/src/occurrence.rs	isotrip_ledger::occurrence::LossPointerError::text	body/ccd33ef67cc3253cacb8b49ce25fc02c9701ccc1016692adf677c84f51d55d29	purrdf_sparql_eval::protocol::ProtocolRequest::text
 crates/isotrip-ledger/src/occurrence.rs	isotrip_ledger::occurrence::LossSite::present	body/9ce9f981d107f0206ecbfdf1b503a69e6c1e7f020bdd393ef9187647216460c1	purrdf_core::loss::occurrence::LossSite::present
 crates/isotrip-ledger/src/occurrence.rs	isotrip_ledger::occurrence::LossSubject::parse_pointer	body/32564e3ce1256c1911ddc232d52e9c242646ae0401c7a98920905830c1de8d78	purrdf_core::loss::occurrence::LossSubject::parse_pointer
-crates/isotrip-ledger/src/occurrence.rs	isotrip_ledger::occurrence::LossSubject::present	body/51bd5d97162cb2f8aa7d705bb1923037f720c7c083154ec87d133ac9646f41bc	purrdf_core::loss::occurrence::LossSubject::present
-crates/isotrip-ledger/src/occurrence.rs	isotrip_ledger::occurrence::LossSubject::text	body/fabe8b7544f44489a5c7d02ac4b4f7e78cf501216be0230b41eabebba835d2f9	purrdf_core::loss::occurrence::LossSubject::text
 crates/isotrip-ledger/src/occurrence.rs	isotrip_ledger::occurrence::LossSubject::visit	body/05c70890f378a22e97eb175fe577dde50fa10c2ae718034c2c6123c041d57577	purrdf_core::loss::occurrence::LossSubject::visit
 crates/isotrip-ledger/src/occurrence.rs	isotrip_ledger::occurrence::LossTerm::present	body/29e8819b749206094e1eeac15a7e61e269ed2bf15465e972dbbd95dfd4228133	purrdf_core::loss::occurrence::LossTerm::present
 crates/isotrip-ledger/src/occurrence.rs	isotrip_ledger::occurrence::optional_unsigned	body/7e3ab1704c9265ea2caeb6b9a919b351935e73dff5fd97b0d1c2ae59819839b4	purrdf_core::loss::occurrence::optional_unsigned
@@ -1016,7 +1013,6 @@ crates/isotrip-rdf/src/resource/literal.rs	isotrip_rdf::resource::literal::Model
 crates/isotrip-rdf/src/resource/literal.rs	isotrip_rdf::resource::literal::ModelLiteral::to_term	body/49b2b6039d897b2f861807df1a0abcaf3f2845652c92fb614e7f1638f7d8399f	purrdf_rdf::resource::literal::ModelLiteral::to_term
 crates/isotrip-rdf/src/resource/literal.rs	isotrip_rdf::resource::literal::encoded_term	body/334eb11c7daa883207f6f6e8d37915af585f9f2932d1f3d2a0fc13cb2952f7ca	purrdf_rdf::resource::literal::encoded_term
 crates/isotrip-rdf/src/resource/literal.rs	isotrip_rdf::resource::literal::parse_scalar	body/2e9d66c32761a4d02321661d666f7827482bf54e06e6990972728dca2aeeb444	purrdf_rdf::resource::literal::parse_scalar
-crates/isotrip-rdf/src/resource/literal.rs	isotrip_rdf::resource::literal::scalar_text	body/4020e9b1b3dbd7148e4d9f9f213d0bd2e8d67b6c7ea842c32cece894026130de	purrdf_rdf::resource::literal::scalar_text
 crates/isotrip-rdf/src/resource/literal.rs	isotrip_rdf::resource::literal::write_scalar	body/e150cc24c21e7afc14ed59e2c1c597c65834d90e1555dcaccecf36411d95d140	purrdf_rdf::resource::literal::write_scalar
 crates/isotrip-rdf/src/resource/model.rs	isotrip_rdf::resource::ResourceRef::decode	body/a0a2a936355d19e9c86b6f63e1ed2ea3ad4bb52724985b14d28d3bf79f656edf	purrdf_rdf::resource::ResourceRef::decode
 crates/isotrip-rdf/src/resource/model.rs	isotrip_rdf::resource::ResourceRef::describe	body/c5b47d0c63f2f69d35494729bb58e2552b1e70fc1e8bbe333d62d1fd1ee2e269	purrdf_rdf::resource::ResourceRef::describe
@@ -1646,7 +1642,6 @@ crates/isotrip-value/src/layout.rs	isotrip_value::layout::Pin::as_bytes	body/0fa
 crates/isotrip-value/src/layout.rs	isotrip_value::layout::Pin::as_bytes	body/0fade4a408ed2ee5fdf7cce04dc7170f7c4c046cdecfe7192808a4caa3ba2922	purrdf_zstd::decoding::scratch::AlignedFSETable::deref
 crates/isotrip-value/src/layout.rs	isotrip_value::layout::Pin::as_bytes	body/0fade4a408ed2ee5fdf7cce04dc7170f7c4c046cdecfe7192808a4caa3ba2922	purrdf_zstd::decoding::scratch::AlignedFSETable::deref_mut
 crates/isotrip-value/src/layout.rs	isotrip_value::layout::Pin::as_bytes	body/0fade4a408ed2ee5fdf7cce04dc7170f7c4c046cdecfe7192808a4caa3ba2922	purrdf_zstd::encoding::history::BorrowedWindow::parts
-crates/isotrip-value/src/layout.rs	isotrip_value::layout::Pin::fmt	body/266b07e6cf840105f98ff95ba4f3636b58c5036a80051b3f7a9caed704407228	purrdf_model::layout::Pin::fmt
 crates/isotrip-value/src/layout.rs	isotrip_value::layout::Pin::fmt	body/3c9a4c7a537db66b6661dd95f345fbec48ff30cdb3710e993c0e94834439e66a	purrdf_model::layout::Pin::fmt
 crates/isotrip-value/src/layout.rs	isotrip_value::layout::Pin::from_bytes	body/abc249a8f373b514895872a9a2c64a459d0715457e5a092dfd0cbc89c9491d25	purrdf_core::canonical_labelling::Limit::new
 crates/isotrip-value/src/layout.rs	isotrip_value::layout::Pin::from_bytes	body/abc249a8f373b514895872a9a2c64a459d0715457e5a092dfd0cbc89c9491d25	purrdf_core::distance::shape::BuildIdentity::from_digest
@@ -2595,8 +2590,6 @@ crates/isotrip-yaml/src/profile.rs	isotrip_yaml::profile::Vocabulary::base	body/
 crates/isotrip-yaml/src/profile.rs	isotrip_yaml::profile::Vocabulary::base	body/516d1f4e8e5f85c6f308edd4aa16997eced5f029cbf3b255b2acba9558470b00	purrdf_core::ir::mutable::delta_view::DeltaDatasetView::base
 crates/isotrip-yaml/src/profile.rs	isotrip_yaml::profile::Vocabulary::base	body/516d1f4e8e5f85c6f308edd4aa16997eced5f029cbf3b255b2acba9558470b00	purrdf_rdf::native_codecs::ser_model::SerGraph::base
 crates/isotrip-yaml/src/profile.rs	isotrip_yaml::profile::Vocabulary::base	body/516d1f4e8e5f85c6f308edd4aa16997eced5f029cbf3b255b2acba9558470b00	purrdf_sparql_eval::extension_env::ExtensionEnv::base_parser_options
-crates/isotrip/examples/conversion_allocations.rs	isotrip::example_crate::conversion_allocations::digest	body/8f83f1e78b00c99d464ac910b93c85e0c0b4d18b3021e7fe9e6db8ba0f11cac7	purrdf_testkit::vectors::sha256_hex
-crates/isotrip/examples/conversion_allocations.rs	isotrip::example_crate::conversion_allocations::digest	shim/e6c9f906ce9a3ba84b31a1f6245ef1ec725071184fbb4efe5da60e31c61a5777	purrdf_testkit::vectors::sha256_hex
 crates/isotrip/src/control.rs	isotrip::control::Feature::key	body/f018b6000e21b00ba2615cda803c5d7005cfb3c45f315b27abd64ec63a652972	purrdf_datalog::guard::Guard::name
 crates/isotrip/src/control.rs	isotrip::control::Feature::key	body/f018b6000e21b00ba2615cda803c5d7005cfb3c45f315b27abd64ec63a652972	purrdf_geo_kernel::binding::OperationBinding::name
 crates/isotrip/src/control.rs	isotrip::control::Feature::key	body/f018b6000e21b00ba2615cda803c5d7005cfb3c45f315b27abd64ec63a652972	purrdf_lex::diagnostic::DiagnosticParameter::name

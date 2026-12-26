@@ -148,7 +148,7 @@ impl<'a> Writer<'a> {
     }
 
     fn bytes(&mut self, subject: TermId, field: &str, value: &[u8]) -> Result<(), MimeError> {
-        let digits = purrdf_hash::hex::encode(value);
+        let digits = thin_rust_hex::encode(value);
         let predicate = self.term(field)?;
         let object = self.typed(&digits, XSD_HEX_BINARY)?;
         // The digits of a long line are released before the row table grows.

@@ -37,9 +37,10 @@ dependencies = [
  "isotrip-rdf",
  "isotrip-wire",
  "purrdf-core",
- "purrdf-hash",
  "purrdf-lex",
  "thin-rust-alloc-probe",
+ "thin-rust-hex",
+ "thin-rust-sha2",
 ]
 
 [[package]]
@@ -48,8 +49,8 @@ version = "0.1.0"
 dependencies = [
  "isotrip-core",
  "isotrip-profile",
- "purrdf-hash",
  "purrdf-xsd",
+ "thin-rust-sha2",
 ]
 
 [[package]]
@@ -69,7 +70,7 @@ dependencies = [
  "isotrip-yaml",
  "purrdf-core",
  "purrdf-deflate",
- "purrdf-hash",
+ "thin-rust-sha2",
 ]
 
 [[package]]
@@ -80,7 +81,7 @@ version = "0.1.0"
 name = "isotrip-derive"
 version = "0.1.0"
 dependencies = [
- "purrdf-hash",
+ "thin-rust-hex",
 ]
 
 [[package]]
@@ -92,9 +93,10 @@ dependencies = [
  "isotrip-model",
  "isotrip-profile",
  "isotrip-rdf",
- "purrdf-hash",
  "purrdf-lex",
  "purrdf-xsd",
+ "thin-rust-hex",
+ "thin-rust-sha2",
 ]
 
 [[package]]
@@ -102,9 +104,10 @@ name = "isotrip-gpd"
 version = "0.1.0"
 dependencies = [
  "isotrip-core",
- "purrdf-hash",
  "purrdf-lex",
  "purrdf-xsd",
+ "thin-rust-hex",
+ "thin-rust-sha2",
 ]
 
 [[package]]
@@ -126,6 +129,7 @@ dependencies = [
  "purrdf-iri",
  "purrdf-lex",
  "thin-rust-error",
+ "thin-rust-hex",
 ]
 
 [[package]]
@@ -146,6 +150,7 @@ dependencies = [
  "purrdf-lex",
  "purrdf-xsd",
  "thin-rust-alloc-probe",
+ "thin-rust-hex",
 ]
 
 [[package]]
@@ -168,6 +173,7 @@ dependencies = [
  "purrdf-lex",
  "purrdf-regex",
  "purrdf-xsd",
+ "thin-rust-sha2",
 ]
 
 [[package]]
@@ -178,11 +184,12 @@ dependencies = [
  "isotrip-gpd",
  "isotrip-model",
  "purrdf-core",
- "purrdf-hash",
  "purrdf-iri",
  "purrdf-lex",
  "purrdf-rdf",
  "purrdf-xsd",
+ "thin-rust-hex",
+ "thin-rust-sha2",
 ]
 
 [[package]]
@@ -202,6 +209,7 @@ dependencies = [
  "purrdf-rdf",
  "purrdf-testkit",
  "purrdf-xsd",
+ "thin-rust-hex",
 ]
 
 [[package]]
@@ -234,6 +242,7 @@ dependencies = [
  "purrdf-lex",
  "purrdf-xsd",
  "thin-rust-alloc-probe",
+ "thin-rust-hex",
 ]
 
 [[package]]
@@ -243,10 +252,11 @@ dependencies = [
  "isotrip-core",
  "isotrip-model",
  "purrdf-core",
- "purrdf-hash",
  "purrdf-lex",
  "purrdf-rdf",
  "purrdf-zstd",
+ "thin-rust-hex",
+ "thin-rust-sha2",
 ]
 
 [[package]]
@@ -257,6 +267,7 @@ dependencies = [
  "purrdf-core",
  "purrdf-hash",
  "purrdf-lex",
+ "thin-rust-hex",
 ]
 
 [[package]]
@@ -615,6 +626,21 @@ name = "thin-rust-error"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7799c10efcbe003c7270d5bafcec00140090c136519ce1c25c8d79551200ff11"
+
+[[package]]
+name = "thin-rust-hex"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1234b48708442fe34715e513accc538160cd5a7d8a6dfc8ab8ee00c6d905213c"
+dependencies = [
+ "thin-rust-error",
+]
+
+[[package]]
+name = "thin-rust-sha2"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "933ce5ddf95acb389a8f9ac61ef3c60eb8fc973dab719a5899e1f959d65f086a"
 
 [[package]]
 name = "unicode-ident"

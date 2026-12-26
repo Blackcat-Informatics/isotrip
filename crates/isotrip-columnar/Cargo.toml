@@ -21,4 +21,4 @@ isotrip-profile.workspace = true
 purrdf-xsd.workspace = true
 
 [dev-dependencies]
-purrdf-hash.workspace = true
+thin-rust-sha2.workspace = true

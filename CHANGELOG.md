@@ -52,6 +52,18 @@
   up to 46 % as measured; the
   [trade-offs](crates/isotrip-columnar/OPTIMIZATIONS.md#trade-offs) state
   the files, the cause and the remedy.
+- The SHA-2 digests that isotrip computes itself come from
+  `thin-rust-sha2`, and the hexadecimal text that it renders and reads
+  itself comes from `thin-rust-hex`. `purrdf_core::ContentDigest` stays
+  the content digest of the RDF model, computed and rendered by PurRDF.
+  Two public types change. `isotrip_wire::Hex` is
+  `thin_rust_hex::Lower` in place of `purrdf_hash::hex::Lower`.
+  `isotrip_yaml::Document::lex_source_id` returns
+  `thin_rust_hex::Digest32` in place of `purrdf_hash::hex::Digest32`; it
+  implements `thin_rust_error::StructuredError` and not the PurRDF trait.
+  `TransferFailure::Hex` of `isotrip-mime` holds
+  `purrdf_hash::hex::HexError`. No byte that isotrip writes changes, and no
+  text that it accepts or refuses as hexadecimal changes.
 - [Conversion reports](docs/capabilities/README.md#conversion-reports)
   compare what each step observably lost with its contract and its
   prediction. `Step::realized` and `Step::returned` are optional, and

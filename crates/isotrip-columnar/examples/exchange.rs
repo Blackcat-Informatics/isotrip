@@ -8,8 +8,8 @@
 use isotrip_columnar::{BINDINGS, Error, read, read_matrix, write, write_matrix};
 use isotrip_core::Cancellation;
 use isotrip_profile::{Amounts, Cell, Codec, Pin, Profile, Source, Store};
-use purrdf_hash::sha2::Sha256;
 use std::{env, fs, path::Path};
+use thin_rust_sha2::Sha256;
 
 fn exchange(directory: &Path, name: &str, codec: Codec) -> Result<(), Box<dyn std::error::Error>> {
     let stop = Cancellation::default();

@@ -15,7 +15,7 @@ use isotrip_profile::Amounts;
 use thin_rust_alloc_probe::{CountingAllocator, CurrentThreadWindow};
 use {
     isotrip_convert as _, isotrip_exchange as _, isotrip_model as _, isotrip_rdf as _,
-    isotrip_wire as _, purrdf_core as _, purrdf_hash as _, purrdf_lex as _,
+    isotrip_wire as _, purrdf_core as _, purrdf_lex as _, thin_rust_hex as _, thin_rust_sha2 as _,
 };
 
 #[global_allocator]
