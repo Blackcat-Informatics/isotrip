@@ -24,6 +24,12 @@ sh bindings/build.sh
 sh bindings/check.sh
 ```
 
+`sh bindings/test.sh` runs the Rust tests of the C interface and the
+command with warnings denied and needs the Rust toolchain only.
+`make test` runs it, the hosted job `check` runs `make test` on every
+change, and `bindings/check.sh` runs it before it exercises the built
+artifacts. `make check` runs Clippy on this workspace.
+
 Build output goes under `target/` or an absolute `CARGO_TARGET_DIR`.
 Install the desired artifacts. Activate a Python virtual environment
 before installing the wheel. Set the C search paths to include the
