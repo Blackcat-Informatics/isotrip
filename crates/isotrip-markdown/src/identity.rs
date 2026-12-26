@@ -75,7 +75,7 @@ pub fn unit_iri(
 /// module's own vectors mint from a preimage built by hand out of §5's
 /// seven fields, and
 /// `the_preimage_section_five_states_mints_the_very_ids_the_slicer_emits`
-/// in `tests/slicer.rs` rebuilds that preimage from the specification's
+/// in the `tests/slicer.rs` of `PurRDF` rebuilds that preimage from the specification's
 /// words and holds it against the subject of every section and unit
 /// claim a real document emits.
 #[must_use]
@@ -302,7 +302,7 @@ mod tests {
     /// The wider claim — that a real document *fills* these fields the
     /// way §5 says it does — is a different fact, and it is held in
     /// `the_preimage_section_five_states_mints_the_very_ids_the_slicer_emits`
-    /// in `tests/slicer.rs`, over the subject of every claim the guide
+    /// in the `tests/slicer.rs` of `PurRDF`, over the subject of every claim the guide
     /// emits.
     fn by_hand(
         kind: &str,

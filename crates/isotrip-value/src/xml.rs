@@ -6,6 +6,8 @@
 //! Model field and variant names are independent of XML names. See [`Xml`]
 //! for the root layout, [`Element`] for the distinction between a scalar and
 //! a record, and [`Content`] for ordered and grouped children.
+//! [`XML.md`](https://github.com/Blackcat-Informatics/isotrip/blob/main/crates/isotrip-value/XML.md)
+//! is the guide to the mapping.
 //!
 //! ```
 //! use isotrip_value::xml::{Element, Limits, Name, Xml};

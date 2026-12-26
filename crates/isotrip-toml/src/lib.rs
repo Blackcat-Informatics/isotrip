@@ -11,6 +11,9 @@
 //! reconstruction and destruction do not recurse through nested containers.
 //! A profile, vocabulary and source selection are explicit.
 //!
+//! [`SPEC.md`](https://github.com/Blackcat-Informatics/isotrip/blob/main/crates/isotrip-toml/SPEC.md)
+//! is the contract of this crate. The crate builds for `wasm32-unknown-unknown`.
+//!
 
 #![forbid(unsafe_code)]
 //! Lossless TOML 1.1 model and verified RDF 1.2 byte-cover codec.

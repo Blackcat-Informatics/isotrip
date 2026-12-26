@@ -63,6 +63,52 @@ golden image are unchanged.
 | [`support/typed_literal.rs`](crates/isotrip-rdf/tests/support/typed_literal.rs) | `crates/rdf/tests/support/typed_literal.rs` | `4226d4db0` |
 | [`golden/layout_terms_40.hex`](crates/isotrip-rdf/tests/golden/layout_terms_40.hex) | `crates/rdf/tests/golden/layout_terms_40.hex` | `9073db9c6` |
 
+## Document specifications
+
+The specifications of five document formats and the guide to the XML
+mapping are first-party documents from
+[PurRDF](https://github.com/Blackcat-Informatics/purrdf/tree/fddc38f678c0b5da682d93d4200b608b4b33ece2/crates)
+at revision `fddc38f678c0b5da682d93d4200b608b4b33ece2`,
+© 2026 Blackcat Informatics® Inc. Each keeps the license of its donor file.
+Each donor file has the same text at the PurRDF release 5.1.3. The
+[identity comparison](conformance/identity/tests/identity.rs) runs the
+document crates of that release beside the crates of this repository. The
+history lists the PurRDF commits that changed the donor file, oldest first.
+
+| File | Donor file | License | History in PurRDF |
+| --- | --- | --- | --- |
+| [JSON](crates/isotrip-json/SPEC.md) | `crates/json/SPEC.md` | `CC-BY-4.0` | `1ba74fa29` |
+| [TOML](crates/isotrip-toml/SPEC.md) | `crates/toml/SPEC.md` | `CC-BY-4.0` | `6dc51c589`, `95bafe92d` |
+| [Org](crates/isotrip-org/SPEC.md) | `crates/org/SPEC.md` | `CC-BY-4.0` | `00242e4e8`, `dd7ddb655`, `0b38aa25d`, `94e186103`, `92e81059a`, `21f9d2594`, `607faf6fb`, `7f08e1dd3`, `c5915a8a2`, `b801a32a0` |
+| [Markdown](crates/isotrip-markdown/SPEC.md) | `crates/markdown/SPEC.md` | `MIT OR Apache-2.0 OR MulanPSL-2.0` | `c51b9317c`, `7937c8589`, `ba1fd7376`, `dd2a5616a`, `8cd6dd7ff`, `43221e2c4`, `45f33cd8d`, `04fac48ad`, `a2305d06b`, `f75a517cc`, `8e63d9b0d`, `8bfe536cb`, `a1250c143`, `a4ad9840d`, `0607d4662`, `c114dc680`, `66d3b8488`, `351c50f59`, `cd4cedf9f`, `65dce0d13`, `91e1d9113`, `81a27b358`, `34f143ea6`, `9c53340b1`, `fb02dd38b`, `e56422891`, `25c4402cf`, `94226563e`, `2283bf49f`, `58d2bdf8f` |
+| [MIME](crates/isotrip-mime/SPEC.md) | `crates/mime/SPEC.md` | `CC-BY-4.0` | `9e6c6af64`, `6e71edc02` |
+| [XML mapping](crates/isotrip-value/XML.md) | `crates/model/XML.md` | `CC-BY-4.0` | `24f9501cb`, `7995c0fc2` |
+
+The files differ from their donor files as follows.
+
+| File | Difference |
+| --- | --- |
+| JSON | The section on verification states what this repository checks, and links the tests and the benchmarks of PurRDF. |
+| TOML | The typed codec is named as `isotrip_value::toml::Toml`. |
+| Org | The two hash domains are named where the donor file links the domain table of PurRDF. The reader of a priority cookie is named as this profile. The classification table is linked at its revision. |
+| Markdown | The conformance clause links the vector suite at its revision and names the check of this repository. The golden writer is named as that of PurRDF. |
+| MIME | The two hash domains are named where the donor file calls them registered. Four joined words are separated. |
+| XML mapping | The paths name `isotrip-value`. The sentence on XML text states which text is owned. The section on RDF/XML links the codec of PurRDF without its example. The test command is that of `isotrip-value`, and the `typed_xml` tests are linked in PurRDF. The dependency closure is that of `isotrip-value`. The copyright notice is added. |
+
+The test suites, the corpora and the benchmarks of these formats are in
+PurRDF at that revision, and this repository does not hold them. Three
+documents about them stay there for that reason:
+[`crates/json/MEASUREMENTS.md`](https://github.com/Blackcat-Informatics/purrdf/blob/fddc38f678c0b5da682d93d4200b608b4b33ece2/crates/json/MEASUREMENTS.md),
+[`crates/toml/PROVENANCE.md`](https://github.com/Blackcat-Informatics/purrdf/blob/fddc38f678c0b5da682d93d4200b608b4b33ece2/crates/toml/PROVENANCE.md)
+and
+[`crates/mime/tests/corpus/cpython/PROVENANCE.md`](https://github.com/Blackcat-Informatics/purrdf/blob/fddc38f678c0b5da682d93d4200b608b4b33ece2/crates/mime/tests/corpus/cpython/PROVENANCE.md).
+The TOML one also states that the TOML reader is written from the
+[TOML 1.1 specification](https://toml.io/en/v1.1.0) and incorporates no
+other parser.
+
+The specification of the YAML format stays in PurRDF, as
+[`crates/yaml/SPEC.md`](https://github.com/Blackcat-Informatics/purrdf/blob/fddc38f678c0b5da682d93d4200b608b4b33ece2/crates/yaml/SPEC.md).
+
 ## Reference kit
 
 The 0.3 reference kit incorporates the following external materials.

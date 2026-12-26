@@ -5,6 +5,18 @@
 
 ## Unreleased packages
 
+- The specifications of the JSON, TOML, Org, Markdown and MIME formats and
+  the guide to the XML mapping of `isotrip-value` are in this repository,
+  each beside its crate and in its package. The
+  [specification index](spec/README.md#document-formats) lists them, and
+  [Provenance](PROVENANCE.md#document-specifications) names their source
+  revision in PurRDF. The documentation of each document crate links its
+  specification. No codec changes.
+- `make wasm` checks the root workspace for `wasm32-unknown-unknown`,
+  where it checked eight named packages. Cargo compiles the procedural
+  macros of `isotrip-derive` for the host. The
+  documentation of the six document crates and of `isotrip-value` states
+  that target.
 - The gzip layer of a conversion endpoint in `isotrip-convert` comes from
   `thin-rust-deflate`. No public type of isotrip names a type of either
   deflate package, and no byte that isotrip writes changes, nor which input
@@ -126,9 +138,10 @@
   `Read` for a failed view. A direct export builds no dataset of the input,
   and its peak is still above that of a freeze: the serializer's model, the
   output read back and the labelling state of each side of the comparison
-  each hold the text for a time. For a pack view of 1,024 rows with
-  1,048,576 bytes of literal text, a direct `TriG` export peaks at 8,274,589
-  bytes and a freeze of the same view at 1,234,585 bytes.
+  each hold the text for a time. The
+  [allocation probe](benchmarks/README.md#conversion-allocations) states
+  both peaks for a pack view of 1,024 rows with 1,048,576 bytes of literal
+  text.
 - [Blank node labels](docs/capabilities/README.md#blank-node-labels-in-rdf-text)
   in RDF text change. `Adapter::write`, and so `Adapter::export`,
   `Adapter::transcode` and every `Engine` export to Turtle, `TriG`,
