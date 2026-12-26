@@ -216,7 +216,7 @@ jobs:
   #
   # The three registry jobs need `attest` only and name the `release` environment in a
   # publishing run, so they start together. The environment requires no approval, and a
-  # job uploads as soon as it runs. Each `if` holds a status function, so GitHub
+  # job uploads without waiting for one. Each `if` holds a status function, so GitHub
   # adds no `success()` of its own, and a condition names every result that it requires.
   crates-io:
     needs: attest

@@ -277,13 +277,14 @@ existing tag.
 
 A publishing run publishes without a pause. The `release` environment
 admits release tags and requires no approval, so each registry job uploads
-as soon as it runs. A release needs its authorization before it starts:
-push no release tag and start no publishing run without it.
+without waiting for one. A release needs its authorization before it
+starts: push no release tag and start no publishing run without it.
 
 The `crates-io`, `npm` and `pypi` jobs name the `release` environment in a
 publishing run and start at the same time. For the `all` target the
 `github` job names no environment and runs only after all three registry
-jobs succeed. For the `github` target it names the `release` environment.
+jobs succeed. For the `github` target it names the `release` environment
+in a publishing run.
 
 ## Repeat and finish a release
 
