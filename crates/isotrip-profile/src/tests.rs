@@ -550,7 +550,7 @@ fn parse_cell_keeps_decimals_exact_and_refuses_inexact_spellings() {
         low: -9,
         high: 9,
     });
-    for (text, cell) in [("7", 7), ("7.0", 7), ("-7.0", -7)] {
+    for (text, cell) in [("0.0", 0), ("7", 7), ("7.0", 7), ("-7.0", -7)] {
         assert_eq!(whole.parse_cell(text), Ok(Cell::Scaled(cell)));
     }
     assert_eq!(whole.display_cell(&Cell::Scaled(7)).as_deref(), Ok("7.0"));
