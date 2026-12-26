@@ -8,7 +8,7 @@ use purrdf_core::RdfDataset;
 use std::collections::BTreeSet;
 
 /// The most fields, source predicates or bindings one declaration admits.
-const MOST: usize = 1024;
+pub(super) const MOST: usize = 1024;
 
 /// Field names and RDF properties bound by a target declaration.
 #[derive(Debug, Clone, PartialEq, Eq)]

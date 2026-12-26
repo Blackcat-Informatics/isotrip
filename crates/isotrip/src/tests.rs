@@ -497,3 +497,66 @@ fn transcode_replies_with_a_refusal_and_its_evidence() -> Check {
     }
     Ok(())
 }
+
+/// A client of the facade runs bindings that a host supplies through a plan
+/// that is prepared once and needs no solver, and a reverse request is refused.
+#[test]
+fn supplied_bindings_run_forward_and_a_reverse_request_is_refused()
+-> std::result::Result<(), convert::Error> {
+    use convert::{
+        Carrier, Endpoint, Engine, Flow, Format, MapRefusal, Preset, QueryLimits, Schema, Selected,
+        Supplied, SuppliedBinding, View,
+    };
+    let stop = std::sync::Arc::new(Cancellation::default());
+    let engine = Engine::shared(&stop);
+    let turtle: Endpoint = "ttl".parse()?;
+    let unit = engine.read(
+        turtle.format,
+        br#"<urn:a> <urn:title> "Alpha" . <urn:b> <urn:title> "Beta" ."#,
+    )?;
+    let bindings = [SuppliedBinding {
+        id: "title".into(),
+        order: 1,
+        source: "SELECT ?s ?t WHERE { ?s <urn:title> ?t }".into(),
+        base: None,
+        template: "CONSTRUCT { ?s <urn:title> ?t }".into(),
+        selected: vec![Selected {
+            field: "title".into(),
+            subject: "s".into(),
+            value: "t".into(),
+        }],
+        drops: vec![],
+        residue: vec![],
+        proofs: vec!["proof".into()],
+        diagnostics: vec![],
+    }];
+    let schema = Schema::of(unit.expanded());
+    let target = Format::Csv.into();
+    let mut supplied = Supplied {
+        bindings: &bindings,
+        schema: &schema,
+        selection: View::Expanded,
+        dependencies: &[],
+        target: &target,
+        preset: Preset::Useful,
+        limits: convert::portable_limits().0,
+        ceilings: QueryLimits {
+            fuel: 1_000_000,
+            answers: 1_000,
+            cells: 100_000,
+        },
+        flow: Flow::Forward,
+    };
+    let plan = engine.prepare_supplied(&supplied)?;
+    let carrier = Carrier::unit(&unit, View::Expanded);
+    let execution = engine.execute(&plan, &carrier, Preset::Useful)?;
+    assert_eq!(execution.product.primary, b"title\r\nAlpha\r\nBeta\r\n");
+    assert_eq!(execution.notes[0].proofs, ["proof"]);
+    supplied.flow = Flow::Reverse;
+    let refused = engine.prepare_supplied(&supplied).expect_err("reverse");
+    assert_eq!(
+        refused.downcast_ref::<MapRefusal>(),
+        Some(&MapRefusal::Reverse)
+    );
+    Ok(())
+}

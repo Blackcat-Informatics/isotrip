@@ -100,7 +100,11 @@ Flat JSON objects and arrays of objects with the same ordered, unique
 keys map to CSV columns. Other JSON inputs use the RDF assertion view.
 
 The `transcode` host operation accepts `from`, `to` and a lowercase
-hexadecimal `source`. The file CLI uses the same operation on raw bytes.
+hexadecimal `source`. Optional `roots` and `store` members declare the
+bindings of a typed file, as the
+[typed file contract](../docs/capabilities/README.md#typed-files)
+describes. The file CLI uses the same operation on raw bytes and
+declares no binding.
 Run these examples from the repository root with fresh output paths.
 
 ```sh
@@ -167,15 +171,65 @@ Each field reads its bound predicate, or else the predicate equal to its
 property. A selected inference resolves the remaining fields, and the
 [field mapping contract](../docs/capabilities/README.md#field-mappings)
 states its limits. Ambiguous matches and repeated field values fail.
-Use `recover_mapped` with the same declarations to verify recovery.
+Use `recover_mapped` with the same declarations to verify recovery. To run
+one mapping over many inputs, prepare it once with `Engine::prepare` and
+run the plan with `Engine::execute` for each input, as the
+[prepared mapping contract](../docs/capabilities/README.md#prepared-mappings)
+states.
+
+A host that lowers and authenticates its own mapping program supplies the
+selected bindings and lets isotrip evaluate them. Make the engine with
+`Engine::shared`, so that its cancellation reaches the evaluator, fill in
+one `SuppliedBinding` for each selected binding, and prepare them once:
+
+```rust
+let stop = Arc::new(Cancellation::default());
+let engine = Engine::shared(&stop);
+let binding = SuppliedBinding {
+    id: "title".into(),
+    order: 1,
+    source: "SELECT ?s ?t WHERE { ?s <urn:title> ?t }".into(),
+    base: None,
+    template: "CONSTRUCT { ?s <urn:title> ?t }".into(),
+    selected: vec![Selected {
+        field: "title".into(),
+        subject: "s".into(),
+        value: "t".into(),
+    }],
+    drops: vec![],
+    residue: vec![],
+    proofs: vec![],
+    diagnostics: vec![],
+};
+let plan = engine.prepare_supplied(&Supplied {
+    bindings: &[binding],
+    schema: &Schema::of(unit.expanded()),
+    selection: View::Expanded,
+    dependencies: &[],
+    target: &Format::Csv.into(),
+    preset: Preset::Useful,
+    limits: portable_limits().0,
+    ceilings: QueryLimits { fuel: 1_000_000, answers: 10_000, cells: 1_000_000 },
+    flow: Flow::Forward,
+})?;
+let execution = engine.execute(&plan, &Carrier::unit(&unit, View::Expanded), Preset::Useful)?;
+```
+
+isotrip needs no solver for this path. To write Parquet or Arrow, make the
+engine with `isotrip::shared_engine(&stop)` and declare the binding of the
+target with `Engine::with_binding`. The
+[supplied binding contract](../docs/capabilities/README.md#supplied-bindings)
+lists what preparation and a run refuse.
 
 JSON, YAML, TOML, Markdown, Org and MIME use checked source covers.
 The `itp` route carries the source and its projection together. Matching
 document exports verify the cover and recover the original bytes.
 `parquet_unit` accepts a pinned profile or infers names and types from
-the physical schema. Use `isotrip::engine` for physical Parquet support.
-`Engine::new` has no physical reader. Supply one with `with_parquet_reader`
-when embedding the standalone engine. The reader accepts self-contained uncompressed
+the physical schema. `isotrip::engine` reads and writes Parquet and Arrow
+IPC. `Engine::new` has no physical function. An embedding host passes its
+functions to `with_physical` and declares a binding with `with_binding`.
+The [typed file contract](../docs/capabilities/README.md#typed-files)
+lists the operations and refusals. The reader accepts self-contained uncompressed
 PLAIN V1 and V2 data pages with the columnar binding's text, decimal, UTC and
 nullable text list types. The readable view uses empty fields for
 nulls and joins list values with a comma and space. The original file

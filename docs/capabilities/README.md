@@ -49,8 +49,10 @@ Each kind of step observes its target in its own way:
 | --- | --- |
 | A CSV or JSON table | The writer reopens the table and reads every source cell against it. A row that the table carries has lost each cause gathered for it from its source term, because a cell holds text only. A source cell that the table lacks refuses the step. A JSON record has one member for each distinct column name, so of columns that share a name every one but the last lacks its cell, whatever their values. A CSV table carries its columns by position. A table that has a header and no row becomes an empty array, which holds no column name; no cell is lost, so the report states no loss for the names and records only the omitted source cover. It is delivered because the conversion of such a table is valid, and no registered code names a lost header. |
 | A native RDF target | The writer compares the reopened dataset with the selection. When the carrier holds assets, the engine also reads the target back and counts the assets it carries. |
-| An archive or a Parquet cover | The writer reopens the target and compares it with the unit. |
-| A document, CSV or Parquet input | The step is exact when the unit holds the input bytes as an asset. |
+| An archive | The writer reopens the target and compares it with the unit. |
+| A typed source file in its own format | The engine reopens the file and compares its unit with the unit. |
+| A [new typed file](#typed-files) | The writer reopens the file and compares every cell before it returns the bytes. The file has lost each cause gathered for its source. |
+| A document, CSV or typed file input | The step is exact when the unit holds the input bytes as an asset. |
 | A gzip layer | The step is exact when the decoded bytes reproduce the input. |
 | RDF text or an archive as input | Nothing. The reading is not compared with the input bytes, so the step states no prediction, observation or recovery, and it claims nothing about what the reading kept. |
 
@@ -95,10 +97,14 @@ cause:
   language tag implies its datatype. The terms inside a triple term are part
   of that triple's display.
 - A row that the target does not carry, such as an assertion that no mapped
-  field selects or an overlay beside a Parquet table, is charged only as
+  field selects or an overlay beside a typed table, is charged only as
   unmapped.
 - An empty named graph is charged once. A mapped field without a value is a
   missing cell, and an empty string is a value.
+
+A plan of [supplied bindings](#supplied-bindings) is the exception. It
+charges every assertion of its dataset as unmapped, which is an upper
+bound.
 
 The graph of an occurrence is the default graph or an IRI. A blank graph
 name is left out, because its label is not stable across reads.
@@ -128,13 +134,21 @@ archive.
 `Ledger::json` writes version 2 of the JSON report. It has `version`,
 `status` (`committed` or `refused`), `steps` and `counts`, and a refused
 report adds `refusal` with `code`, `loss`, `step`, `occurrence` and
-`reason`. Each step has `from`, `to`, `preset`, `primary`, `witness`, the
-four records and `carried`, which lists the earlier losses standing at the
+`reason`. Each step has `from`, `to`, `preset`, `operation`, `primary`,
+`witness`, the four records and `carried`, which lists the earlier losses standing at the
 step by `origin`, `code` and `count`, with `archive` when an archive of an
 earlier operation recovers them. A record that was never written is
 `null`, and an unknown count has no `count` member. A `returned` record
 that holds the same entries as `realized`, as it does when no witness
 returns anything, is the string `"realized"`.
+
+`operation` is `exact` for a byte-level step: an admission, an encoding layer
+or `bytes` to `bytes`. A step that delivers from a unit is `original` when it
+returns the bytes of an admitted typed file or document after that source was
+reopened and matched the unit, `typed` when it writes a new
+[typed file](#typed-files), and `projection` for every other form derived from
+the unit, an RDF syntax and an archive included. The RDF report states no
+operation.
 
 `Ledger::trig` writes the evidence of the report in the named graph
 `urn:isotrip:ledger` with the terms of the GMEOW interchange vocabulary
@@ -178,7 +192,7 @@ code a distinction:
 | Distinction | Codes |
 | --- | --- |
 | `distinctionPhysical` | `source-cover-omitted` |
-| `distinctionLexical` | `rdf-term-spelling` |
+| `distinctionLexical` | `rdf-term-spelling`, `decimal-spelling-normalized` |
 | `distinctionDatatype` | `rdf-datatype-omitted`, `record-schema-omitted` |
 | `distinctionContextual` | `rdf-language-omitted`, `rdf-direction-omitted` |
 | `distinctionStructural` | `rdf-empty-graph-omitted`, `rdf-triple-display`, `unmapped-assertion`, `record-identity-omitted`, `missing-field-empty`, `null-cell-empty`, `list-cell-joined` |
@@ -220,15 +234,17 @@ bound, and the CLI writes either report form to a file without it.
 ## Field mappings
 
 `Engine::mapped` in [`isotrip-convert`](../../crates/isotrip-convert/src/fields.rs)
-writes one CSV or JSON record per subject and graph. Columns follow the
+writes one record per subject and graph, as CSV or JSON text or as a row of
+a Parquet or Arrow IPC [typed file](#typed-files). Columns follow the
 field declaration. A repeated cell is refused. A `Resolution` says how
-each field finds its source predicate.
+each field finds its source predicate. `Engine::mapped` prepares a
+[plan](#prepared-mappings) for its input and runs it once.
 
 | Resolution | A field reads | Inference |
 | --- | --- | --- |
 | `Resolution::default()` | The predicate equal to its property | None |
 | With `bindings` | The bound predicate only. An unbound field reads its exact predicate | None |
-| With `inference` | As above. A field with neither reads the single inferred candidate | At most one run per call |
+| With `inference` | As above. A field with neither reads the single inferred candidate | At most one run per preparation |
 
 The complete declaration is validated first: names, IRIs, the bound of
 1024 fields, predicates and bindings, and duplicates. An exact predicate
@@ -270,6 +286,161 @@ refused. An `owl:imports` statement about any other node is data.
 The evaluator holds the cancellation token of its engine as a shared
 pointer, so the engine can stop a running closure. An engine with another
 token needs its own evaluator.
+
+### Prepared mappings
+
+`Engine::prepare` in [`isotrip-convert`](../../crates/isotrip-convert/src/prepared.rs)
+prepares a `Mapping` once. The `Prepared` plan holds what does not depend
+on an input: the validated columns and their source predicates, the schema,
+the selected dataset, the dependencies, the authorization of losses, the
+target and the pins of its binding, the resource limits and the overlaps.
+A selected inference runs during preparation and never during a run. A
+plan is immutable, `Send` and `Sync`, so one plan serves every input and
+thread. `Prepared::identity` is the SHA-256 of everything that the plan
+binds. It encodes the declared property of each column of a direct plan
+beside the predicate that the property resolves to, and the notes of each supplied
+binding under the identity of the binding, so two plans that differ in
+either have different identities.
+
+`Engine::execute` runs a plan over a carrier. It admits and freezes the
+view, reads the schema of the selected dataset and compares the input with
+the plan by `Prepared::check`, and then reads every assertion of the
+selected dataset once more, in Archive order, to build the records. For one
+input, a reused plan and a fresh plan give the same bytes, ledger and
+`Execution::records`. `Engine::mapped_view` prepares a plan for its carrier
+and runs it once, and `Engine::recover_prepared` replays a plan over the
+witness of a product.
+
+A run makes one comparison of its own output. It reopens a CSV or JSON
+target and compares each reopened record with the record written, by its
+text. It reopens a Parquet or Arrow file and compares each cell with the
+cell written, and such a file holds a value only when the column type
+parses it exactly. A witness that the authorization attaches is reopened
+and compared with the input unit, and `Engine::recover_prepared` compares a
+replay with the product byte for byte. The plan fixes no other comparison,
+such as an equality of datasets or a law of recovery.
+
+A run refuses an input that differs from the plan in one of four facts,
+with a `Mismatch` that names the difference:
+
+| Fact | The input must |
+| --- | --- |
+| Schema | Hold exactly the predicates of the plan, as `Schema::of` reads them |
+| Scope | Select the dataset of the logical unit that the plan reads |
+| Dependencies | Require exactly the external packages of the plan |
+| Authorization | Ask for the preset of the plan |
+
+A plan for a typed target also refuses an engine whose binding for that
+target differs from the binding that the plan was prepared with. A plan
+never adapts to a changed input. Prepare one plan for each schema.
+
+A column reads the objects of a property (`Column::forward`), the subjects
+of a property for the record that its object names (`Column::reverse`), or
+one fixed text (`Column::fixed`). Each case has one outcome:
+
+| Case | Outcome |
+| --- | --- |
+| A field with no source predicate | Refused at preparation |
+| A record with no value for a field | An empty cell, charged as `missing-field-empty` |
+| Two values for one field of one record | `MapRefusal::Multiple`, which names the field, the record and both assertions |
+| A reversed field over a literal object | `MapRefusal::Reversed`, which names the assertion |
+| Two columns that read one property in one direction | Both carry each value, and `Prepared::overlaps` and `Execution::overlaps` name them |
+| A reverse `Flow` | `MapRefusal::Reverse` at preparation |
+
+`Execution::records` names the source of every cell: the Archive number of
+an assertion, or the solution of a supplied binding. The ledger numbers its
+`record` and `cell` entries in output order, so record `n` of the ledger is
+`records[n - 1]`. An assertion that fills no column is charged as
+`unmapped-assertion`.
+
+A cell keeps the lexical form of its literal. The datatype, language tag
+and base direction that it leaves out are each charged. A direct plan
+charges them to the number of the assertion that fills the cell. A supplied
+plan charges them to the number of the cell, because a solution names no
+assertion.
+`Column::converting` declares the type that a value of a readable target
+must hold exactly. A value that the type would round, or whose spelling it
+would normalize, is refused with `MapRefusal::Conversion`. A typed target
+takes its types from its binding. A declared conversion there must equal
+the type of the column, and a decimal whose spelling the column normalizes
+is charged as `decimal-spelling-normalized`.
+
+`Engine::mapped`, `Engine::mapped_view` and `Engine::recover_mapped` keep
+their signatures and their output. A caller that maps several inputs with
+one declaration converts each field with `Column::from`, prepares one
+`Mapping` with the schema of the inputs, and calls `Engine::execute` for
+each input. A repeated value is a `MapRefusal::Multiple` whose message is
+`multiple values for one mapped field`.
+
+The byte limit of a plan bounds the text of the assertions that a run
+spells and the written primary. A Parquet or Arrow file longer than the
+limit is refused with its size and the limit, and no file is released.
+
+`Prepared::preparations` counts the preparations behind a plan: one for
+its declaration and one for each query that the evaluator prepared. A run
+prepares nothing. `Engine::preparations` counts the plans that an engine
+has prepared. `Prepared::retained_bytes` is the logical size of a plan: its
+own structure, the length of every text and list that it holds, such as
+fixed values, conversions, source predicates, target encodings and pins,
+and the evaluator's account of each distinct prepared query, counted once
+when bindings share it. It counts no allocator overhead or spare capacity.
+
+### Supplied bindings
+
+A host that holds selected bindings of a program that it has already
+authenticated passes them as `SuppliedBinding` values to
+`Engine::prepare_supplied` in
+[`supplied.rs`](../../crates/isotrip-convert/src/supplied.rs). A binding
+carries its identity and order, its source selection with its base IRI,
+its construction template, its selected templates, its lossy drops, its
+lowering residue, its proof references and its diagnostics. A `Selected`
+template names the output field and the variables of the subject and the
+value. The program is already lowered, so isotrip needs no solver: the
+`PurRDF` evaluator prepares each source selection once.
+
+Preparation refuses a binding with a lowering residue
+(`MapRefusal::Residue`), bindings that share an order
+(`MapRefusal::Order`), a source selection that is not a SPARQL SELECT
+query, a selected template whose subject or value variable the selection
+does not project (`MapRefusal::Unprojected`, which names the binding, the
+field and the variable), a repeated identity or field, and a reverse flow.
+Columns follow the order of the bindings and then the order of their
+selected templates. Bindings whose source selections are the same text
+overlap: both run, and the plan names them.
+
+A run evaluates each binding under the `QueryLimits` of the plan and under
+the cancellation of the engine, so the plan runs in an engine made by
+`Engine::shared`, and an engine made by `Engine::new` is refused at
+preparation with `MapRefusal::Unshared`. A client of the facade that writes
+Parquet or Arrow makes its engine with `isotrip::shared_engine`, which holds
+the physical directions of the host. The run validates the whole final
+match before it builds a record. A record is named by an IRI, and a value
+is an IRI or a well-formed literal. No output exists after any of these
+refusals:
+
+| Case | Outcome |
+| --- | --- |
+| A blank node, a triple term or a malformed literal | `MapRefusal::Malformed`, which names the binding, the solution and the variable |
+| An exhausted ceiling | `MapRefusal::Budget` |
+| A failed evaluation | `MapRefusal::Evaluation` |
+| A cancelled engine | `Interrupt::Cancelled` |
+
+A solution whose value is unbound still names its record, and the cell
+stays empty: a readable target charges it as `missing-field-empty`, and a
+typed target writes a null. A solution that repeats a term fills its cell
+once. A different term for the same cell, by its value, datatype, language
+tag, base direction or kind, is `MapRefusal::Multiple`. `Execution::notes`
+returns the proof references, diagnostics and drops of each binding
+unchanged, under its identity and in binding order, and the identity of the
+plan encodes them in the same way.
+
+A solution does not say which assertions it covers, so a run charges every
+assertion of the selected dataset as `unmapped-assertion`, and each empty
+named graph as `rdf-empty-graph-omitted`, even when no solution exists.
+This count is an upper bound of what the records leave out. A supplied plan
+over a dataset with an assertion therefore never meets `Preset::Strict`,
+and `Preset::Sidecar` attaches its witness. A run also evaluates each
+binding once over the selected dataset.
 
 ### Migrate callers of schema mappings
 
@@ -374,7 +545,7 @@ frozen dataset, by subject, predicate, object and graph identifier, which
 is the order of the unit read back from an Archive. The Archive writer
 emits the rows in that order. The assertion and mapped exports to CSV and
 JSON number their rows and losses in that order, and so does the account of
-the overlay rows that a CSV or JSON export of a Parquet unit leaves out.
+the overlay rows that a CSV or JSON export of a typed unit leaves out.
 
 Every unit expands through one construction: the generated graphs of its
 assets, then the terms of its explicit dataset in that row order, then the
@@ -510,6 +681,137 @@ A `PurRDF` shapes generator that takes the paths of the derive, the model
 crate and the resource module is given the same three for the types that
 it writes: `::isotrip_value::Model`, `::isotrip_value` and
 `::isotrip_rdf::resource`.
+
+## Typed files
+
+Parquet and Arrow IPC files cross the
+[document engine](../../crates/isotrip-convert/src/columnar.rs) as typed
+rows. A host supplies each direction of each codec as a separate function
+of `Physical`. `reading` and `writing` work under a declared physical
+binding. `inferring` also lets a read admit a file that carries its own
+schema. That schema has no semantic authority and yields no RDF dataset.
+`isotrip::engine` supplies all of them, with inference for Parquet only.
+`Engine::new` supplies none.
+
+A declared physical binding is a compiled, pinned profile given to
+`Engine::with_binding`. An engine holds at most one for each codec. It
+fixes the schema, the authorized directions and the limits. An Arrow IPC
+read always needs one. `Engine::routes` lists each supplied direction,
+whether it needs a binding and the pins of the binding the engine holds.
+
+`isotrip::transcode` takes compiled bindings. The `transcode` command
+declares them in two optional members in the shapes of the profile
+command: `roots` lists the pins to compile, and `store` maps each pin to
+its declaration in lowercase hexadecimal. Give both or neither. A pin
+that does not match its declaration, an unknown pin or a second binding
+for one codec refuses the request. The `columnar` member of discovery
+lists each direction of the build and whether it needs a binding, which
+a command supplies through these members.
+
+| Request | Ledger operation | Result |
+| --- | --- | --- |
+| The admitted file's own format | `original` | The admitted bytes, after the file is reopened and its unit compares equal |
+| CSV or JSON | `projection` | Readable records of the reopened rows |
+| The other typed format, or `mapped` to a typed target | `typed` | A new file under the target binding, reopened and compared row by row |
+
+Of these, only `original` returns the source bytes. A new typed file never claims
+them, however closely its table matches. Its step records the source file
+and its readable records as asset losses, each assertion of the unit's
+dataset as `unmapped-assertion` and each empty graph, as a readable
+projection does. The sidecar and archive presets carry the source file,
+so recovery returns it byte for byte.
+
+Between two typed formats `convert` decodes the input once and writes the
+target from its rows. No CSV or JSON document stands between the two
+files. The sidecar and archive presets also spell the rows as readable
+records, which the archive holds beside the source file. An export of an
+admitted unit to the other typed format decodes the source file again and
+refuses the unit unless the decoded rows spell its readable records
+exactly.
+
+The target binding must hold the source columns exactly: the same names
+in the same order, each of the same kind and, for a decimal, the same
+scale. Otherwise the request returns `TypedRefusal::Schema` with the first
+column that differs. Nullability, enumeration labels and decimal
+intervals are checked value by value when the target file is written.
+The target binding declares the meaning of its columns. The comparison
+covers count, names, order, kind and scale, and does not compare the
+predicate of a column.
+
+An archive whose source asset is a typed file returns that file through
+`original` without a binding for the write direction. Converting an
+archive to the other typed format needs both directions.
+
+A readable projection records the omitted schema once. It records each
+null and each list at its one-based cell number in row order, excluding
+the header. A null is an empty field, and list elements are joined with
+a comma and a space. JSON records keep row order.
+
+`mapped` to a typed target reads each value as the type of its column.
+The field names and their order must equal the binding's columns. An
+absent value is a null in a nullable column. A decimal whose spelling
+differs from its column's spelling at the declared scale is recorded at
+its cell as `decimal-spelling-normalized`. Fewer fractional digits than
+the scale, extra leading zeros and a negative zero each differ. A column
+of scale 0 spells one zero digit, as in `7.0`, and reads it. A value
+the type cannot hold exactly refuses the file.
+
+The engine charges the rows, the cells and the text bytes of the mapping
+to the ceilings of the target binding before it copies a value. A mapping
+beyond a ceiling returns `TypedRefusal::Ceiling` with the quantity, and the
+writer does not run. One value mapped to many columns is therefore never
+copied beyond the text ceiling of the binding. The writer then applies the
+same ceilings to its own work and refuses with its own error.
+
+The isotrip loss profile, `isotrip_ledger::isotrip_profile`, registers
+`decimal-spelling-normalized` and the losses of a typed file for the
+pairs `unit` to `parquet` and `unit` to `arrow`, on top of the builtin
+registry. The engine checks and renders every ledger in that profile.
+
+These requests return an error and no product. A `TypedRefusal` carries no
+report. A loss that the preset does not permit is a
+[`Refusal`](#conversion-reports) with its evidence.
+
+| Request | Error |
+| --- | --- |
+| A direction the host does not supply | `TypedRefusal::Unsupplied`, before any physical file is decoded. An archive source is opened first |
+| A direction that needs a binding and has none | `TypedRefusal::Unbound` |
+| A binding that does not authorize the direction | `TypedRefusal::Incompatible` |
+| A second binding for one codec | `TypedRefusal::Duplicate` |
+| Mapping fields that differ from the binding's columns | `TypedRefusal::Fields` |
+| Source columns that the target binding does not hold exactly | `TypedRefusal::Schema` with the first column that differs |
+| A value the target type cannot hold | `TypedRefusal::Value` with its column and zero-based record |
+| Rows, cells or text bytes of a field mapping beyond a ceiling of the target binding | `TypedRefusal::Ceiling` with the quantity, before the value is copied |
+| A typed target for a unit without a typed source file and without a field mapping, such as CSV to Arrow IPC | `TypedRefusal::Cover` |
+| A pin whose declaration has another digest | `Profile::compile` refuses the binding |
+| A file schema, logical value, batch or limit that the binding refuses | The physical function's error |
+
+A route between typed files calls no `Inference`. The workspace check
+refuses a reasoner or a physical codec among the dependencies of the
+document engine.
+
+Run the PyArrow observer from the repository root to check these routes
+independently of the Rust codecs.
+
+```sh
+cargo build --locked --release -p isotrip --example typed_conversion
+uv run --script conformance/conversion.py target/release/examples/typed_conversion
+```
+
+The [observer](../../conformance/conversion.py) writes a Parquet file and
+an Arrow IPC stream with a row group or batch for each row, and a TriG
+source. It reads every product with PyArrow or Python alone. It compares
+the values and their order. It compares the restored Parquet file byte for
+byte, and checks the operation and loss cells of each ledger.
+
+### Migrate callers of the Parquet hook
+
+`ParquetReader`, `ParquetCell`, `Engine::with_parquet_reader` and
+`Engine::parquet_records` are removed. A host that embeds the standalone
+engine builds a `Physical` with `reading`, `inferring` and `writing`
+functions that return `Typed` rows, and passes it to `with_physical`.
+Admit a file with `Engine::read` and a typed format. A binding given to
+`with_binding` replaces the dataset previously passed to `parquet_records`.
 
 ## Decision and commit boundaries
 

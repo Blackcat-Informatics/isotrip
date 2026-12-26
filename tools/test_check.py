@@ -301,6 +301,15 @@ class ModelStandsAlone(unittest.TestCase):
                 check.check_model_stands_alone(listing)
 
 
+class CodecIsolation(unittest.TestCase):
+    def test_document_engine_admits_no_physical_codec(self):
+        check.check_codec_free(
+            "isotrip-convert", "isotrip-convert v0.1.0\nisotrip-profile v0.1.0\npurrdf-core v5.1.3\n"
+        )
+        with self.assertRaisesRegex(SystemExit, "isotrip-convert must not depend on isotrip-columnar"):
+            check.check_codec_free("isotrip-convert", "isotrip-convert v0.1.0\nisotrip-columnar v0.1.0 (*)\n")
+
+
 class OptimizationGuides(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()

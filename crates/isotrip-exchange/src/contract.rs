@@ -75,6 +75,38 @@ fn pin([id, revision, hash]: [String; 3]) -> Result<Pin> {
     })
 }
 
+/// Compile each receiver-selected root against the trusted declarations of
+/// `store`, in root order. A repeated store pin is refused.
+pub(super) fn compile(
+    roots: Vec<[String; 3]>,
+    store: Vec<([String; 3], String)>,
+    stop: &Cancellation,
+) -> Result<Vec<Profile>> {
+    stop.check()?;
+    let mut declarations = Store::new();
+    for (key, data) in store {
+        stop.check()?;
+        if declarations.insert(pin(key)?, decode(&data)?).is_some() {
+            return Err(Error::Bind);
+        }
+    }
+    roots
+        .into_iter()
+        .map(|root| {
+            let root = pin(root)?;
+            let limits = Amounts::default();
+            Ok(Profile::compile(
+                &root,
+                &declarations,
+                &BINDINGS,
+                None,
+                limits,
+                stop,
+            )?)
+        })
+        .collect()
+}
+
 fn unique<T: Ord>(values: &[T]) -> bool {
     values.iter().collect::<BTreeSet<_>>().len() == values.len()
 }
@@ -173,27 +205,13 @@ impl Authority {
         if self.roots.len() != codecs.len() {
             return Err(Error::Bind);
         }
-        let mut store = Store::new();
-        for (key, data) in self.store {
-            stop.check()?;
-            if store.insert(pin(key)?, decode(&data)?).is_some() {
-                return Err(Error::Bind);
-            }
-        }
-        let mut profiles = Vec::new();
-        for (root, codec) in self.roots.into_iter().zip(codecs) {
-            let p = Profile::compile(
-                &pin(root)?,
-                &store,
-                &BINDINGS,
-                None,
-                Amounts::default(),
-                stop,
-            )?;
-            if p.codec() != *codec {
-                return Err(Error::Bind);
-            }
-            profiles.push(p);
+        let profiles = compile(self.roots, self.store, stop)?;
+        if profiles
+            .iter()
+            .zip(codecs)
+            .any(|(p, codec)| p.codec() != *codec)
+        {
+            return Err(Error::Bind);
         }
         let expected = profiles
             .iter()

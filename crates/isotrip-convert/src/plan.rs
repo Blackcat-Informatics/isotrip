@@ -16,6 +16,9 @@ pub enum Format {
     Rdf(Syntax),
     /// Parquet records with verified physical data.
     Parquet,
+    /// An Arrow IPC stream with verified physical data. It needs a declared
+    /// physical binding.
+    Arrow,
     /// CSV records.
     Csv,
     /// Ordinary JSON.
@@ -41,6 +44,7 @@ impl Format {
             Self::Bytes => "bytes",
             Self::Itp => "itp",
             Self::Parquet => "parquet",
+            Self::Arrow => "arrow",
             Self::Csv => "csv",
             Self::Json => "json",
             Self::Toml => "toml",
@@ -53,6 +57,7 @@ impl Format {
     pub(super) const fn media(self) -> &'static str {
         match self {
             Self::Parquet => "application/vnd.apache.parquet",
+            Self::Arrow => "application/vnd.apache.arrow.stream",
             Self::Csv => "text/csv",
             Self::Json => "application/json",
             Self::Toml => "application/toml",
@@ -124,6 +129,7 @@ impl std::str::FromStr for Endpoint {
             Some("itp") => Format::Itp,
             Some("bytes") => Format::Bytes,
             Some("parquet") => Format::Parquet,
+            Some("arrow" | "arrow-ipc") => Format::Arrow,
             Some("csv") => Format::Csv,
             Some("json") => Format::Json,
             Some("toml") => Format::Toml,

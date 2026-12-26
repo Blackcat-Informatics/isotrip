@@ -46,7 +46,7 @@ struct Command {
 }
 
 /// A `[[id, revision, digest], declaration]` store entry.
-fn entry(value: Value) -> Option<([String; 3], String)> {
+pub(super) fn entry(value: Value) -> Option<([String; 3], String)> {
     let [key, data] = tuple(value)?;
     Some((triple(key)?, string(data)?))
 }

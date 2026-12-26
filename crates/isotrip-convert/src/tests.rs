@@ -100,13 +100,28 @@ fn csv_overlay_preserves_reifier_evidence_and_replays_the_assertion_union() -> R
 /// The physical reader of a Parquet file with one row, which no real file backs.
 #[expect(
     clippy::unnecessary_wraps,
-    reason = "the signature is that of a `ParquetReader`"
+    reason = "the signature is that of a `TypedInferer`"
 )]
-fn one_row(_: &[u8], _: &Cancellation) -> std::result::Result<Vec<Vec<ParquetCell>>, Error> {
-    let cells = |first: &str, second: &str| {
-        Vec::from([first, second].map(|cell| ParquetCell::Scalar(cell.to_owned())))
+fn one_row(_: &[u8], _: &Cancellation) -> std::result::Result<Typed, Error> {
+    let column = |name: &str| isotrip_profile::Field {
+        name: name.into(),
+        predicate: format!("urn:{name}"),
+        distinction: "Semantic".into(),
+        nullable: false,
+        kind: isotrip_profile::Kind::Text,
     };
-    Ok(vec![cells("a", "b"), cells("1", "2")])
+    let cell = |text: &str| isotrip_profile::Cell::Text(text.into());
+    Ok(Typed {
+        fields: vec![column("a"), column("b")],
+        rows: vec![vec![cell("1"), cell("2")]],
+        dataset: None,
+    })
+}
+
+/// The reading direction that a host of [`one_row`] supplies. A file without a
+/// binding goes to the inferer, so no request reaches this function.
+fn bound_read(_: &Profile, _: &[u8], _: &Cancellation) -> std::result::Result<Typed, Error> {
+    Err("no binding is declared".into())
 }
 
 /// A Parquet unit charges each row of its overlay as unmapped, numbered and
@@ -117,7 +132,10 @@ fn one_row(_: &[u8], _: &Cancellation) -> std::result::Result<Vec<Vec<ParquetCel
 #[test]
 fn a_parquet_overlay_numbers_its_losses_in_the_order_of_an_archive() -> Result<()> {
     let stop = Cancellation::default();
-    let engine = Engine::new(&stop).with_parquet_reader(one_row);
+    let host = Physical::new()
+        .reading(Codec::Parquet, bound_read)
+        .inferring(Codec::Parquet, one_row);
+    let engine = Engine::new(&stop).with_physical(host);
     let mut builder = RdfDatasetBuilder::new();
     let reifier = builder.intern_iri("urn:reifier")?;
     let subject = builder.intern_iri("urn:subject")?;
@@ -127,8 +145,20 @@ fn a_parquet_overlay_numbers_its_losses_in_the_order_of_an_archive() -> Result<(
     let later = builder.intern_iri("urn:later")?;
     builder.push_quad(later, predicate, subject, None)?;
     builder.push_reifier_in_graph(reifier, triple, Some(graph))?;
-    let rows: Vec<Vec<String>> = vec![vec!["a".into(), "b".into()], vec!["1".into(), "2".into()]];
-    let unit = engine.parquet_records(b"PAR1", &rows, builder.freeze()?)?;
+    let assets = vec![
+        Asset {
+            profile: 0,
+            media: Format::Parquet.media().into(),
+            source: b"PAR1".to_vec(),
+        },
+        Asset {
+            profile: 2,
+            media: Format::Csv.media().into(),
+            source: b"a,b\r\n1,2\r\n".to_vec(),
+        },
+    ];
+    let limits = portable_limits().2.unit;
+    let unit = Unit::attach(builder.freeze()?, assets, limits, &stop)?;
     let target = Format::Csv.into();
     for preset in [Preset::Archive, Preset::Sidecar] {
         let product = engine.export(&unit, &target, preset)?;
@@ -157,7 +187,13 @@ fn documents_reopen_after_wire_transfer() -> Result<()> {
         let output = engine.convert(&Format::Itp.into(), &bytes, &format.into(), Preset::Strict)?;
         assert_eq!(output.primary, source.as_bytes());
         assert_eq!(output.ledger.count(), 0);
+        // The document returns from its verified cover.
+        let delivered = output.ledger.steps.last().map(|step| step.operation);
+        assert_eq!(delivered, Some(Operation::Original));
     }
+    let raw = Endpoint::from(Format::Bytes);
+    let output = engine.convert(&raw, b"raw", &raw, Preset::Strict)?;
+    assert_eq!(output.ledger.steps[0].operation, Operation::Exact);
     for format in [Format::Json, Format::Toml, Format::Yaml] {
         let unit = engine.value(
             format,
@@ -402,4 +438,6 @@ fn rust_values_retain_fields_through_json_and_itp() -> Result<()> {
 
 mod blanks;
 mod losses;
+mod prepared;
+mod supplied;
 mod views;

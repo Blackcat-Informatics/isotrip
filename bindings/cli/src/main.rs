@@ -140,7 +140,7 @@ fn convert(args: &[std::ffi::OsString], stop: &Cancellation) -> Result<(), Error
     File::open(source)?
         .take((8 << 20) + 1)
         .read_to_end(&mut bytes)?;
-    let product = match isotrip::transcode(from, to, &bytes, stop) {
+    let product = match isotrip::transcode(from, to, &bytes, &[], stop) {
         Ok(product) => product,
         Err(error) => {
             // A refused conversion has no product. The requested ledger
