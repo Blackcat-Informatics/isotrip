@@ -53,6 +53,13 @@ the Parquet path and in the record writers. All eight digests agree.
 | CSV to JSON report | 15 | 15 | 4,217 | 4,217 |
 | Parquet to CSV report | 20 | 20 | 23,543 | 23,543 |
 
+The probe then admits the same Parquet fixture once through counting
+physical functions and exports it as CSV and as JSON in one window. Each
+export reopens the source file to check the cached records. The run makes
+one decode for admission and one for each output. A release build with
+rustc 1.103.0-nightly (`47a8f579a`) and default CPU settings peaked at 27,947
+working bytes, with 667 allocation calls and 127,080 requested bytes.
+
 The windows exclude initial parsing, warm-up, probe output and digest
 comparison. Requested bytes include repeated allocations. Use the separate
 peak and retained counts for working memory. These measurements say nothing
@@ -63,8 +70,8 @@ and measures the `view-trig` lines on that pack view. `export` is a native
 `TriG` export through `Engine::export_view`, and `freeze` copies the same
 view through `Adapter::freeze`. `reopen` and `compare` repeat the last two
 phases of the export on their own: the read of the staged output, and the
-comparison of the view with the dataset read back. The same compiler, CPU
-settings and host gave these figures.
+comparison of the view with the dataset read back. The same compiler and
+host, with native CPU settings, gave these figures.
 
 | Operation | Peak working bytes | Retained bytes |
 | --- | ---: | ---: |

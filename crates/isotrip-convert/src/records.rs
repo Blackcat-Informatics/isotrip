@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
+use super::columnar::typed_format;
 use super::report::{Definition, Occurrence};
 use super::{
-    Cancellation, Carrier, Engine, Error, Format, Result, Step, Unit, View, check_size,
-    portable_limits, report,
+    Cancellation, Carrier, Engine, Error, Format, Result, Step, Unit, View, portable_limits, report,
 };
 use isotrip_ledger::LossGraphName;
 use isotrip_model::ArchiveRows;
@@ -34,7 +34,7 @@ impl Written {
     /// The bytes of a table that carries every source cell.
     /// # Errors
     /// Refuse a table that lost a cell.
-    fn exact(self) -> Result<Vec<u8>> {
+    pub(super) fn exact(self) -> Result<Vec<u8>> {
         if self.lost.is_empty() {
             Ok(self.bytes)
         } else {
@@ -306,7 +306,7 @@ fn features(data: &RdfDataset, object: TermId) -> [Option<Definition>; 3] {
 pub(super) struct Charges(Vec<Occurrence>);
 
 impl Charges {
-    fn charge(
+    pub(super) fn charge(
         &mut self,
         definition: Definition,
         kind: &str,
@@ -344,12 +344,12 @@ impl Charges {
         }
     }
 
-    fn assets(&mut self, count: usize) {
+    pub(super) fn assets(&mut self, count: usize) {
         self.0.extend(report::omitted(count));
     }
 
     /// Predict every gathered occurrence.
-    fn predict(&self, step: &mut Step) {
+    pub(super) fn predict(&self, step: &mut Step) {
         let mut counts: BTreeMap<Definition, usize> = BTreeMap::new();
         for occurrence in &self.0 {
             *counts.entry(occurrence.definition).or_default() += 1;
@@ -357,6 +357,13 @@ impl Charges {
         for (definition, count) in counts {
             step.predict(definition, count);
         }
+    }
+
+    /// Observe a typed file. Its writer reopened the file and compared every
+    /// cell before it returned the bytes, so the file has lost each cause
+    /// gathered for its source and nothing else.
+    pub(super) fn observe_reopened(self, step: &mut Step) {
+        step.observe(self.0);
     }
 
     /// Predict the gathered occurrences, write the rows and observe the
@@ -424,7 +431,7 @@ impl Engine<'_> {
     /// Charge every row of a dataset that a projection does not carry, and each
     /// of its empty named graphs. The rows are numbered in the order of an
     /// Archive, with the graph that each row names.
-    fn overlay_losses(&self, overlay: &RdfDataset, charges: &mut Charges) -> Result<()> {
+    pub(super) fn overlay_losses(&self, overlay: &RdfDataset, charges: &mut Charges) -> Result<()> {
         let mut empty = overlay
             .named_graphs()
             .collect::<std::collections::BTreeSet<_>>();
@@ -520,7 +527,7 @@ impl Engine<'_> {
         }
         if let [original, records] = unit.assets()
             && original.profile == 0
-            && original.media == "application/vnd.apache.parquet"
+            && typed_format(&original.media).is_some()
             && records.profile == 2
         {
             step.permit(&[
@@ -532,10 +539,10 @@ impl Engine<'_> {
                 report::LIST,
             ]);
             self.overlay_losses(unit.explicit(), &mut charges)?;
-            let checked = self.parquet_rows(&original.source, Some(&mut charges))?;
+            let checked = self.reread(original, &mut charges)?;
             let verified = csv(&checked)?;
             if !verified.lost.is_empty() || verified.bytes != records.source {
-                return Err("Parquet record projection does not match the source file".into());
+                return Err("typed record projection does not match the source file".into());
             }
             charges.assets(unit.assets().len());
             if format != Format::Csv {
@@ -581,11 +588,25 @@ impl Engine<'_> {
     /// Fields resolve over the unit's predicates as [`correspond`](super::correspond)
     /// states, before any row is built. Columns follow the declaration order.
     /// Repeated values require a separate aggregation policy and are refused.
+    ///
+    /// A CSV or JSON target receives readable text, with an absent value as an
+    /// empty string. A Parquet or Arrow target is a newly bound typed file: the
+    /// engine's declared binding for that codec fixes the column types, and
+    /// the fields must name its columns in order. Each value is read as its
+    /// column's type, an absent value is a null in a nullable column, and a
+    /// value that the type cannot hold exactly is refused.
+    ///
     /// This is [`Engine::mapped_view`] over [`Carrier::unit`].
     /// # Errors
     /// Reject ambiguous values, invalid declarations, unresolved fields, incompatible
     /// targets and strict losses. A requested inference that fails or is cancelled
-    /// returns [`InferenceError`](super::InferenceError) and no product.
+    /// returns [`InferenceError`](super::InferenceError) and no product. A typed
+    /// target also returns a [`TypedRefusal`](super::TypedRefusal) for an
+    /// unsupplied direction, a missing or incompatible binding, fields that
+    /// differ from the binding's columns, a value that a column cannot hold
+    /// and rows, cells or text bytes beyond a ceiling of the binding.
+    /// A loss that the preset or the reopened target refuses returns a
+    /// [`Refusal`](super::Refusal) with its evidence.
     pub fn mapped(
         &self,
         unit: &Unit,
@@ -614,32 +635,60 @@ impl Engine<'_> {
         preset: super::Preset,
     ) -> Result<super::Product> {
         self.stop.check()?;
+        if target.format.codec().is_some() {
+            self.writer(target.format)?;
+        }
         self.admit(carrier)?;
         let unit = self.freeze(carrier)?;
         let data = crate::carrier::selected(unit, carrier.selection);
         let predicates = properties(data);
         let mapping = super::correspond(resolution, &predicates, fields, self.stop)?;
+        let typed = target.format.codec().is_some();
         let mut step = Step::new("unit", target.format.name(), preset);
-        step.permit(&[
-            report::ASSET,
-            report::TERM,
-            report::DATATYPE,
-            report::LANGUAGE,
-            report::DIRECTION,
-            report::TRIPLE,
-            report::EMPTY,
-            report::SCHEMA,
-            report::UNMAPPED,
-            report::MISSING,
-            report::IDENTITY,
-        ]);
-        if !matches!(target.format, Format::Csv | Format::Json) {
-            return Err("expected a CSV or JSON target".into());
+        step.permit(if typed {
+            report::TYPED_FILE
+        } else {
+            TEXT_LOSSES
+        });
+        if !typed && !matches!(target.format, Format::Csv | Format::Json) {
+            return Err("expected a CSV, JSON, Parquet or Arrow target".into());
         }
         let mut charges = Charges::default();
-        charges.charge(report::SCHEMA, "schema", 1, None);
+        if !typed {
+            charges.charge(report::SCHEMA, "schema", 1, None);
+        }
         charges.assets(carrier.assets.len());
         let assertions = self.assertions(data)?;
+        let groups = self.group(
+            data,
+            &assertions,
+            &mapping,
+            &predicates,
+            fields.len(),
+            &mut charges,
+        )?;
+        charges.empty(data, &assertions.empty);
+        let primary = match target.format {
+            Format::Csv | Format::Json => {
+                mapped_text(target.format, fields, groups, charges, &mut step)?
+            }
+            format => self.mapped_file(format, fields, &groups, charges, &mut step)?,
+        };
+        self.publish(carrier, target, preset, step, primary)
+    }
+
+    /// Collect the object of each selected assertion by subject and graph, and
+    /// charge what the records of each assertion lose. A record holds one value
+    /// for each mapped field in declaration order.
+    fn group<'r>(
+        &self,
+        data: &RdfDataset,
+        assertions: &'r Assertions<'_>,
+        mapping: &[usize],
+        predicates: &[String],
+        width: usize,
+        charges: &mut Charges,
+    ) -> Result<Vec<Vec<Option<&'r str>>>> {
         let mut groups = std::collections::BTreeMap::new();
         let mut cells = portable_limits().0.items;
         for (index, row) in assertions.rows.iter().enumerate().skip(1) {
@@ -651,12 +700,12 @@ impl Engine<'_> {
                 }
                 selected = true;
                 if !groups.contains_key(&(&row[0], &row[1])) {
-                    cells = cells.checked_sub(fields.len()).ok_or("mapped cell limit")?;
+                    cells = cells.checked_sub(width).ok_or("mapped cell limit")?;
                     charges.charge(report::IDENTITY, "record", groups.len() + 1, None);
                 }
                 let values = groups
                     .entry((&row[0], &row[1]))
-                    .or_insert_with(|| vec![None; fields.len()]);
+                    .or_insert_with(|| vec![None; width]);
                 if values[column].replace(&*row[3]).is_some() {
                     return Err("multiple values for one mapped field".into());
                 }
@@ -668,105 +717,48 @@ impl Engine<'_> {
                 charges.unmapped(data, "assertion", index, graph);
             }
         }
-        charges.empty(data, &assertions.empty);
-        for (i, values) in groups.values().enumerate() {
-            for (j, cell) in values.iter().enumerate() {
-                if cell.is_none() {
-                    charges.charge(report::MISSING, "cell", i * fields.len() + j + 1, None);
-                }
-            }
-        }
-        let mut rows: Vec<Vec<&str>> = vec![fields.iter().map(|f| f.name.as_str()).collect()];
-        rows.extend(
-            groups
-                .into_values()
-                .map(|v| v.into_iter().map(Option::unwrap_or_default).collect()),
-        );
-        let primary = charges.write(&mut step, &rows, target.format)?;
-        self.publish(carrier, target, preset, step, primary)
+        Ok(groups.into_values().collect())
     }
 }
 
-impl Engine<'_> {
-    pub(super) fn parquet_rows(
-        &self,
-        bytes: &[u8],
-        mut evidence: Option<&mut Charges>,
-    ) -> Result<Rows> {
-        let reader = self
-            .parquet
-            .ok_or("Parquet conversion requires a physical reader")?;
-        let table = reader(bytes, self.stop)?;
-        let width = table.first().ok_or("missing Parquet header")?.len();
-        if width == 0 {
-            return Err("empty Parquet schema".into());
-        }
-        if let Some(charges) = evidence.as_mut() {
-            charges.charge(report::SCHEMA, "schema", 1, None);
-        }
-        let mut result = Vec::with_capacity(table.len());
-        let mut index = 0;
-        for (i, row) in table.into_iter().enumerate() {
-            self.stop.check()?;
-            if row.len() != width {
-                return Err("Parquet row width mismatch".into());
-            }
-            let mut values = Vec::with_capacity(width);
-            for cell in row {
-                if i != 0 {
-                    index += 1;
-                }
-                let (text, loss) = match cell {
-                    super::ParquetCell::Scalar(value) => (value, None),
-                    super::ParquetCell::Null => (String::new(), Some(report::NULL)),
-                    super::ParquetCell::List(value) => (value, Some(report::LIST)),
-                };
-                if let Some(definition) = loss {
-                    if i == 0 {
-                        return Err("invalid Parquet header".into());
-                    }
-                    if let Some(charges) = evidence.as_mut() {
-                        charges.charge(definition, "cell", index, None);
-                    }
-                }
-                values.push(text);
-            }
-            result.push(values);
-        }
-        Ok(result)
-    }
+/// Losses a readable mapped record can realize.
+const TEXT_LOSSES: &[(&str, &str)] = &[
+    report::ASSET,
+    report::TERM,
+    report::DATATYPE,
+    report::LANGUAGE,
+    report::DIRECTION,
+    report::TRIPLE,
+    report::EMPTY,
+    report::SCHEMA,
+    report::UNMAPPED,
+    report::MISSING,
+    report::IDENTITY,
+];
 
-    /// Carry the verified Parquet bytes and their readable row view in one unit.
-    /// The supplied dataset contains any independently checked semantic projection.
-    /// # Errors
-    /// Reject ragged records, unrepresentable CSV, invalid datasets and exhausted limits.
-    pub fn parquet_records(
-        &self,
-        source: &[u8],
-        rows: &[Vec<String>],
-        data: std::sync::Arc<RdfDataset>,
-    ) -> Result<Unit> {
-        use isotrip_model::Asset;
-        check_size(source)?;
-        let assets = vec![
-            Asset {
-                profile: 0,
-                media: "application/vnd.apache.parquet".into(),
-                source: source.to_vec(),
-            },
-            Asset {
-                profile: 2,
-                media: "text/csv".into(),
-                source: csv(rows)?.exact()?,
-            },
-        ];
-        Ok(Unit::attach(
-            data,
-            assets,
-            portable_limits().2.unit,
-            self.stop,
-        )?)
+/// Write mapped records as readable text. An absent value is an empty string
+/// and a loss at its one-based cell number.
+fn mapped_text(
+    format: Format,
+    fields: &[super::Field],
+    groups: Vec<Vec<Option<&str>>>,
+    mut charges: Charges,
+    step: &mut Step,
+) -> Result<Vec<u8>> {
+    for (i, values) in groups.iter().enumerate() {
+        for (j, cell) in values.iter().enumerate() {
+            if cell.is_none() {
+                charges.charge(report::MISSING, "cell", i * fields.len() + j + 1, None);
+            }
+        }
     }
+    let mut rows: Vec<Vec<&str>> = vec![fields.iter().map(|f| f.name.as_str()).collect()];
+    rows.extend(
+        groups
+            .into_iter()
+            .map(|v| v.into_iter().map(Option::unwrap_or_default).collect()),
+    );
+    charges.write(step, &rows, format)
 }
 
 fn properties(data: &RdfDataset) -> Vec<String> {

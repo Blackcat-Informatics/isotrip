@@ -2,20 +2,23 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
 //! Measure checked exports and ledger rendering separately on one warmed thread,
-//! then the phases of a native export from a borrowed pack view.
+//! then the physical decodes and peak working bytes of two outputs from one
+//! admitted Parquet file, then the phases of a native export from a borrowed
+//! pack view.
 
-use isotrip::convert::{Cancellation, Carrier, Engine, Error, Format, Preset, portable_limits};
+use isotrip::convert::{
+    Cancellation, Carrier, Codec, Engine, Error, Format, Physical, Preset, Typed, portable_limits,
+};
 use isotrip_model::datasets_equal;
+use isotrip_profile::{Amounts, Profile, Source as Physics};
 use isotrip_rdf::{Adapter, RdfLimits, Source, Syntax};
 use purrdf_core::{CanonicalizationControl, PackBuilder, PackView, SearchPolicy};
 use std::fmt::Write as _;
 use std::io::Write as _;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use thin_rust_alloc_probe::{CountingAllocator, CurrentThreadWindow, Measurement};
 use thin_rust_sha2::Sha256;
-use {
-    isotrip_columnar as _, isotrip_exchange as _, isotrip_profile as _, isotrip_wire as _,
-    purrdf_lex as _,
-};
+use {isotrip_exchange as _, isotrip_wire as _, purrdf_lex as _};
 
 #[global_allocator]
 static ALLOCATOR: CountingAllocator = CountingAllocator;
@@ -24,6 +27,65 @@ fn measure<T>(operation: impl FnOnce() -> Result<T, Error>) -> Result<(T, Measur
     let window = CurrentThreadWindow::open();
     let output = operation()?;
     Ok((output, window.close()))
+}
+
+static DECODES: AtomicUsize = AtomicUsize::new(0);
+
+fn read(profile: &Profile, bytes: &[u8], stop: &Cancellation) -> Result<Typed, Error> {
+    DECODES.fetch_add(1, Ordering::Relaxed);
+    let projection = isotrip_columnar::read(
+        profile,
+        Physics::from_bytes(Codec::Parquet, bytes),
+        false,
+        stop,
+    )?;
+    let fields = projection.fields().to_vec();
+    let (rows, dataset) = projection.into_rows_and_dataset();
+    Ok(Typed {
+        fields,
+        rows,
+        dataset: Some(dataset),
+    })
+}
+
+fn infer(bytes: &[u8], stop: &Cancellation) -> Result<Typed, Error> {
+    DECODES.fetch_add(1, Ordering::Relaxed);
+    let (fields, rows) = isotrip_columnar::read_parquet(bytes, Amounts::default(), stop)?;
+    Ok(Typed {
+        fields,
+        rows,
+        dataset: None,
+    })
+}
+
+/// Admit one Parquet file, then export it as CSV and as JSON. Report the
+/// physical decodes of each phase and the peak working bytes of the whole.
+fn two_outputs(out: &mut std::fs::File, stop: &Cancellation) -> Result<(), Error> {
+    let host = Physical::new()
+        .reading(Codec::Parquet, read)
+        .inferring(Codec::Parquet, infer);
+    let engine = Engine::new(stop).with_physical(host);
+    let data = include_bytes!("../tests/list-v2.parquet");
+    let run = || {
+        let unit = engine.read(Format::Parquet, data)?;
+        let admitted = DECODES.load(Ordering::Relaxed);
+        let csv = engine.export(&unit, &Format::Csv.into(), Preset::Useful)?;
+        let json = engine.export(&unit, &Format::Json.into(), Preset::Useful)?;
+        Ok::<_, Error>((admitted, csv.primary, json.primary))
+    };
+    run()?;
+    DECODES.store(0, Ordering::Relaxed);
+    let ((admitted, csv, json), stats) = measure(run)?;
+    let decodes = DECODES.load(Ordering::Relaxed);
+    writeln!(
+        out,
+        "parquet-two-outputs admit-decodes {admitted} export-decodes {} peak-working-bytes {} {stats:?} {} {}",
+        decodes - admitted,
+        stats.peak_working_bytes,
+        digest(&csv),
+        digest(&json)
+    )?;
+    Ok(())
 }
 
 fn digest(bytes: &[u8]) -> String {
@@ -128,5 +190,6 @@ fn main() -> Result<(), Error> {
             writeln!(out, "{name} {phase} {stats:?} {}", digest(bytes))?;
         }
     }
+    two_outputs(&mut out, &stop)?;
     view(&engine, &stop, &mut out)
 }
