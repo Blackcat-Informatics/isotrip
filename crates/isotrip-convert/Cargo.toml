@@ -31,3 +31,5 @@ isotrip-yaml.workspace = true
 purrdf-core.workspace = true
 purrdf-deflate.workspace = true
 purrdf-hash.workspace = true
+purrdf-sparql-algebra.workspace = true
+purrdf-sparql-eval.workspace = true

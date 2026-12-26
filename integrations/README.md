@@ -171,7 +171,55 @@ Each field reads its bound predicate, or else the predicate equal to its
 property. A selected inference resolves the remaining fields, and the
 [field mapping contract](../docs/capabilities/README.md#field-mappings)
 states its limits. Ambiguous matches and repeated field values fail.
-Use `recover_mapped` with the same declarations to verify recovery.
+Use `recover_mapped` with the same declarations to verify recovery. To run
+one mapping over many inputs, prepare it once with `Engine::prepare` and
+run the plan with `Engine::execute` for each input, as the
+[prepared mapping contract](../docs/capabilities/README.md#prepared-mappings)
+states.
+
+A host that lowers and authenticates its own mapping program supplies the
+selected bindings and lets isotrip evaluate them. Make the engine with
+`Engine::shared`, so that its cancellation reaches the evaluator, fill in
+one `SuppliedBinding` for each selected binding, and prepare them once:
+
+```rust
+let stop = Arc::new(Cancellation::default());
+let engine = Engine::shared(&stop);
+let binding = SuppliedBinding {
+    id: "title".into(),
+    order: 1,
+    source: "SELECT ?s ?t WHERE { ?s <urn:title> ?t }".into(),
+    base: None,
+    template: "CONSTRUCT { ?s <urn:title> ?t }".into(),
+    selected: vec![Selected {
+        field: "title".into(),
+        subject: "s".into(),
+        value: "t".into(),
+    }],
+    drops: vec![],
+    residue: vec![],
+    proofs: vec![],
+    diagnostics: vec![],
+};
+let plan = engine.prepare_supplied(&Supplied {
+    bindings: &[binding],
+    schema: &Schema::of(unit.expanded()),
+    selection: View::Expanded,
+    dependencies: &[],
+    target: &Format::Csv.into(),
+    preset: Preset::Useful,
+    limits: portable_limits().0,
+    ceilings: QueryLimits { fuel: 1_000_000, answers: 10_000, cells: 1_000_000 },
+    flow: Flow::Forward,
+})?;
+let execution = engine.execute(&plan, &Carrier::unit(&unit, View::Expanded), Preset::Useful)?;
+```
+
+isotrip needs no solver for this path. To write Parquet or Arrow, make the
+engine with `isotrip::shared_engine(&stop)` and declare the binding of the
+target with `Engine::with_binding`. The
+[supplied binding contract](../docs/capabilities/README.md#supplied-bindings)
+lists what preparation and a run refuse.
 
 JSON, YAML, TOML, Markdown, Org and MIME use checked source covers.
 The `itp` route carries the source and its projection together. Matching

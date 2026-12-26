@@ -5,6 +5,28 @@
 
 ## Unreleased packages
 
+- [Prepared mappings](docs/capabilities/README.md#prepared-mappings):
+  `Engine::prepare` prepares a declared mapping once into an immutable
+  `Prepared` plan, and `Engine::execute` runs it over each input after
+  `Prepared::check` compares the schema, scope, dependencies and
+  authorization of the input with the plan. A column reads a property
+  forward or reversed, or holds a fixed value, and may declare an exact
+  conversion. `Execution::records` names the assertion or solution behind
+  every cell, and overlaps are reported. `Engine::mapped` and
+  `Engine::recover_mapped` run through the same plan. A repeated value is
+  `MapRefusal::Multiple`, which names the field, the record and both
+  sources. `Engine::prepare_supplied` prepares the
+  [selected bindings](docs/capabilities/README.md#supplied-bindings) that a
+  host supplies, runs them through the `PurRDF` evaluator under
+  `QueryLimits` and cancellation, and validates the whole final match
+  before it writes any record. A selected variable that the selection does
+  not project is `MapRefusal::Unprojected` at preparation, and an engine
+  without a shared cancellation token is `MapRefusal::Unshared`.
+  `isotrip::shared_engine` writes Parquet and Arrow from a supplied plan.
+  A supplied plan charges every assertion of its dataset as
+  `unmapped-assertion`, an upper bound, and `Execution::notes` returns the
+  `Notes` of each binding under its identity. A plan refuses a typed file
+  longer than its byte limit. A reverse flow is refused.
 - [Conversion reports](docs/capabilities/README.md#conversion-reports)
   compare what each step observably lost with its contract and its
   prediction. `Step::realized` and `Step::returned` are optional, and

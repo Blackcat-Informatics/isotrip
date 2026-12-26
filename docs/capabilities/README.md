@@ -102,6 +102,10 @@ cause:
 - An empty named graph is charged once. A mapped field without a value is a
   missing cell, and an empty string is a value.
 
+A plan of [supplied bindings](#supplied-bindings) is the exception. It
+charges every assertion of its dataset as unmapped, which is an upper
+bound.
+
 The graph of an occurrence is the default graph or an IRI. A blank graph
 name is left out, because its label is not stable across reads.
 
@@ -233,13 +237,14 @@ bound, and the CLI writes either report form to a file without it.
 writes one record per subject and graph, as CSV or JSON text or as a row of
 a Parquet or Arrow IPC [typed file](#typed-files). Columns follow the
 field declaration. A repeated cell is refused. A `Resolution` says how
-each field finds its source predicate.
+each field finds its source predicate. `Engine::mapped` prepares a
+[plan](#prepared-mappings) for its input and runs it once.
 
 | Resolution | A field reads | Inference |
 | --- | --- | --- |
 | `Resolution::default()` | The predicate equal to its property | None |
 | With `bindings` | The bound predicate only. An unbound field reads its exact predicate | None |
-| With `inference` | As above. A field with neither reads the single inferred candidate | At most one run per call |
+| With `inference` | As above. A field with neither reads the single inferred candidate | At most one run per preparation |
 
 The complete declaration is validated first: names, IRIs, the bound of
 1024 fields, predicates and bindings, and duplicates. An exact predicate
@@ -281,6 +286,161 @@ refused. An `owl:imports` statement about any other node is data.
 The evaluator holds the cancellation token of its engine as a shared
 pointer, so the engine can stop a running closure. An engine with another
 token needs its own evaluator.
+
+### Prepared mappings
+
+`Engine::prepare` in [`isotrip-convert`](../../crates/isotrip-convert/src/prepared.rs)
+prepares a `Mapping` once. The `Prepared` plan holds what does not depend
+on an input: the validated columns and their source predicates, the schema,
+the selected dataset, the dependencies, the authorization of losses, the
+target and the pins of its binding, the resource limits and the overlaps.
+A selected inference runs during preparation and never during a run. A
+plan is immutable, `Send` and `Sync`, so one plan serves every input and
+thread. `Prepared::identity` is the SHA-256 of everything that the plan
+binds. It encodes the declared property of each column of a direct plan
+beside the predicate that the property resolves to, and the notes of each supplied
+binding under the identity of the binding, so two plans that differ in
+either have different identities.
+
+`Engine::execute` runs a plan over a carrier. It admits and freezes the
+view, reads the schema of the selected dataset and compares the input with
+the plan by `Prepared::check`, and then reads every assertion of the
+selected dataset once more, in Archive order, to build the records. For one
+input, a reused plan and a fresh plan give the same bytes, ledger and
+`Execution::records`. `Engine::mapped_view` prepares a plan for its carrier
+and runs it once, and `Engine::recover_prepared` replays a plan over the
+witness of a product.
+
+A run makes one comparison of its own output. It reopens a CSV or JSON
+target and compares each reopened record with the record written, by its
+text. It reopens a Parquet or Arrow file and compares each cell with the
+cell written, and such a file holds a value only when the column type
+parses it exactly. A witness that the authorization attaches is reopened
+and compared with the input unit, and `Engine::recover_prepared` compares a
+replay with the product byte for byte. The plan fixes no other comparison,
+such as an equality of datasets or a law of recovery.
+
+A run refuses an input that differs from the plan in one of four facts,
+with a `Mismatch` that names the difference:
+
+| Fact | The input must |
+| --- | --- |
+| Schema | Hold exactly the predicates of the plan, as `Schema::of` reads them |
+| Scope | Select the dataset of the logical unit that the plan reads |
+| Dependencies | Require exactly the external packages of the plan |
+| Authorization | Ask for the preset of the plan |
+
+A plan for a typed target also refuses an engine whose binding for that
+target differs from the binding that the plan was prepared with. A plan
+never adapts to a changed input. Prepare one plan for each schema.
+
+A column reads the objects of a property (`Column::forward`), the subjects
+of a property for the record that its object names (`Column::reverse`), or
+one fixed text (`Column::fixed`). Each case has one outcome:
+
+| Case | Outcome |
+| --- | --- |
+| A field with no source predicate | Refused at preparation |
+| A record with no value for a field | An empty cell, charged as `missing-field-empty` |
+| Two values for one field of one record | `MapRefusal::Multiple`, which names the field, the record and both assertions |
+| A reversed field over a literal object | `MapRefusal::Reversed`, which names the assertion |
+| Two columns that read one property in one direction | Both carry each value, and `Prepared::overlaps` and `Execution::overlaps` name them |
+| A reverse `Flow` | `MapRefusal::Reverse` at preparation |
+
+`Execution::records` names the source of every cell: the Archive number of
+an assertion, or the solution of a supplied binding. The ledger numbers its
+`record` and `cell` entries in output order, so record `n` of the ledger is
+`records[n - 1]`. An assertion that fills no column is charged as
+`unmapped-assertion`.
+
+A cell keeps the lexical form of its literal. The datatype, language tag
+and base direction that it leaves out are each charged. A direct plan
+charges them to the number of the assertion that fills the cell. A supplied
+plan charges them to the number of the cell, because a solution names no
+assertion.
+`Column::converting` declares the type that a value of a readable target
+must hold exactly. A value that the type would round, or whose spelling it
+would normalize, is refused with `MapRefusal::Conversion`. A typed target
+takes its types from its binding. A declared conversion there must equal
+the type of the column, and a decimal whose spelling the column normalizes
+is charged as `decimal-spelling-normalized`.
+
+`Engine::mapped`, `Engine::mapped_view` and `Engine::recover_mapped` keep
+their signatures and their output. A caller that maps several inputs with
+one declaration converts each field with `Column::from`, prepares one
+`Mapping` with the schema of the inputs, and calls `Engine::execute` for
+each input. A repeated value is a `MapRefusal::Multiple` whose message is
+`multiple values for one mapped field`.
+
+The byte limit of a plan bounds the text of the assertions that a run
+spells and the written primary. A Parquet or Arrow file longer than the
+limit is refused with its size and the limit, and no file is released.
+
+`Prepared::preparations` counts the preparations behind a plan: one for
+its declaration and one for each query that the evaluator prepared. A run
+prepares nothing. `Engine::preparations` counts the plans that an engine
+has prepared. `Prepared::retained_bytes` is the logical size of a plan: its
+own structure, the length of every text and list that it holds, such as
+fixed values, conversions, source predicates, target encodings and pins,
+and the evaluator's account of each distinct prepared query, counted once
+when bindings share it. It counts no allocator overhead or spare capacity.
+
+### Supplied bindings
+
+A host that holds selected bindings of a program that it has already
+authenticated passes them as `SuppliedBinding` values to
+`Engine::prepare_supplied` in
+[`supplied.rs`](../../crates/isotrip-convert/src/supplied.rs). A binding
+carries its identity and order, its source selection with its base IRI,
+its construction template, its selected templates, its lossy drops, its
+lowering residue, its proof references and its diagnostics. A `Selected`
+template names the output field and the variables of the subject and the
+value. The program is already lowered, so isotrip needs no solver: the
+`PurRDF` evaluator prepares each source selection once.
+
+Preparation refuses a binding with a lowering residue
+(`MapRefusal::Residue`), bindings that share an order
+(`MapRefusal::Order`), a source selection that is not a SPARQL SELECT
+query, a selected template whose subject or value variable the selection
+does not project (`MapRefusal::Unprojected`, which names the binding, the
+field and the variable), a repeated identity or field, and a reverse flow.
+Columns follow the order of the bindings and then the order of their
+selected templates. Bindings whose source selections are the same text
+overlap: both run, and the plan names them.
+
+A run evaluates each binding under the `QueryLimits` of the plan and under
+the cancellation of the engine, so the plan runs in an engine made by
+`Engine::shared`, and an engine made by `Engine::new` is refused at
+preparation with `MapRefusal::Unshared`. A client of the facade that writes
+Parquet or Arrow makes its engine with `isotrip::shared_engine`, which holds
+the physical directions of the host. The run validates the whole final
+match before it builds a record. A record is named by an IRI, and a value
+is an IRI or a well-formed literal. No output exists after any of these
+refusals:
+
+| Case | Outcome |
+| --- | --- |
+| A blank node, a triple term or a malformed literal | `MapRefusal::Malformed`, which names the binding, the solution and the variable |
+| An exhausted ceiling | `MapRefusal::Budget` |
+| A failed evaluation | `MapRefusal::Evaluation` |
+| A cancelled engine | `Interrupt::Cancelled` |
+
+A solution whose value is unbound still names its record, and the cell
+stays empty: a readable target charges it as `missing-field-empty`, and a
+typed target writes a null. A solution that repeats a term fills its cell
+once. A different term for the same cell, by its value, datatype, language
+tag, base direction or kind, is `MapRefusal::Multiple`. `Execution::notes`
+returns the proof references, diagnostics and drops of each binding
+unchanged, under its identity and in binding order, and the identity of the
+plan encodes them in the same way.
+
+A solution does not say which assertions it covers, so a run charges every
+assertion of the selected dataset as `unmapped-assertion`, and each empty
+named graph as `rdf-empty-graph-omitted`, even when no solution exists.
+This count is an upper bound of what the records leave out. A supplied plan
+over a dataset with an assertion therefore never meets `Preset::Strict`,
+and `Preset::Sidecar` attaches its witness. A run also evaluates each
+binding once over the selected dataset.
 
 ### Migrate callers of schema mappings
 

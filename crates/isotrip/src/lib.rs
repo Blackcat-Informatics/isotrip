@@ -11,7 +11,7 @@ mod compound;
 pub use command::execute;
 pub use compound::transcode;
 mod parquet;
-pub use parquet::{engine, parquet_unit};
+pub use parquet::{engine, parquet_unit, shared_engine};
 #[cfg(test)]
 mod columnar_tests;
 mod control;

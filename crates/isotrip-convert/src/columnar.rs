@@ -9,8 +9,9 @@
 
 use super::records::Charges;
 use super::{
-    Asset, Cancellation, Engine, Error, Field, Format, Ledger, Operation, Preset, Product, Refusal,
-    Result, Step, Unit, check_size, portable_limits, records, report, units_equal,
+    Asset, Cancellation, Column as Declared, Engine, Error, Format, Ledger, Operation, Preset,
+    Product, Read, Refusal, Result, Step, Unit, check_size, portable_limits, records, report,
+    units_equal,
 };
 use isotrip_profile::{Cell, Field as Column, Kind, Row, Table};
 pub use isotrip_profile::{Codec, Direction, Pin, Profile};
@@ -342,9 +343,7 @@ impl<'a> Engine<'a> {
             let Some(codec) = format.codec() else {
                 continue;
             };
-            let pins: Vec<Pin> = self.binding(codec).map_or_else(Vec::new, |p| {
-                p.closure().iter().map(|d| d.pin.clone()).collect()
-            });
+            let pins = self.pins(format).unwrap_or_default();
             if self.physical.readers[slot(codec)].is_some() {
                 routes.push(Route {
                     format,
@@ -587,34 +586,64 @@ impl<'a> Engine<'a> {
         Ok(result)
     }
 
+    /// The pins of the binding that a typed target of a mapping writes under,
+    /// in postorder, after the checks that do not depend on an input: the host
+    /// supplies the write direction, the binding authorizes it, and the
+    /// declared columns equal the binding's columns in names and order. A
+    /// declared conversion equals the type of its column, and a fixed value is
+    /// a value that its column holds.
+    pub(super) fn typed_target(&self, target: Format, columns: &[Declared]) -> Result<Vec<Pin>> {
+        let (_, profile) = self.writer(target)?;
+        let bound = profile.fields();
+        let refuse = |reason| TypedRefusal::Fields {
+            format: target,
+            reason,
+        };
+        if bound.len() != columns.len() {
+            return Err(refuse("the field counts differ").into());
+        }
+        for (declared, column) in columns.iter().zip(bound) {
+            if declared.name != column.name {
+                return Err(refuse("the names or their order differ").into());
+            }
+            if declared
+                .convert
+                .as_ref()
+                .is_some_and(|kind| *kind != column.kind)
+            {
+                return Err(refuse("a declared conversion differs from the column type").into());
+            }
+            if let Read::Fixed { value } = &declared.read
+                && column.parse_cell(value).is_err()
+            {
+                return Err(refuse("a fixed value that the column type cannot hold").into());
+            }
+        }
+        Ok(closure_pins(profile))
+    }
+
+    /// The pins of the binding that the engine holds for a typed format, in
+    /// postorder, or `None` for another format.
+    pub(super) fn pins(&self, format: Format) -> Option<Vec<Pin>> {
+        self.binding(format.codec()?).map(closure_pins)
+    }
+
     /// Write the grouped values of a field mapping as a new typed file. Each
     /// value is read as the declared type of its column. A value that the type
     /// cannot hold exactly refuses the file, and a spelling that the cell does
-    /// not keep is charged as a loss at its cell number.
+    /// not keep is charged as a loss at its cell number. The columns equal the
+    /// binding's columns, as [`Engine::typed_target`] checked. A file longer
+    /// than `limit` bytes is refused.
     pub(super) fn mapped_file(
         &self,
         target: Format,
-        fields: &[Field],
         groups: &[Vec<Option<&str>>],
         mut charges: Charges,
         step: &mut Step,
+        limit: usize,
     ) -> Result<Vec<u8>> {
         let (write, profile) = self.writer(target)?;
         let columns = profile.fields();
-        if columns.len() != fields.len() {
-            return Err(TypedRefusal::Fields {
-                format: target,
-                reason: "the field counts differ",
-            }
-            .into());
-        }
-        if columns.iter().zip(fields).any(|(c, f)| c.name != f.name) {
-            return Err(TypedRefusal::Fields {
-                format: target,
-                reason: "the names or their order differ",
-            }
-            .into());
-        }
         step.operation = Operation::Typed;
         let mut rows = Vec::with_capacity(groups.len());
         for (r, group) in groups.iter().enumerate() {
@@ -646,6 +675,14 @@ impl<'a> Engine<'a> {
         }
         charges.predict(step);
         let bytes = self.write_rows(write, profile, &rows)?;
+        if bytes.len() > limit {
+            return Err(format!(
+                "byte limit exceeded: the {} file has {} bytes and the plan allows {limit}",
+                target.name(),
+                bytes.len()
+            )
+            .into());
+        }
         charges.observe_reopened(step);
         Ok(bytes)
     }
@@ -690,4 +727,9 @@ pub(super) fn readable(
         spelled.push(cells);
     }
     Ok(spelled)
+}
+
+/// The pins of a binding and of every profile that it depends on, in postorder.
+fn closure_pins(profile: &Profile) -> Vec<Pin> {
+    profile.closure().iter().map(|d| d.pin.clone()).collect()
 }

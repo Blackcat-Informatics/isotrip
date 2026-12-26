@@ -5,33 +5,43 @@
 mod carrier;
 mod columnar;
 mod documents;
+mod execute;
 mod fields;
 mod limits;
 mod plan;
+mod prepared;
 mod rdf_report;
 mod records;
 mod report;
+mod supplied;
 
 pub use carrier::Carrier;
 pub use columnar::{
     Codec, Direction, Physical, Pin, Profile, Route, Typed, TypedInferer, TypedReader,
     TypedRefusal, TypedWriter,
 };
+pub use execute::{Execution, Origin, Record};
 pub use fields::{
     Binding, Field, Inference, InferenceError, InferenceLimits, Resolution, Semantics, correspond,
 };
 pub use isotrip_ledger as loss;
 use isotrip_model::{Asset, units_equal};
 pub use isotrip_model::{Cancellation, Stop, Unit};
+pub use isotrip_profile::Kind;
 use isotrip_rdf::{Adapter, Source};
 pub use isotrip_rdf::{Exclusion, View};
 pub use isotrip_value as value;
 use isotrip_wire::{Mode, PriorStore, Reader, write_unit};
 pub use limits::portable_limits;
 pub use plan::{Encoding, Endpoint, Format, Preset};
+pub use prepared::{
+    Column, Flow, MapRefusal, Mapping, Mismatch, Notes, Overlap, Prepared, Presented, Read, Schema,
+};
 use purrdf_core::{FallibleDatasetView, RdfDataset};
 pub use report::{Carried, Count, Ledger, Operation, Refusal, Step};
 use std::sync::Arc;
+use std::sync::atomic::AtomicU64;
+pub use supplied::{QueryLimits, Selected, Supplied, SuppliedBinding};
 
 /// A failed admission, unsupported correspondence or verification error.
 pub type Error = Box<dyn std::error::Error + Send + Sync>;
@@ -66,8 +76,13 @@ pub struct Product {
 pub struct Engine<'a> {
     /// Cancellation is sticky across stages.
     pub stop: &'a Cancellation,
+    /// The shared pointer of `stop`, when the engine was made by
+    /// [`Engine::shared`]. A prepared query runs only in such an engine,
+    /// because the evaluator holds its stop signal as a shared pointer.
+    shared: Option<&'a Arc<Cancellation>>,
     physical: Physical,
     bindings: Vec<&'a Profile>,
+    prepared: AtomicU64,
 }
 
 impl<'a> Engine<'a> {
@@ -79,8 +94,21 @@ impl<'a> Engine<'a> {
     pub const fn new(stop: &'a Cancellation) -> Self {
         Self {
             stop,
+            shared: None,
             physical: Physical::new(),
             bindings: Vec::new(),
+            prepared: AtomicU64::new(0),
+        }
+    }
+
+    /// Use the portable document codecs under a shared cancellation token. The
+    /// engine stops as [`Engine::new`] does, and it can also run a prepared
+    /// query, because the evaluator polls the token through the shared pointer.
+    #[must_use]
+    pub fn shared(stop: &'a Arc<Cancellation>) -> Self {
+        Self {
+            shared: Some(stop),
+            ..Self::new(stop)
         }
     }
 

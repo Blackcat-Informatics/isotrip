@@ -4,6 +4,7 @@
 //! File and foreign host conversion through the shared intermediate.
 use crate::convert::{Cancellation, Codec, Engine, Error, Format, Physical, Profile, Typed, Unit};
 use isotrip_profile::{Amounts, Row, Source};
+use std::sync::Arc;
 
 /// The physical functions of this host: both directions of both registered
 /// columnar formats, with schema inference for Parquet reads.
@@ -19,6 +20,15 @@ const PHYSICAL: Physical = Physical::new()
 #[must_use]
 pub const fn engine(stop: &Cancellation) -> Engine<'_> {
     Engine::new(stop).with_physical(PHYSICAL)
+}
+
+/// Build the document engine with every physical direction of this host under
+/// a shared cancellation token, so that it also runs a plan of supplied
+/// bindings. Declare the physical bindings of a request with
+/// `Engine::with_binding`.
+#[must_use]
+pub fn shared_engine(stop: &Arc<Cancellation>) -> Engine<'_> {
+    Engine::shared(stop).with_physical(PHYSICAL)
 }
 
 /// The engine selects a binding by the codec of the requested format, so the

@@ -6,15 +6,17 @@
 //! observer in `conformance/conversion.py`.
 
 use crate::convert::{
-    Cancellation, Codec, Direction, Endpoint, Engine, Error, Field, Format, Operation, Physical,
-    Preset, Product, Profile, Resolution, Step, Typed, TypedRefusal, Unit, loss,
-    loss::conversion as report, portable_limits,
+    Cancellation, Carrier, Codec, Column, Direction, Endpoint, Engine, Error, Execution, Field,
+    Flow, Format, Mapping, Mismatch, Operation, Physical, Preset, Product, Profile, QueryLimits,
+    Refusal, Resolution, Schema, Selected, Step, Supplied, SuppliedBinding, Typed, TypedRefusal,
+    Unit, View, loss, loss::conversion as report, portable_limits,
 };
-use crate::{Context, PriorStore, engine, execute, transcode};
+use crate::{Context, PriorStore, engine, execute, shared_engine, transcode};
 use isotrip_columnar::{BINDINGS, read, write};
 use isotrip_profile::{Amounts, Binding, Cell, Code, Pin, Quantity, Source, Store};
 use purrdf_hash::{hex, sha2::Sha256};
 use purrdf_lex::json;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 type Outcome<T = ()> = Result<T, Error>;
@@ -226,12 +228,9 @@ fn mapped_unit(engine: &Engine<'_>, trig: &str) -> Outcome<Unit> {
     engine.read(Format::Rdf(isotrip_rdf::Syntax::TriG), trig.as_bytes())
 }
 
-/// A typed mapping writes a new Parquet file and a new Arrow IPC stream. Each
-/// reopens to the same typed rows, the absent value is a null and the spelling
-/// that the cell does not keep is a loss at its cell.
-#[test]
-fn typed_mapping_writes_both_files_and_reports_losses_at_their_cells() -> Outcome {
-    let expected = vec![
+/// The typed rows of `TRIG` under `FLAT`: the absent value is a null.
+fn flat_rows() -> Vec<Vec<Cell>> {
+    vec![
         vec![
             Cell::Text("A".into()),
             Cell::Scaled(150),
@@ -242,7 +241,15 @@ fn typed_mapping_writes_both_files_and_reports_losses_at_their_cells() -> Outcom
             Cell::Null,
             Cell::Utc(1_780_358_400_000),
         ],
-    ];
+    ]
+}
+
+/// A typed mapping writes a new Parquet file and a new Arrow IPC stream. Each
+/// reopens to the same typed rows, the absent value is a null and the spelling
+/// that the cell does not keep is a loss at its cell.
+#[test]
+fn typed_mapping_writes_both_files_and_reports_losses_at_their_cells() -> Outcome {
+    let expected = flat_rows();
     let stop = Cancellation::default();
     for (name, codec, token) in [
         ("parquet", Codec::Parquet, "parquet-1"),
@@ -852,5 +859,262 @@ fn discovery_lists_each_direction_with_its_binding_requirement() -> Outcome {
             ("arrow", "write", "required"),
         ]
     );
+    Ok(())
+}
+
+/// The selection of the columns of `FLAT` from `TRIG`, one row per subject.
+const SELECT_FLAT: &str = "SELECT ?s ?id ?value ?when WHERE { ?s <urn:test:id> ?id ; \
+    <urn:test:when> ?when . OPTIONAL { ?s <urn:test:value> ?value } }";
+
+/// One supplied binding that selects each column of `FLAT` from the variable
+/// of its name.
+fn flat_binding(source: &str) -> [SuppliedBinding; 1] {
+    [SuppliedBinding {
+        id: "flat".into(),
+        order: 1,
+        source: source.into(),
+        base: None,
+        template: "CONSTRUCT { ?s <urn:test:id> ?id }".into(),
+        selected: ["id", "value", "when"]
+            .map(|field| Selected {
+                field: field.into(),
+                subject: "s".into(),
+                value: field.into(),
+            })
+            .to_vec(),
+        drops: vec![],
+        residue: vec![],
+        proofs: vec![],
+        diagnostics: vec![],
+    }]
+}
+
+/// The predicates of `TRIG`.
+fn flat_schema() -> Schema {
+    Schema::new(["id", "value", "when"].map(|name| format!("urn:test:{name}")))
+}
+
+/// Prepare the supplied `source` for Parquet under `preset` and `bytes`, and
+/// run the plan over `unit`.
+fn run_supplied(
+    engine: &Engine<'_>,
+    unit: &Unit,
+    source: &str,
+    preset: Preset,
+    bytes: usize,
+) -> Outcome<Execution> {
+    let (bindings, schema, target) = (flat_binding(source), flat_schema(), endpoint("parquet"));
+    let mut limits = portable_limits().0;
+    limits.bytes = bytes;
+    let plan = engine.prepare_supplied(&Supplied {
+        bindings: &bindings,
+        schema: &schema,
+        selection: View::Expanded,
+        dependencies: &[],
+        target: &target,
+        preset,
+        limits,
+        ceilings: QueryLimits {
+            fuel: 1_000_000,
+            answers: 1_000,
+            cells: 100_000,
+        },
+        flow: Flow::Forward,
+    })?;
+    engine.execute(&plan, &Carrier::unit(unit, View::Expanded), preset)
+}
+
+/// Prepare `columns` for Parquet with the byte limit `bytes`, and run the plan
+/// over `unit`.
+fn run_direct(
+    engine: &Engine<'_>,
+    unit: &Unit,
+    columns: &[Column],
+    bytes: usize,
+) -> Outcome<Execution> {
+    let (schema, target) = (flat_schema(), endpoint("parquet"));
+    let mut limits = portable_limits().0;
+    limits.bytes = bytes;
+    let plan = engine.prepare(&Mapping {
+        columns,
+        resolution: Resolution::default(),
+        schema: &schema,
+        selection: View::Expanded,
+        dependencies: &[],
+        target: &target,
+        preset: Preset::Useful,
+        limits,
+        flow: Flow::Forward,
+    })?;
+    engine.execute(&plan, &Carrier::unit(unit, View::Expanded), Preset::Useful)
+}
+
+/// The columns of `FLAT`, each reading the property of its name.
+fn flat_columns() -> Vec<Column> {
+    ["id", "value", "when"]
+        .map(|name| Column::forward(name, &format!("urn:test:{name}")))
+        .to_vec()
+}
+
+/// A client of the facade writes a typed file from supplied bindings through
+/// the shared document engine, and the file reopens to the typed rows that the
+/// direct mapping writes.
+#[test]
+fn a_supplied_plan_writes_typed_rows_through_the_shared_engine() -> Outcome {
+    let stop = Arc::new(Cancellation::default());
+    let binding = bound("parquet-1", FLAT);
+    let engine = shared_engine(&stop).with_binding(&binding)?;
+    let unit = mapped_unit(&engine, TRIG)?;
+    let execution = run_supplied(
+        &engine,
+        &unit,
+        SELECT_FLAT,
+        Preset::Useful,
+        portable_limits().0.bytes,
+    )?;
+    let reopened = read(
+        &binding,
+        Source::from_bytes(Codec::Parquet, &execution.product.primary),
+        false,
+        &stop,
+    )?;
+    assert_eq!(reopened.rows(), flat_rows());
+    assert_eq!(
+        execution.product.ledger.steps()[0].operation,
+        Operation::Typed
+    );
+    Ok(())
+}
+
+/// A supplied plan whose selection has no solution still accounts for every
+/// assertion of the dataset, so a strict request is refused and a sidecar
+/// request attaches its witness.
+#[test]
+fn every_assertion_is_charged_when_no_solution_reaches_a_typed_target() -> Outcome {
+    let stop = Arc::new(Cancellation::default());
+    let binding = bound("parquet-1", FLAT);
+    let engine = shared_engine(&stop).with_binding(&binding)?;
+    let unit = mapped_unit(&engine, TRIG)?;
+    let none = SELECT_FLAT.replace("<urn:test:id>", "<urn:test:absent>");
+    let bytes = portable_limits().0.bytes;
+
+    let error =
+        run_supplied(&engine, &unit, &none, Preset::Strict, bytes).expect_err("a strict request");
+    let refused = error
+        .downcast_ref::<Refusal>()
+        .expect("a refusal with evidence");
+    assert_eq!(refused.code, "E_LOSS");
+
+    let product = run_supplied(&engine, &unit, &none, Preset::Sidecar, bytes)?.product;
+    assert!(product.witness.is_some());
+    assert_eq!(
+        origins(&product.ledger.steps()[0], report::UNMAPPED),
+        [1, 2, 3, 4, 5]
+    );
+    Ok(())
+}
+
+/// A plan whose byte limit is below the size of its typed file releases no
+/// file, and the refusal names the limit that ran out, for a direct plan and
+/// for a supplied one.
+#[test]
+fn a_byte_limit_below_the_file_size_refuses_the_typed_file() -> Outcome {
+    let stop = Arc::new(Cancellation::default());
+    let binding = bound("parquet-1", FLAT);
+    let engine = shared_engine(&stop).with_binding(&binding)?;
+    let unit = mapped_unit(&engine, TRIG)?;
+    let columns = flat_columns();
+    let bytes = portable_limits().0.bytes;
+    let direct = run_direct(&engine, &unit, &columns, bytes)?
+        .product
+        .primary
+        .len();
+    let supplied = run_supplied(&engine, &unit, SELECT_FLAT, Preset::Useful, bytes)?
+        .product
+        .primary
+        .len();
+    for (size, error) in [
+        (
+            direct,
+            run_direct(&engine, &unit, &columns, direct - 1).expect_err("a direct plan"),
+        ),
+        (
+            supplied,
+            run_supplied(&engine, &unit, SELECT_FLAT, Preset::Useful, supplied - 1)
+                .expect_err("a supplied plan"),
+        ),
+    ] {
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "byte limit exceeded: the parquet file has {size} bytes and the plan allows {}",
+                size - 1
+            )
+        );
+    }
+    Ok(())
+}
+
+/// A plan prepared under one binding refuses to run in an engine that holds
+/// another, and preparation refuses columns whose names differ from the
+/// binding's or a fixed value that its column cannot hold.
+#[test]
+fn a_plan_refuses_another_binding_or_columns_the_binding_does_not_hold() -> Outcome {
+    let stop = Arc::new(Cancellation::default());
+    let binding = bound("parquet-1", FLAT);
+    let engine = shared_engine(&stop).with_binding(&binding)?;
+    let unit = mapped_unit(&engine, TRIG)?;
+    let (schema, target) = (flat_schema(), endpoint("parquet"));
+    let columns = flat_columns();
+    let plan = engine.prepare(&Mapping {
+        columns: &columns,
+        resolution: Resolution::default(),
+        schema: &schema,
+        selection: View::Expanded,
+        dependencies: &[],
+        target: &target,
+        preset: Preset::Useful,
+        limits: portable_limits().0,
+        flow: Flow::Forward,
+    })?;
+    let other = bound(
+        "parquet-1",
+        &FLAT.replace(r#""scaled","2""#, r#""scaled","3""#),
+    );
+    let elsewhere = shared_engine(&stop).with_binding(&other)?;
+    let error = elsewhere
+        .execute(&plan, &Carrier::unit(&unit, View::Expanded), Preset::Useful)
+        .expect_err("another binding");
+    assert_eq!(
+        error.downcast_ref::<Mismatch>(),
+        Some(&Mismatch::Binding {
+            format: Format::Parquet
+        })
+    );
+
+    let renamed = [
+        Column::forward("name", "urn:test:id"),
+        Column::forward("value", "urn:test:value"),
+        Column::forward("when", "urn:test:when"),
+    ];
+    let unheld = [
+        Column::forward("id", "urn:test:id"),
+        Column::fixed("value", "abc"),
+        Column::forward("when", "urn:test:when"),
+    ];
+    for (columns, reason) in [
+        (&renamed, "the names or their order differ"),
+        (&unheld, "a fixed value that the column type cannot hold"),
+    ] {
+        let error = run_direct(&engine, &unit, columns, portable_limits().0.bytes)
+            .expect_err("columns the binding does not hold");
+        assert_eq!(
+            refusal(&error),
+            &TypedRefusal::Fields {
+                format: Format::Parquet,
+                reason
+            }
+        );
+    }
     Ok(())
 }

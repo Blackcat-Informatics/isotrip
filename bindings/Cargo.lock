@@ -188,6 +188,8 @@ dependencies = [
  "purrdf-core",
  "purrdf-deflate",
  "purrdf-hash",
+ "purrdf-sparql-algebra",
+ "purrdf-sparql-eval",
 ]
 
 [[package]]

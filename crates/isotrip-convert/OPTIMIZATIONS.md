@@ -43,6 +43,17 @@ or writes.
 
 ## Maximum throughput
 
+Prepare a mapping once with `Engine::prepare` or `Engine::prepare_supplied`
+and run the plan with `Engine::execute` for each input. Preparation
+validates the declaration, resolves the columns, runs a selected inference
+and prepares each query once. A run reads the selected dataset twice: once
+for the schema that `Prepared::check` compares, and once in Archive order,
+through a lookup from each predicate to the columns that read it.
+`Engine::mapped` prepares a plan for every call. A supplied plan also
+evaluates each binding once, spells every assertion so that it can charge
+each one, and validates the whole final match before it groups records, so
+it holds every selected value of the answer at once.
+
 Reuse parsed endpoints and export a checked `Unit` to multiple targets.
 `Engine::export` validates the unit for each call. Reuse one `Carrier` for
 the targets of a view: JSON, CSV, archive and witness targets share the unit
