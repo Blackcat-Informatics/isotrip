@@ -107,6 +107,10 @@ Use `make conformance` for the dataset observers, wire fixture checks and
 columnar cross-read.
 For the Rust observer without the Python dependency, run
 `python3 -B conformance/run.py --observer rust`.
+`make allocations` compares the allocation probe with the
+[stated figures](benchmarks/README.md#conversion-allocations). It is a
+measurement: no hook, gate or hosted job runs it, and a release runs it
+first.
 
 ### Outside packages
 

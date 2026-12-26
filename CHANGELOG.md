@@ -138,9 +138,10 @@
   `Read` for a failed view. A direct export builds no dataset of the input,
   and its peak is still above that of a freeze: the serializer's model, the
   output read back and the labelling state of each side of the comparison
-  each hold the text for a time. For a pack view of 1,024 rows with
-  1,048,576 bytes of literal text, a direct `TriG` export peaks at 8,274,589
-  bytes and a freeze of the same view at 1,234,585 bytes.
+  each hold the text for a time. The
+  [allocation probe](benchmarks/README.md#conversion-allocations) states
+  both peaks for a pack view of 1,024 rows with 1,048,576 bytes of literal
+  text.
 - [Blank node labels](docs/capabilities/README.md#blank-node-labels-in-rdf-text)
   in RDF text change. `Adapter::write`, and so `Adapter::export`,
   `Adapter::transcode` and every `Engine` export to Turtle, `TriG`,
