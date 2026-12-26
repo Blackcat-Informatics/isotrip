@@ -280,7 +280,7 @@ pub(super) fn scalar_text(
             memory.string(purrdf_xsd::numeric::canonical_double_text(*value).as_str())?
         }
         Scalar::Bytes(bytes) if datatype == XsdDatatype::HexBinary => {
-            memory.format(&purrdf_hash::hex::Upper(bytes))?
+            memory.format(&thin_rust_hex::Upper(bytes))?
         }
         Scalar::Bytes(bytes) if datatype == XsdDatatype::Base64Binary => {
             memory.format(&purrdf_xsd::binary::Base64(bytes))?

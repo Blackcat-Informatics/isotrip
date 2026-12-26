@@ -86,7 +86,7 @@ pub(super) fn key(value: &str) -> Result<usize> {
 }
 
 pub(super) fn digest(value: &str) -> bool {
-    purrdf_hash::hex::decode_32_canonical(value).is_some()
+    thin_rust_hex::decode_32_canonical(value).is_some()
 }
 
 impl Control {

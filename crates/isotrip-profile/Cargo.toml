@@ -20,10 +20,11 @@ isotrip-gpd.workspace = true
 isotrip-core.workspace = true
 isotrip-model.workspace = true
 purrdf-iri.workspace = true
-purrdf-hash.workspace = true
 purrdf-xsd.workspace = true
 purrdf-core.workspace = true
 purrdf-lex.workspace = true
+thin-rust-hex.workspace = true
+thin-rust-sha2.workspace = true
 
 [dev-dependencies]
 purrdf-rdf.workspace = true

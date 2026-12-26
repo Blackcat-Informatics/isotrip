@@ -4,7 +4,7 @@
 //! Profile 04 binding bytes. Association and uniqueness are checked by the unit.
 
 use super::{Engine, Error, Json, Result, TOKEN, digest};
-use purrdf_hash::hex;
+use thin_rust_hex as hex;
 
 /// The decoded six-string wrapper. Recheck its source association and
 /// validate the schema and source together before using the value.

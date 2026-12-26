@@ -82,7 +82,7 @@ fn imports(value: &Json, m: &mut Meter<'_>) -> Result<Vec<Pin>> {
     for (i, item) in pins.iter().enumerate() {
         m.at.pointer = Some(format!("/imports/{i}"));
         let [id, rev, hash] = tuple(item, m)?;
-        let digest = purrdf_hash::hex::decode_32_canonical(text(hash, m)?)
+        let digest = thin_rust_hex::decode_32_canonical(text(hash, m)?)
             .ok_or_else(|| m.error(Code::Bind, "invalid digest"))?;
         imports.push(Pin {
             id: iri(id, m)?.into(),

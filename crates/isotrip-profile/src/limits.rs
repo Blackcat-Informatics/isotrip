@@ -4,13 +4,13 @@
 //! Inclusive logical ceilings. Each independent operation starts at zero.
 
 use super::{Arc, Cancellation, Code, Error, Location, Phase, Pin, Result};
-use purrdf_hash::sha2::Sha256;
 use purrdf_lex::{
     allocation::{Admission, Ceiling, Memory, StorageError},
     json,
     json_escape::JsonEscapeErrorKind,
 };
 use std::ops::{Index, IndexMut};
+use thin_rust_sha2::Sha256;
 
 /// Separately charged quantities. Peaks are maxima and other counts are sums.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

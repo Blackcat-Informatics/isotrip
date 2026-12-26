@@ -5,8 +5,9 @@
 
 use super::*;
 use isotrip_model::{ComparisonLimits, Limits, datasets_equal};
-use purrdf_hash::{hex, sha2::Sha256};
 use purrdf_lex::json;
+use thin_rust_hex as hex;
+use thin_rust_sha2::Sha256;
 
 const ROWS: &str = include_str!("../../../profiles/climate/rows.json");
 const EXPECTED: &str = include_str!("../../../profiles/climate/expected.trig");

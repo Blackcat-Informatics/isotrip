@@ -8,7 +8,8 @@ use isotrip_wire::{
 };
 use purrdf_core::TermRef;
 use std::collections::BTreeSet;
-use {isotrip_core as _, purrdf_hash as _, purrdf_lex as _, purrdf_rdf as _, purrdf_zstd as _};
+use {isotrip_core as _, purrdf_lex as _, purrdf_rdf as _, purrdf_zstd as _};
+use {thin_rust_hex as _, thin_rust_sha2 as _};
 
 type Check<T> = Result<T, Box<dyn std::error::Error>>;
 

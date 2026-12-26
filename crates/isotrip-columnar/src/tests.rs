@@ -5,7 +5,7 @@
 
 use super::*;
 use isotrip_profile::{Pin, Store};
-use purrdf_hash::sha2::Sha256;
+use thin_rust_sha2::Sha256;
 
 fn profile(codec: Codec, limits: Amounts) -> Profile {
     let token = match codec {

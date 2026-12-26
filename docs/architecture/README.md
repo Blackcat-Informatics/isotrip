@@ -46,8 +46,8 @@ check.
 
 | Package | PurRDF packages among its resolved dependencies | What it takes from them |
 | --- | --- | --- |
-| `isotrip-derive` | `purrdf-hash` | one hexadecimal helper |
-| `isotrip-value` | `purrdf-hash`, `purrdf-lex`, `purrdf-xsd` | error inspection, hexadecimal text, BLAKE3 digests with their domains and frames, and macros; storage accounting, byte scanning and the lexical rules of the text formats; one integer helper and the RFC 3339 rules of the TOML dates and times |
+| `isotrip-derive` | none | nothing |
+| `isotrip-value` | `purrdf-hash`, `purrdf-lex`, `purrdf-xsd` | error inspection, BLAKE3 digests with their domains and frames, and macros; storage accounting, byte scanning and the lexical rules of the text formats; one integer helper and the RFC 3339 rules of the TOML dates and times |
 | `isotrip-toml`, `isotrip-json`, `isotrip-yaml` | those three and `purrdf-cdt`, `purrdf-core`, `purrdf-deflate`, `purrdf-events`, `purrdf-iri`, `purrdf-regex`, `purrdf-stack` | the RDF model, for the conversion of a document to a dataset |
 
 `isotrip-toml` converts a TOML document to a dataset with the parser and the
