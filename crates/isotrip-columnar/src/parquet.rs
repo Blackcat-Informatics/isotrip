@@ -12,6 +12,7 @@ mod reader;
 mod thrift;
 mod writer;
 
+pub use format::Union;
 #[cfg(test)]
 pub(super) use reader::FOOTER_SHARE;
 pub(super) use reader::{infer, read};
@@ -21,6 +22,38 @@ pub(super) use writer::write;
 use crate::{Column, Columns, Kind, Result, short};
 use format::{ConvertedType, LogicalType, Repetition, SchemaElement, TimeUnit, Type};
 use std::borrow::Cow;
+
+/// An annotation of a column that the reader does not know: a member of a
+/// union that release 2.10.0 of the format does not name, as a later release
+/// adds. [`Error::Annotation`](crate::Error::Annotation) carries it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Annotation {
+    /// The union that holds the member.
+    pub union: Union,
+    /// The field identifier of the member in that union.
+    pub field: i16,
+    /// The name of the top-level column whose schema element, or whose
+    /// child element, holds the member. `None` for the root of the schema.
+    pub column: Option<String>,
+}
+
+impl std::fmt::Display for Annotation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let union = match self.union {
+            Union::LogicalType => "LogicalType",
+            Union::TimeUnit => "TimeUnit",
+        };
+        write!(
+            f,
+            "unknown Parquet annotation: {union} field {}",
+            self.field
+        )?;
+        match &self.column {
+            Some(column) => write!(f, " of column {column:?}"),
+            None => f.write_str(" of the schema root"),
+        }
+    }
+}
 
 fn leaf(kind: &Kind) -> Type {
     match kind {

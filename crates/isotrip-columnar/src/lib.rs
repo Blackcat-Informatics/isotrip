@@ -8,7 +8,10 @@ mod ipc;
 mod parquet;
 
 pub use ipc::{Fault as IpcFault, Refusal as IpcRefusal};
-pub use parquet::{Refusal as ParquetRefusal, RefusalKind as ParquetFault};
+pub use parquet::{
+    Annotation as ParquetAnnotation, Refusal as ParquetRefusal, RefusalKind as ParquetFault,
+    Union as ParquetUnion,
+};
 
 use isotrip_core::{Cancellation, Interrupt};
 use isotrip_profile::{
@@ -49,6 +52,9 @@ pub enum Error {
     Invalid(&'static str),
     /// The requested direction or physical variant is unavailable.
     Unsupported(&'static str),
+    /// The Parquet file annotates a column by a member of a union that the
+    /// reader does not know.
+    Annotation(Box<ParquetAnnotation>),
     /// `FlatBuffers` message decoding failure. The offset of the refusal counts
     /// octets from the start of the metadata of the message that was being
     /// read, not from the start of the stream.
@@ -70,6 +76,7 @@ impl std::fmt::Display for Error {
             Self::Limit(value) => write!(f, "E_LIMIT: {value:?}"),
             Self::Invalid(value) => write!(f, "E_TABLE: {value}"),
             Self::Unsupported(value) => write!(f, "E_CODEC: {value}"),
+            Self::Annotation(value) => write!(f, "E_CODEC: {value}"),
             Self::Ipc(value) => write!(f, "E_TABLE: {value}"),
             Self::Parquet(value) => write!(f, "E_TABLE: {value}"),
             Self::Utf8(value) => write!(f, "E_UTF8: {value}"),
@@ -307,6 +314,7 @@ fn contextual(profile: &Profile, mut at: Location, error: Error) -> Error {
         Error::Profile(_) => return error,
         Error::Invalid(reason) => (Code::Type, *reason),
         Error::Unsupported(reason) => (Code::Capability, *reason),
+        Error::Annotation(_) => (Code::Capability, "unknown Parquet annotation"),
         Error::Limit(key) => {
             at.limit = Some(*key);
             (Code::Limit, "physical limit")
