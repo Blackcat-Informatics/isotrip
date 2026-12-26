@@ -7,8 +7,9 @@ Each host calls the same Rust operation on one immutable byte string.
 Read the [operation contract](../docs/capabilities/README.md) and the
 [comparison rules](../conformance/README.md) before selecting a route.
 The CLI, Python, WebAssembly and C packages share a
-[Cargo workspace](Cargo.toml) outside the portable engine. Only the C
-boundary contains handwritten unsafe code.
+[Cargo workspace](Cargo.toml) outside the portable engine. Handwritten
+unsafe code is in the C boundary and in the
+[interrupt module](cli/src/interrupt.rs) of the command.
 
 ## Build and install
 
@@ -22,6 +23,12 @@ maturin and the locked TypeScript compiler.
 sh bindings/build.sh
 sh bindings/check.sh
 ```
+
+`sh bindings/test.sh` runs the Rust tests of the C interface and the
+command with warnings denied and needs the Rust toolchain only.
+`make test` runs it, the hosted job `check` runs `make test` on every
+change that is more than documents, and `bindings/check.sh` runs it before
+it exercises the built artifacts. `make check` runs Clippy on this workspace.
 
 Build output goes under `target/` or an absolute `CARGO_TARGET_DIR`.
 Install the desired artifacts. Activate a Python virtual environment
@@ -53,8 +60,10 @@ isotrip command.json reply.json
 For a file operation use a fresh output path. Exit status zero means the
 complete reply was published. Inspect the reply for refusal or a structured
 error before consuming a product. A staging or output error returns nonzero.
-The CLI leaves existing paths intact. Interrupt the process to request
-cancellation. Use `--cancel` before the paths for a pre-cancelled command.
+The CLI leaves existing paths intact and
+[publishes each file by a hard link](cli/README.md#publication). Interrupt
+the process to request cancellation; WASI delivers no interrupt. Use
+`--cancel` before the paths for a pre-cancelled command.
 
 The profile command uses `op` equal to `profile`, a separate `action`
 and a trusted store. The [parity runner](parity.py) shows how to

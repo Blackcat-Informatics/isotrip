@@ -39,7 +39,7 @@ impl<'a> Source<'a> {
         Self {
             codec,
             bytes,
-            digest: purrdf_hash::sha2::Sha256::digest(bytes),
+            digest: thin_rust_sha2::Sha256::digest(bytes),
         }
     }
 }

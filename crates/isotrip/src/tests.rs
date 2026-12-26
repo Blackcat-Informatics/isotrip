@@ -485,10 +485,16 @@ fn transcode_replies_with_a_refusal_and_its_evidence() -> Check {
         assert_eq!(refused["error"]["loss"], loss);
         assert_eq!(refused["ledger"]["steps"][1]["realized"], Value::Null);
     }
-    // Any other failure keeps the plain error reply.
-    let unknown = reply("nt", "nowhere", typed)?;
-    assert_eq!(unknown["status"], "error");
-    assert_eq!(unknown["error"]["code"], "E_ROUTE");
+    // Any other failure keeps the plain error reply: an unknown target, and
+    // a gzip layer that ends inside its header.
+    for (from, to, source) in [
+        ("nt", "nowhere", &typed[..]),
+        ("nt.gz", "nt", b"\x1f\x8b\x08\0"),
+    ] {
+        let failed = reply(from, to, source)?;
+        assert_eq!(failed["status"], "error", "{from} to {to}");
+        assert_eq!(failed["error"]["code"], "E_ROUTE");
+    }
     Ok(())
 }
 

@@ -172,7 +172,7 @@ impl Context<'_> {
         let mut budget = self.limits.start(self.stop);
         for id in &c.dependencies {
             if let Some(pin) = id.strip_prefix("prior:") {
-                let digest = purrdf_hash::hex::decode_32_canonical(pin).ok_or(Code::Prior)?;
+                let digest = thin_rust_hex::decode_32_canonical(pin).ok_or(Code::Prior)?;
                 if let Some(package) = self.store.get(&digest) {
                     budget.charge(1, package.len())?;
                     declared.push((digest, package));

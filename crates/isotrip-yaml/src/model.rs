@@ -48,8 +48,8 @@ impl<'a> Document<'a> {
     }
     /// Lex's separately named BLAKE3 identity of the original bytes.
     #[must_use]
-    pub fn lex_source_id(&self) -> purrdf_hash::hex::Digest32 {
-        self.stream.source_id()
+    pub fn lex_source_id(&self) -> thin_rust_hex::Digest32 {
+        thin_rust_hex::Digest32::new(self.stream.source_id().into_bytes())
     }
     /// Framed source/profile/content identity of this carrier root.
     #[must_use]

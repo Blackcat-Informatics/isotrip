@@ -3,33 +3,6 @@
 version = 4
 
 [[package]]
-name = "allocator-api2"
-version = "0.2.22"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "57b212daf2e827b1ccdd778b7eb48ba433e58cb0e4f27b43cd6b7a608425a014"
-
-[[package]]
-name = "array-init-cursor"
-version = "0.2.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ed51fe0f224d1d4ea768be38c51f9f831dee9d05c163c11fba0b8c44387b1fc3"
-
-[[package]]
-name = "bitflags"
-version = "2.13.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
-
-[[package]]
-name = "block2"
-version = "0.6.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cdeb9d870516001442e364c5220d3574d2da8dc765554b4a617230d33fa58ef5"
-dependencies = [
- "objc2",
-]
-
-[[package]]
 name = "bumpalo"
 version = "3.20.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -42,63 +15,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
-name = "cfg_aliases"
-version = "0.2.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f079e83a288787bcd14a6aea84cee5c87a67c5a3e660c30f557a3d24761b3527"
-
-[[package]]
-name = "ctrlc"
-version = "3.5.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9e3856ec917bc75acd6f710368fe26b352b5d274c20642d2c0a3ee620e27f818"
-dependencies = [
- "dispatch2",
- "nix",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "dispatch2"
-version = "0.3.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1e0e367e4e7da84520dedcac1901e4da967309406d1e51017ae1abfb97adbd38"
-dependencies = [
- "bitflags",
- "block2",
- "libc",
- "objc2",
-]
-
-[[package]]
-name = "equivalent"
-version = "1.0.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
-
-[[package]]
-name = "errno"
-version = "0.3.15"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
-dependencies = [
- "libc",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "fastrand"
-version = "2.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
-
-[[package]]
-name = "foldhash"
-version = "0.1.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d9c4f5dac5e15c24eb999c26181a6ca40b39fe946cbe4c263c7209467bc83af2"
-
-[[package]]
 name = "getrandom"
 version = "0.4.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -107,17 +23,6 @@ dependencies = [
  "cfg-if",
  "libc",
  "r-efi",
-]
-
-[[package]]
-name = "hashbrown"
-version = "0.15.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9229cfe53dfd69f0609a49f65461bd93001ea1ef889cd5529dd176593f5338a1"
-dependencies = [
- "allocator-api2",
- "equivalent",
- "foldhash",
 ]
 
 [[package]]
@@ -138,8 +43,8 @@ dependencies = [
  "isotrip-rdf",
  "isotrip-wire",
  "purrdf-core",
- "purrdf-hash",
  "purrdf-lex",
+ "thin-rust-hex",
 ]
 
 [[package]]
@@ -153,9 +58,7 @@ dependencies = [
 name = "isotrip-cli"
 version = "0.1.0"
 dependencies = [
- "ctrlc",
  "isotrip",
- "tempfile",
 ]
 
 [[package]]
@@ -164,8 +67,6 @@ version = "0.1.0"
 dependencies = [
  "isotrip-core",
  "isotrip-profile",
- "parquet-format-safe",
- "polars-arrow-format",
  "purrdf-xsd",
 ]
 
@@ -186,10 +87,10 @@ dependencies = [
  "isotrip-wire",
  "isotrip-yaml",
  "purrdf-core",
- "purrdf-deflate",
- "purrdf-hash",
  "purrdf-sparql-algebra",
  "purrdf-sparql-eval",
+ "thin-rust-deflate",
+ "thin-rust-sha2",
 ]
 
 [[package]]
@@ -200,7 +101,7 @@ version = "0.1.0"
 name = "isotrip-derive"
 version = "0.1.0"
 dependencies = [
- "purrdf-hash",
+ "thin-rust-hex",
 ]
 
 [[package]]
@@ -212,9 +113,10 @@ dependencies = [
  "isotrip-model",
  "isotrip-profile",
  "isotrip-rdf",
- "purrdf-hash",
  "purrdf-lex",
  "purrdf-xsd",
+ "thin-rust-hex",
+ "thin-rust-sha2",
 ]
 
 [[package]]
@@ -222,9 +124,10 @@ name = "isotrip-gpd"
 version = "0.1.0"
 dependencies = [
  "isotrip-core",
- "purrdf-hash",
  "purrdf-lex",
  "purrdf-xsd",
+ "thin-rust-hex",
+ "thin-rust-sha2",
 ]
 
 [[package]]
@@ -246,6 +149,7 @@ dependencies = [
  "purrdf-iri",
  "purrdf-lex",
  "thin-rust-error",
+ "thin-rust-hex",
 ]
 
 [[package]]
@@ -265,6 +169,7 @@ dependencies = [
  "purrdf-hash",
  "purrdf-lex",
  "purrdf-xsd",
+ "thin-rust-hex",
 ]
 
 [[package]]
@@ -286,6 +191,7 @@ dependencies = [
  "purrdf-lex",
  "purrdf-regex",
  "purrdf-xsd",
+ "thin-rust-sha2",
 ]
 
 [[package]]
@@ -296,10 +202,11 @@ dependencies = [
  "isotrip-gpd",
  "isotrip-model",
  "purrdf-core",
- "purrdf-hash",
  "purrdf-iri",
  "purrdf-lex",
  "purrdf-xsd",
+ "thin-rust-hex",
+ "thin-rust-sha2",
 ]
 
 [[package]]
@@ -322,6 +229,7 @@ dependencies = [
  "purrdf-lex",
  "purrdf-rdf",
  "purrdf-xsd",
+ "thin-rust-hex",
 ]
 
 [[package]]
@@ -343,6 +251,7 @@ dependencies = [
  "purrdf-hash",
  "purrdf-lex",
  "purrdf-xsd",
+ "thin-rust-hex",
 ]
 
 [[package]]
@@ -360,9 +269,10 @@ dependencies = [
  "isotrip-core",
  "isotrip-model",
  "purrdf-core",
- "purrdf-hash",
  "purrdf-lex",
  "purrdf-zstd",
+ "thin-rust-hex",
+ "thin-rust-sha2",
 ]
 
 [[package]]
@@ -373,6 +283,7 @@ dependencies = [
  "purrdf-core",
  "purrdf-hash",
  "purrdf-lex",
+ "thin-rust-hex",
 ]
 
 [[package]]
@@ -382,69 +293,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
 
 [[package]]
-name = "linux-raw-sys"
-version = "0.12.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
-
-[[package]]
-name = "nix"
-version = "0.32.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "77730ed34f01f4990cb2ea67fec715ecebc6fab9a6396cf83c5529b13f581bdc"
-dependencies = [
- "bitflags",
- "cfg-if",
- "cfg_aliases",
- "libc",
-]
-
-[[package]]
-name = "objc2"
-version = "0.6.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "08849bbd4767dfae9457696856ae1c84fe4e0281bbe4a7abff2d0e06fb7981f8"
-dependencies = [
- "objc2-encode",
-]
-
-[[package]]
-name = "objc2-encode"
-version = "4.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ef25abbcd74fb2609453eb695bd2f860d389e457f67dc17cafc8b8cbc89d0c33"
-
-[[package]]
 name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
-
-[[package]]
-name = "parquet-format-safe"
-version = "0.2.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1131c54b167dd4e4799ce762e1ab01549ebb94d5bdd13e6ec1b467491c378e1f"
-
-[[package]]
-name = "planus"
-version = "1.1.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3daf8e3d4b712abe1d690838f6e29fb76b76ea19589c4afa39ec30e12f62af71"
-dependencies = [
- "array-init-cursor",
- "hashbrown",
-]
-
-[[package]]
-name = "polars-arrow-format"
-version = "0.2.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a556ac0ee744e61e167f34c1eb0013ce740e0ee6cd8c158b2ec0b518f10e6675"
-dependencies = [
- "planus",
- "serde",
-]
 
 [[package]]
 name = "portable-atomic"
@@ -699,7 +551,7 @@ checksum = "9d47f2e87dd5e12f2d6d0b4b345dd8ae3cac3d42fe5400bb04e3d9faa7688972"
 dependencies = [
  "libc",
  "purrdf-hash",
- "windows-sys 0.61.2",
+ "windows-sys",
 ]
 
 [[package]]
@@ -795,53 +647,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4"
 
 [[package]]
-name = "rustix"
-version = "1.1.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "78fc28619c8989d5a51b5e9d2aa50debdfbb0ede0659b117f31a1bf800072f51"
-dependencies = [
- "bitflags",
- "errno",
- "libc",
- "linux-raw-sys",
- "windows-sys 0.101.0",
-]
-
-[[package]]
 name = "rustversion"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
-
-[[package]]
-name = "serde"
-version = "1.0.230"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9"
-dependencies = [
- "serde_core",
- "serde_derive",
-]
-
-[[package]]
-name = "serde_core"
-version = "1.0.230"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "10d1b8f4d9b0d838d1d99669695e4f1624eee663c864b8082bf19e9ee97d9d28"
-dependencies = [
- "serde_derive",
-]
-
-[[package]]
-name = "serde_derive"
-version = "1.0.230"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b0ae7ca74a3d1f19b1f0505dd53c9be96d8f4b54175516764124da7422cfb85e"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn",
-]
 
 [[package]]
 name = "syn"
@@ -861,16 +670,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "adb6935a6f5c20170eeceb1a3835a49e12e19d792f6dd344ccc76a985ca5a6ca"
 
 [[package]]
-name = "tempfile"
-version = "3.27.0"
+name = "thin-rust-crc32"
+version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
+checksum = "3f9c4b665704c042d4b043e753ed72f0cbd33889707230c3ebd0285e35f3d460"
+
+[[package]]
+name = "thin-rust-deflate"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a1c9b9452a9f6a4885d46c7f67f108ecb24e077cadad14efadd8c2f4336ed937"
 dependencies = [
- "fastrand",
- "getrandom",
- "once_cell",
- "rustix",
- "windows-sys 0.61.2",
+ "thin-rust-crc32",
+ "thin-rust-error",
 ]
 
 [[package]]
@@ -878,6 +690,21 @@ name = "thin-rust-error"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7799c10efcbe003c7270d5bafcec00140090c136519ce1c25c8d79551200ff11"
+
+[[package]]
+name = "thin-rust-hex"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1234b48708442fe34715e513accc538160cd5a7d8a6dfc8ab8ee00c6d905213c"
+dependencies = [
+ "thin-rust-error",
+]
+
+[[package]]
+name = "thin-rust-sha2"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "933ce5ddf95acb389a8f9ac61ef3c60eb8fc973dab719a5899e1f959d65f086a"
 
 [[package]]
 name = "unicode-ident"
@@ -936,25 +763,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5"
 
 [[package]]
-name = "windows-link"
-version = "0.101.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f4e57b2aae53a240c62b65069a63eaf8d5fa747f5d0d8e670c5210a98847bce4"
-
-[[package]]
 name = "windows-sys"
 version = "0.61.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc"
 dependencies = [
- "windows-link 0.2.1",
-]
-
-[[package]]
-name = "windows-sys"
-version = "0.101.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "eed2df9f5f458664c87437f6758f0d93085b06433bf66b2b84c23c19f3d2012c"
-dependencies = [
- "windows-link 0.101.0",
+ "windows-link",
 ]

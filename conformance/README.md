@@ -55,9 +55,9 @@ uv run --script conformance/conversion.py target/release/examples/typed_conversi
 The [typed file contract](../docs/capabilities/README.md#typed-files)
 states what it checks.
 
-## Run the dataset subset
+## Run the gate
 
-From the repository root, install the [pinned dependency](requirements.txt)
+From the repository root, install the [pinned dependencies](requirements.txt)
 in a Python 3.11 or later virtual environment and use the [Rust toolchain](../README.md#build-and-check-the-rust-library).
 
 ```sh
@@ -65,9 +65,11 @@ python3 -m pip install --only-binary=:all: -r conformance/requirements.txt
 make conformance
 ```
 
-The gate checks the grader, runs both dataset observers and reconstructs
-the [wire cases](../vectors/README.md#physical-envelope-cases). To capture the dataset
-JSON report, run the script directly. Use trusted local fixtures. The
+The gate checks the grader, runs both dataset observers, reconstructs
+the [wire cases](../vectors/README.md#physical-envelope-cases) and
+[cross-reads the columnar files](../adapters/columnar.md#reproduce-the-checks)
+with PyArrow. It fails if a pinned package is missing or has another
+version. To capture the dataset JSON report, run the script directly. Use trusted local fixtures. The
 manifest controls comparison work after parsing. It imposes no parser
 memory or time limit.
 

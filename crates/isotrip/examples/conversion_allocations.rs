@@ -13,11 +13,11 @@ use isotrip_model::datasets_equal;
 use isotrip_profile::{Amounts, Profile, Source as Physics};
 use isotrip_rdf::{Adapter, RdfLimits, Source, Syntax};
 use purrdf_core::{CanonicalizationControl, PackBuilder, PackView, SearchPolicy};
-use purrdf_hash::sha2::Sha256;
 use std::fmt::Write as _;
 use std::io::Write as _;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use thin_rust_alloc_probe::{CountingAllocator, CurrentThreadWindow, Measurement};
+use thin_rust_sha2::Sha256;
 use {isotrip_exchange as _, isotrip_wire as _, purrdf_lex as _};
 
 #[global_allocator]
@@ -89,7 +89,7 @@ fn two_outputs(out: &mut std::fs::File, stop: &Cancellation) -> Result<(), Error
 }
 
 fn digest(bytes: &[u8]) -> String {
-    purrdf_hash::hex::encode(&Sha256::digest(bytes))
+    thin_rust_hex::encode(&Sha256::digest(bytes))
 }
 
 /// A native `TriG` export from a pack view of 1,024 rows, each with a distinct

@@ -23,6 +23,40 @@ printf '%s' '{"op":"discover"}' > command.json
 isotrip command.json reply.json
 ```
 
+## Publication
+
+The command first writes each output to a new hidden file beside its target,
+named `.isotrip-*.tmp`, which on Unix only its owner can read. It then gives
+the file its target name by a hard link and removes the temporary name. The
+link is one step that fails when the name is taken, so an existing file is
+never replaced:
+
+| Platform | Link call | A taken name |
+| --- | --- | --- |
+| Linux, macOS | `linkat` | refused, a symbolic link included |
+| Windows | `CreateHardLinkW` | refused |
+| WASI | `path_link` of the runtime | refused |
+
+A filesystem without hard links, such as FAT, exFAT or some network mounts,
+refuses the publication, and so does a WASI runtime that does not provide
+the link. Write the output to a filesystem that has hard links, then copy it.
+
+The command has no other route for such a filesystem. Claiming the target
+with a new empty file and renaming the finished file onto the claim is not
+safe: another process can remove the claim and create its own file before the
+rename, which then replaces that file. The standard library offers no stable
+rename that refuses a taken name.
+
+## Interrupt
+
+`SIGINT` on Unix and each console control event on Windows cancel the running
+operation. The command then publishes nothing, removes its temporary files
+and exits with status 1. An interrupt that arrives after the check before publication does not
+stop it. A blocked read or write continues until it returns. Windows ends the
+process when its console closes or the user session ends, which can leave a
+temporary file. Ending the process by another signal or by force can leave
+one too.
+
 The `wasm32-wasip1` program is `isotrip.wasm`. Run it in a WASI runtime
 and grant access to the directories that hold the files. WASI delivers no
 interrupt signal, so the program cannot stop on an interrupt. Ending the

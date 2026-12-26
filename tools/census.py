@@ -86,7 +86,10 @@ def production(metadata, prefix):
 
 
 def snapshot(dest, providers, prefix):
-    """Give RAF direct audit edges to every locked library, including transitive ones."""
+    """Give RAF direct audit edges to every locked library, including transitive ones.
+
+    Each edge requests exactly the features that Cargo resolves for the library.
+    """
     dest.mkdir()
     for file in ("Cargo.toml", "helpers-ledger.ttl"):
         shutil.copyfile(file, dest / file)
@@ -107,7 +110,9 @@ def snapshot(dest, providers, prefix):
     (audit / "src/lib.rs").touch()
     owner = 'name = "census-audit"\nversion = "0.0.0"\n'
     (audit / "Cargo.toml").write_text("[package]\n" + owner + "[dependencies]\n" + "".join(
-        f'{name} = "={version}"\n' for name, (version, _) in sorted(locked.items())
+        f'{name} = {{ version = "={version}", default-features = false,'
+        f" features = {json.dumps(providers[name])} }}\n"
+        for name, (version, _) in sorted(locked.items())
     ))
     (dest / "Cargo.lock").write_text(
         lock + "\n[[package]]\n" + owner + f"dependencies = {json.dumps(sorted(locked))}\n"

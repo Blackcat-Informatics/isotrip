@@ -100,7 +100,7 @@ fn portable_frames_match_bytes_and_diagnostic_positions() {
             "C" => Mode::Compact,
             _ => panic!("unknown mode"),
         };
-        let bytes = purrdf_hash::hex::decode_canonical(data).expect("wire hex");
+        let bytes = thin_rust_hex::decode_canonical(data).expect("wire hex");
         let result = decode(&bytes, mode, None, LIMITS, &stop);
         if *expected == "ok" {
             let envelope = result.expect(name);
@@ -324,9 +324,9 @@ fn dependency(data: &[u8]) -> Record<'_> {
 fn both_package_forms_resolve_exact_bytes_and_expose_the_prelude() {
     let stop = Cancellation::default();
     let package = [&[50][..], HISTORY, &[1, 7, 1, b'a']].concat();
-    let pin = purrdf_hash::hex::decode_32_canonical(PIN).expect("package pin");
+    let pin = thin_rust_hex::decode_32_canonical(PIN).expect("package pin");
     let store = PriorStore::from([(pin, package.clone())]);
-    let frame = purrdf_hash::hex::decode_canonical("28b52ffd242c4d00001833303001001ea4800c0e9c7b")
+    let frame = thin_rust_hex::decode_canonical("28b52ffd242c4d00001833303001001ea4800c0e9c7b")
         .expect("compressed bytes");
     for (external, body) in [
         (true, [&[1][..], &pin].concat()),

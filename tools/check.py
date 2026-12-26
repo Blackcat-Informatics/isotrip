@@ -99,8 +99,8 @@ def check_reasoner_free(package: str, tree: str) -> None:
 
 
 # The PurRDF packages that the typed model may still resolve. Each is a
-# helper that holds no RDF. `purrdf-hash` gives error inspection, hexadecimal
-# text and the BLAKE3 digest of a layout. `purrdf-lex` gives storage
+# helper that holds no RDF. `purrdf-hash` gives error inspection and the
+# BLAKE3 digest of a layout. `purrdf-lex` gives storage
 # accounting and byte scanning. `purrdf-xsd` gives `wide::gcd`, with which a
 # layout tests two strided fields for overlap, and `rfc3339::parse`,
 # `rfc3339::parse_date` and `rfc3339::parse_time` with `LeapSecond` and
@@ -144,8 +144,8 @@ def check_codec_free(package: str, tree: str) -> None:
 
 
 # The document engine reaches physical files only through host functions, so a
-# build without a host carries none of these packages.
-PHYSICAL_CODECS = ("isotrip-columnar", "polars-arrow-format", "parquet-format-safe")
+# build without a host carries no package that decodes them.
+PHYSICAL_CODECS = ("isotrip-columnar",)
 
 
 def workspace() -> None:

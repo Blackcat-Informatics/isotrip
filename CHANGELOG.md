@@ -5,28 +5,78 @@
 
 ## Unreleased packages
 
-- [Prepared mappings](docs/capabilities/README.md#prepared-mappings):
-  `Engine::prepare` prepares a declared mapping once into an immutable
-  `Prepared` plan, and `Engine::execute` runs it over each input after
-  `Prepared::check` compares the schema, scope, dependencies and
-  authorization of the input with the plan. A column reads a property
-  forward or reversed, or holds a fixed value, and may declare an exact
-  conversion. `Execution::records` names the assertion or solution behind
-  every cell, and overlaps are reported. `Engine::mapped` and
-  `Engine::recover_mapped` run through the same plan. A repeated value is
-  `MapRefusal::Multiple`, which names the field, the record and both
-  sources. `Engine::prepare_supplied` prepares the
-  [selected bindings](docs/capabilities/README.md#supplied-bindings) that a
-  host supplies, runs them through the `PurRDF` evaluator under
-  `QueryLimits` and cancellation, and validates the whole final match
-  before it writes any record. A selected variable that the selection does
-  not project is `MapRefusal::Unprojected` at preparation, and an engine
-  without a shared cancellation token is `MapRefusal::Unshared`.
-  `isotrip::shared_engine` writes Parquet and Arrow from a supplied plan.
-  A supplied plan charges every assertion of its dataset as
-  `unmapped-assertion`, an upper bound, and `Execution::notes` returns the
-  `Notes` of each binding under its identity. A plan refuses a typed file
-  longer than its byte limit. A reverse flow is refused.
+- The gzip layer of a conversion endpoint in `isotrip-convert` comes from
+  `thin-rust-deflate`. No public type of isotrip names a type of either
+  deflate package, and no byte that isotrip writes changes, nor which input
+  it accepts or refuses. The boxed error of a refused gzip layer holds
+  `thin_rust_deflate::Error` in place of `purrdf_deflate::Error`, so a
+  caller that downcasts it names the other type, and it implements
+  `thin_rust_error::StructuredError` and not the PurRDF trait. The text of
+  each such refusal ends in ` at input byte N`, the offset of the fault.
+  Bytes after the last member that begin no other member read `bytes after
+  the last gzip member do not begin another member at input byte N`. A
+  stream that ends inside a dynamic block can read `unassigned code-length
+  code in data`, `unassigned literal/length code in data` or `unassigned
+  distance code in data` where it read `input ended inside the stream`.
+- `isotrip-columnar` reads and writes the Arrow IPC messages with its own
+  FlatBuffers codec. The bytes of every written Arrow IPC stream change, with
+  the same schema and values and an equal or smaller size. `Error::Ipc` carries
+  `IpcRefusal`, whose `IpcFault` names the fault. Damaged streams of four forms
+  are newly refused: a vtable or table size that leaves the buffer or is below
+  the header, a field beyond the declared size of its table, a string without
+  its terminating zero, and a value that is not at its alignment. A stream whose
+  table has its vtable before the offset that leads to the table is read, where
+  it was refused. A stream with two faults can report the other fault and
+  another code than before. Reading a record batch of one column takes
+  about 300 more instructions, which verify its metadata before a row is
+  reserved, and a text value can take 4 more instructions to read and 3
+  more to write; the
+  [trade-offs](crates/isotrip-columnar/OPTIMIZATIONS.md#trade-offs) state
+  the measurements.
+- The Parquet reader of `isotrip-columnar` refuses as `Code::Type` nine
+  forms of Thrift metadata that it accepted before: a field that declares
+  another wire type than its definition, a list that declares another
+  element type than its definition, a decoded field that occurs twice in
+  one struct, a field identifier outside 1 to 32767, a stop of any struct
+  of a footer or a page header whose octet is not zero, an `i32` whose
+  varint carries bits above 32, an `i64` whose tenth varint octet exceeds
+  1, a string length, list count or map count wider than 32 bits in a
+  decoded or a skipped field, and an empty list or set in a skipped field
+  that declares the element type 0. `ParquetRefusal` and `ParquetFault`
+  name what `Error::Parquet` carries. Every other file that the reader
+  accepted before reads under the same limits: the footer decoder may take
+  one 8th of the remaining scratch for its lists, which holds every footer
+  that the earlier decoder held with a margin of nearly two. It borrows
+  names from the file. The bytes of the file bound two reservations: a
+  list of the footer is reserved for no more elements than the footer has
+  bytes left, and the rows of a row group are reserved ahead
+  for no more than the bytes of the remaining pages. After reading its
+  levels, a page makes rows ahead: at most one for each value that it
+  declares, no more than its values that take no byte and the bytes left
+  in its body together, and none beyond the rows that the row group
+  declares; for a repeated column these can include rows that a later page
+  begins. A page of a column that is not repeated holds no more values than
+  rows remain in its column chunk, and is refused before its level vectors
+  are made. The level vectors of a page are charged to scratch, those of a
+  repeated column are bounded by `Cells`, and a column that is neither
+  repeated nor nullable makes none. The reader does less work on every
+  measured file. A program that reads many Parquet files in one process
+  with the default settings of glibc can still take longer than before, by
+  up to 46 % as measured; the
+  [trade-offs](crates/isotrip-columnar/OPTIMIZATIONS.md#trade-offs) state
+  the files, the cause and the remedy.
+- The SHA-2 digests that isotrip computes itself come from
+  `thin-rust-sha2`, and the hexadecimal text that it renders and reads
+  itself comes from `thin-rust-hex`. `purrdf_core::ContentDigest` stays
+  the content digest of the RDF model, computed and rendered by PurRDF.
+  Two public types change. `isotrip_wire::Hex` is
+  `thin_rust_hex::Lower` in place of `purrdf_hash::hex::Lower`.
+  `isotrip_yaml::Document::lex_source_id` returns
+  `thin_rust_hex::Digest32` in place of `purrdf_hash::hex::Digest32`; it
+  implements `thin_rust_error::StructuredError` and not the PurRDF trait.
+  `TransferFailure::Hex` of `isotrip-mime` holds
+  `purrdf_hash::hex::HexError`. No byte that isotrip writes changes, and no
+  text that it accepts or refuses as hexadecimal changes.
 - [Conversion reports](docs/capabilities/README.md#conversion-reports)
   compare what each step observably lost with its contract and its
   prediction. `Step::realized` and `Step::returned` are optional, and
@@ -155,6 +205,9 @@
   under the item names of `purrdf_rdf::resource`. A derived type names the
   module with `#[model(resource = ::isotrip_rdf::resource)]`. `isotrip-rdf`
   depends on `isotrip-value`, `purrdf-xsd` and `purrdf-hash`.
+- The `isotrip` command refuses to publish on a filesystem without hard
+  links, such as FAT, exFAT or some network mounts. The message tells the
+  user to write to a filesystem that has hard links and to copy the file.
 - The [`Model` derive](crates/isotrip-derive/src/lib.rs) gains these
   settings, and its rustdoc maps every `serde` attribute to its counterpart
   with each difference in behavior:
@@ -220,6 +273,8 @@
   number` in place of `a representable JSON number`, as the YAML reader
   words its own. The cause keeps its text, `expected a representable JSON
   number`. No other message changes.
+- The minimum supported Rust version of every package is 1.101.0, in place
+  of 1.98.
 - [Typed files](docs/capabilities/README.md#typed-files) take part in
   ordinary conversion. The engine reads and writes Parquet and Arrow IPC
   under a declared physical binding, and `mapped` writes either from a
@@ -238,6 +293,28 @@
   `decimal-spelling-normalized` and the losses of a typed file beside the
   builtin registry. `ParquetReader`, `ParquetCell`, `with_parquet_reader`
   and `parquet_records` are removed.
+- [Prepared mappings](docs/capabilities/README.md#prepared-mappings):
+  `Engine::prepare` prepares a declared mapping once into an immutable
+  `Prepared` plan, and `Engine::execute` runs it over each input after
+  `Prepared::check` compares the schema, scope, dependencies and
+  authorization of the input with the plan. A column reads a property
+  forward or reversed, or holds a fixed value, and may declare an exact
+  conversion. `Execution::records` names the assertion or solution behind
+  every cell, and overlaps are reported. `Engine::mapped` and
+  `Engine::recover_mapped` run through the same plan. A repeated value is
+  `MapRefusal::Multiple`, which names the field, the record and both
+  sources. `Engine::prepare_supplied` prepares the
+  [selected bindings](docs/capabilities/README.md#supplied-bindings) that a
+  host supplies, runs them through the `PurRDF` evaluator under
+  `QueryLimits` and cancellation, and validates the whole final match
+  before it writes any record. A selected variable that the selection does
+  not project is `MapRefusal::Unprojected` at preparation, and an engine
+  without a shared cancellation token is `MapRefusal::Unshared`.
+  `isotrip::shared_engine` writes Parquet and Arrow from a supplied plan.
+  A supplied plan charges every assertion of its dataset as
+  `unmapped-assertion`, an upper bound, and `Execution::notes` returns the
+  `Notes` of each binding under its identity. A plan refuses a typed file
+  longer than its byte limit. A reverse flow is refused.
 
 ## Edition 0.3 working draft
 

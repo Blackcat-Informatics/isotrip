@@ -18,14 +18,14 @@ pub use file::{FileLimits, Opened, Reader, output::write_unit};
 pub use frame::{Envelope, FrameLimits, Mode, Record};
 pub use isotrip_core::{Cancellation, Limits};
 pub use payload::{Payload, Payloads, Prior, PriorStore, unpack};
-pub use purrdf_hash::hex::Lower as Hex;
 pub use rdf::index::{PredicateIndex, PredicateView, Relation};
 pub use rdf::{BodyLimits, RdfBody, RdfReader, RowLayout, decode_rows, encode_rows};
 pub use read::{decode, read};
+pub use thin_rust_hex::Lower as Hex;
 pub use write::encode;
 
 use isotrip_core::Interrupt;
-use purrdf_hash::sha2::Sha256;
+use thin_rust_sha2::Sha256;
 
 /// Binary §12 diagnostic category.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

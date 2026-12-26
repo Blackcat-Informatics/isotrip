@@ -18,6 +18,18 @@ ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "vectors/dataset/1.0.0.toml"
 
 
+def require_pin(module, name):
+    """Refuse an installed package of another version than `requirements.txt` pins."""
+    requirements = Path(__file__).with_name("requirements.txt")
+    lines = requirements.read_text(encoding="utf-8").splitlines()
+    pins = dict(line.split("==") for line in lines if line)
+    if module.__version__ != pins[name]:
+        raise ValueError(
+            f"{name} {module.__version__} is installed, "
+            f"and conformance/requirements.txt pins {name}=={pins[name]}"
+        )
+
+
 def rust(cases):
     """Send only data and controls to the Rust public API adapter."""
     lock = tomllib.loads((ROOT / "Cargo.lock").read_text(encoding="utf-8"))
@@ -71,11 +83,7 @@ def independent(cases):
         raise ValueError(
             "install conformance/requirements.txt for the independent observer"
         ) from error
-    pin = (
-        Path(__file__).with_name("requirements.txt").read_text(encoding="utf-8").strip()
-    )
-    if pin != f"pyoxigraph=={ox.__version__}":
-        raise ValueError(f"independent observer requires {pin}")
+    require_pin(ox, "pyoxigraph")
 
     def ground(document):
         quads = set(ox.parse(document, format=ox.RdfFormat.N_TRIPLES))
