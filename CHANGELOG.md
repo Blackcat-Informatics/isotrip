@@ -14,8 +14,10 @@
   its terminating zero, and a value that is not at its alignment. A stream whose
   table has its vtable before the offset that leads to the table is read, where
   it was refused. A stream with two faults can report the other fault and
-  another code than before. Reading takes 310 more instructions for each
-  record batch, which verify its metadata before a row is reserved; the
+  another code than before. Reading a record batch of one column takes
+  about 300 more instructions, which verify its metadata before a row is
+  reserved, and a text value can take 4 more instructions to read and 3
+  more to write; the
   [trade-offs](crates/isotrip-columnar/OPTIMIZATIONS.md#trade-offs) state
   the measurements.
 - The Parquet reader of `isotrip-columnar` refuses as `Code::Type` nine

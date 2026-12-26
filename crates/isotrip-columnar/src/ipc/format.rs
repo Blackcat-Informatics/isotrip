@@ -12,8 +12,8 @@
 //! A field that holds its default may be absent or stored. A writer omits each
 //! default.
 
-// A batch reads each of the accessors that are forced inline exactly once, and
-// passing its result out of a call costs more than the body does.
+// Each accessor that is forced inline is read once for each table that has it,
+// and passing its result out of a call costs more than the body does.
 #![expect(
     clippy::inline_always,
     reason = "measured in retired instructions for each record batch"
@@ -114,6 +114,7 @@ fn long(table: &Table<'_>, slot: usize) -> Result<i64> {
 }
 
 /// The `custom_metadata` of a message, schema or field.
+#[inline(always)]
 fn pairs<'a>(
     table: &Table<'a>,
     slot: usize,
@@ -204,6 +205,7 @@ impl<'a> Schema<'a> {
         fields(&self.0, 1)
     }
 
+    #[inline(always)]
     pub(super) fn custom_metadata(
         &self,
     ) -> Result<Option<impl ExactSizeIterator<Item = Result<KeyValue<'a>>> + use<'a>>> {
@@ -259,6 +261,7 @@ impl<'a> Field<'a> {
         fields(&self.0, 5)
     }
 
+    #[inline(always)]
     pub(super) fn custom_metadata(
         &self,
     ) -> Result<Option<impl ExactSizeIterator<Item = Result<KeyValue<'a>>> + use<'a>>> {

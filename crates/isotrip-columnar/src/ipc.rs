@@ -13,21 +13,33 @@ pub use flatbuffers::{Fault, Refusal};
 pub(super) use writer::{write, write_matrix};
 
 use super::{
-    Cell, Column, Columns, Error, Field, Kind, Meter, Quantity, Result, Row, Table, ensure, number,
-    size, take, word,
+    Cell, Columns, Error, Field, Kind, Meter, Quantity, Result, Row, Table, ensure, number, size,
+    take, word,
 };
 use format::{Buffer, FieldNode, Header, KeyValue, Message, RecordBatch, Schema, Type};
 
 const CONTINUE: [u8; 4] = [255; 4];
 
-#[inline]
+// Most tables have no metadata; they pay a test and no call.
+#[expect(
+    clippy::inline_always,
+    reason = "measured in retired instructions for each record batch"
+)]
+#[inline(always)]
 fn metadata<'a>(
     values: Option<impl Iterator<Item = std::result::Result<KeyValue<'a>, Refusal>>>,
     meter: &mut Meter<'_>,
 ) -> Result<()> {
-    let Some(values) = values else {
-        return Ok(());
-    };
+    match values {
+        Some(values) => entries(values, meter),
+        None => Ok(()),
+    }
+}
+
+fn entries<'a>(
+    values: impl Iterator<Item = std::result::Result<KeyValue<'a>, Refusal>>,
+    meter: &mut Meter<'_>,
+) -> Result<()> {
     for item in values {
         meter.charge(Quantity::Work, 1)?;
         let (key, value) = item?.pair()?;
@@ -142,6 +154,15 @@ pub(super) fn overlay(mut bytes: &[u8], columns: Columns<'_>, meter: &mut Meter<
     schema(s, columns, meter)
 }
 
+/// The kind and nullability of column `i`. Not [`Columns::iter`], which
+/// allocates each matrix column name; only the schema needs the names.
+fn shape(columns: Columns<'_>, i: usize) -> (&Kind, bool) {
+    match columns {
+        Columns::Profile(fields) => (&fields[i].kind, fields[i].nullable),
+        Columns::Matrix(_) => (&Kind::Text, false),
+    }
+}
+
 pub(super) fn read(
     mut input: &[u8],
     fields: Option<&[Field]>,
@@ -167,9 +188,10 @@ pub(super) fn read(
         // Nothing is reserved for a row count that the stream does not hold.
         buffers.admit(columns, n, start, meter)?;
         rows.extend((0..n).map(|_| Vec::with_capacity(width)));
-        for (i, col) in columns.iter().enumerate() {
+        for i in 0..columns.len() {
             meter.at.field = Some(i);
-            buffers.column(&col, &mut rows[start..], start, meter)?;
+            let (kind, nullable) = shape(columns, i);
+            buffers.column(kind, nullable, &mut rows[start..], start, meter)?;
             meter.at.field = None;
             meter.at.row = None;
         }
@@ -323,11 +345,7 @@ impl<'a> Batch<'a> {
         meter: &mut Meter<'_>,
     ) -> Result<()> {
         for i in 0..columns.len() {
-            // Not `Columns::iter`, which allocates each matrix column name.
-            let kind = match columns {
-                Columns::Profile(fields) => &fields[i].kind,
-                Columns::Matrix(_) => &Kind::Text,
-            };
+            let (kind, _) = shape(columns, i);
             meter.at.field = Some(i);
             meter.stop.check()?;
             ensure(size(self.node()?.length)? == n, "IPC node length")?;
@@ -454,14 +472,15 @@ impl<'a> Batch<'a> {
 
     fn column(
         &mut self,
-        col: &Column<'_>,
+        kind: &Kind,
+        nullable: bool,
         rows: &mut [Row],
         start: usize,
         meter: &mut Meter<'_>,
     ) -> Result<()> {
         let n = rows.len();
-        let bits = self.validity(n, col.nullable, meter)?;
-        match col.kind {
+        let bits = self.validity(n, nullable, meter)?;
+        match kind {
             Kind::Text | Kind::Enum(_) => {
                 self.strings(
                     bits,

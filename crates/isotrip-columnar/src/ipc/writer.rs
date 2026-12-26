@@ -6,6 +6,7 @@
 use super::{
     CONTINUE,
     format::{self, Buffer, FieldNode, FieldSpec, SchemaWriter, Type},
+    shape,
 };
 use crate::{Cancellation, Cell, Columns, Error, Kind, Meter, Quantity, Result, Row, short};
 
@@ -214,9 +215,9 @@ fn write_batch(
             limit: meter.left[Quantity::Product],
             ..Batch::default()
         };
-        for (i, col) in columns.iter().enumerate() {
+        for i in 0..columns.len() {
             meter.at.field = Some(i);
-            write_column(&mut batch, i, col.kind, meter.stop)?;
+            write_column(&mut batch, i, shape(columns, i).0, meter.stop)?;
         }
         let length = i64::from(short(count)?);
         let body_length = i64::from(short(batch.bytes.len())?);
