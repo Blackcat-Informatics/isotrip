@@ -21,8 +21,9 @@
 //!
 //! A field that the definition marks `required` is required here. A field
 //! that the module decodes or notes occurs at most once in a struct. A
-//! union holds exactly one of the fields that the definition names; a field
-//! that it does not name is passed over there as in a struct.
+//! union holds exactly one field. A member of `LogicalType`, or a time
+//! unit, that the definition does not name is such a field, and the union
+//! reads as that member.
 
 use super::thrift::{Charge, Field, Kind, Reader, Refusal, Wire, Writer, measure};
 use std::borrow::Cow;
@@ -220,13 +221,24 @@ fn note(
     noted.note(flag, field)
 }
 
-/// The time unit of a timestamp, `TimeUnit` in the definition.
+/// A union of the Parquet metadata that says what a column's values mean.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Union {
+    /// `LogicalType`, the logical annotation of a schema element.
+    LogicalType,
+    /// `TimeUnit`, the unit of a `TIME` or a `TIMESTAMP`.
+    TimeUnit,
+}
+
+/// The time unit of a time or a timestamp, `TimeUnit` in the definition.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TimeUnit {
     /// `MILLIS`.
     Millis,
     /// `MICROS` or `NANOS`.
     Other,
+    /// A field that the definition does not name, by its identifier.
+    Unknown(i16),
 }
 
 impl TimeUnit {
@@ -240,10 +252,7 @@ impl TimeUnit {
                     Self::Millis
                 }
                 2 | 3 => Self::Other,
-                _ => {
-                    r.skip(f)?;
-                    continue;
-                }
+                id => Self::Unknown(id),
             };
             r.skip(f)?;
             if unit.replace(value).is_some() {
@@ -290,6 +299,10 @@ pub(crate) enum LogicalType {
     /// Every other annotation that the definition names. The writer
     /// refuses it.
     Other,
+    /// A member of this union, or of the time unit that it holds, that the
+    /// definition does not name, by its field identifier. The writer
+    /// refuses it.
+    Unknown(Union, i16),
 }
 
 impl LogicalType {
@@ -307,17 +320,30 @@ impl LogicalType {
                     f.expect(Wire::Struct)?;
                     Self::decode_decimal(r)?
                 }
+                7 => {
+                    f.expect(Wire::Struct)?;
+                    match Self::decode_time(r)? {
+                        (_, TimeUnit::Unknown(id)) => Self::Unknown(Union::TimeUnit, id),
+                        _ => Self::Other,
+                    }
+                }
                 8 => {
                     f.expect(Wire::Struct)?;
-                    Self::decode_timestamp(r)?
+                    match Self::decode_time(r)? {
+                        (_, TimeUnit::Unknown(id)) => Self::Unknown(Union::TimeUnit, id),
+                        (adjusted_to_utc, unit) => Self::Timestamp {
+                            adjusted_to_utc,
+                            unit,
+                        },
+                    }
                 }
-                2 | 4 | 6 | 7 | 10..=15 => {
+                2 | 4 | 6 | 10..=15 => {
                     r.skip(f)?;
                     Self::Other
                 }
-                _ => {
+                id => {
                     r.skip(f)?;
-                    continue;
+                    Self::Unknown(Union::LogicalType, id)
                 }
             };
             if chosen.replace(variant).is_some() {
@@ -343,7 +369,9 @@ impl LogicalType {
         })
     }
 
-    fn decode_timestamp(r: &mut Reader<'_>) -> Result<Self> {
+    /// `isAdjustedToUTC` and `unit`, the fields of `TimeType` and of
+    /// `TimestampType`.
+    fn decode_time(r: &mut Reader<'_>) -> Result<(bool, TimeUnit)> {
         let mut last = 0;
         let (mut adjusted_to_utc, mut unit) = (None, None);
         while let Some(f) = r.field(&mut last)? {
@@ -356,10 +384,7 @@ impl LogicalType {
                 _ => r.skip(f)?,
             }
         }
-        Ok(Self::Timestamp {
-            adjusted_to_utc: required(adjusted_to_utc, 1, r)?,
-            unit: required(unit, 2, r)?,
-        })
+        Ok((required(adjusted_to_utc, 1, r)?, required(unit, 2, r)?))
     }
 
     fn write(self, w: &mut Writer<'_>, id: i16) -> Result<()> {
@@ -385,7 +410,7 @@ impl LogicalType {
                 unit.write(w, 2)?;
                 w.end(inner);
             }
-            Self::Other => return Err(w.unwritable()),
+            Self::Other | Self::Unknown(..) => return Err(w.unwritable()),
         }
         w.end(outer);
         Ok(())
@@ -1331,23 +1356,22 @@ mod tests {
     }
 
     /// A union holds exactly one field: one reads, none and two are refused.
-    /// A variant that the module does not model reads as `Other`. A field
-    /// that the definition does not name is passed over: beside a variant
-    /// the variant reads, and alone it leaves a union without a field.
+    /// A variant that the module does not model reads as `Other`, and a
+    /// field that the definition does not name reads as `Unknown` with its
+    /// identifier. Such a field counts as any other, beside a named variant
+    /// and beside another.
     #[test]
     fn unions_hold_exactly_one_field() {
         let read = |bytes: &[u8]| LogicalType::decode(&mut Reader::new(bytes, 0));
         assert_eq!(read(&logical(&[1])), Ok(LogicalType::String));
         assert_eq!(read(&logical(&[12])), Ok(LogicalType::Other));
         assert_eq!(read(&logical(&[3])), Ok(LogicalType::List));
-        assert_eq!(read(&logical(&[3, 9])), Ok(LogicalType::List));
-        assert_eq!(
-            read(&logical(&[9])),
-            Err(Refusal {
-                kind: Kind::Union,
-                offset: 3
-            })
-        );
+        for id in [9, 16, 2555] {
+            assert_eq!(
+                read(&logical(&[id])),
+                Ok(LogicalType::Unknown(Union::LogicalType, id))
+            );
+        }
         assert_eq!(
             read(&logical(&[])),
             Err(Refusal {
@@ -1355,42 +1379,33 @@ mod tests {
                 offset: 1
             })
         );
-        assert_eq!(
-            read(&logical(&[1, 3])),
-            Err(Refusal {
-                kind: Kind::Union,
-                offset: 2
-            })
-        );
+        for two in [[1, 3], [3, 9], [16, 17]] {
+            assert_eq!(
+                read(&logical(&two)).map_err(|r| r.kind),
+                Err(Kind::Union),
+                "{two:?}"
+            );
+        }
     }
 
     /// The time unit of a timestamp reads as milliseconds or as one of the
     /// two other units that the definition names, which the profile can
-    /// refuse as unsupported. A unit that the definition does not name
-    /// leaves the union without a field.
+    /// refuse as unsupported. A unit that the definition does not name reads
+    /// with its identifier, and the union holds exactly one field.
     #[test]
     fn timestamp_units_other_than_milliseconds_read_as_other() {
+        let read =
+            |ids: &[i16]| TimeUnit::decode(&mut Reader::new(&logical(ids), 0)).map_err(|r| r.kind);
         for (id, unit) in [
             (1, TimeUnit::Millis),
             (2, TimeUnit::Other),
             (3, TimeUnit::Other),
+            (4, TimeUnit::Unknown(4)),
         ] {
-            let bytes = written(|w| {
-                let outer = w.begin();
-                w.empty_struct(id);
-                w.end(outer);
-            });
-            assert_eq!(TimeUnit::decode(&mut Reader::new(&bytes, 0)), Ok(unit));
+            assert_eq!(read(&[id]), Ok(unit));
         }
-        let unnamed = written(|w| {
-            let outer = w.begin();
-            w.empty_struct(4);
-            w.end(outer);
-        });
-        assert_eq!(
-            TimeUnit::decode(&mut Reader::new(&unnamed, 0)).map_err(|r| r.kind),
-            Err(Kind::Union)
-        );
+        assert_eq!(read(&[]), Err(Kind::Union));
+        assert_eq!(read(&[1, 4]), Err(Kind::Union));
     }
 
     /// A refused field is noted by presence and is not written; a repeat of

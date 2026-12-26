@@ -13,7 +13,7 @@ impl From<Error> for Failure {
         match error {
             Error::Cancelled(_) => Code::Cancel,
             Error::Limit(_) => Code::Limit,
-            Error::Unsupported(_) => Code::Route,
+            Error::Unsupported(_) | Error::Annotation(_) => Code::Route,
             Error::Utf8(_) => Code::Utf8,
             Error::Profile(_) => Code::Profile,
             Error::Invalid(_) | Error::Ipc(_) | Error::Parquet(_) => Code::Table,
