@@ -56,9 +56,9 @@ runs, closed by a border line) is table text, and a `#+begin:` line with a closi
 Org elements (fixed-width lines, babel calls, horizontal rules, clocks) are
 text or directives of the matching shape.
 The classification table
-[`boundaries.tsv`](https://github.com/Blackcat-Informatics/purrdf/blob/fddc38f678c0b5da682d93d4200b608b4b33ece2/crates/org/tests/data/boundaries.tsv)
-of PurRDF records what Org reads for these forms. PurRDF checks it row by row at
-revision `fddc38f678c0b5da682d93d4200b608b4b33ece2`, and this repository does not hold it. A tag character is an Emacs `[:alnum:]` character (Unicode 16.0 general
+[`boundaries.tsv`](tests/data/boundaries.tsv) records what Org reads for these
+forms, and [`tests/boundaries.rs`](tests/boundaries.rs) checks it row by row
+against this crate. A tag character is an Emacs `[:alnum:]` character (Unicode 16.0 general
 category Letter, Mark, `Nd` or `Nl`) or one of `_@#%`, so a combining mark
 belongs to a tag and a superscript or enclosed digit does not. A drawer name
 character is a word constituent of the Org mode syntax table, `-` or `_`; the

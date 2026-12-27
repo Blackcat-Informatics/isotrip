@@ -69,9 +69,10 @@ For RDF data, select `NativeRdfFormat::RdfXml` on the native
 That API interprets RDF statements instead of mapping application fields.
 
 Run the executable example with `cargo test -p isotrip-value --doc xml`.
-The [`typed_xml` tests](https://github.com/Blackcat-Informatics/purrdf/blob/fddc38f678c0b5da682d93d4200b608b4b33ece2/crates/model/tests/typed_xml.rs)
-of PurRDF execute the grouped and ordered mappings at revision
-`fddc38f678c0b5da682d93d4200b608b4b33ece2`. This repository does not hold them.
+The [`typed_xml` tests](../../conformance/identity/tests/typed_xml.rs)
+execute the grouped and ordered mappings. The package `conformance/identity`
+runs them, because they use `purrdf-testkit` and `isotrip-value` takes no PurRDF
+package as a development dependency.
 
 ## Dependency closure
 

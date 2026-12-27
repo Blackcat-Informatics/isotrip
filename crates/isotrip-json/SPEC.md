@@ -152,9 +152,10 @@ profile identity, document identity, statements and recovered bytes. The
 tests in the crate source cover a lone surrogate in a member name, the
 escapes of a path and the pointer budget.
 
-The frozen corpus and the adversarial tests of this contract are the
-[tests](https://github.com/Blackcat-Informatics/purrdf/tree/fddc38f678c0b5da682d93d4200b608b4b33ece2/crates/json/tests)
-of PurRDF at revision `fddc38f678c0b5da682d93d4200b608b4b33ece2`, and the
-profiling executables are its
-[benchmarks](https://github.com/Blackcat-Informatics/purrdf/tree/fddc38f678c0b5da682d93d4200b608b4b33ece2/crates/json/benches).
-This repository does not hold them.
+The frozen corpus and the adversarial tests of this contract are
+[`tests/roundtrip.rs`](tests/roundtrip.rs) and
+[`tests/structured_errors.rs`](tests/structured_errors.rs), and
+`cargo test -p isotrip-json` runs them. The profiling executables are the
+[benchmarks](https://github.com/Blackcat-Informatics/purrdf/tree/fddc38f678c0b5da682d93d4200b608b4b33ece2/crates/json/benches)
+of PurRDF at revision `fddc38f678c0b5da682d93d4200b608b4b33ece2`, and this
+repository does not hold them.

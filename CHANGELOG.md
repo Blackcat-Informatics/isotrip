@@ -17,6 +17,13 @@
   macros of `isotrip-derive` for the host. The
   documentation of the six document crates and of `isotrip-value` states
   that target.
+- `make test` runs the conformance suites of the JSON, TOML, Org, Markdown
+  and MIME crates and the tests of the typed model, taken from PurRDF. Each
+  suite runs against the crate that took the place of its PurRDF crate, with
+  the same cases and expected results, and the tests of `isotrip-value` run
+  from `conformance/identity`.
+  [Provenance](PROVENANCE.md#conformance-suites) names the donor files and
+  their revision, and states each case that differs. No codec changes.
 - The gzip layer of a conversion endpoint in `isotrip-convert` comes from
   `thin-rust-deflate`. No public type of isotrip names a type of either
   deflate package, and no byte that isotrip writes changes, nor which input
