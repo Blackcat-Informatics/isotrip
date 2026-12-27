@@ -4,7 +4,7 @@
 use crate::TomlError;
 use isotrip_value::toml::Bounds;
 use purrdf_core::{BaseIri, ContentDigest};
-use purrdf_hash::{Domain, frame::frame_le};
+use thin_rust_frame::{Domain, frame_le};
 
 /// The grammar accepted by this profile.
 pub const SPECIFICATION_VERSION: &str = "1.1.0";

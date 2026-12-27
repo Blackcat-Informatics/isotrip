@@ -47,8 +47,13 @@ check.
 | Package | PurRDF packages among its resolved dependencies | What it takes from them |
 | --- | --- | --- |
 | `isotrip-derive` | none | nothing |
-| `isotrip-value` | `purrdf-hash`, `purrdf-lex`, `purrdf-xsd` | error inspection, BLAKE3 digests with their domains and frames, and macros; storage accounting, byte scanning and the lexical rules of the text formats; one integer helper and the RFC 3339 rules of the TOML dates and times |
+| `isotrip-value` | `purrdf-hash`, `purrdf-lex`, `purrdf-xsd` | Error inspection and macros from `purrdf-hash`. Storage accounting, byte scanning and lexical rules from `purrdf-lex`. An integer helper and the RFC 3339 date and time rules for TOML from `purrdf-xsd`. |
 | `isotrip-toml`, `isotrip-json`, `isotrip-yaml` | those three and `purrdf-cdt`, `purrdf-core`, `purrdf-deflate`, `purrdf-events`, `purrdf-iri`, `purrdf-regex`, `purrdf-stack` | the RDF model, for the conversion of a document to a dataset |
+
+`isotrip-value` hashes the schema and physical layout with `thin-rust-blake3`.
+It takes the domains, field framing and stream length prefix from
+`thin-rust-frame`. The three document packages use `thin-rust-frame` for
+their identity fields and the RDF model for the content digest.
 
 `isotrip-toml` converts a TOML document to a dataset with the parser and the
 syntax nodes of `isotrip_value::toml`. It also keeps the edit path, whose

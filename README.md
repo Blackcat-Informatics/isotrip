@@ -295,7 +295,11 @@ missing providers fail the check.
 ### thin-rust libraries
 
 `isotrip-ledger` reports and inspects its errors through `thin-rust-error`,
-and no other package uses it directly. The SHA-2 digests that isotrip
+and no other package uses it directly. `isotrip-value` computes its schema
+and physical layout pins with `thin-rust-blake3`. It uses `thin-rust-frame`
+for the domains and fields of the pins and for the eight-byte length in
+`Framing::LengthPrefixed` streams. JSON, Markdown, MIME, Org, TOML and YAML
+use the same framing library for their identities. The SHA-2 digests that isotrip
 computes itself come from `thin-rust-sha2`, and the hexadecimal text that
 it renders and reads itself comes from `thin-rust-hex`. The gzip layer of
 a conversion endpoint comes from `thin-rust-deflate`. The content digest
@@ -308,9 +312,10 @@ The ban covers the root workspace and `bindings`; `conformance/identity`
 is outside it.
 
 `make census` also compares the root workspace with every `thin-rust-*`
-library in the root lockfile. That includes `thin-rust-alloc-probe`, which
-only tests and examples use, and `thin-rust-crc32`, which enters only
-through `thin-rust-deflate`. RAF seals the whole family, so the audit
+library in the root lockfile. The comparison covers the hash and framing
+libraries, `thin-rust-alloc-probe`, which only tests and examples use,
+and `thin-rust-crc32`, which enters only through `thin-rust-deflate`.
+RAF seals the whole family, so the audit
 manifest gives it each locked archive. Cargo resolves the features, and the
 audit manifest requests exactly those. A body of seven tokens or more that
 equals a `thin-rust-*` body fails the check, and no record holds it. So
@@ -323,9 +328,10 @@ PurRDF comparison and the local record keep the one-token minimum.
 
 The [thin-rust rules](tools/census-thin-rust.ttl) give each `thin-rust-*`
 library that member code uses one enforced job. The check fails when the jobs
-and those libraries differ. The `thin-rust-deflate`, `thin-rust-hex` and
-`thin-rust-sha2` jobs hold no forbidding pattern. The `thin-rust-error` job
-forbids paths into the banned packages. It also forbids a second inspection
+and those libraries differ. The `thin-rust-blake3`, `thin-rust-deflate`,
+`thin-rust-frame`, `thin-rust-hex` and `thin-rust-sha2` jobs hold no
+forbidding pattern. The `thin-rust-error` job forbids paths into the banned
+packages. It also forbids a second inspection
 trait, recognized as a
 trait method without a body whose parameters are `&self` or `&'a self` and
 one `&mut dyn` visitor whose one generic argument is a lifetime. The visitor

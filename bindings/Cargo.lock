@@ -152,6 +152,7 @@ dependencies = [
  "purrdf-core",
  "purrdf-hash",
  "purrdf-lex",
+ "thin-rust-frame",
 ]
 
 [[package]]
@@ -174,6 +175,7 @@ dependencies = [
  "purrdf-core",
  "purrdf-hash",
  "purrdf-lex",
+ "thin-rust-frame",
 ]
 
 [[package]]
@@ -184,6 +186,7 @@ dependencies = [
  "purrdf-hash",
  "purrdf-lex",
  "purrdf-xsd",
+ "thin-rust-frame",
  "thin-rust-hex",
 ]
 
@@ -206,6 +209,7 @@ dependencies = [
  "purrdf-lex",
  "purrdf-regex",
  "purrdf-xsd",
+ "thin-rust-frame",
  "thin-rust-sha2",
 ]
 
@@ -257,6 +261,7 @@ dependencies = [
  "purrdf-hash",
  "purrdf-lex",
  "purrdf-xsd",
+ "thin-rust-frame",
 ]
 
 [[package]]
@@ -267,6 +272,8 @@ dependencies = [
  "purrdf-hash",
  "purrdf-lex",
  "purrdf-xsd",
+ "thin-rust-blake3",
+ "thin-rust-frame",
  "thin-rust-hex",
 ]
 
@@ -299,6 +306,7 @@ dependencies = [
  "purrdf-core",
  "purrdf-hash",
  "purrdf-lex",
+ "thin-rust-frame",
  "thin-rust-hex",
 ]
 
@@ -686,6 +694,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "adb6935a6f5c20170eeceb1a3835a49e12e19d792f6dd344ccc76a985ca5a6ca"
 
 [[package]]
+name = "thin-rust-blake3"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "213a01ba4d14c52b93d8dd3949e726414c14a5fd3ef564249df4f38f3031a71e"
+dependencies = [
+ "thin-rust-error",
+]
+
+[[package]]
 name = "thin-rust-crc32"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -706,6 +723,12 @@ name = "thin-rust-error"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7799c10efcbe003c7270d5bafcec00140090c136519ce1c25c8d79551200ff11"
+
+[[package]]
+name = "thin-rust-frame"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4aac4b031ef7895d2f02da01c4b1492ee7f368478cb4adb46928527961b646d9"
 
 [[package]]
 name = "thin-rust-hex"

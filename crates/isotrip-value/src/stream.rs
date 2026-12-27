@@ -379,7 +379,7 @@ impl Writer {
         )?;
         match self.framing {
             Framing::LengthPrefixed => {
-                let length = purrdf_hash::frame::prefix(self.bytes.len() - prefix);
+                let length = thin_rust_frame::prefix(self.bytes.len() - prefix);
                 self.bytes[..prefix].copy_from_slice(&length);
             }
             Framing::Lines => {

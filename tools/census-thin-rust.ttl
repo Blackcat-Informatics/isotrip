@@ -8,8 +8,8 @@
 PREFIX r: <https://blackcatinformatics.ca/raf/report/1#>
 
 <> r:minTokens 7 ;
-    r:job <#thin-rust-deflate>, <#thin-rust-error>, <#thin-rust-hex>,
-        <#thin-rust-sha2> ;
+    r:job <#thin-rust-blake3>, <#thin-rust-deflate>, <#thin-rust-error>,
+        <#thin-rust-frame>, <#thin-rust-hex>, <#thin-rust-sha2> ;
     r:pattern <#anyhow-path>, <#eyre-path>, <#miette-path>, <#snafu-path>,
         <#thiserror-path>,
         <#inspection-trait>, <#inspection-trait-wrapped>,
@@ -18,6 +18,12 @@ PREFIX r: <https://blackcatinformatics.ca/raf/report/1#>
         <#inspection-trait-elided>, <#inspection-trait-elided-wrapped>,
         <#inspection-trait-elided-path2>, <#inspection-trait-elided-path2-wrapped>,
         <#inspection-trait-elided-path3>, <#inspection-trait-elided-path3-wrapped> .
+
+<#thin-rust-blake3> a r:LedgerJob ;
+    r:jobId "thin-rust-blake3" ;
+    r:summary "Compute BLAKE3 digests through thin-rust-blake3" ;
+    r:homeSymbol "thin_rust_blake3" ;
+    r:enforced true .
 
 <#thin-rust-deflate> a r:LedgerJob ;
     r:jobId "thin-rust-deflate" ;
@@ -38,6 +44,12 @@ PREFIX r: <https://blackcatinformatics.ca/raf/report/1#>
         "inspection-trait-elided", "inspection-trait-elided-wrapped",
         "inspection-trait-elided-path2", "inspection-trait-elided-path2-wrapped",
         "inspection-trait-elided-path3", "inspection-trait-elided-path3-wrapped" .
+
+<#thin-rust-frame> a r:LedgerJob ;
+    r:jobId "thin-rust-frame" ;
+    r:summary "Frame identity fields and stream records through thin-rust-frame" ;
+    r:homeSymbol "thin_rust_frame" ;
+    r:enforced true .
 
 <#thin-rust-hex> a r:LedgerJob ;
     r:jobId "thin-rust-hex" ;

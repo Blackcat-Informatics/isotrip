@@ -20,6 +20,8 @@ isotrip-derive.workspace = true
 purrdf-hash.workspace = true
 purrdf-lex.workspace = true
 purrdf-xsd.workspace = true
+thin-rust-blake3.workspace = true
+thin-rust-frame.workspace = true
 thin-rust-hex.workspace = true
 
 [dev-dependencies]
