@@ -58,6 +58,10 @@ Contribute only material you have the right to share under the
 [applicable licenses](LICENSING.md). Preserve attribution and record the
 source and terms of imported material in [Provenance](PROVENANCE.md).
 
+Contributors are responsible for the provenance and licensing of
+everything they submit, regardless of the tools, methods or assistance
+used in its creation.
+
 ## Contributor License Agreement
 
 Contributions are accepted under the Blackcat Informatics® Inc. Individual

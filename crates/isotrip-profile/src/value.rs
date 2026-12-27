@@ -250,7 +250,77 @@ impl Field {
     }
 }
 
+/// The coefficient of a decimal spelling at `scale` fractional digits, or
+/// `None` when the spelling is not a plain signed decimal, has more
+/// fractional digits than the canonical spelling of [`push_decimal`], or
+/// exceeds 32 bits. The canonical spelling keeps one fractional digit at
+/// scale 0, which is a zero. The digits are read in place, and the
+/// spelling is not copied.
+fn decimal_coefficient(text: &str, scale: u8) -> Option<i32> {
+    let body = text.strip_prefix('-').unwrap_or(text);
+    let (whole, fraction) = body.split_once('.').unwrap_or((body, ""));
+    let digits = |part: &str| part.bytes().all(|b| b.is_ascii_digit());
+    let dotted = body.len() > whole.len();
+    let fraction = if scale == 0 && fraction == "0" {
+        ""
+    } else if dotted && fraction.is_empty() {
+        return None;
+    } else {
+        fraction
+    };
+    if whole.is_empty() || !digits(whole) || !digits(fraction) || fraction.len() > scale.into() {
+        return None;
+    }
+    let padding = usize::from(scale) - fraction.len();
+    let mut magnitude = 0_i64;
+    for digit in whole
+        .bytes()
+        .chain(fraction.bytes())
+        .map(|b| b - b'0')
+        .chain(std::iter::repeat_n(0, padding))
+    {
+        magnitude = magnitude.checked_mul(10)?.checked_add(digit.into())?;
+    }
+    i32::try_from(if text.starts_with('-') {
+        -magnitude
+    } else {
+        magnitude
+    })
+    .ok()
+}
+
 impl Field {
+    /// Read the spelling of one value as a cell of this field. Text and enum
+    /// labels are taken exactly, a scaled value is a plain signed decimal with
+    /// at most the field's fractional digits, and a UTC value is a whole-second
+    /// RFC 3339 instant. A field of scale 0 also takes the one zero digit
+    /// that [`Self::display_cell`] writes. A list is not a single spelling. The result lies in
+    /// the declared domain. Compare [`Self::display_cell`] with `text` to
+    /// find a spelling that the cell does not keep.
+    ///
+    /// # Errors
+    /// Refuses a list field, a spelling outside the field's type and a value
+    /// outside its declared interval or labels.
+    pub fn parse_cell(&self, text: &str) -> std::result::Result<Cell, &'static str> {
+        let cell = match &self.kind {
+            Kind::Text => Cell::Text(text.to_owned()),
+            Kind::Enum(labels) if labels.iter().any(|label| label == text) => {
+                Cell::Text(text.to_owned())
+            }
+            Kind::Enum(_) => return Err("label outside the enumeration"),
+            Kind::Scaled { scale, low, high } => {
+                let n = decimal_coefficient(text, *scale).ok_or("inexact or malformed decimal")?;
+                if !(low..=high).contains(&&n) {
+                    return Err("decimal outside the declared interval");
+                }
+                Cell::Scaled(n)
+            }
+            Kind::Utc => Cell::Utc(utc(text).ok_or("expected a whole-second UTC instant")?),
+            Kind::List => return Err("a list needs one spelling for each element"),
+        };
+        Ok(cell)
+    }
+
     /// Spell a cell for human-readable records. Nulls become empty strings.
     /// # Errors
     /// Reject incompatible physical types, precision over eight digits or invalid timestamps.

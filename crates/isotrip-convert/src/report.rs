@@ -3,7 +3,8 @@
 
 use super::{Preset, Result};
 use isotrip_ledger::{
-    LossDetail, LossEntry, LossGraphName, LossLedger, LossProfile, LossSite, LossSubject, LossValue,
+    LossDetail, LossEntry, LossGraphName, LossLedger, LossSite, LossSubject, LossValue,
+    isotrip_profile,
 };
 use isotrip_wire::Hex;
 use std::collections::BTreeMap;
@@ -14,6 +15,7 @@ pub(super) use isotrip_ledger::conversion::{
     ASSET, DATATYPE, DIRECTION, EMPTY, IDENTITY, LANGUAGE, LIST, MISSING, NULL, SCHEMA, TERM,
     TRIPLE, UNMAPPED,
 };
+pub(super) use isotrip_ledger::{SCALE, TYPED_FILE};
 
 /// A registered loss code and its note.
 pub(super) type Definition = (&'static str, &'static str);
@@ -25,6 +27,37 @@ pub(super) fn digest(bytes: &[u8]) -> String {
     let mut h = Sha256::new();
     h.update(bytes);
     Hex(&h.finalize()).to_string()
+}
+
+/// What a step delivers. Of the steps that deliver from a unit, only
+/// [`Operation::Original`] claims byte equality with an admitted file, and only
+/// after the source was reopened and matched the unit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Operation {
+    /// A byte-level admission or encoding step. The records of the step state
+    /// whether its output was compared.
+    Exact,
+    /// The admitted file's own bytes, delivered after the source was reopened
+    /// and matched the unit. A matching table alone never selects it.
+    Original,
+    /// A readable or encoded view derived from the unit. It promises no
+    /// bytes of any admitted file.
+    Projection,
+    /// A newly bound typed file. Its rows are the promise; its bytes are new.
+    Typed,
+}
+
+impl Operation {
+    /// Stable identifier in the rendered report.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Exact => "exact",
+            Self::Original => "original",
+            Self::Projection => "projection",
+            Self::Typed => "typed",
+        }
+    }
 }
 
 /// One loss at a place in the selected source: what was lost, what it
@@ -124,6 +157,8 @@ pub struct Step {
     pub to: &'static str,
     /// Explicit permission policy. Each realized entry names it.
     pub preset: Preset,
+    /// What this step delivers.
+    pub operation: Operation,
     /// Potential losses, unique by machine code. An empty contract claims
     /// that the step is exact.
     pub contract: LossLedger,
@@ -149,6 +184,7 @@ impl Step {
             from,
             to,
             preset,
+            operation: Operation::Projection,
             contract: LossLedger::new(),
             projected: None,
             realized: None,
@@ -343,7 +379,7 @@ impl Step {
     fn check_contract(&self) -> std::result::Result<(), Finding> {
         if !self.contract.is_empty()
             && let Err(refused) = isotrip_ledger::check_ledger_sound_in(
-                &LossProfile::builtin(),
+                isotrip_profile(),
                 &self.contract,
                 self.from,
                 self.to,
@@ -632,6 +668,7 @@ impl Ledger {
         verified: bool,
     ) -> std::result::Result<(), Refusal> {
         let mut step = Step::new(from, to, Preset::Strict);
+        step.operation = Operation::Exact;
         if !verified {
             step.projected = Some(Arc::default());
             return Err(self.refuse(
@@ -656,6 +693,7 @@ impl Ledger {
     /// nothing about what the reading kept.
     pub(super) fn unobserved(&mut self, from: &'static str, to: &'static str, data: &[u8]) {
         let mut step = Step::new(from, to, Preset::Strict);
+        step.operation = Operation::Exact;
         step.seal(data, None);
         self.steps.push(step);
     }
@@ -815,11 +853,13 @@ impl Ledger {
             .collect()
     }
 
-    /// Render the ordered report: the four records of each step, the losses
-    /// that stand from earlier steps and the count view. A `returned` record
-    /// with the same entries as `realized` is the string `"realized"`.
+    /// Render the ordered report: the operation and the four records of each
+    /// step, the losses that stand from earlier steps and the count view. A
+    /// `returned` record with the same entries as `realized` is the string
+    /// `"realized"`. Each step is checked and rendered in the isotrip loss
+    /// profile.
     /// # Errors
-    /// Reject occurrences outside the shared registry.
+    /// Reject occurrences outside the isotrip loss profile.
     pub fn json(&self) -> Result<String> {
         render(self, None)
     }
@@ -831,7 +871,7 @@ fn quote(text: &str) -> Result<String> {
     Ok(String::from_utf8(out)?)
 }
 
-fn ledger_json(profile: &LossProfile, ledger: Option<&Arc<LossLedger>>) -> String {
+fn ledger_json(profile: &isotrip_ledger::LossProfile, ledger: Option<&Arc<LossLedger>>) -> String {
     ledger.map_or_else(
         || "null".to_owned(),
         |ledger| ledger.render_json_in(profile),
@@ -863,7 +903,7 @@ fn carried_json(ledger: &Ledger, i: usize) -> Result<String> {
 }
 
 fn render(ledger: &Ledger, refusal: Option<&Refusal>) -> Result<String> {
-    let profile = LossProfile::builtin();
+    let profile = isotrip_profile();
     let mut out = String::from(r#"{"version":2,"status":"#);
     match refusal {
         None => out.push_str(r#""committed""#),
@@ -882,7 +922,7 @@ fn render(ledger: &Ledger, refusal: Option<&Refusal>) -> Result<String> {
         // Refusal evidence may hold the very loss that the registry lacks.
         if refusal.is_none() {
             for observed in [&s.realized, &s.returned].into_iter().flatten() {
-                isotrip_ledger::check_ledger_sound_in(&profile, observed, s.from, s.to)
+                isotrip_ledger::check_ledger_sound_in(profile, observed, s.from, s.to)
                     .map_err(isotrip_ledger::LossSoundnessError::into_owned)?;
             }
         }
@@ -894,21 +934,25 @@ fn render(ledger: &Ledger, refusal: Option<&Refusal>) -> Result<String> {
             .as_ref()
             .map_or_else(|| "null".into(), |v| format!(r#""{v}""#));
         let carried = carried_json(ledger, i)?;
-        let contract = s.contract.render_json_in(&profile);
-        let projected = ledger_json(&profile, s.projected.as_ref());
-        let realized = ledger_json(&profile, s.realized.as_ref());
+        let contract = s.contract.render_json_in(profile);
+        let projected = ledger_json(profile, s.projected.as_ref());
+        let realized = ledger_json(profile, s.realized.as_ref());
         // A record with the same entries as `realized` names it instead, so
         // that no occurrence is written twice.
         let returned = if s.returned.is_some() && s.returned == s.realized {
             r#""realized""#.to_owned()
         } else {
-            ledger_json(&profile, s.returned.as_ref())
+            ledger_json(profile, s.returned.as_ref())
         };
         out.reserve(contract.len() + projected.len() + realized.len() + returned.len() + 360);
         write!(
             out,
-            r#"{{"from":"{}","to":"{}","preset":"{:?}","primary":"{}","witness":{witness},"contract":{contract},"projected":{projected},"realized":{realized},"returned":{returned},"carried":[{carried}]}}"#,
-            s.from, s.to, s.preset, s.primary
+            r#"{{"from":"{}","to":"{}","preset":"{:?}","operation":"{}","primary":"{}","witness":{witness},"contract":{contract},"projected":{projected},"realized":{realized},"returned":{returned},"carried":[{carried}]}}"#,
+            s.from,
+            s.to,
+            s.preset,
+            s.operation.name(),
+            s.primary
         )?;
     }
     out.push_str(r#"],"counts":["#);

@@ -24,7 +24,7 @@ const PROFILE: &str = "urn:isotrip:profile";
 /// The distinction that each registered code takes away. The registry names
 /// losses, not distinctions, so the report classifies them here. A code
 /// outside the table names no distinction.
-const DISTINCTIONS: [(report::Definition, &str); 13] = [
+const DISTINCTIONS: [(report::Definition, &str); 14] = [
     (report::ASSET, "distinctionPhysical"),
     (report::TERM, "distinctionLexical"),
     (report::DATATYPE, "distinctionDatatype"),
@@ -38,6 +38,7 @@ const DISTINCTIONS: [(report::Definition, &str); 13] = [
     (report::SCHEMA, "distinctionDatatype"),
     (report::NULL, "distinctionStructural"),
     (report::LIST, "distinctionStructural"),
+    (report::SCALE, "distinctionLexical"),
 ];
 
 fn distinction(code: &str) -> Option<&'static str> {

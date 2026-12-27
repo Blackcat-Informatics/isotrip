@@ -135,8 +135,21 @@ def check_model_stands_alone(tree: str) -> None:
         )
 
 
+def check_codec_free(package: str, tree: str) -> None:
+    """Refuse a physical columnar codec among the packages of one `cargo tree --prefix none` listing."""
+    names = {line.split()[0] for line in tree.splitlines() if line.strip()}
+    found = sorted(name for name in names if name in PHYSICAL_CODECS)
+    if found:
+        raise SystemExit(f"{package} must not depend on {', '.join(found)}")
+
+
+# The document engine reaches physical files only through host functions, so a
+# build without a host carries no package that decodes them.
+PHYSICAL_CODECS = ("isotrip-columnar",)
+
+
 def workspace() -> None:
-    """Check package guides, isolation, lint inheritance and source size."""
+    """Check package guides, dependency isolation, lint inheritance and source size."""
     check_optimizations(Path("."))
     if not MODEL_PROGRAM.is_file():
         raise SystemExit(f"Missing {MODEL_PROGRAM}")
@@ -144,11 +157,16 @@ def workspace() -> None:
         "cargo", "tree", "--locked", "--package", MODEL_PACKAGE, "--edges", "normal",
         "--target", "all", "--prefix", "none",
     ], text=True))
-    for package in ("isotrip-convert", "isotrip"):
-        check_reasoner_free(package, subprocess.check_output([
+    for package, checks in (
+        ("isotrip-convert", (check_reasoner_free, check_codec_free)),
+        ("isotrip", (check_reasoner_free,)),
+    ):
+        tree = subprocess.check_output([
             "cargo", "tree", "--locked", "--package", package, "--edges", "normal",
             "--target", "all", "--prefix", "none",
-        ], text=True))
+        ], text=True)
+        for check in checks:
+            check(package, tree)
     root = tomllib.loads(Path("Cargo.toml").read_text(encoding="utf-8"))
     if root["workspace"]["lints"]["rust"].get("unsafe_code") != "forbid":
         raise SystemExit("Library packages must forbid unsafe_code")

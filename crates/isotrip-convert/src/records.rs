@@ -1,20 +1,20 @@
 // SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
+use super::columnar::typed_format;
 use super::report::{Definition, Occurrence};
 use super::{
-    Cancellation, Carrier, Engine, Error, Format, Result, Step, Unit, View, check_size,
-    portable_limits, report,
+    Cancellation, Engine, Error, Format, Result, Step, Unit, View, portable_limits, report,
 };
 use isotrip_ledger::LossGraphName;
-use isotrip_model::ArchiveRows;
+use isotrip_model::{ArchiveRows, Limits};
 use isotrip_value::{
     Compound, Encode, Event, InputLimits, ModelError, ModelPath, OrderedMap, ValueWriter,
     json::Json,
 };
 use purrdf_core::csv::{Dialect, FieldWriter, StringRecord};
 use purrdf_core::sink::TextOut;
-use purrdf_core::{FallibleDatasetView, RdfDataset, TermId, TermRef, datatype::XSD_STRING};
+use purrdf_core::{RdfDataset, TermId, TermRef, datatype::XSD_STRING};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 
@@ -34,7 +34,7 @@ impl Written {
     /// The bytes of a table that carries every source cell.
     /// # Errors
     /// Refuse a table that lost a cell.
-    fn exact(self) -> Result<Vec<u8>> {
+    pub(super) fn exact(self) -> Result<Vec<u8>> {
         if self.lost.is_empty() {
             Ok(self.bytes)
         } else {
@@ -68,8 +68,13 @@ fn parse_csv(bytes: &[u8]) -> Result<Rows> {
 }
 
 pub(super) fn csv(rows: &[Vec<impl AsRef<str>>]) -> Result<Written> {
+    csv_within(rows, portable_limits().0.bytes)
+}
+
+/// Write rows as CSV and reopen them, within `limit` output bytes.
+fn csv_within(rows: &[Vec<impl AsRef<str>>], limit: usize) -> Result<Written> {
     const FIELDS: FieldWriter = FieldWriter::new(Dialect::RFC4180);
-    let mut out = super::limits::Output::new(portable_limits().0.bytes);
+    let mut out = super::limits::Output::new(limit);
     'rows: for row in rows {
         for (index, cell) in row.iter().enumerate() {
             let cell = cell.as_ref();
@@ -226,12 +231,13 @@ fn check_json(
     Ok(lost)
 }
 
-/// Write a header and its rows as CSV, or as JSON records for any other format.
-fn tabular(rows: &[Vec<impl AsRef<str>>], format: Format) -> Result<Written> {
+/// Write a header and its rows as CSV, or as JSON records for any other format,
+/// within `limit` output bytes.
+fn tabular(rows: &[Vec<impl AsRef<str>>], format: Format, limit: usize) -> Result<Written> {
     if format == Format::Csv {
-        csv(rows)
+        csv_within(rows, limit)
     } else {
-        json(rows, portable_limits().0.bytes)
+        json(rows, limit)
     }
 }
 
@@ -278,10 +284,24 @@ fn graph_name(data: &RdfDataset, graph: Option<TermId>) -> Option<LossGraphName>
     }
 }
 
+/// The parts of a literal that its display cell leaves out, each a separate
+/// cause. A language tag implies its datatype, so a tagged literal is charged
+/// for the tag and not for the datatype.
+pub(super) fn literal_features(
+    string: bool,
+    language: bool,
+    direction: bool,
+) -> [Option<Definition>; 3] {
+    [
+        (!language && !string).then_some(report::DATATYPE),
+        language.then_some(report::LANGUAGE),
+        direction.then_some(report::DIRECTION),
+    ]
+}
+
 /// The parts of an object term that its display cell leaves out, each a
-/// separate cause. A language tag implies its datatype, so a tagged literal is
-/// charged for the tag and not for the datatype. A triple term is charged
-/// once for its display, and its nested terms are part of that display.
+/// separate cause. A triple term is charged once for its display, and its
+/// nested terms are part of that display.
 fn features(data: &RdfDataset, object: TermId) -> [Option<Definition>; 3] {
     match data.resolve(object) {
         TermRef::Literal {
@@ -289,12 +309,11 @@ fn features(data: &RdfDataset, object: TermId) -> [Option<Definition>; 3] {
             language,
             direction,
             ..
-        } => [
-            (language.is_none() && !matches!(data.resolve(datatype), TermRef::Iri(XSD_STRING)))
-                .then_some(report::DATATYPE),
-            language.is_some().then_some(report::LANGUAGE),
-            direction.is_some().then_some(report::DIRECTION),
-        ],
+        } => literal_features(
+            matches!(data.resolve(datatype), TermRef::Iri(XSD_STRING)),
+            language.is_some(),
+            direction.is_some(),
+        ),
         TermRef::Triple { .. } => [Some(report::TRIPLE), None, None],
         _ => [None; 3],
     }
@@ -306,7 +325,7 @@ fn features(data: &RdfDataset, object: TermId) -> [Option<Definition>; 3] {
 pub(super) struct Charges(Vec<Occurrence>);
 
 impl Charges {
-    fn charge(
+    pub(super) fn charge(
         &mut self,
         definition: Definition,
         kind: &str,
@@ -318,7 +337,13 @@ impl Charges {
 
     /// Charge an assertion that the target carries as display text: its term
     /// spelling and each feature of its object.
-    fn carried(&mut self, data: &RdfDataset, index: usize, graph: Option<TermId>, object: TermId) {
+    pub(super) fn carried(
+        &mut self,
+        data: &RdfDataset,
+        index: usize,
+        graph: Option<TermId>,
+        object: TermId,
+    ) {
         let name = graph_name(data, graph);
         for definition in
             std::iter::once(report::TERM).chain(features(data, object).into_iter().flatten())
@@ -327,13 +352,27 @@ impl Charges {
         }
     }
 
+    /// Charge a numbered cell that the target carries as display text: its
+    /// term spelling and each feature of its value.
+    pub(super) fn cell(&mut self, index: usize, features: [Option<Definition>; 3]) {
+        for definition in std::iter::once(report::TERM).chain(features.into_iter().flatten()) {
+            self.charge(definition, "cell", index, None);
+        }
+    }
+
     /// Charge an assertion that the target does not carry at all.
-    fn unmapped(&mut self, data: &RdfDataset, kind: &str, index: usize, graph: Option<TermId>) {
+    pub(super) fn unmapped(
+        &mut self,
+        data: &RdfDataset,
+        kind: &str,
+        index: usize,
+        graph: Option<TermId>,
+    ) {
         self.charge(report::UNMAPPED, kind, index, graph_name(data, graph));
     }
 
     /// Charge each empty named graph once.
-    fn empty(&mut self, data: &RdfDataset, graphs: &[TermId]) {
+    pub(super) fn empty(&mut self, data: &RdfDataset, graphs: &[TermId]) {
         for (index, &graph) in graphs.iter().enumerate() {
             self.charge(
                 report::EMPTY,
@@ -344,12 +383,12 @@ impl Charges {
         }
     }
 
-    fn assets(&mut self, count: usize) {
+    pub(super) fn assets(&mut self, count: usize) {
         self.0.extend(report::omitted(count));
     }
 
     /// Predict every gathered occurrence.
-    fn predict(&self, step: &mut Step) {
+    pub(super) fn predict(&self, step: &mut Step) {
         let mut counts: BTreeMap<Definition, usize> = BTreeMap::new();
         for occurrence in &self.0 {
             *counts.entry(occurrence.definition).or_default() += 1;
@@ -359,16 +398,24 @@ impl Charges {
         }
     }
 
+    /// Observe a typed file. Its writer reopened the file and compared every
+    /// cell before it returned the bytes, so the file has lost each cause
+    /// gathered for its source and nothing else.
+    pub(super) fn observe_reopened(self, step: &mut Step) {
+        step.observe(self.0);
+    }
+
     /// Predict the gathered occurrences, write the rows and observe the
     /// table that the writer reopened.
-    fn write(
+    pub(super) fn write(
         self,
         step: &mut Step,
         rows: &[Vec<impl AsRef<str>>],
         format: Format,
+        limit: usize,
     ) -> Result<Vec<u8>> {
         self.predict(step);
-        let written = tabular(rows, format)?;
+        let written = tabular(rows, format, limit)?;
         self.observe(step, rows, &written)?;
         Ok(written.bytes)
     }
@@ -424,7 +471,7 @@ impl Engine<'_> {
     /// Charge every row of a dataset that a projection does not carry, and each
     /// of its empty named graphs. The rows are numbered in the order of an
     /// Archive, with the graph that each row names.
-    fn overlay_losses(&self, overlay: &RdfDataset, charges: &mut Charges) -> Result<()> {
+    pub(super) fn overlay_losses(&self, overlay: &RdfDataset, charges: &mut Charges) -> Result<()> {
         let mut empty = overlay
             .named_graphs()
             .collect::<std::collections::BTreeSet<_>>();
@@ -442,18 +489,24 @@ impl Engine<'_> {
 
 /// The assertion rows of a dataset, a header first, with the graph and object
 /// of each data row and the named graphs that hold no row.
-struct Assertions<'d> {
-    rows: Vec<Vec<Cow<'d, str>>>,
-    sources: Vec<(Option<TermId>, TermId)>,
-    empty: Vec<TermId>,
+pub(super) struct Assertions<'d> {
+    pub(super) rows: Vec<Vec<Cow<'d, str>>>,
+    pub(super) sources: Vec<(Option<TermId>, TermId)>,
+    pub(super) empty: Vec<TermId>,
 }
 
 impl Engine<'_> {
-    fn assertions<'d>(&self, data: &'d RdfDataset) -> Result<Assertions<'d>> {
+    /// Spell each assertion of a dataset within `limits`: its text may take
+    /// `limits.bytes` bytes and its rows `limits.items / 4`.
+    pub(super) fn assertions<'d>(
+        &self,
+        data: &'d RdfDataset,
+        limits: Limits,
+    ) -> Result<Assertions<'d>> {
         let mut terms = DisplayTerms {
             data,
             blanks: HashMap::new(),
-            remaining: portable_limits().0.bytes,
+            remaining: limits.bytes,
         };
         // A unit read from an Archive holds each row once, as an ordinary row,
         // in the order of a frozen dataset. Read every row family once in that
@@ -471,7 +524,7 @@ impl Engine<'_> {
         let mut sources = Vec::new();
         for q in archive.rows() {
             self.stop.check()?;
-            if rows.len() > portable_limits().0.items / 4 {
+            if rows.len() > limits.items / 4 {
                 return Err("assertion cell limit".into());
             }
             if let Some(g) = q.g {
@@ -516,11 +569,11 @@ impl Engine<'_> {
             step.permit(&[report::SCHEMA, report::ASSET]);
             charges.charge(report::SCHEMA, "schema", 1, None);
             charges.assets(1);
-            return charges.write(step, &rows, format);
+            return charges.write(step, &rows, format, portable_limits().0.bytes);
         }
         if let [original, records] = unit.assets()
             && original.profile == 0
-            && original.media == "application/vnd.apache.parquet"
+            && typed_format(&original.media).is_some()
             && records.profile == 2
         {
             step.permit(&[
@@ -532,15 +585,15 @@ impl Engine<'_> {
                 report::LIST,
             ]);
             self.overlay_losses(unit.explicit(), &mut charges)?;
-            let checked = self.parquet_rows(&original.source, Some(&mut charges))?;
+            let checked = self.reread(original, &mut charges)?;
             let verified = csv(&checked)?;
             if !verified.lost.is_empty() || verified.bytes != records.source {
-                return Err("Parquet record projection does not match the source file".into());
+                return Err("typed record projection does not match the source file".into());
             }
             charges.assets(unit.assets().len());
             if format != Format::Csv {
                 drop(verified);
-                return charges.write(step, &checked, format);
+                return charges.write(step, &checked, format, portable_limits().0.bytes);
             }
             charges.predict(step);
             charges.observe(step, &checked, &verified)?;
@@ -553,7 +606,7 @@ impl Engine<'_> {
             step.permit(&[report::ASSET]);
             let rows = parse_csv(&asset.source)?;
             charges.assets(unit.assets().len());
-            charges.write(step, &rows, format)
+            charges.write(step, &rows, format, portable_limits().0.bytes)
         } else {
             step.permit(&[
                 report::ASSET,
@@ -565,222 +618,41 @@ impl Engine<'_> {
                 report::EMPTY,
             ]);
             let data = crate::carrier::selected(unit, selection);
-            let assertions = self.assertions(data)?;
+            let assertions = self.assertions(data, portable_limits().0)?;
             for (index, &(graph, object)) in assertions.sources.iter().enumerate() {
                 charges.carried(data, index + 1, graph, object);
             }
             charges.empty(data, &assertions.empty);
             charges.assets(unit.assets().len());
-            charges.write(step, &assertions.rows, format)
+            charges.write(step, &assertions.rows, format, portable_limits().0.bytes)
         }
     }
 }
 
-impl Engine<'_> {
-    /// Project one row per subject and graph through a declared field correspondence.
-    /// Fields resolve over the unit's predicates as [`correspond`](super::correspond)
-    /// states, before any row is built. Columns follow the declaration order.
-    /// Repeated values require a separate aggregation policy and are refused.
-    /// This is [`Engine::mapped_view`] over [`Carrier::unit`].
-    /// # Errors
-    /// Reject ambiguous values, invalid declarations, unresolved fields, incompatible
-    /// targets and strict losses. A requested inference that fails or is cancelled
-    /// returns [`InferenceError`](super::InferenceError) and no product.
-    pub fn mapped(
-        &self,
-        unit: &Unit,
-        resolution: &super::Resolution<'_>,
-        fields: &[super::Field],
-        target: &super::Endpoint,
-        preset: super::Preset,
-    ) -> Result<super::Product> {
-        let carrier = Carrier::unit(unit, View::Expanded);
-        self.mapped_view(&carrier, resolution, fields, target, preset)
+/// Write mapped records as readable text. An absent value is an empty string
+/// and a loss at its one-based cell number.
+pub(super) fn mapped_text(
+    format: Format,
+    names: &[&str],
+    cells: Vec<Vec<Option<&str>>>,
+    mut charges: Charges,
+    step: &mut Step,
+    limits: Limits,
+) -> Result<Vec<u8>> {
+    for (i, values) in cells.iter().enumerate() {
+        for (j, cell) in values.iter().enumerate() {
+            if cell.is_none() {
+                charges.charge(report::MISSING, "cell", i * names.len() + j + 1, None);
+            }
+        }
     }
-
-    /// Project one row per subject and graph of a carrier's selected dataset
-    /// through a declared field correspondence, as [`Engine::mapped`] does.
-    /// The view is frozen once, as [`Engine::freeze`] states, and the unit is
-    /// shared with every other export of the carrier.
-    /// # Errors
-    /// Reject what [`Engine::mapped`] rejects, a failed or inadmissible view
-    /// and an exhausted limit.
-    pub fn mapped_view<V: FallibleDatasetView>(
-        &self,
-        carrier: &Carrier<'_, V>,
-        resolution: &super::Resolution<'_>,
-        fields: &[super::Field],
-        target: &super::Endpoint,
-        preset: super::Preset,
-    ) -> Result<super::Product> {
-        self.stop.check()?;
-        self.admit(carrier)?;
-        let unit = self.freeze(carrier)?;
-        let data = crate::carrier::selected(unit, carrier.selection);
-        let predicates = properties(data);
-        let mapping = super::correspond(resolution, &predicates, fields, self.stop)?;
-        let mut step = Step::new("unit", target.format.name(), preset);
-        step.permit(&[
-            report::ASSET,
-            report::TERM,
-            report::DATATYPE,
-            report::LANGUAGE,
-            report::DIRECTION,
-            report::TRIPLE,
-            report::EMPTY,
-            report::SCHEMA,
-            report::UNMAPPED,
-            report::MISSING,
-            report::IDENTITY,
-        ]);
-        if !matches!(target.format, Format::Csv | Format::Json) {
-            return Err("expected a CSV or JSON target".into());
-        }
-        let mut charges = Charges::default();
-        charges.charge(report::SCHEMA, "schema", 1, None);
-        charges.assets(carrier.assets.len());
-        let assertions = self.assertions(data)?;
-        let mut groups = std::collections::BTreeMap::new();
-        let mut cells = portable_limits().0.items;
-        for (index, row) in assertions.rows.iter().enumerate().skip(1) {
-            let mut selected = false;
-            self.stop.check()?;
-            for (column, &predicate) in mapping.iter().enumerate() {
-                if row[2] != predicates[predicate] {
-                    continue;
-                }
-                selected = true;
-                if !groups.contains_key(&(&row[0], &row[1])) {
-                    cells = cells.checked_sub(fields.len()).ok_or("mapped cell limit")?;
-                    charges.charge(report::IDENTITY, "record", groups.len() + 1, None);
-                }
-                let values = groups
-                    .entry((&row[0], &row[1]))
-                    .or_insert_with(|| vec![None; fields.len()]);
-                if values[column].replace(&*row[3]).is_some() {
-                    return Err("multiple values for one mapped field".into());
-                }
-            }
-            let (graph, object) = assertions.sources[index - 1];
-            if selected {
-                charges.carried(data, index, graph, object);
-            } else {
-                charges.unmapped(data, "assertion", index, graph);
-            }
-        }
-        charges.empty(data, &assertions.empty);
-        for (i, values) in groups.values().enumerate() {
-            for (j, cell) in values.iter().enumerate() {
-                if cell.is_none() {
-                    charges.charge(report::MISSING, "cell", i * fields.len() + j + 1, None);
-                }
-            }
-        }
-        let mut rows: Vec<Vec<&str>> = vec![fields.iter().map(|f| f.name.as_str()).collect()];
-        rows.extend(
-            groups
-                .into_values()
-                .map(|v| v.into_iter().map(Option::unwrap_or_default).collect()),
-        );
-        let primary = charges.write(&mut step, &rows, target.format)?;
-        self.publish(carrier, target, preset, step, primary)
-    }
-}
-
-impl Engine<'_> {
-    pub(super) fn parquet_rows(
-        &self,
-        bytes: &[u8],
-        mut evidence: Option<&mut Charges>,
-    ) -> Result<Rows> {
-        let reader = self
-            .parquet
-            .ok_or("Parquet conversion requires a physical reader")?;
-        let table = reader(bytes, self.stop)?;
-        let width = table.first().ok_or("missing Parquet header")?.len();
-        if width == 0 {
-            return Err("empty Parquet schema".into());
-        }
-        if let Some(charges) = evidence.as_mut() {
-            charges.charge(report::SCHEMA, "schema", 1, None);
-        }
-        let mut result = Vec::with_capacity(table.len());
-        let mut index = 0;
-        for (i, row) in table.into_iter().enumerate() {
-            self.stop.check()?;
-            if row.len() != width {
-                return Err("Parquet row width mismatch".into());
-            }
-            let mut values = Vec::with_capacity(width);
-            for cell in row {
-                if i != 0 {
-                    index += 1;
-                }
-                let (text, loss) = match cell {
-                    super::ParquetCell::Scalar(value) => (value, None),
-                    super::ParquetCell::Null => (String::new(), Some(report::NULL)),
-                    super::ParquetCell::List(value) => (value, Some(report::LIST)),
-                };
-                if let Some(definition) = loss {
-                    if i == 0 {
-                        return Err("invalid Parquet header".into());
-                    }
-                    if let Some(charges) = evidence.as_mut() {
-                        charges.charge(definition, "cell", index, None);
-                    }
-                }
-                values.push(text);
-            }
-            result.push(values);
-        }
-        Ok(result)
-    }
-
-    /// Carry the verified Parquet bytes and their readable row view in one unit.
-    /// The supplied dataset contains any independently checked semantic projection.
-    /// # Errors
-    /// Reject ragged records, unrepresentable CSV, invalid datasets and exhausted limits.
-    pub fn parquet_records(
-        &self,
-        source: &[u8],
-        rows: &[Vec<String>],
-        data: std::sync::Arc<RdfDataset>,
-    ) -> Result<Unit> {
-        use isotrip_model::Asset;
-        check_size(source)?;
-        let assets = vec![
-            Asset {
-                profile: 0,
-                media: "application/vnd.apache.parquet".into(),
-                source: source.to_vec(),
-            },
-            Asset {
-                profile: 2,
-                media: "text/csv".into(),
-                source: csv(rows)?.exact()?,
-            },
-        ];
-        Ok(Unit::attach(
-            data,
-            assets,
-            portable_limits().2.unit,
-            self.stop,
-        )?)
-    }
-}
-
-fn properties(data: &RdfDataset) -> Vec<String> {
-    data.quads()
-        .chain(data.reifier_quads())
-        .chain(data.annotation_quads())
-        .filter_map(|q| match data.resolve(q.p) {
-            TermRef::Iri(p) => Some(p),
-            _ => None,
-        })
-        .collect::<std::collections::BTreeSet<_>>()
-        .into_iter()
-        .map(str::to_owned)
-        .collect::<Vec<_>>()
+    let mut rows: Vec<Vec<&str>> = vec![names.to_vec()];
+    rows.extend(
+        cells
+            .into_iter()
+            .map(|v| v.into_iter().map(Option::unwrap_or_default).collect()),
+    );
+    charges.write(step, &rows, format, limits.bytes)
 }
 
 // Only select records when the source declares unambiguous object fields.
