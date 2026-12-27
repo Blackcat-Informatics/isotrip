@@ -6,9 +6,10 @@
 use core::cmp::Reverse;
 use std::collections::BinaryHeap;
 
-use purrdf_hash::Domain;
 use purrdf_lex::allocation::{Memory, Resident, StorageError};
 use purrdf_xsd::wide::gcd;
+use thin_rust_blake3::Hasher;
+use thin_rust_frame::{Domain, frame_le_with};
 
 use super::spec::{EntrySpec, FieldSpec, KindSpec, LayoutSpec, PlacementSpec, RegionSpec};
 use super::{AccessError, LayoutError, Occupant, Pin};
@@ -308,11 +309,11 @@ pub(super) const fn fits(value: u64, bits: u8) -> bool {
     bits >= 64 || value >> bits == 0
 }
 
-struct Pinner(purrdf_hash::blake3::Hasher);
+struct Pinner(Hasher);
 
 impl Pinner {
     fn new(domain: Domain) -> Self {
-        let mut pinner = Self(purrdf_hash::blake3::Hasher::new());
+        let mut pinner = Self(Hasher::new());
         pinner.text(domain.as_bytes());
         pinner
     }
@@ -322,7 +323,9 @@ impl Pinner {
     }
 
     fn text(&mut self, bytes: &[u8]) {
-        purrdf_hash::frame::frame_le_into(&mut self.0, bytes);
+        frame_le_with(bytes, &mut |part| {
+            self.0.update(part);
+        });
     }
 
     fn finish(&self) -> Pin {

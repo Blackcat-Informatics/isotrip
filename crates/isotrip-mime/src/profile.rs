@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
 use purrdf_core::{BaseIri, ContentDigest};
-use purrdf_hash::{Domain, frame::frame_le};
+use thin_rust_frame::{Domain, frame_le};
 
 use crate::MimeError;
 

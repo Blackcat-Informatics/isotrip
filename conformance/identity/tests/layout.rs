@@ -688,6 +688,39 @@ fn records_write_all_members_or_none() {
     assert_eq!(out, [Some(Value::Signed(-5)), Some(Value::Unsigned(9))]);
 }
 
+/// Stored schema and physical pins stay valid across releases. The longer
+/// table values take the schema past a BLAKE3 chunk and a 16 KiB buffer.
+#[test]
+fn stored_layout_pins_are_stable() {
+    let with_label = |length| {
+        let mut spec = kinds();
+        spec.schema.tables[0].values.push(vec![0xa5; length]);
+        spec
+    };
+    for (spec, schema, physical) in [
+        (
+            pairs_spec(32),
+            "292a3914b42a126d8a218d99a2523384214ee3ca30b4a404b1e63ea54a6e7beb",
+            "3759cf464e39e7b105f380bffedaa0b8dbbed70220466f797061a526b5adfefa",
+        ),
+        (
+            with_label(1024),
+            "be597f3d9452b31ade6a4ed2d8f1aa81e507cdf9909921a83c64a723a1018d71",
+            "bf46e4f92e9868e482e717744d42e384276ffe889a01e05d7a7049c163ef0b51",
+        ),
+        (
+            with_label(16_384),
+            "c785f953e3751e4fa5fa8003b25d51f8282ed09612982ff126ee4488104b6d6f",
+            "3ce253136ae539d14cf778ae4fc5f9313b5c775885f2f7225172aadcc8b2e781",
+        ),
+    ] {
+        let layout = compile(spec);
+        let pins = layout.pins();
+        assert_eq!(pins.schema.to_string(), schema);
+        assert_eq!(pins.layout.to_string(), physical);
+    }
+}
+
 /// The pins are a function of the declaration, not of its spelling order,
 /// and a release pin refuses a changed declaration.
 #[test]

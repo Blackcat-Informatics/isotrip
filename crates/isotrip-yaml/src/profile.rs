@@ -3,11 +3,11 @@
 
 use crate::YamlError;
 use purrdf_core::{BaseIri, ContentDigest};
-use purrdf_hash::{Domain, frame::frame_le};
 use purrdf_lex::{
     allocation::{Admission, Memory, Resident, StorageError},
     yaml::SyntaxStreamLimits,
 };
+use thin_rust_frame::{Domain, frame_le};
 
 /// Explicitly offered vocabulary; never supplied implicitly by analysis.
 pub const STANDARD_NAMESPACE: &str = "https://w3id.org/purrdf/yaml#";

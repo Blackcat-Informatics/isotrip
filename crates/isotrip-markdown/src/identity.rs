@@ -20,8 +20,7 @@
 
 use purrdf_core::ContentDigest;
 use purrdf_core::embedding::ChunkingContractId;
-use purrdf_hash::Domain;
-use purrdf_hash::frame::frame_le;
+use thin_rust_frame::{Domain, frame_le};
 
 use crate::profile::Vocabulary;
 

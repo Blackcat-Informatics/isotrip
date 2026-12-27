@@ -68,10 +68,10 @@ unsigned 32-bit maximum; node/depth counts are nonzero unsigned 32-bit values.
 The standard profile chooses 16 MiB source, 1,048,576 nodes/statements,
 depth 256 and 256 MiB retained model admission.
 
-Profile identity is SHA-256 over the following exact preimage. Strings are
-framed by `purrdf_hash::frame::frame_le` (unsigned little-endian length followed
-by bytes). Frame, in order: `purrdf-toml-profile-v1`,
-`toml-1.1.0-flat-occurrences-scalar-cover-v1`, profile name, and namespace.
+Profile identity is SHA-256 over the following exact preimage. Each string
+frame starts with the UTF-8 byte count as an unsigned eight-byte little-endian
+integer, followed by the UTF-8 bytes. In order, frame `purrdf-toml-profile-v1`,
+`toml-1.1.0-flat-occurrences-scalar-cover-v1`, the profile name and the namespace.
 Append little-endian version (32 bits), maximum source bytes (64 bits), maximum
 nodes (32 bits), maximum depth (32 bits), maximum model bytes (64 bits), then
 each framed vocabulary local name, in this order:

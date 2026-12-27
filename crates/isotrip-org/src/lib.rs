@@ -19,9 +19,9 @@ mod scan;
 pub use error::{EditFault, GraphFault, IdentityFault, ProfileFault};
 pub use graph::{author, decode_document, project};
 use purrdf_core::{BaseIri, ContentDigest};
-use purrdf_hash::{Domain, frame::frame_le_with};
 use purrdf_lex::allocation::{Memory, Resident};
 use std::ops::Range;
+use thin_rust_frame::{Domain, frame_le_with};
 use thin_rust_sha2::Sha256;
 
 const PROFILE_DOMAIN: Domain = Domain::new(b"purrdf-org-profile-v1");

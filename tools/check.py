@@ -101,9 +101,9 @@ def check_reasoner_free(package: str, tree: str) -> None:
 
 
 # The PurRDF packages that the typed model may still resolve. Each is a
-# helper that holds no RDF. `purrdf-hash` gives error inspection and the
-# BLAKE3 digest of a layout. `purrdf-lex` gives storage
-# accounting and byte scanning. `purrdf-xsd` gives `wide::gcd`, with which a
+# helper that holds no RDF. `purrdf-hash` gives error inspection and macros.
+# `purrdf-lex` gives storage accounting and byte scanning.
+# `purrdf-xsd` gives `wide::gcd`, with which a
 # layout tests two strided fields for overlap, and `rfc3339::parse`,
 # `rfc3339::parse_date` and `rfc3339::parse_time` with `LeapSecond` and
 # `Separator`, with which the TOML parser checks a date or time. Every other

@@ -5,6 +5,11 @@
 
 ## Unreleased packages
 
+- `isotrip-value` uses `thin-rust-blake3` for layout pins. It shares
+  `thin-rust-frame` with the JSON, Markdown, MIME, Org, TOML and YAML
+  packages. Layout pins, document identities and length-prefixed stream
+  records keep their bytes.
+
 - A fourth foundation states that a format is a definition and that code
   names no format. The companion [Format definitions](spec/formats/README.md)
   states what a definition declares. The

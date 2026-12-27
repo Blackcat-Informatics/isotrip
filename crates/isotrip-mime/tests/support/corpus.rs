@@ -52,9 +52,9 @@ pub(crate) fn serialization_transcript() -> String {
                 decode_document(&reparsed, model.id(), &profile).unwrap(),
                 bytes
             );
-            purrdf_hash::frame::frame_le(&mut transcript, bytes);
-            purrdf_hash::frame::frame_le(&mut transcript, format.media_type().as_bytes());
-            purrdf_hash::frame::frame_le(&mut transcript, &emitted.bytes);
+            thin_rust_frame::frame_le(&mut transcript, bytes);
+            thin_rust_frame::frame_le(&mut transcript, format.media_type().as_bytes());
+            thin_rust_frame::frame_le(&mut transcript, &emitted.bytes);
         }
     }
     format!("{}\n", ContentDigest::of(&transcript).to_hex())
