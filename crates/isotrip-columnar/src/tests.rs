@@ -4,7 +4,7 @@
 //! Acceptance boundaries shared by the independent native carriers.
 
 use super::*;
-use isotrip_profile::{Pin, Store};
+use isotrip_profile::{Pin, Profile, Store};
 use thin_rust_sha2::Sha256;
 
 /// The fields of the event profile.
@@ -15,7 +15,7 @@ const EVENTS: &str = r#"
     ["names",["nullable",["sequence",["nullable",["text"]]]],"urn:test:names","Structural"]
 "#;
 
-fn profile(codec: Codec, limits: Amounts) -> Profile {
+fn profile(codec: &Alias, limits: Amounts) -> Profile {
     compiled(codec, limits, EVENTS)
 }
 
@@ -31,11 +31,8 @@ fn text_fields(width: usize) -> String {
 }
 
 /// A profile of the given fields whose key is the field `id`.
-fn compiled(codec: Codec, limits: Amounts, fields: &str) -> Profile {
-    let token = match codec {
-        Codec::Parquet => "parquet-1",
-        Codec::ArrowIpc => "arrow-ipc-1",
-    };
+fn compiled(codec: &Alias, limits: Amounts, fields: &str) -> Profile {
+    let token = &codec.token;
     let bytes = format!(
         r#"{{
         "language":"isotrip-profile-1","id":"urn:test:events","revision":"1",
@@ -88,37 +85,103 @@ fn cases() -> Table {
 #[test]
 fn complete_files_preserve_order_and_nested_nulls_and_reject_trailing_data() {
     let stop = Cancellation::default();
-    for codec in [Codec::ArrowIpc, Codec::Parquet] {
-        let p = profile(codec, Amounts::default());
+    for codec in [
+        Alias::lookup("arrow").expect("installed carrier"),
+        Alias::lookup("parquet").expect("installed carrier"),
+    ] {
+        let p = profile(&codec, Amounts::default());
         for rows in [Vec::new(), cases()] {
             let mut bytes = write(&p, &rows, false, &stop).expect("complete file");
-            let opened =
-                read(&p, Source::from_bytes(codec, &bytes), false, &stop).expect("reopened");
+            let opened = read(&p, Source::from_bytes(codec.clone(), &bytes), false, &stop)
+                .expect("reopened");
             assert_eq!(opened.rows(), rows);
-            if codec == Codec::Parquet {
-                let (fields, inferred) =
-                    read_parquet(&bytes, Amounts::default(), &stop).expect("physical schema");
+            if codec == Alias::lookup("parquet").expect("installed carrier") {
+                let (fields, inferred) = describe(
+                    shipped(
+                        &isotrip_format::Alias::lookup("parquet").expect("installed carrier"),
+                        isotrip_format::Direction::Read,
+                    )
+                    .expect("shipped reader"),
+                    &bytes,
+                    Amounts::default(),
+                    &stop,
+                )
+                .expect("physical schema");
                 assert_eq!(inferred, rows);
                 assert_eq!(fields[0].name, "id");
             }
             bytes.push(0);
-            assert!(read(&p, Source::from_bytes(codec, &bytes), false, &stop).is_err());
+            assert!(read(&p, Source::from_bytes(codec.clone(), &bytes), false, &stop).is_err());
         }
+    }
+}
+
+#[test]
+fn a_profile_alias_requires_the_declared_position_of_both_markers() {
+    let stop = Cancellation::default();
+    let limits = Amounts::default();
+    let codec = Alias::lookup("parquet").expect("installed carrier");
+    let profile = profile(&codec, limits);
+    // An empty table has no absolute chunk offsets to move with the trailer.
+    let mut bytes = write(&profile, &[], false, &stop).expect("empty table");
+    bytes.rotate_right(4);
+    let mut spec = isotrip_format::definition(&codec).expect("shipped definition");
+    spec.storage.read[1] = Algorithm::Prefix;
+    let plan = registry()
+        .compile(spec, Direction::Read)
+        .expect("valid double prefix");
+    assert!(describe(&plan, &bytes, limits, &stop).is_ok());
+    let source = Source::from_bytes(codec, &bytes);
+    assert!(matches!(
+        read_with(&plan, &profile, source, limits, false, &stop),
+        Err(Error::Contract(Code::Bind))
+    ));
+}
+
+#[test]
+fn caller_supplied_enum_labels_constrain_both_table_directions() {
+    let stop = Cancellation::default();
+    let limits = Amounts::PORTABLE;
+    let mut fields = [Field {
+        name: "state".into(),
+        kind: Kind::Text,
+        nullable: false,
+    }];
+    let rows = [vec![Cell::Text("pending".into())]];
+    for name in ["arrow", "parquet"] {
+        let codec = Alias::lookup(name).expect("installed carrier");
+        let writer = shipped(&codec, Direction::Write).expect("writer");
+        let reader = shipped(&codec, Direction::Read).expect("reader");
+        fields[0].kind = Kind::Enum(vec!["pending".into()]);
+        let bytes =
+            write_table(writer, reader, &fields, &rows, limits, &stop).expect("known label");
+        fields[0].kind = Kind::Enum(vec!["complete".into()]);
+        assert!(matches!(
+            write_table(writer, reader, &fields, &rows, limits, &stop),
+            Err(Error::Invalid(_))
+        ));
+        assert!(matches!(
+            read_table(reader, &fields, &bytes, limits, &stop),
+            Err(Error::Invalid(_))
+        ));
     }
 }
 
 #[test]
 fn semantic_validation_and_limits_precede_publication() {
     let stop = Cancellation::default();
-    for codec in [Codec::ArrowIpc, Codec::Parquet] {
-        let p = profile(codec, Amounts::default());
+    for codec in [
+        Alias::lookup("arrow").expect("installed carrier"),
+        Alias::lookup("parquet").expect("installed carrier"),
+    ] {
+        let p = profile(&codec, Amounts::default());
         let mut rows = cases();
         let bytes = write(&p, &rows, false, &stop).expect("valid");
         let mut limits = Amounts::default();
-        limits[Quantity::Cells] = 15;
-        let small = profile(codec, limits);
+        limits.set(Quantity::Cells, 15);
+        let small = profile(&codec, limits);
         assert!(matches!(
-            read(&small, Source::from_bytes(codec, &bytes), false, &stop),
+            read(&small, Source::from_bytes(codec.clone(), &bytes), false, &stop),
             Err(Error::Profile(e)) if e.code == Code::Limit && e.location.limit == Some(Quantity::Cells)
         ));
         for (key, ceiling) in [
@@ -126,14 +189,14 @@ fn semantic_validation_and_limits_precede_publication() {
             (Quantity::Rows, rows.len()),
         ] {
             let mut limits = Amounts::default();
-            limits[key] = ceiling;
-            assert!(matches!(write(&profile(codec,limits), &rows,false,&stop),
+            limits.set(key, ceiling);
+            assert!(matches!(write(&profile(&codec,limits), &rows,false,&stop),
                 Err(Error::Profile(e)) if e.code == Code::Limit && e.location.limit == Some(key)));
         }
         let mut exact = Amounts::default();
-        exact[Quantity::Product] = bytes.len();
+        exact.set(Quantity::Product, bytes.len());
         assert_eq!(
-            write(&profile(codec, exact), &rows, false, &stop).expect("inclusive ceiling"),
+            write(&profile(&codec, exact), &rows, false, &stop).expect("inclusive ceiling"),
             bytes
         );
         rows[2][2] = Cell::Utc(-1001);
@@ -170,7 +233,7 @@ fn matrix_requires_one_schema_and_explicit_end_even_with_zero_rows() {
     }
     assert!(write_matrix(&[vec!["x".into()], vec![]], limits, &stop).is_err());
     let mut zero = limits;
-    zero[Quantity::Product] = 0;
+    zero.set(Quantity::Product, 0);
     assert!(matches!(
         write_matrix(&[], zero, &stop),
         Err(Error::Limit(Quantity::Product))
@@ -200,14 +263,22 @@ fn damaged_ipc_metadata_is_refused_with_its_fault_and_offset() {
 #[test]
 fn parquet_refuses_external_chunks_and_conflicting_legacy_annotations() {
     use crate::parquet::format::{ConvertedType, FileMetaData, Standalone};
-    let p = profile(Codec::Parquet, Amounts::default());
+    let p = profile(
+        &Alias::lookup("parquet").expect("installed carrier"),
+        Amounts::default(),
+    );
     let stop = Cancellation::default();
     let bytes = write(&p, &cases(), false, &stop).expect("valid file");
     let end = bytes.len() - 8;
     let len = number(&mut &bytes[end..]).expect("footer length");
     let start = end - len;
     let (footer, _) = FileMetaData::read(&bytes[start..end], 1 << 20).expect("footer");
-    for (kind, code) in [(0, Code::Type), (1, Code::Capability), (2, Code::Type)] {
+    for (kind, code) in [
+        (0, Code::Type),
+        (1, Code::Excluded),
+        (2, Code::Type),
+        (3, Code::Type),
+    ] {
         let mut changed = footer.clone();
         if kind == 1 {
             changed.row_groups[0].columns[0].file_path = Some("other-file");
@@ -218,6 +289,8 @@ fn parquet_refuses_external_chunks_and_conflicting_legacy_annotations() {
                 .expect("chunk")
                 .encodings
                 .clear();
+        } else if kind == 3 {
+            changed.schema[1].repetition_type = None;
         } else {
             // A conflicting legacy annotation: JSON, which is 19.
             changed.schema[1].converted_type = Some(ConvertedType(19));
@@ -227,7 +300,7 @@ fn parquet_refuses_external_chunks_and_conflicting_legacy_annotations() {
         data.extend(short(data.len() - start).expect("length").to_le_bytes());
         data.extend(b"PAR1");
         assert!(matches!(
-            read(&p, Source::from_bytes(Codec::Parquet, &data), false, &stop),
+            read(&p, Source::from_bytes(Alias::lookup("parquet").expect("installed carrier"), &data), false, &stop),
             Err(Error::Profile(e)) if e.code==code && e.location.field==Some(0)
         ));
     }
@@ -241,18 +314,47 @@ const REQUIRED: &[u8] = include_bytes!("../tests/files/required.parquet");
 /// stored file reads; the changed file is refused by the Thrift decoder,
 /// which a profile reports as [`Code::Type`]. Returns the kind of the
 /// refusal.
-fn damaged_thrift(at: usize, stored: u8, damaged: u8) -> ParquetFault {
+fn damaged_thrift(at: usize, stored: u8, damaged: u8) -> PageFault {
     let stop = Cancellation::default();
     let limits = Amounts::default();
     assert_eq!(REQUIRED[at], stored);
-    read_parquet(REQUIRED, limits, &stop).expect("stored file");
+    describe(
+        shipped(
+            &isotrip_format::Alias::lookup("parquet").expect("installed carrier"),
+            isotrip_format::Direction::Read,
+        )
+        .expect("shipped reader"),
+        REQUIRED,
+        limits,
+        &stop,
+    )
+    .expect("stored file");
     let mut bytes = REQUIRED.to_vec();
     bytes[at] = damaged;
-    let error = read_parquet(&bytes, limits, &stop).expect_err("damaged file");
+    let error = describe(
+        shipped(
+            &isotrip_format::Alias::lookup("parquet").expect("installed carrier"),
+            isotrip_format::Direction::Read,
+        )
+        .expect("shipped reader"),
+        &bytes,
+        limits,
+        &stop,
+    )
+    .expect_err("damaged file");
     let Error::Parquet(refusal) = error else {
         panic!("not a Thrift refusal: {error}");
     };
-    let reported = contextual(&profile(Codec::Parquet, limits), Location::default(), error);
+    let reported = contextual(
+        profile(
+            &Alias::lookup("parquet").expect("installed carrier"),
+            limits,
+        )
+        .binding()
+        .root,
+        Location::default(),
+        error,
+    );
     assert!(matches!(reported, Error::Profile(e) if e.code == Code::Type));
     refusal.kind
 }
@@ -261,28 +363,28 @@ fn damaged_thrift(at: usize, stored: u8, damaged: u8) -> ParquetFault {
 /// of the file declares the field `I64` in its field header.
 #[test]
 fn a_page_header_field_of_another_wire_type_is_refused() {
-    assert_eq!(damaged_thrift(4, 0x15, 0x16), ParquetFault::FieldType(1));
+    assert_eq!(damaged_thrift(4, 0x15, 0x16), PageFault::FieldType(1));
 }
 
 /// `FileMetaData.version` is an `i32` in the definition. The footer
 /// declares the field `I64` in its field header.
 #[test]
 fn a_footer_field_of_another_wire_type_is_refused() {
-    assert_eq!(damaged_thrift(158, 0x15, 0x16), ParquetFault::FieldType(1));
+    assert_eq!(damaged_thrift(158, 0x15, 0x16), PageFault::FieldType(1));
 }
 
 /// `FileMetaData.schema` is a list of structs. Its list header declares
 /// seven `I32` elements.
 #[test]
 fn a_list_of_structs_that_declares_integer_elements_is_refused() {
-    assert_eq!(damaged_thrift(161, 0x7c, 0x75), ParquetFault::ElementType);
+    assert_eq!(damaged_thrift(161, 0x7c, 0x75), PageFault::ElementType);
 }
 
 /// `ColumnMetaData.encodings` is a list of `i32`. Its list header declares
 /// two binary elements.
 #[test]
 fn a_list_of_integers_that_declares_binary_elements_is_refused() {
-    assert_eq!(damaged_thrift(299, 0x25, 0x28), ParquetFault::ElementType);
+    assert_eq!(damaged_thrift(299, 0x25, 0x28), PageFault::ElementType);
 }
 
 /// A struct ends with a stop field, one octet of zero. The last octet of
@@ -290,26 +392,43 @@ fn a_list_of_integers_that_declares_binary_elements_is_refused() {
 /// protocol does not define.
 #[test]
 fn a_final_stop_octet_that_is_not_zero_is_refused() {
-    assert_eq!(damaged_thrift(431, 0x00, 0x80), ParquetFault::UnknownType);
+    assert_eq!(damaged_thrift(431, 0x00, 0x80), PageFault::UnknownType);
 }
 
 /// A table as wide as the default ceiling of `Fields`, 4,096 text columns
 /// in one row group, is written through a profile and read back through it
-/// and by `read_parquet`, all under the default limits. `read_parquet`
-/// decodes the footer a second time after it has charged the footer to
-/// scratch, so its footer allowance is the smaller one.
+/// and by the structural reader under the same limits.
 #[test]
 fn a_parquet_table_as_wide_as_the_field_ceiling_reads_back_under_the_default_limits() {
     let limits = Amounts::default();
     let width = limits[Quantity::Fields];
-    let p = compiled(Codec::Parquet, limits, &text_fields(width));
+    let p = compiled(
+        &Alias::lookup("parquet").expect("installed carrier"),
+        limits,
+        &text_fields(width),
+    );
     let rows: Table = vec![(0..width).map(|i| Cell::Text(format!("v{i}"))).collect()];
     let stop = Cancellation::default();
     let bytes = write(&p, &rows, false, &stop).expect("written through the profile");
-    let opened = read(&p, Source::from_bytes(Codec::Parquet, &bytes), false, &stop)
-        .expect("read through the profile");
+    let opened = read(
+        &p,
+        Source::from_bytes(Alias::lookup("parquet").expect("installed carrier"), &bytes),
+        false,
+        &stop,
+    )
+    .expect("read through the profile");
     assert_eq!(opened.rows(), rows);
-    let (fields, inferred) = read_parquet(&bytes, limits, &stop).expect("read without a profile");
+    let (fields, inferred) = describe(
+        shipped(
+            &isotrip_format::Alias::lookup("parquet").expect("installed carrier"),
+            isotrip_format::Direction::Read,
+        )
+        .expect("shipped reader"),
+        &bytes,
+        limits,
+        &stop,
+    )
+    .expect("read without a profile");
     assert_eq!((fields.len(), inferred), (width, rows));
 }
 
@@ -322,7 +441,11 @@ fn footers_of_many_row_groups_decode_under_the_default_allowance() {
     let limits = Amounts::default();
     let allowance = limits[Quantity::Scratch] / parquet::FOOTER_SHARE;
     let (groups, width) = (5530, 4);
-    let p = compiled(Codec::Parquet, limits, &text_fields(width));
+    let p = compiled(
+        &Alias::lookup("parquet").expect("installed carrier"),
+        limits,
+        &text_fields(width),
+    );
     let row = (0..width).map(|i| Cell::Text(format!("v{i}"))).collect();
     let bytes = write(&p, &[row], false, &Cancellation::default()).expect("one row group");
     let end = bytes.len() - 8;
@@ -384,16 +507,17 @@ fn with_field(at: usize, wire: u8, id: u8, value: &[u8]) -> Vec<u8> {
     bytes
 }
 
-/// The fields that a profile file never carries are refused by their
-/// presence alone, as a capability. Each insertion has a valid neighbor:
-/// the same field under the identifier 100, which release 2.10.0 does not
-/// name, is skipped and the file reads. A file whose footer is encrypted
-/// does not begin with `PAR1`; it is not one of these cases.
+/// The installed binding excludes these metadata fields. A second header
+/// on a data page contradicts the tag. The reader skips each insertion
+/// under field identifier 100, which release 2.10.0 leaves unnamed.
 #[test]
-fn fields_that_the_profile_refuses_are_refused_by_presence() {
+fn excluded_metadata_and_contradictory_page_headers_have_distinct_errors() {
     let stop = Cancellation::default();
     let limits = Amounts::default();
-    let p = profile(Codec::Parquet, limits);
+    let p = profile(
+        &Alias::lookup("parquet").expect("installed carrier"),
+        limits,
+    );
     for (name, at, wire, id, value) in [
         ("offset of the index page", COLUMN_STOP, 0x06, 10, &[0][..]),
         ("offset of the dictionary page", COLUMN_STOP, 0x06, 11, &[0]),
@@ -411,12 +535,38 @@ fn fields_that_the_profile_refuses_are_refused_by_presence() {
         ("header of a dictionary page", PAGE_STOP, 0x0c, 7, &[0]),
     ] {
         let neighbor = with_field(at, wire, 100, value);
-        read_parquet(&neighbor, limits, &stop).expect(name);
-        let error = read_parquet(&with_field(at, wire, id, value), limits, &stop).expect_err(name);
-        assert!(matches!(error, Error::Unsupported(_)), "{name}: {error}");
-        let reported = contextual(&p, Location::default(), error);
+        describe(
+            shipped(
+                &isotrip_format::Alias::lookup("parquet").expect("installed carrier"),
+                isotrip_format::Direction::Read,
+            )
+            .expect("shipped reader"),
+            &neighbor,
+            limits,
+            &stop,
+        )
+        .expect(name);
+        let error = describe(
+            shipped(
+                &isotrip_format::Alias::lookup("parquet").expect("installed carrier"),
+                isotrip_format::Direction::Read,
+            )
+            .expect("shipped reader"),
+            &with_field(at, wire, id, value),
+            limits,
+            &stop,
+        )
+        .expect_err(name);
+        let (expected, identity) = if at == PAGE_STOP {
+            assert!(matches!(error, Error::Invalid(_)), "{name}: {error}");
+            (Code::Type, p.binding().root.id.as_str())
+        } else {
+            assert!(matches!(error, Error::Excluded(..)), "{name}: {error}");
+            (Code::Excluded, "/parquet-1")
+        };
+        let reported = contextual(p.binding().root, Location::default(), error);
         assert!(
-            matches!(&reported, Error::Profile(e) if e.code == Code::Capability),
+            matches!(&reported, Error::Profile(e) if e.code == expected && e.pin.id.ends_with(identity)),
             "{name}: {reported}"
         );
     }

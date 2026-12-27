@@ -90,7 +90,7 @@ pub struct Supplied<'a> {
     pub selection: View,
     /// The external packages that an input requires.
     pub dependencies: &'a [[u8; 32]],
-    /// The records to write: a CSV, JSON, Parquet or Arrow target.
+    /// The records to write: a CSV, JSON, typed file target.
     pub target: &'a Endpoint,
     /// The authorization of losses under which the plan runs. A run charges
     /// every assertion of the selected dataset as unmapped, an upper bound, so
@@ -151,8 +151,7 @@ impl Engine<'_> {
     /// source selection that does not parse, is not a SELECT query or calls
     /// `NOW`, `RAND`, `UUID` or `STRUUID`, a selected
     /// template whose variable the selection does not project
-    /// ([`MapRefusal::Unprojected`]), and a target other than CSV, JSON, Parquet
-    /// or Arrow. A typed target returns a [`TypedRefusal`](super::TypedRefusal)
+    /// ([`MapRefusal::Unprojected`]), and a target other than CSV, JSON, or a typed file. A typed target returns a [`TypedRefusal`](super::TypedRefusal)
     /// as [`Engine::prepare`] states. An engine made by [`Engine::new`] refuses
     /// with [`MapRefusal::Unshared`].
     pub fn prepare_supplied(&self, supplied: &Supplied<'_>) -> Result<Prepared> {
@@ -163,9 +162,9 @@ impl Engine<'_> {
         if self.shared.is_none() {
             return Err(MapRefusal::Unshared.into());
         }
-        let format = supplied.target.format;
+        let format = &supplied.target.format;
         if !matches!(format, Format::Csv | Format::Json) && format.codec().is_none() {
-            return Err("expected a CSV, JSON, Parquet or Arrow target".into());
+            return Err("expected a CSV, JSON, typed file target".into());
         }
         let ordered = ordered(supplied.bindings)?;
         let columns: Vec<Column> = ordered
@@ -252,7 +251,7 @@ impl Engine<'_> {
         let matched = self.final_match(select, data, plan.limits.items, &mut answers)?;
         let target = &plan.bound.target;
         let typed = target.format.codec().is_some();
-        let mut step = Step::new("unit", target.format.name(), preset);
+        let mut step = Step::for_target(&target.format, preset)?;
         step.permit(if typed {
             report::TYPED_FILE
         } else {
@@ -273,10 +272,16 @@ impl Engine<'_> {
         let (cells, records) = assemble(plan, select, &matched, &mut charges)?;
         let names: Vec<&str> = select.names.iter().map(String::as_str).collect();
         let primary = if typed {
-            self.mapped_file(target.format, &cells, charges, &mut step, plan.limits.bytes)?
+            self.mapped_file(
+                &target.format,
+                &cells,
+                charges,
+                &mut step,
+                plan.limits.bytes,
+            )?
         } else {
             super::records::mapped_text(
-                target.format,
+                &target.format,
                 &names,
                 cells,
                 charges,

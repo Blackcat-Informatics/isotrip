@@ -4,8 +4,8 @@
 //! Check all cells before constraints, and all constraints before assessing claims.
 
 use super::{
-    Amounts, Arc, Binding, Cancellation, Cell, Code, Codec, Contribution, Dependency, Digest,
-    Direction, Field, Json, Location, Meter, Phase, Profile, Quantity, Result, Row, Table,
+    Amounts, Arc, Cancellation, Cell, Code, Contribution, Dependency, Digest, Direction, Field,
+    Json, Location, Meter, Phase, Profile, Quantity, Result, Row, Source, Table,
     grammar::valid_name,
     rdf,
     rule::{Check, Sum},
@@ -18,30 +18,6 @@ use std::collections::HashMap;
 enum TextSource {
     Cells,
     AlreadyDecoded,
-}
-
-/// Source bytes and independently selected commitment under one logical carrier.
-#[derive(Clone, Copy, Debug)]
-pub struct Source<'a> {
-    /// Actual complete input.
-    pub bytes: &'a [u8],
-    /// Required digest over exactly these bytes.
-    pub digest: Digest,
-    /// Selected registered binding.
-    pub codec: Codec,
-}
-
-impl<'a> Source<'a> {
-    /// Commit to the supplied bytes when the input has no independent digest.
-    /// Use the original commitment for verification against an external source.
-    #[must_use]
-    pub fn from_bytes(codec: Codec, bytes: &'a [u8]) -> Self {
-        Self {
-            codec,
-            bytes,
-            digest: thin_rust_sha2::Sha256::digest(bytes),
-        }
-    }
 }
 
 /// Verified source awaiting a trusted physical decoder.
@@ -205,13 +181,7 @@ impl Profile {
     /// Refuses incompatible directions, digests, budgets and cancellation.
     pub fn open<'a>(&'a self, source: Source<'a>, stop: &'a Cancellation) -> Result<Input<'a>> {
         let mut meter = Meter::new(self.root(), Phase::Capability, self.limits, stop)?;
-        self.require(
-            Binding {
-                codec: source.codec,
-                direction: Direction::Read,
-            },
-            &meter,
-        )?;
+        self.require(&source.codec, Direction::Read, &meter)?;
         meter.phase = Phase::Admission;
         meter.add(Quantity::Input, source.bytes.len())?;
         meter.verify(source.bytes, &source.digest)?;
@@ -245,13 +215,7 @@ impl Profile {
 
     fn writer<'s>(&self, stop: &'s Cancellation) -> Result<Meter<'s>> {
         let m = Meter::new(self.root(), Phase::Capability, self.limits, stop)?;
-        self.require(
-            Binding {
-                codec: self.codec,
-                direction: Direction::Write,
-            },
-            &m,
-        )?;
+        self.require(&self.codec, Direction::Write, &m)?;
         Ok(m)
     }
 

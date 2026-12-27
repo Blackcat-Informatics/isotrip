@@ -3,6 +3,7 @@
 
 //! Little-endian Arrow IPC V5. A schema precedes every batch and one
 //! explicit continuation marker with a zero length terminates the stream.
+//! A receiver may also admit clean EOF between complete messages.
 
 mod flatbuffers;
 mod format;
@@ -17,8 +18,16 @@ use super::{
     take, word,
 };
 use format::{Buffer, FieldNode, Header, KeyValue, Message, RecordBatch, Schema, Type};
+use isotrip_format::{Epoch, Feature, Width};
 
 const CONTINUE: [u8; 4] = [255; 4];
+
+fn time_unit(epoch: Epoch) -> i16 {
+    match epoch {
+        Epoch::Milliseconds => format::MILLISECOND,
+        Epoch::Microseconds => format::MICROSECOND,
+    }
+}
 
 // Most tables have no metadata; they pay a test and no call.
 #[expect(
@@ -46,108 +55,212 @@ fn entries<'a>(
         let key = key.ok_or(Error::Invalid("metadata key"))?;
         let value = value.unwrap_or_default();
         meter.charge(Quantity::Work, key.len().saturating_add(value.len()))?;
+        if meter.plan.binding().metadata == isotrip_format::Disposition::Refuse {
+            return Err(meter.excluded("undeclared metadata"));
+        }
         if key.starts_with("ARROW:extension:") {
-            return Err(Error::Unsupported("extension type"));
+            return Err(meter.unavailable(Feature::Extension, "extension type"));
         }
     }
     Ok(())
 }
 
+#[derive(Clone, Copy)]
+enum Framing {
+    Stream,
+    Embedded,
+}
+
 fn message<'a>(
     input: &mut &'a [u8],
     meter: &mut Meter<'_>,
+    framing: Framing,
 ) -> Result<Option<(Header<'a>, &'a [u8])>> {
     meter.charge(Quantity::Work, 1)?;
-    ensure(word(input)? == CONTINUE, "missing IPC continuation")?;
-    let length = number(input)?;
+    let first = word(input)?;
+    let legacy = first != CONTINUE;
+    let length = if legacy {
+        size(i32::from_le_bytes(first))?
+    } else {
+        number(input)?
+    };
     if length == 0 {
+        if legacy {
+            ensure(input.is_empty(), "trailing legacy frame bytes")?;
+            return Err(meter.unavailable(Feature::LegacyFrame, "legacy message framing"));
+        }
         return Ok(None);
     }
-    ensure(length.is_multiple_of(8), "IPC metadata alignment")?;
-    let msg = Message::read(take(input, length)?)?;
-    ensure(msg.version()? == format::V5, "IPC version")?;
-    metadata(msg.custom_metadata()?, meter)?;
+    let prefix = if legacy { 4 } else { 8 };
+    if matches!(framing, Framing::Stream) {
+        ensure(
+            (length + prefix).is_multiple_of(8),
+            "IPC metadata alignment",
+        )?;
+    }
+    let msg = Message::bounded(take(input, length)?, meter.left[Quantity::Depth])?;
+    let version = msg.version()?;
     let header = msg
         .header()?
-        .ok_or_else(|| Error::Invalid("missing message header"))?;
+        .ok_or(Error::Invalid("missing message header"))?;
     let length = size(msg.body_length()?)?;
     ensure(length.is_multiple_of(8), "IPC body alignment")?;
-    Ok(Some((header, take(input, length)?)))
+    let body = take(input, length)?;
+    if matches!(header, Header::Schema(_)) {
+        ensure(body.is_empty(), "schema message body")?;
+    }
+    if legacy {
+        return Err(meter.unavailable(Feature::LegacyFrame, "legacy message framing"));
+    }
+    if version != format::V5 {
+        return Err(meter.unavailable(Feature::EarlierVersion, "IPC version"));
+    }
+    metadata(msg.custom_metadata()?, meter)?;
+    Ok(Some((header, body)))
 }
 
-fn field(
-    actual: format::Field<'_>,
-    name: &str,
-    nullable: bool,
+/// Check the field references before the type can select a feature.
+/// Both inferred and declared schemas visit the metadata once.
+fn field<'a>(
+    item: format::Field<'a>,
     meter: &mut Meter<'_>,
-) -> Result<()> {
-    ensure(
-        actual.name()? == Some(name) && actual.nullable()? == nullable,
-        "IPC field name or nullability",
-    )?;
-    if actual.has_dictionary()? {
-        return Err(Error::Unsupported("IPC dictionary"));
+) -> Result<(Option<&'a str>, bool, Kind)> {
+    let name = item.name()?;
+    let nullable = item.nullable()?;
+    let dictionary = item.has_dictionary()?;
+    let values = item.custom_metadata()?;
+    let kind = physical_kind(item, meter)?;
+    if dictionary {
+        return Err(meter.unavailable(Feature::Dictionary, "IPC dictionary"));
     }
-    metadata(actual.custom_metadata()?, meter)
+    metadata(values, meter)?;
+    Ok((name, nullable, kind))
+}
+
+/// Check the shape of each interpreted field before feature selection.
+fn checked_type(item: format::Field<'_>) -> Result<Type<'_>> {
+    let physical = item
+        .physical()?
+        .ok_or(Error::Invalid("missing field type"))?;
+    if let Type::Decimal {
+        precision,
+        bit_width,
+        ..
+    } = physical
+    {
+        super::check_precision(precision, bit_width)?;
+    }
+    let count = item.children()?.map_or(0, |v| v.len());
+    if !matches!(physical, Type::Other(_)) {
+        ensure(count == usize::from(physical == Type::List), "IPC children")?;
+    }
+    Ok(physical)
+}
+
+fn physical_kind(item: format::Field<'_>, meter: &mut Meter<'_>) -> Result<Kind> {
+    let kind = match checked_type(item)? {
+        Type::Utf8 => meter.scalar(isotrip_format::Scalar::Text, Kind::Text)?,
+        Type::Timestamp {
+            unit,
+            timezone: Some(zone),
+        } if zone == meter.plan.binding().zone.name() => meter.timestamp(match unit {
+            format::MILLISECOND => Epoch::Milliseconds,
+            format::MICROSECOND => Epoch::Microseconds,
+            _ => return Err(meter.unavailable(Feature::TimeResolution, "timestamp resolution")),
+        })?,
+        Type::Timestamp {
+            timezone: Some(zone),
+            ..
+        } if isotrip_format::Zone::ALL.iter().any(|z| z.name() == zone) => {
+            return Err(meter.excluded("UTC spelling differs from the binding"));
+        }
+        Type::Timestamp { .. } => {
+            return Err(meter.unavailable(Feature::TimeZone, "non-UTC timestamp"));
+        }
+        Type::List => {
+            let child = item
+                .children()?
+                .and_then(|mut v| v.next())
+                .ok_or(Error::Invalid("missing list child"))??;
+            let physical = checked_type(child)?;
+            let name = child.name()?;
+            let nullable = child.nullable()?;
+            let dictionary = child.has_dictionary()?;
+            let values = child.custom_metadata()?;
+            if physical != Type::Utf8 || !nullable {
+                return Err(meter.unavailable(Feature::ListChild, "list element type"));
+            }
+            if name != Some(&meter.plan.binding().element) {
+                return Err(meter.excluded("list element name differs from the binding"));
+            }
+            if dictionary {
+                return Err(meter.unavailable(Feature::Dictionary, "IPC dictionary"));
+            }
+            metadata(values, meter)?;
+            meter.scalar(isotrip_format::Scalar::TextList, Kind::List)?
+        }
+        Type::Decimal {
+            precision,
+            scale,
+            bit_width,
+        } => {
+            let binding = meter.plan.binding();
+            if binding.pages.is_some() {
+                // An embedded schema describes the page coefficient already read.
+                ensure(
+                    precision == i32::from(binding.precision) && (0..=precision).contains(&scale),
+                    "embedded decimal contradicts the page schema",
+                )?;
+            }
+            meter.decimal(precision, scale, bit_width, binding.array_decimal)?
+        }
+        Type::Other(_) => {
+            return Err(meter.unavailable(Feature::FieldType, "unsupported field type"));
+        }
+    };
+    Ok(kind)
+}
+
+fn schema_options(actual: Schema<'_>, meter: &mut Meter<'_>) -> Result<()> {
+    if actual.endianness()? != format::LITTLE {
+        return Err(meter.unavailable(Feature::BigEndian, "IPC byte order"));
+    }
+    metadata(actual.custom_metadata()?, meter)?;
+    if actual.features()?.is_some_and(|v| !v.is_empty()) {
+        return Err(meter.unavailable(Feature::SchemaFeatures, "IPC schema features"));
+    }
+    Ok(())
 }
 
 fn schema(actual: Schema<'_>, columns: Columns<'_>, meter: &mut Meter<'_>) -> Result<()> {
-    ensure(actual.endianness()? == format::LITTLE, "IPC byte order")?;
-    metadata(actual.custom_metadata()?, meter)?;
-    if actual.features()?.is_some_and(|v| !v.is_empty()) {
-        return Err(Error::Unsupported("IPC schema features"));
-    }
     let fields = actual.fields()?.ok_or(Error::Invalid("missing fields"))?;
     ensure(fields.len() == columns.len(), "IPC field count")?;
+    schema_options(actual, meter)?;
     for (i, (item, col)) in fields.zip(columns.iter()).enumerate() {
         meter.at.field = Some(i);
-        let item = item?;
-        field(item, &col.name, col.nullable, meter)?;
-        let children = item.children()?;
-        let count = children.as_ref().map_or(0, ExactSizeIterator::len);
+        let (name, nullable, kind) = field(item?, meter)?;
         ensure(
-            count == usize::from(matches!(col.kind, Kind::List)),
-            "IPC children",
+            name == Some(col.name.as_ref()) && nullable == col.nullable,
+            "IPC field name or nullability",
         )?;
-        match (item.physical()?, col.kind) {
-            (Some(Type::Utf8), Kind::Text | Kind::Enum(_)) => (),
+        let agrees = match (&kind, col.kind) {
+            (Kind::Text, Kind::Enum(_)) => true,
             (
-                Some(Type::Decimal {
-                    precision,
-                    scale,
-                    bit_width,
-                }),
+                Kind::Scaled { scale, .. },
                 Kind::Scaled {
                     scale: expected, ..
                 },
-            ) => ensure(
-                scale == i32::from(*expected) && precision == 8 && bit_width == 128,
-                "decimal parameters",
-            )?,
-            (Some(Type::Timestamp { unit, timezone }), Kind::Utc) => ensure(
-                unit == format::MILLISECOND && timezone == Some("UTC"),
-                "timestamp parameters",
-            )?,
-            (Some(Type::List), Kind::List) => {
-                let child = children
-                    .and_then(|mut v| v.next())
-                    .ok_or(Error::Invalid("missing list child"))??;
-                field(child, "element", true, meter)?;
-                ensure(
-                    matches!(child.physical()?, Some(Type::Utf8))
-                        && child.children()?.is_none_or(|v| v.len() == 0),
-                    "list child type",
-                )?;
-            }
-            _ => return Err(Error::Invalid("IPC field type")),
-        }
+            ) => scale == expected,
+            (physical, expected) => physical == expected,
+        };
+        ensure(agrees, "column contradicts the declared schema")?;
     }
     meter.at.field = None;
     Ok(())
 }
 
 pub(super) fn overlay(mut bytes: &[u8], columns: Columns<'_>, meter: &mut Meter<'_>) -> Result<()> {
-    let Some((Header::Schema(s), [])) = message(&mut bytes, meter)? else {
+    let Some((Header::Schema(s), [])) = message(&mut bytes, meter, Framing::Embedded)? else {
         return Err(Error::Invalid("Parquet Arrow schema"));
     };
     ensure(bytes.is_empty(), "surplus Arrow schema bytes")?;
@@ -168,20 +281,75 @@ pub(super) fn read(
     fields: Option<&[Field]>,
     meter: &mut Meter<'_>,
 ) -> Result<Table> {
-    let Some((Header::Schema(s), [])) = message(&mut input, meter)? else {
+    let Some((Header::Schema(s), [])) = message(&mut input, meter, Framing::Stream)? else {
         return Err(Error::Invalid("expected IPC schema"));
     };
     let width = s.fields()?.map_or(0, |v| v.len());
     meter.columns(width)?;
     let columns = fields.map_or(Columns::Matrix(width), Columns::Profile);
     schema(s, columns, meter)?;
+    batches(input, columns, meter)
+}
+
+pub(super) fn describe(mut input: &[u8], meter: &mut Meter<'_>) -> Result<(Vec<Field>, Table)> {
+    let Some((Header::Schema(s), [])) = message(&mut input, meter, Framing::Stream)? else {
+        return Err(Error::Invalid("expected IPC schema"));
+    };
+    let actual = s.fields()?.ok_or(Error::Invalid("missing fields"))?;
+    meter.columns(actual.len())?;
+    schema_options(s, meter)?;
+    let mut fields = Vec::with_capacity(actual.len());
+    let mut names = std::collections::BTreeSet::new();
+    for (i, item) in actual.enumerate() {
+        meter.at.field = Some(i);
+        let (name, nullable, kind) = field(item?, meter)?;
+        let name = name.unwrap_or_default();
+        meter.string(name.len())?;
+        if name.is_empty() || !names.insert(name) {
+            return Err(
+                meter.unavailable(Feature::FieldIdentity, "missing or ambiguous column name")
+            );
+        }
+        fields.push(Field {
+            name: name.to_owned(),
+            nullable,
+            kind,
+        });
+    }
+    meter.at.field = None;
+    meter.admit(&fields)?;
+    let rows = batches(input, Columns::Profile(&fields), meter)?;
+    Ok((fields, rows))
+}
+
+fn batches(mut input: &[u8], columns: Columns<'_>, meter: &mut Meter<'_>) -> Result<Table> {
+    let width = columns.len();
     let mut rows = Vec::new();
-    while let Some((header, body)) = message(&mut input, meter)? {
+    loop {
+        if input.is_empty() {
+            meter.charge(Quantity::Work, 1)?;
+            match meter.feature(Feature::ImplicitEnd, "stream ends without a marker")? {
+                isotrip_format::Algorithm::BoundaryEnd => break,
+                _ => return Err(Error::Contract(isotrip_format::Code::Conflict)),
+            }
+        }
+        let Some((header, body)) = message(&mut input, meter, Framing::Stream)? else {
+            break;
+        };
         let Header::RecordBatch(batch) = header else {
             return Err(Error::Invalid("expected record batch"));
         };
-        ensure(width != 0, "batch with empty schema")?;
         let n = size(batch.length()?)?;
+        if width == 0 {
+            ensure(
+                body.is_empty()
+                    && batch.nodes()?.is_none_or(<[_]>::is_empty)
+                    && batch.buffers()?.is_none_or(<[_]>::is_empty)
+                    && batch.variadic_buffer_counts()?.is_none_or(<[_]>::is_empty),
+                "storage for empty schema",
+            )?;
+            return Err(meter.unavailable(Feature::EmptyBatchSchema, "batch with empty schema"));
+        }
         meter.rows(n, width)?;
         let start = rows.len();
         let mut buffers = Batch::new(batch, body)?;
@@ -195,11 +363,11 @@ pub(super) fn read(
             meter.at.field = None;
             meter.at.row = None;
         }
-        buffers.finish()?;
+        buffers.finish(meter)?;
     }
     ensure(input.is_empty(), "trailing IPC data")?;
     ensure(
-        fields.is_some() || !rows.is_empty() || width == 0,
+        matches!(columns, Columns::Profile(_)) || !rows.is_empty() || width == 0,
         "empty matrix schema",
     )?;
     Ok(rows)
@@ -213,6 +381,8 @@ struct Batch<'a> {
     node: usize,
     buffer: usize,
     end: usize,
+    gap: bool,
+    compressed: bool,
 }
 
 fn valid(bits: &[u8], i: usize) -> bool {
@@ -237,7 +407,7 @@ fn nulls(bits: &[u8], n: usize) -> usize {
     n - set
 }
 
-/// The first `n + 1` offsets when they start at zero and never decrease.
+/// The first `n + 1` offsets when they are nonnegative and never decrease.
 /// `None` leaves the refusal to the checked reader in [`Batch::offsets`].
 fn ascending(bytes: &[u8], n: usize) -> Option<Vec<usize>> {
     let words = bytes.as_chunks::<4>().0.get(..=n)?;
@@ -252,7 +422,7 @@ fn ascending(bytes: &[u8], n: usize) -> Option<Vec<usize>> {
             next.unsigned_abs() as usize
         })
         .collect::<Vec<_>>();
-    (ordered && values.first() == Some(&0)).then_some(values)
+    ordered.then_some(values)
 }
 
 /// A buffer of `length` octets holds the `n + 1` offsets of `n` slots.
@@ -282,7 +452,7 @@ fn fixed<const N: usize>(
     rows: &mut [Row],
     start: usize,
     meter: &mut Meter<'_>,
-    cell: impl Fn([u8; N]) -> Result<Cell>,
+    cell: impl Fn([u8; N], &Meter<'_>) -> Result<Cell>,
 ) -> Result<()> {
     let (words, mut rest) = bytes.as_chunks::<N>();
     for (i, row) in rows.iter_mut().enumerate() {
@@ -293,7 +463,7 @@ fn fixed<const N: usize>(
             None => word(&mut rest)?,
         };
         row.push(if valid(bits, i) {
-            cell(raw)?
+            cell(raw, meter)?
         } else {
             Cell::Null
         });
@@ -303,13 +473,11 @@ fn fixed<const N: usize>(
 
 impl<'a> Batch<'a> {
     fn new(batch: RecordBatch<'a>, body: &'a [u8]) -> Result<Self> {
-        if batch.has_compression()?
-            || batch
-                .variadic_buffer_counts()?
-                .is_some_and(|v| !v.is_empty())
-        {
-            return Err(Error::Unsupported("IPC compression or variadic buffers"));
-        }
+        // Every type admitted by this traversal has a fixed number of buffers.
+        ensure(
+            batch.variadic_buffer_counts()?.is_none_or(<[_]>::is_empty),
+            "unexpected variadic buffers",
+        )?;
         Ok(Self {
             nodes: batch
                 .nodes()?
@@ -321,6 +489,8 @@ impl<'a> Batch<'a> {
             node: 0,
             buffer: 0,
             end: 0,
+            gap: false,
+            compressed: batch.has_compression()?,
         })
     }
 
@@ -330,6 +500,10 @@ impl<'a> Batch<'a> {
             .get(self.node)
             .map(|octets| FieldNode::from(*octets))
             .ok_or_else(|| Error::Invalid("missing node"))?;
+        ensure(
+            (0..=node.length).contains(&node.null_count),
+            "IPC null count",
+        )?;
         self.node += 1;
         Ok(node)
     }
@@ -351,33 +525,51 @@ impl<'a> Batch<'a> {
             ensure(size(self.node()?.length)? == n, "IPC node length")?;
             self.buffer()?;
             let primary = self.buffer()?.len();
+            if !self.compressed {
+                match *kind {
+                    Kind::Text | Kind::Enum(_) | Kind::List => offset_length(primary, n)?,
+                    Kind::Utc => whole(primary, 8, n, start, meter)?,
+                    Kind::Scaled { .. } => whole(
+                        primary,
+                        usize::from(meter.plan.binding().array_decimal.bytes()),
+                        n,
+                        start,
+                        meter,
+                    )?,
+                }
+            }
             match *kind {
                 Kind::Text | Kind::Enum(_) => {
-                    offset_length(primary, n)?;
                     self.buffer()?;
                 }
                 Kind::List => {
-                    offset_length(primary, n)?;
                     self.node()?;
                     for _ in 0..3 {
                         self.buffer()?;
                     }
                 }
-                Kind::Utc => whole(primary, 8, n, start, meter)?,
-                Kind::Scaled { .. } => whole(primary, 16, n, start, meter)?,
+                _ => (),
             }
         }
         meter.at.field = None;
+        if self.compressed {
+            self.finish(meter)?;
+            return Err(meter.unavailable(Feature::Compression, "IPC compression"));
+        }
         Ok(())
     }
 
-    fn finish(&self) -> Result<()> {
+    fn finish(&self, meter: &Meter<'_>) -> Result<()> {
         ensure(
             self.node == self.nodes.len()
                 && self.buffer == self.buffers.len()
-                && self.end == self.body.len(),
+                && self.end <= self.body.len(),
             "surplus IPC nodes, buffers or body",
-        )
+        )?;
+        if self.gap || self.end != self.body.len() {
+            return Err(meter.unavailable(Feature::BufferGap, "noncontiguous IPC buffers"));
+        }
+        Ok(())
     }
 
     fn buffer(&mut self) -> Result<&'a [u8]> {
@@ -391,7 +583,9 @@ impl<'a> Batch<'a> {
         let end = start
             .checked_add(size(b.length)?)
             .ok_or_else(|| Error::Limit(Quantity::Scratch))?;
-        ensure(start == self.end, "noncontiguous IPC buffers")?;
+        ensure(start.is_multiple_of(8), "unaligned IPC buffer")?;
+        ensure(start >= self.end, "overlapping buffers")?;
+        self.gap |= start != self.end;
         self.end = end
             .checked_next_multiple_of(8)
             .ok_or_else(|| Error::Limit(Quantity::Scratch))?;
@@ -432,7 +626,6 @@ impl<'a> Batch<'a> {
             values.push(next);
             prev = next;
         }
-        ensure(values[0] == 0, "first IPC offset")?;
         Ok(values)
     }
 
@@ -447,6 +640,9 @@ impl<'a> Batch<'a> {
         let offsets = self.offsets(n)?;
         let bytes = self.buffer()?;
         ensure(offsets[n] <= bytes.len(), "last IPC string offset")?;
+        if offsets[0] != 0 {
+            return Err(meter.unavailable(Feature::OffsetBase, "nonzero first text offset"));
+        }
         // One check of the used value octets admits each cell whose bounds
         // are character boundaries. Any other cell is checked alone, so it
         // reports its own UTF-8 error.
@@ -497,6 +693,9 @@ impl<'a> Batch<'a> {
                 let count = offsets[n];
                 meter.cells(count)?;
                 let child = self.validity(count, true, meter)?;
+                if offsets[0] != 0 {
+                    return Err(meter.unavailable(Feature::OffsetBase, "nonzero first list offset"));
+                }
                 let mut parent = 0;
                 let mut elements = Vec::new();
                 self.strings(
@@ -531,10 +730,24 @@ impl<'a> Batch<'a> {
                     });
                 }
             }
-            Kind::Utc => fixed(self.buffer()?, bits, rows, start, meter, |raw| {
-                Ok(Cell::Utc(i64::from_le_bytes(raw)))
-            })?,
-            Kind::Scaled { .. } => fixed(self.buffer()?, bits, rows, start, meter, |raw| {
+            Kind::Utc => {
+                fixed(self.buffer()?, bits, rows, start, meter, |raw, m| {
+                    m.instant(raw)
+                })?;
+            }
+            Kind::Scaled { .. } if meter.plan.binding().array_decimal == Width::I32 => {
+                fixed(self.buffer()?, bits, rows, start, meter, |raw, _| {
+                    Ok(Cell::Scaled(i32::from_le_bytes(raw)))
+                })?;
+            }
+            Kind::Scaled { .. } if meter.plan.binding().array_decimal == Width::I64 => {
+                fixed(self.buffer()?, bits, rows, start, meter, |raw, _| {
+                    i32::try_from(i64::from_le_bytes(raw))
+                        .map(Cell::Scaled)
+                        .map_err(|_range| Error::Invalid("coefficient overflow"))
+                })?;
+            }
+            Kind::Scaled { .. } => fixed(self.buffer()?, bits, rows, start, meter, |raw, _| {
                 i32::try_from(i128::from_le_bytes(raw))
                     .map(Cell::Scaled)
                     .map_err(|_range| Error::Invalid("coefficient overflow"))

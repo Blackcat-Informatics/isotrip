@@ -3,46 +3,32 @@
 
 //! Close the mapping, feature set and delivery policy before reading source data.
 
+use super::Receiver;
 use super::document::{Fields, items, string, strings, tuple, variant};
 use super::{
-    Amounts, Cancellation, Digest, Error, FILE, Pin, Profile, Projection, Result, Value, bounded,
-    decode, digest, ensure, hex, object,
+    Amounts, Cancellation, Digest, Error, Pin, Profile, Projection, Result, Value, bounded, decode,
+    digest, ensure, hex, object,
 };
-use isotrip_columnar::BINDINGS;
-use isotrip_profile::{Codec, Store};
+use isotrip_format::{Binding, Directions, ProjectionSpec, Quantity};
+use isotrip_profile::Store;
 use purrdf_lex::json::{self, Object};
 use purrdf_lex::json_escape::{JsonEscapes, push_string};
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) enum Method {
-    Intrinsic,
-    Residual,
-    Archival,
-}
+pub(super) use isotrip_format::Method;
 
 pub(super) const METHODS: [(&str, Method); 3] = [
-    ("intrinsic", Method::Intrinsic),
-    ("residual", Method::Residual),
-    ("archival", Method::Archival),
+    (name(Method::Intrinsic), Method::Intrinsic),
+    (name(Method::Residual), Method::Residual),
+    (name(Method::Archival), Method::Archival),
 ];
 
-impl Method {
-    pub(super) fn name(self) -> &'static str {
-        match self {
-            Self::Intrinsic => "intrinsic",
-            Self::Residual => "residual",
-            Self::Archival => "archival",
-        }
-    }
-
-    pub(super) fn witness(self) -> Option<&'static str> {
-        match self {
-            Self::Intrinsic => None,
-            Self::Residual => Some("climate-context-1"),
-            Self::Archival => Some("climate-rows-1"),
-        }
+pub(super) const fn name(method: Method) -> &'static str {
+    match method {
+        Method::Intrinsic => "intrinsic",
+        Method::Residual => "residual",
+        Method::Archival => "archival",
     }
 }
 
@@ -80,13 +66,18 @@ fn pin([id, revision, hash]: [String; 3]) -> Result<Pin> {
 pub(super) fn compile(
     roots: Vec<[String; 3]>,
     store: Vec<([String; 3], String)>,
+    bindings: &[Binding],
+    limits: Amounts,
     stop: &Cancellation,
 ) -> Result<Vec<Profile>> {
     stop.check()?;
     let mut declarations = Store::new();
+    let mut left = limits[Quantity::DeclarationBytes];
     for (key, data) in store {
         stop.check()?;
-        if declarations.insert(pin(key)?, decode(&data)?).is_some() {
+        let bytes = decode(&data, left)?;
+        left -= bytes.len();
+        if declarations.insert(pin(key)?, bytes).is_some() {
             return Err(Error::Bind);
         }
     }
@@ -94,11 +85,10 @@ pub(super) fn compile(
         .into_iter()
         .map(|root| {
             let root = pin(root)?;
-            let limits = Amounts::default();
             Ok(Profile::compile(
                 &root,
                 &declarations,
-                &BINDINGS,
+                bindings,
                 None,
                 limits,
                 stop,
@@ -125,7 +115,11 @@ struct Contract {
     exclusions: Vec<String>,
 }
 
-pub(super) struct Mapping {
+pub(super) struct Mapping<'a> {
+    pub(super) host: &'a Receiver<'a>,
+    selection: Option<&'a ProjectionSpec>,
+    pub(super) source_plan: Option<Directions>,
+    pub(super) target_plan: Directions,
     pub(super) from: Profile,
     pub(super) to: Option<Profile>,
     pub(super) input: [u8; 32],
@@ -192,40 +186,92 @@ impl Contract {
     }
 }
 
+fn check_context(
+    profiles: &[Profile],
+    codecs: &[String],
+    library: Option<&Pin>,
+    host: &Receiver<'_>,
+    context: Vec<[String; 3]>,
+) -> Result<()> {
+    if profiles
+        .iter()
+        .zip(codecs)
+        .any(|(p, codec)| p.codec().name != *codec)
+    {
+        return Err(Error::Bind);
+    }
+    // Shipped carrier names already have immutable language 1 meanings.
+    // A receiver override changes the permitted inverse, so bind its
+    // independent physical pin into the committed context of both legs.
+    let overrides = codecs.iter().filter_map(|alias| {
+        host.storage
+            .iter()
+            .find(|(key, _)| key.name == *alias)
+            .map(|(_, reader)| reader.pin())
+    });
+    let expected = profiles
+        .iter()
+        .flat_map(|p| p.closure().iter().map(|d| &d.pin))
+        .chain(library)
+        .chain(overrides);
+    if !context
+        .into_iter()
+        .map(pin)
+        .collect::<Result<Vec<_>>>()?
+        .iter()
+        .eq(expected)
+    {
+        return Err(Error::Bind);
+    }
+    Ok(())
+}
+
+fn plans(
+    host: &Receiver<'_>,
+    from: &Profile,
+    to: Option<&Profile>,
+    selection: Option<&ProjectionSpec>,
+) -> Result<(Option<Directions>, Directions)> {
+    if let Some(target) = to {
+        return Ok((
+            Some(host.directions(&from.codec())?),
+            host.directions(&target.codec())?,
+        ));
+    }
+    let layout = host
+        .registry
+        .projection(&selection.ok_or(Error::Bind)?.target)
+        .ok_or(Error::Bind)?;
+    Ok((None, Directions::compile(host.registry, layout)?))
+}
+
 impl Authority {
-    pub(super) fn resolve(self, bytes: &[u8], stop: &Cancellation) -> Result<Mapping> {
+    pub(super) fn resolve<'a>(
+        self,
+        bytes: &[u8],
+        host: &'a Receiver<'a>,
+        stop: &Cancellation,
+    ) -> Result<Mapping<'a>> {
         let req = Contract::read(object(bytes, stop)?).ok_or(Error::Schema)?;
         req.validate(&self.methods)?;
-        let (codecs, allowed): (&[_], &[_]) = match req.mapping.as_str() {
-            "parquet-arrow-1" => (&[Codec::Parquet, Codec::ArrowIpc], &[Method::Intrinsic]),
-            "arrow-parquet-1" => (&[Codec::ArrowIpc, Codec::Parquet], &[Method::Intrinsic]),
-            "climate-flat-1" => (&[Codec::Parquet], &[Method::Residual, Method::Archival]),
-            _ => return Err(Error::Schema),
-        };
+        let (import, library) = host
+            .registry
+            .imports()
+            .find(|(entry, _)| entry.name == req.mapping)
+            .ok_or(Error::Schema)?;
+        let codecs = &import.roots;
+        let selection = import.projection.as_ref();
         if self.roots.len() != codecs.len() {
             return Err(Error::Bind);
         }
-        let profiles = compile(self.roots, self.store, stop)?;
-        if profiles
-            .iter()
-            .zip(codecs)
-            .any(|(p, codec)| p.codec() != *codec)
-        {
-            return Err(Error::Bind);
-        }
-        let expected = profiles
-            .iter()
-            .flat_map(|p| p.closure().iter().map(|d| &d.pin));
-        if !req
-            .context
-            .into_iter()
-            .map(pin)
-            .collect::<Result<Vec<_>>>()?
-            .iter()
-            .eq(expected)
-        {
-            return Err(Error::Bind);
-        }
+        let profiles = compile(
+            self.roots,
+            self.store,
+            &host.registry.bindings(),
+            host.limits,
+            stop,
+        )?;
+        check_context(&profiles, codecs, library, host, req.context)?;
         let mut profiles = profiles.into_iter();
         let from = profiles.next().ok_or(Error::Bind)?;
         let to = profiles.next();
@@ -237,13 +283,26 @@ impl Authority {
             }
             compatible(&from, target)
         } else {
-            super::climate::validate(&from, &facts, rule.as_deref(), &req.recover, &req.forward)?
+            super::climate::validate(
+                selection.ok_or(Error::Bind)?,
+                &from,
+                &facts,
+                rule.as_deref(),
+                &req.recover,
+                &req.forward,
+            )?
         };
-        let selected = allowed
+        let selected = import
+            .methods
             .iter()
             .copied()
             .find(|m| req.methods.contains(m) && self.methods.contains(m));
+        let (source_plan, target_plan) = plans(host, &from, to.as_ref(), selection)?;
         Ok(Mapping {
+            host,
+            selection,
+            source_plan,
+            target_plan,
             from,
             to,
             request: digest(bytes),
@@ -257,16 +316,19 @@ impl Authority {
 }
 
 /// The JSON array of `rows`, each as a decimal string.
-fn gaps(rows: impl IntoIterator<Item = usize>) -> String {
+fn gaps(rows: impl IntoIterator<Item = usize>, limit: usize) -> Result<String> {
     let mut out = String::from("[");
     for row in rows {
         if out.len() > 1 {
             out.push(',');
         }
         let _ = write!(out, "\"{row}\"");
+        if out.len() >= limit {
+            return Err(Error::Limit);
+        }
     }
     out.push(']');
-    out
+    Ok(out)
 }
 
 fn compatible(from: &Profile, to: &Profile) -> bool {
@@ -280,36 +342,54 @@ fn compatible(from: &Profile, to: &Profile) -> bool {
     from.fields() == to.fields() && obligations(from).eq(obligations(to))
 }
 
-impl Mapping {
+impl Mapping<'_> {
+    pub(super) fn selection(&self) -> Result<&ProjectionSpec> {
+        self.selection.ok_or(Error::Bind)
+    }
+
+    pub(super) fn witness(&self, method: Method) -> Option<&str> {
+        let selection = self.selection?;
+        match method {
+            Method::Intrinsic => None,
+            Method::Residual => Some(&selection.residual),
+            Method::Archival => Some(&selection.archive),
+        }
+    }
+
     pub(super) fn method(&self) -> Option<Method> {
         self.selected.filter(|_| self.forward_ok)
+    }
+
+    fn certainty(&self, verified: bool) -> &'static str {
+        if verified {
+            "verified"
+        } else if self.to.is_none() {
+            "conditional"
+        } else {
+            "observed"
+        }
     }
 
     /// Append the JSON array of the ledger entries of `view` to `out`.
     fn entries(&self, view: &Projection, verified: bool, out: &mut String) -> Result<()> {
         let flat = self.to.is_none();
         let rows = view.rows().len();
-        if flat && rows > FILE / 64 {
-            return Err(Error::Limit);
-        }
-        let all = gaps(if flat { 0..rows } else { 0..0 });
+        let limit = self.host.limits[Quantity::Product];
+        let all = gaps(if flat { 0..rows } else { 0..0 }, limit)?;
         let recovered = if self.method().is_some() {
             "[]"
         } else {
             "null"
         };
-        let certainty = if verified {
-            "verified"
-        } else if flat {
-            "conditional"
-        } else {
-            "observed"
-        };
+        let certainty = self.certainty(verified);
         out.push('[');
         let start = out.len();
         // An entry is unknown without a gap list, or when the target profile
         // is incompatible.
-        let entry = |out: &mut String, kind: &str, key: &str, listed: Option<&str>| {
+        let entry = |out: &mut String, kind: &str, key: &str, listed: Option<&str>| -> Result<()> {
+            if listed.is_some_and(|list| list.len() > limit.saturating_sub(out.len())) {
+                return Err(Error::Limit);
+            }
             if out.len() > start {
                 out.push(',');
             }
@@ -325,15 +405,24 @@ impl Mapping {
                 }
                 None => out.push_str(",\"0\",\"unknown\",null,null]"),
             }
+            if out.len() > limit {
+                return Err(Error::Limit);
+            }
+            Ok(())
         };
         for f in self.from.fields() {
-            let none = !flat || matches!(f.name.as_str(), "start" | "temperature");
+            let none = !flat
+                || self
+                    .selection()?
+                    .fields
+                    .iter()
+                    .any(|selected| selected.column.name == f.name);
             entry(
                 out,
                 "field",
                 &f.name,
                 Some(if none { "[]" } else { all.as_str() }),
-            );
+            )?;
         }
         for iri in &self.facts {
             if verified
@@ -347,14 +436,19 @@ impl Mapping {
             {
                 return Err(Error::Evidence);
             }
-            entry(out, "fact", iri, Some(&all));
+            entry(out, "fact", iri, Some(&all))?;
         }
         if let Some(iri) = &self.rule {
             if flat && !verified {
-                entry(out, "rule", iri, None);
+                entry(out, "rule", iri, None)?;
             } else {
                 let assessed = view.assessments().iter().filter(|_| flat);
-                entry(out, "rule", iri, Some(&gaps(assessed.map(|a| a.target))));
+                entry(
+                    out,
+                    "rule",
+                    iri,
+                    Some(&gaps(assessed.map(|a| a.target), limit)?),
+                )?;
             }
         }
         out.push(']');
@@ -379,6 +473,9 @@ impl Mapping {
             }
         }
         out.push('}');
+        if out.len() > self.host.limits[Quantity::Product] {
+            return Err(Error::Limit);
+        }
         Ok(out)
     }
 
@@ -397,8 +494,8 @@ impl Mapping {
                     "instance"
                 },
             )
-            .with("method", method.map(Method::name))
-            .with("witness", method.and_then(Method::witness))
+            .with("method", method.map(name))
+            .with("witness", method.and_then(|m| self.witness(m)))
             .with("entries", Value::Null);
         self.ledger(document, view, false)
     }
@@ -415,7 +512,7 @@ impl Mapping {
     ) -> Result<String> {
         let method = self.method();
         let committed = method.is_some();
-        let format = method.and_then(Method::witness);
+        let format = method.and_then(|m| self.witness(m));
         ensure(committed == primary.is_some() && format.is_some() == witness.is_some())?;
         let coverage = if committed || self.to.is_some() {
             "instance"
@@ -431,7 +528,7 @@ impl Mapping {
             .with("status", if committed { "committed" } else { "refused" })
             .with("error", (!committed).then_some("E_LOSS"))
             .with("report", Value::Null)
-            .with("method", method.map(Method::name))
+            .with("method", method.map(name))
             .with("primary", primary.map(|sealed| hex::encode(sealed)))
             .with("witness", pair(format, witness))
             .with("entries", Value::Null);
@@ -444,8 +541,11 @@ impl Mapping {
         primary: Option<&Digest>,
         witness: Option<&Digest>,
     ) -> Result<(Vec<u8>, Vec<u8>)> {
-        let forecast = bounded(self.projection(view)?, FILE)?;
+        let forecast = bounded(self.projection(view)?, self.host.limits[Quantity::Product])?;
         let realization = self.realization(view, &digest(&forecast), primary, witness)?;
-        Ok((forecast, bounded(realization, FILE)?))
+        Ok((
+            forecast,
+            bounded(realization, self.host.limits[Quantity::Product])?,
+        ))
     }
 }

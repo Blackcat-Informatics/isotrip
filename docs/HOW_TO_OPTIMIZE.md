@@ -52,6 +52,7 @@ guides and table together.
 | [`isotrip-core`](../crates/isotrip-core/OPTIMIZATIONS.md) | Share a budget across stages of one operation. |
 | [`isotrip-derive`](../crates/isotrip-derive/OPTIMIZATIONS.md) | Derive one model for multiple codecs. |
 | [`isotrip-exchange`](../crates/isotrip-exchange/OPTIMIZATIONS.md) | Plan profile exchanges before producing large artifacts. |
+| [`isotrip-format`](../crates/isotrip-format/OPTIMIZATIONS.md) | Resolve pinned definitions once for inputs under the same authority. |
 | [`isotrip-gpd`](../crates/isotrip-gpd/OPTIMIZATIONS.md) | Keep typed values for domain queries and bound numeric work. |
 | [`isotrip-json`](../crates/isotrip-json/OPTIMIZATIONS.md) | Limit cumulative JSON Pointer storage. |
 | [`isotrip-ledger`](../crates/isotrip-ledger/OPTIMIZATIONS.md) | Inspect borrowed occurrences and serialize only for delivery. |

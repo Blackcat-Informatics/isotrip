@@ -24,6 +24,7 @@ mod publish;
 
 use isotrip::Cancellation;
 use isotrip::convert::{Error, Refusal};
+use isotrip::format::{Amounts, Quantity};
 use std::{
     env,
     fs::File,
@@ -125,22 +126,48 @@ fn publish_all(files: Vec<(PathBuf, Vec<u8>)>, stop: &Cancellation) -> Result<()
     Ok(())
 }
 
+fn options(args: &[std::ffi::OsString]) -> Result<(Amounts, usize, Option<&Path>), Error> {
+    let mut limits = Amounts::default();
+    let mut input = isotrip::convert::portable_limits().0.bytes;
+    let mut seen = [false; Quantity::ALL.len()];
+    let mut ledger = None;
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        if arg == "--limit" {
+            let (name, value) = args
+                .next()
+                .and_then(|v| v.to_str())
+                .and_then(|s| s.split_once('='))
+                .ok_or("expected --limit Quantity=COUNT")?;
+            let key = limits.set_named(name, value)?;
+            if std::mem::replace(&mut seen[key as usize], true) {
+                return Err(format!("repeated limit {name}").into());
+            }
+            if key == Quantity::Input {
+                input = limits[key];
+            }
+        } else if ledger.replace(Path::new(arg)).is_some() {
+            return Err("expected one optional ledger path".into());
+        }
+    }
+    Ok((limits, input, ledger))
+}
+
 fn convert(args: &[std::ffi::OsString], stop: &Cancellation) -> Result<(), Error> {
-    let [from, to, source, target, options @ ..] = args else {
-        return Err("usage: isotrip convert FROM TO INPUT OUTPUT [LEDGER.json|LEDGER.trig]".into());
+    let [from, to, source, target, rest @ ..] = args else {
+        return Err("usage: isotrip convert FROM TO INPUT OUTPUT [LEDGER.json|LEDGER.trig] [--limit Quantity=COUNT]...".into());
     };
     let from = from.to_str().ok_or("expected a UTF-8 source format")?;
     let to = to.to_str().ok_or("expected a UTF-8 target format")?;
-    let ledger = match options {
-        [] => None,
-        [path] => Some(Path::new(path)),
-        _ => return Err("expected one optional ledger path".into()),
-    };
+    let (limits, input, ledger) = options(rest)?;
     let mut bytes = Vec::new();
     File::open(source)?
-        .take((8 << 20) + 1)
+        .take((input as u64).saturating_add(1))
         .read_to_end(&mut bytes)?;
-    let product = match isotrip::transcode(from, to, &bytes, &[], stop) {
+    if bytes.len() > input {
+        return Err(isotrip::format::Code::Limit.into());
+    }
+    let product = match isotrip::transcode(from, to, &bytes, &[], limits, stop) {
         Ok(product) => product,
         Err(error) => {
             // A refused conversion has no product. The requested ledger

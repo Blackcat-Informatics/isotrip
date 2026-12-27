@@ -95,7 +95,9 @@ override or implicit conversion resolves a conflict.
 
 ## 3. Values and registered storage bindings
 
-The `codec` member names a registered binding from the table below.
+The `codec` member names the token of a binding in the receiver's registry.
+The table shows the shipped bindings. A supplied catalog can register
+other tokens and physical layouts for the same values.
 Use the type expressions, tree values, domains, operations, exactness,
 cardinalities and discriminants of
 [Profile U §§U.6.2–5](../fidelity/isotrip-fidelity-0.3.md) for the
@@ -123,11 +125,12 @@ signed Unix milliseconds to UTC using 86,400 seconds per day. Require an
 exact multiple of 1000 in the permitted years. Invert by multiplying the
 signed whole seconds by 1000. Validate UTF-8 and enum membership.
 
-This language fixes its two storage bindings by name. Under the
-[format rule](../formats/README.md) a storage binding is a definition, and
-this language does not meet that rule.
+The storage tokens select independently pinned
+[format definitions](../formats/README.md). When authorizing a variant,
+include its exact pin in the [ledger context](../loss-ledger/README.md).
+Require the same physical authority on the return path.
 
-The codec registry for this language admits one unencrypted, self-contained
+The shipped bindings each admit one carrier, an unencrypted, self-contained
 [Parquet file](https://github.com/apache/parquet-format/blob/apache-parquet-format-2.10.0/LogicalTypes.md)
 or one non-dictionary [Arrow IPC stream](https://arrow.apache.org/docs/20.0/format/Columnar.html)
 with metadata version V5 and an explicit end marker. Require exact column
@@ -299,6 +302,7 @@ plan or product.
 | `E_BIND` | Untrusted or unavailable dependency, inconsistent identity, cycle, wrong pin or source |
 | `E_CONFLICT` | Incompatible assignments, impossible bounds or contradictory checks |
 | `E_CAPABILITY` | Unknown codec, unavailable direction or unsupported physical feature |
+| `E_EXCLUDED` | Representation excluded by the selected physical definition |
 | `E_TYPE` | Invalid physical schema, malformed cell or value outside its domain |
 | `E_CONSTRAINT` | Invalid key, failed check or required support absent |
 | `E_LIMIT`, `E_CANCEL` | Exceeded ceiling or cancelled operation |

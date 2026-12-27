@@ -32,72 +32,78 @@ id = 'direction:isotrip-columnar:arrow-read'
 path = 'crates/isotrip-columnar/src/ipc.rs'
 anchor = 'pub(super) fn read('
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:columnar:table-exchange'
 format = 'Arrow IPC'
 edition = 'V5'
 direction = 'read'
 model = 'typed records'
-note = 'The IPC reader admits one uncompressed non-dictionary stream, with the schema fields or a matrix schema.'
+note = 'The stream reader checks the declared metadata, field types and presence and can describe the schema.'
 
 [[direction]]
 id = 'direction:isotrip-columnar:arrow-schema-read'
 path = 'crates/isotrip-columnar/src/ipc.rs'
 anchor = 'pub(super) fn overlay('
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:columnar:table-exchange'
 format = 'Arrow IPC'
 edition = 'V5'
 direction = 'read'
 model = 'typed records'
-note = 'The Parquet reader reads the Arrow schema message that a footer embeds and compares it with the declared columns.'
+note = 'The embedded schema disposition selects the schema reader. It checks the declared columns and refuses a contradictory schema.'
 
 [[direction]]
 id = 'direction:isotrip-columnar:arrow-write'
 path = 'crates/isotrip-columnar/src/ipc/writer.rs'
 anchor = 'pub(crate) fn write('
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:columnar:table-exchange'
 format = 'Arrow IPC'
 edition = 'V5'
 direction = 'write'
 model = 'typed records'
-note = 'The IPC writer emits one schema and one batch for nonempty input.'
+note = 'The writer uses the declared batch size, field types and child names.'
 
 [[direction]]
 id = 'direction:isotrip-columnar:parquet-infer'
 path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = 'pub(crate) fn infer('
+anchor = 'fn infer('
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:columnar:table-exchange'
 format = 'Parquet'
 edition = '2.10.0'
 direction = 'infer'
 model = 'typed records'
-note = 'The Parquet reader derives column names and kinds from the file when no profile is bound.'
+note = 'The structural reader describes the file under its definition without assigning predicates or distinctions.'
 
 [[direction]]
 id = 'direction:isotrip-columnar:parquet-read'
 path = 'crates/isotrip-columnar/src/parquet/reader.rs'
 anchor = 'pub(crate) fn read('
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:columnar:table-exchange'
 format = 'Parquet'
 edition = '2.10.0'
 direction = 'read'
 model = 'typed records'
-note = 'The Parquet reader admits uncompressed PLAIN V1 and V2 data pages for the field kinds of a compiled profile.'
+note = 'The reader follows the declared envelope, page versions, logical annotations and column layout.'
 
 [[direction]]
 id = 'direction:isotrip-columnar:parquet-write'
 path = 'crates/isotrip-columnar/src/parquet/writer.rs'
 anchor = 'pub(crate) fn write('
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:columnar:table-exchange'
 format = 'Parquet'
 edition = '2.10.0'
 direction = 'write'
 model = 'typed records'
-note = 'The Parquet writer emits one V1 data page for each column in one row group.'
+note = 'The writer uses the selected group size, annotations and coefficient widths.'
 
 [[direction]]
 id = 'direction:isotrip-convert:arrow-cover'
@@ -164,7 +170,7 @@ note = 'The ledger is written as TriG with a fixed vocabulary and a fixed distin
 [[direction]]
 id = 'direction:isotrip-convert:csv-cover'
 path = 'crates/isotrip-convert/src/lib.rs'
-anchor = 'if format == Format::Csv {'
+anchor = 'if *format == Format::Csv {'
 count = 1
 state = 'bypass'
 format = 'CSV'
@@ -281,31 +287,33 @@ edition = '1'
 direction = 'write'
 model = 'typed records'
 own = 'format'
-note = 'The residual witness holds every cell except the start and temperature columns by fixed position.'
+note = 'The residual witness spells source ordinals and the cells outside the selection in a fixed JSON grammar.'
 
 [[direction]]
 id = 'direction:isotrip-exchange:climate-flat-read'
 path = 'crates/isotrip-exchange/src/climate.rs'
-anchor = "fn read<'a>(csv: &'a [u8]"
+anchor = 'fn read(&self, map:'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:climate:delimited-inverse'
 format = 'climate flat CSV'
 edition = 'climate-flat-1'
 direction = 'read'
 model = 'matrix'
-note = 'Each line is read as a 20-octet instant and a temperature of three whole and three fraction digits.'
+note = 'The receiver compiles the delimited projection and checks the canonical primary before the residual.'
 
 [[direction]]
 id = 'direction:isotrip-exchange:climate-flat-write'
 path = 'crates/isotrip-exchange/src/climate.rs'
 anchor = 'pub(super) fn flat('
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:climate:delimited-inverse'
 format = 'climate flat CSV'
 edition = 'climate-flat-1'
 direction = 'write'
 model = 'matrix'
-note = 'Two fixed columns are written as instant and kelvin with three decimals.'
+note = 'The projection selects columns by name, predicate and units and writes the declared spelling.'
 
 [[direction]]
 id = 'direction:isotrip-exchange:contract-read'

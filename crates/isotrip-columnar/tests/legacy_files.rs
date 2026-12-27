@@ -28,12 +28,10 @@
 )]
 
 use isotrip_columnar::{
-    BINDINGS, Error, ParquetUnion, read, read_matrix, read_parquet, write, write_matrix,
+    BINDINGS, Error, PageUnion, describe, read, read_matrix, write, write_matrix,
 };
 use isotrip_core::Cancellation;
-use isotrip_profile::{
-    Amounts, Cell, Code, Codec, Field, Kind, Pin, Profile, Quantity, Source, Store, Table,
-};
+use isotrip_profile::{Alias, Amounts, Cell, Code, Pin, Profile, Quantity, Source, Store, Table};
 use purrdf_xsd as _;
 use thin_rust_sha2::Sha256;
 
@@ -67,11 +65,8 @@ const BOUNDS: &str = r#"
     ["when",["nullable",["utc"]],"urn:test:when","Contextual"],
     ["label",["nullable",["text"]],"urn:test:label","Semantic"]"#;
 
-fn profile(fields: &str, codec: Codec, limits: Amounts) -> Profile {
-    let token = match codec {
-        Codec::ArrowIpc => "arrow-ipc-1",
-        Codec::Parquet => "parquet-1",
-    };
+fn profile(fields: &str, codec: &Alias, limits: Amounts) -> Profile {
+    let token = &codec.token;
     let bytes = format!(
         r#"{{"language":"isotrip-profile-1","id":"urn:test:legacy","revision":"1",
         "imports":[],"base":"https://example.org/legacy/","key":"id","codec":"{token}",
@@ -224,29 +219,21 @@ fn cases() -> [Case; 4] {
     ]
 }
 
-/// Name, nullability and type of each field, the part of a binding that a
-/// Parquet file carries by itself.
-fn physical(fields: &[Field]) -> Vec<(&str, bool, &Kind)> {
-    fields
-        .iter()
-        .map(|f| (f.name.as_str(), f.nullable, &f.kind))
-        .collect()
-}
-
 /// The framing that the profile fixes for each carrier: an IPC stream of
 /// eight-octet units that opens with a continuation marker and closes with
 /// the explicit end, and a Parquet file between its two magic words.
-fn assert_framed(codec: Codec, bytes: &[u8]) {
-    match codec {
-        Codec::ArrowIpc => {
+fn assert_framed(codec: &Alias, bytes: &[u8]) {
+    match codec.name.as_str() {
+        "arrow" => {
             assert!(bytes.starts_with(&[255; 4]));
             assert!(bytes.ends_with(&END));
             assert!(bytes.len().is_multiple_of(8));
         }
-        Codec::Parquet => {
+        "parquet" => {
             assert!(bytes.starts_with(b"PAR1"));
             assert!(bytes.ends_with(b"PAR1"));
         }
+        _ => panic!("no framing fixture for {codec:?}"),
     }
 }
 
@@ -255,24 +242,44 @@ fn stored_and_newly_written_files_hold_the_same_rows() {
     let stop = Cancellation::default();
     for case in cases() {
         for (codec, stored) in [
-            (Codec::ArrowIpc, case.arrow),
-            (Codec::Parquet, case.parquet),
+            (
+                Alias::lookup("arrow").expect("installed carrier"),
+                case.arrow,
+            ),
+            (
+                Alias::lookup("parquet").expect("installed carrier"),
+                case.parquet,
+            ),
         ] {
-            let profile = profile(case.fields, codec, Amounts::default());
+            let profile = profile(case.fields, &codec, Amounts::default());
             let rows = (case.rows)();
             let written = write(&profile, &rows, false, &stop).expect(case.name);
-            assert_framed(codec, &written);
+            assert_framed(&codec, &written);
             for bytes in [stored, written.as_slice()] {
-                let opened = read(&profile, Source::from_bytes(codec, bytes), false, &stop)
-                    .expect(case.name);
+                let opened = read(
+                    &profile,
+                    Source::from_bytes(codec.clone(), bytes),
+                    false,
+                    &stop,
+                )
+                .expect(case.name);
                 assert_eq!(opened.rows(), rows, "{} {codec:?}", case.name);
-                if codec == Codec::Parquet {
-                    let (fields, inferred) =
-                        read_parquet(bytes, Amounts::default(), &stop).expect(case.name);
+                if codec == Alias::lookup("parquet").expect("installed carrier") {
+                    let (fields, inferred) = describe(
+                        isotrip_columnar::shipped(
+                            &isotrip_format::Alias::lookup("parquet").expect("installed carrier"),
+                            isotrip_format::Direction::Read,
+                        )
+                        .expect("shipped reader"),
+                        bytes,
+                        Amounts::default(),
+                        &stop,
+                    )
+                    .expect(case.name);
                     assert_eq!(inferred, rows, "{}", case.name);
                     assert_eq!(
-                        physical(&fields),
-                        physical(profile.fields()),
+                        fields,
+                        isotrip_format::Interpretation::binding(&profile).columns,
                         "{}",
                         case.name
                     );
@@ -291,7 +298,10 @@ fn stored_and_newly_written_matrix_streams_hold_the_same_strings() {
         (file!("matrix-empty.arrow"), Vec::new()),
     ] {
         let written = write_matrix(&strings, limits, &stop).expect("matrix");
-        assert_framed(Codec::ArrowIpc, &written);
+        assert_framed(
+            &Alias::lookup("arrow").expect("installed carrier"),
+            &written,
+        );
         for bytes in [stored, written.as_slice()] {
             assert_eq!(read_matrix(bytes, limits, &stop).expect("matrix"), strings);
         }
@@ -347,6 +357,7 @@ impl Edit {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Variant {
     Invalid,
+    Excluded,
     Unsupported,
     Annotation,
     Limit,
@@ -359,12 +370,15 @@ fn variant(error: &Error) -> Variant {
     match error {
         Error::Invalid(_) => Variant::Invalid,
         Error::Unsupported(_) => Variant::Unsupported,
+        Error::Excluded(..) => Variant::Excluded,
         Error::Annotation(_) => Variant::Annotation,
         Error::Limit(_) => Variant::Limit,
         Error::Ipc(_) => Variant::Ipc,
         Error::Parquet(_) => Variant::Parquet,
         Error::Utf8(_) => Variant::Utf8,
-        Error::Cancelled(_) | Error::Profile(_) => panic!("not a physical refusal: {error}"),
+        Error::Contract(_) | Error::Cancelled(_) | Error::Profile(_) => {
+            panic!("not a physical refusal: {error}")
+        }
     }
 }
 
@@ -392,9 +406,14 @@ fn invalid(name: &'static str, edit: Edit) -> Refusal {
     refusal(name, edit, Code::Type, Variant::Invalid)
 }
 
-/// A variant outside the profile: [`Code::Capability`].
+/// A known feature with no implementation on this receiver.
 fn unsupported(name: &'static str, edit: Edit) -> Refusal {
     refusal(name, edit, Code::Capability, Variant::Unsupported)
+}
+
+/// A variant the shipped definition excludes.
+fn excluded(name: &'static str, edit: Edit) -> Refusal {
+    refusal(name, edit, Code::Excluded, Variant::Excluded)
 }
 
 /// A member of a union that the reader does not know: [`Code::Capability`].
@@ -422,7 +441,7 @@ fn beyond(name: &'static str, edit: Edit, variant: Variant, limit: Quantity) -> 
 
 /// Run one edited file of the `required` case through the profile and compare
 /// the refusal.
-fn assert_refused(profile: &Profile, codec: Codec, bytes: &[u8], case: &Refusal) {
+fn assert_refused(profile: &Profile, codec: Alias, bytes: &[u8], case: &Refusal) {
     let stop = Cancellation::default();
     let name = case.name;
     let Err(Error::Profile(refused)) =
@@ -453,11 +472,11 @@ fn damaged_frames() -> Vec<Refusal> {
         invalid("no octets", Keep(0)),
         invalid("cut in the first prefix", Keep(7)),
         invalid("cut in the schema", Keep(200)),
-        invalid("cut after the schema", Keep(344)),
+        excluded("cut after the schema", Keep(344)),
         invalid("cut in the batch metadata", Keep(500)),
         invalid("cut before the body", Keep(704)),
         invalid("cut in the body", Keep(800)),
-        invalid("missing end marker", Keep(848)),
+        excluded("missing end marker", Keep(848)),
         invalid("cut in the end marker", Keep(855)),
         invalid("trailing octet", Add(&[0])),
         invalid("second schema", Restart(848)),
@@ -489,7 +508,7 @@ fn damaged_schemas() -> Vec<Refusal> {
         ),
         ipc("vtable longer than the buffer", Set(26, &[0xff, 0xff])),
         ipc("header offset out of range", Set(16, &[0, 0, 1, 0])),
-        invalid("metadata version V4", Set(20, &[3])),
+        excluded("metadata version V4", Set(20, &[3])),
         ipc("unknown metadata version", Set(20, &[99])),
         invalid("dictionary batch in place of the schema", Set(22, &[2])),
         ipc("unknown message header tag", Set(22, &[9])),
@@ -500,14 +519,14 @@ fn damaged_schemas() -> Vec<Refusal> {
         invalid("one field more than the profile", Set(52, &[5])),
         ipc("name longer than the buffer", Set(336, &[0xff; 4])),
         ipc("name that is not UTF-8", Set(340, &[0xff])),
-        invalid("integer type for text", Set(304, &[2])),
+        unsupported("integer type for text", Set(304, &[2])),
         ipc("unknown type tag", Set(304, &[99])),
-        invalid("decimal precision 9", Set(264, &[9])),
+        excluded("decimal precision 9", Set(264, &[9])),
         ipc(
             "children vector longer than the buffer",
             Set(92, &[0xff, 0xff, 0xff, 0x3f]),
         ),
-        invalid("list of lists", Set(117, &[12])),
+        invalid("nested list without a child", Set(117, &[12])),
     ]
 }
 
@@ -547,7 +566,7 @@ fn damaged_batches() -> Vec<Refusal> {
         invalid("null in a required column", Set(632, &[1])),
         invalid("string offset past the data", Set(716, &[0xe8, 3, 0, 0])),
         invalid("descending string offsets", Set(708, &[3])),
-        invalid("first string offset not zero", Set(704, &[1])),
+        excluded("first string offset not zero", Set(704, &[1])),
         refusal(
             "value that is not UTF-8",
             Set(720, &[0xff]),
@@ -619,7 +638,7 @@ fn damaged_envelopes() -> Vec<Refusal> {
         invalid("footer length past the file", Set(432, &[0x10, 0x27, 0, 0])),
         invalid("footer length of 4 GiB", Set(432, &[0xff; 4])),
         invalid("octet after the footer", Footer(432, 0, vec![0])),
-        invalid("footer version 3", Set(159, &[6])),
+        excluded("footer version 3", Set(159, &[6])),
     ]
 }
 
@@ -628,6 +647,7 @@ fn damaged_footers() -> Vec<Refusal> {
     // A list header or a string length that declares 2 GiB.
     let huge = |head: &[u8]| [head, &[0xff, 0xff, 0xff, 0xff, 0x07]].concat();
     let allowance = |name, edit| beyond(name, edit, Variant::Parquet, Quantity::Scratch);
+    let deep = |name, edit| beyond(name, edit, Variant::Parquet, Quantity::Depth);
     vec![
         allowance("schema list of 2 GiB", Footer(161, 1, huge(&[0xfc]))),
         allowance("row group list of 2 GiB", Footer(290, 1, huge(&[0xfc]))),
@@ -645,21 +665,21 @@ fn damaged_footers() -> Vec<Refusal> {
         ),
         thrift("empty time unit", Footer(233, 2, Vec::new())),
         thrift("two time units", Footer(235, 0, vec![0x1c, 0])),
-        thrift("structs nested 64 deep", Footer(431, 0, nested_structs(64))),
-        thrift(
+        deep("structs nested 64 deep", Footer(431, 0, nested_structs(64))),
+        deep(
             "structs nested 2^17 deep",
             Footer(431, 0, nested_structs(DEEP)),
         ),
-        thrift("lists nested 2^17 deep", Footer(431, 0, nested_lists(DEEP))),
-        thrift("maps nested 2^17 deep", Footer(431, 0, nested_maps(DEEP))),
+        deep("lists nested 2^17 deep", Footer(431, 0, nested_lists(DEEP))),
+        deep("maps nested 2^17 deep", Footer(431, 0, nested_maps(DEEP))),
         invalid("unknown physical type", Set(176, &[0x7e])),
         invalid("unknown repetition", Set(178, &[0x7e])),
         invalid("conflicting converted type", Set(184, &[0x26])),
-        unsupported("compressed chunk", Set(308, &[2])),
-        unsupported("unknown compression codec", Set(308, &[0x7e])),
-        unsupported("unknown chunk encoding", Set(301, &[0x10])),
+        excluded("compressed chunk", Set(308, &[2])),
+        excluded("unknown compression codec", Set(308, &[0x7e])),
+        excluded("unknown chunk encoding", Set(301, &[0x10])),
         invalid("no chunk encodings", Footer(299, 3, vec![0x05])),
-        unsupported(
+        excluded(
             "chunk in another file",
             Footer(293, 1, b"\x18\x01x\x16".to_vec()),
         ),
@@ -678,7 +698,7 @@ fn damaged_footers() -> Vec<Refusal> {
         ),
         invalid("one row more than the pages", Footer(424, 1, vec![8])),
         invalid("file row count", Footer(288, 1, vec![8])),
-        unsupported(
+        excluded(
             "extension metadata",
             Footer(
                 431,
@@ -702,15 +722,18 @@ fn damaged_footers() -> Vec<Refusal> {
 fn damaged_pages() -> Vec<Refusal> {
     use Edit::{Set, Splice};
     vec![
-        invalid("unknown page type", Set(5, &[0x7e])),
+        invalid("unknown page type with a data header", Set(5, &[0x7e])),
         invalid("page sizes differ", Set(9, &[0x1c])),
         invalid("negative page size", Set(7, &[1, 0x15, 1])),
         invalid("page size past the chunk", Set(7, &[0x7e, 0x15, 0x7e])),
         invalid("more values than rows", Set(12, &[0x7e])),
         invalid("negative value count", Set(12, &[1])),
-        unsupported("dictionary encoding", Set(14, &[0x10])),
-        unsupported("bit-packed level encoding", Set(16, &[8])),
-        unsupported("page checksum", Splice(10, 1, vec![0x15, 2, 0x1c])),
+        excluded("dictionary encoding", Set(14, &[0x10])),
+        excluded("bit-packed level encoding", Set(16, &[8])),
+        invalid(
+            "checksum pushes the body past the chunk",
+            Splice(10, 1, vec![0x15, 2, 0x1c]),
+        ),
         invalid("negative string length", Set(21, &[0xff; 4])),
         invalid("string length past the page", Set(21, &[100])),
         refusal(
@@ -728,7 +751,7 @@ fn damaged_pages() -> Vec<Refusal> {
             "level run header overflow",
             Set(127, &[0xff, 0xff, 0xff, 0xff, 0x7f]),
         ),
-        invalid("too many packed level groups", Set(127, &[0x0f])),
+        invalid("packed run extends past the stream", Set(127, &[0x11])),
         invalid("level above the maximum", Set(128, &[7])),
         invalid("element before any list", Set(128, &[1])),
         invalid("packed level above the maximum", Set(139, &[3, 0xff, 0xff])),
@@ -737,10 +760,19 @@ fn damaged_pages() -> Vec<Refusal> {
 
 #[test]
 fn damaged_streams_are_refused() {
-    let profile = profile(REQUIRED, Codec::ArrowIpc, Amounts::default());
+    let profile = profile(
+        REQUIRED,
+        &Alias::lookup("arrow").expect("installed carrier"),
+        Amounts::default(),
+    );
     let file = file!("required.arrow");
     for case in damaged_streams() {
-        assert_refused(&profile, Codec::ArrowIpc, &case.edit.apply(file), &case);
+        assert_refused(
+            &profile,
+            Alias::lookup("arrow").expect("installed carrier"),
+            &case.edit.apply(file),
+            &case,
+        );
     }
 }
 
@@ -748,12 +780,31 @@ fn damaged_streams_are_refused() {
 #[test]
 fn damaged_files_are_refused_by_both_readers() {
     let stop = Cancellation::default();
-    let profile = profile(REQUIRED, Codec::Parquet, Amounts::default());
+    let profile = profile(
+        REQUIRED,
+        &Alias::lookup("parquet").expect("installed carrier"),
+        Amounts::default(),
+    );
     let file = file!("required.parquet");
     for case in damaged_files() {
         let bytes = case.edit.apply(file);
-        assert_refused(&profile, Codec::Parquet, &bytes, &case);
-        let physical = read_parquet(&bytes, Amounts::default(), &stop).expect_err(case.name);
+        assert_refused(
+            &profile,
+            Alias::lookup("parquet").expect("installed carrier"),
+            &bytes,
+            &case,
+        );
+        let physical = describe(
+            isotrip_columnar::shipped(
+                &isotrip_format::Alias::lookup("parquet").expect("installed carrier"),
+                isotrip_format::Direction::Read,
+            )
+            .expect("shipped reader"),
+            &bytes,
+            Amounts::default(),
+            &stop,
+        )
+        .expect_err(case.name);
         assert_eq!(variant(&physical), case.variant, "{}", case.name);
     }
 }
@@ -765,9 +816,13 @@ fn damaged_files_are_refused_by_both_readers() {
 #[test]
 fn an_unknown_annotation_names_its_member_and_column() {
     use Edit::{Footer, Set};
-    use ParquetUnion::{LogicalType, TimeUnit};
+    use PageUnion::{LogicalType, TimeUnit};
     let stop = Cancellation::default();
-    let profile = profile(REQUIRED, Codec::Parquet, Amounts::default());
+    let profile = profile(
+        REQUIRED,
+        &Alias::lookup("parquet").expect("installed carrier"),
+        Amounts::default(),
+    );
     let file = file!("required.parquet");
     // Field 2555 as an empty struct, the member of the public test file
     // `unknown-logical-type.parquet`.
@@ -798,7 +853,8 @@ fn an_unknown_annotation_names_its_member_and_column() {
         ),
     ] {
         let bytes = edit.apply(file);
-        let source = Source::from_bytes(Codec::Parquet, &bytes);
+        let source =
+            Source::from_bytes(Alias::lookup("parquet").expect("installed carrier"), &bytes);
         let Err(Error::Profile(refused)) = read(&profile, source, false, &stop) else {
             panic!("{column:?}: no profile refusal");
         };
@@ -807,7 +863,17 @@ fn an_unknown_annotation_names_its_member_and_column() {
         let carried = std::error::Error::source(refused.as_ref())
             .and_then(|source| source.downcast_ref::<Error>())
             .expect("physical cause");
-        let inferred = read_parquet(&bytes, Amounts::default(), &stop).expect_err("inferred");
+        let inferred = describe(
+            isotrip_columnar::shipped(
+                &isotrip_format::Alias::lookup("parquet").expect("installed carrier"),
+                isotrip_format::Direction::Read,
+            )
+            .expect("shipped reader"),
+            &bytes,
+            Amounts::default(),
+            &stop,
+        )
+        .expect_err("inferred");
         for error in [carried, &inferred] {
             let Error::Annotation(met) = error else {
                 panic!("{column:?}: {error}");
@@ -820,20 +886,39 @@ fn an_unknown_annotation_names_its_member_and_column() {
     }
 }
 
-/// An annotation that the reader knows and does not carry keeps its refusal:
-/// a mismatch against a profile, and an unsupported type without one.
+/// A known annotation outside the operation set has the same refusal with
+/// declared fields and with an inferred schema.
 #[test]
 fn a_known_annotation_outside_the_profile_is_not_an_unknown_one() {
     let stop = Cancellation::default();
-    let profile = profile(REQUIRED, Codec::Parquet, Amounts::default());
+    let profile = profile(
+        REQUIRED,
+        &Alias::lookup("parquet").expect("installed carrier"),
+        Amounts::default(),
+    );
     for (name, edit) in [
         ("UUID", Edit::Set(186, &[0xec])),
         ("TIME in milliseconds", Edit::Set(230, &[0x7c])),
     ] {
-        let case = invalid(name, edit);
+        let case = unsupported(name, edit);
         let bytes = case.edit.apply(file!("required.parquet"));
-        assert_refused(&profile, Codec::Parquet, &bytes, &case);
-        let inferred = read_parquet(&bytes, Amounts::default(), &stop).expect_err(name);
+        assert_refused(
+            &profile,
+            Alias::lookup("parquet").expect("installed carrier"),
+            &bytes,
+            &case,
+        );
+        let inferred = describe(
+            isotrip_columnar::shipped(
+                &isotrip_format::Alias::lookup("parquet").expect("installed carrier"),
+                isotrip_format::Direction::Read,
+            )
+            .expect("shipped reader"),
+            &bytes,
+            Amounts::default(),
+            &stop,
+        )
+        .expect_err(name);
         assert_eq!(variant(&inferred), Variant::Unsupported, "{name}");
     }
 }
@@ -842,13 +927,13 @@ fn a_known_annotation_outside_the_profile_is_not_an_unknown_one() {
 fn damaged_matrix_streams_are_refused() {
     let stop = Cancellation::default();
     let file = file!("matrix.arrow");
-    for (name, edit) in [
-        ("missing end marker", Edit::Keep(440)),
-        ("trailing octet", Edit::Add(&[0])),
-        ("second schema", Edit::Restart(440)),
+    for (name, edit, expected) in [
+        ("missing end marker", Edit::Keep(440), Variant::Excluded),
+        ("trailing octet", Edit::Add(&[0]), Variant::Invalid),
+        ("second schema", Edit::Restart(440), Variant::Invalid),
     ] {
         let refused = read_matrix(&edit.apply(file), Amounts::default(), &stop).expect_err(name);
-        assert_eq!(variant(&refused), Variant::Invalid, "{name}");
+        assert_eq!(variant(&refused), expected, "{name}");
     }
 }
 
@@ -857,10 +942,16 @@ fn damaged_matrix_streams_are_refused() {
 #[test]
 fn a_cell_ceiling_below_the_file_is_refused() {
     let mut limits = Amounts::default();
-    limits[Quantity::Cells] = 14;
+    limits.set(Quantity::Cells, 14);
     for (codec, file) in [
-        (Codec::ArrowIpc, file!("required.arrow")),
-        (Codec::Parquet, file!("required.parquet")),
+        (
+            Alias::lookup("arrow").expect("installed carrier"),
+            file!("required.arrow"),
+        ),
+        (
+            Alias::lookup("parquet").expect("installed carrier"),
+            file!("required.parquet"),
+        ),
     ] {
         let case = beyond(
             "cell ceiling",
@@ -868,6 +959,6 @@ fn a_cell_ceiling_below_the_file_is_refused() {
             Variant::Limit,
             Quantity::Cells,
         );
-        assert_refused(&profile(REQUIRED, codec, limits), codec, file, &case);
+        assert_refused(&profile(REQUIRED, &codec, limits), codec, file, &case);
     }
 }

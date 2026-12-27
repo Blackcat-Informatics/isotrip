@@ -71,8 +71,13 @@ to exercise refusal even when a full archive is available.
    Intrinsic and residual returns promise the selected logical view.
 
 Call `discover()` for the operation ceilings. Commands and replies each
-allow 16 MiB. Each file allows 1 MiB. Limits and cancellation withhold
-all products. An error reply includes a refusal code and detail.
+allow 16 MiB. Under `authority.limits`, `Input` bounds the source,
+`DeclarationBytes` bounds the contract and the profile store separately,
+and `Product` bounds each primary, witness, ledger, logical table and
+TriG graph. These quantities default to 1 MiB each. Raising them leaves
+the enclosing command and reply limits, parser, model and graph
+comparison budgets in force. Reopening a primary also consumes input
+and decoded bytes. Limits and cancellation withhold all products. An error reply includes a refusal code and detail.
 
 ## Reproduce the climate evidence
 
@@ -82,12 +87,13 @@ files. It creates independent Arrow batches and Parquet row groups with
 PyArrow, compares both returned tables and checks all 49 quads against
 the [expected TriG](../profiles/climate/expected.trig) with RDFLib.
 It compares both climate ledgers, exercises both recovery methods and
-rejects truncated products and absent witnesses.
+rejects truncated products and absent witnesses. It also checks the
+[supplied table definitions](format-exchange.md) on the same executable.
 
 ```sh
 cargo test --locked --release -p isotrip-exchange
-cargo build --locked --release -p isotrip --example operation
-uv run --no-project --with rdflib==7.2.1 --with-requirements conformance/requirements.txt python -B conformance/profile_exchange.py target/release/examples/operation
+cargo build --locked --release --manifest-path bindings/Cargo.toml -p isotrip-cli
+uv run --no-project --with rdflib==7.2.1 --with-requirements conformance/requirements.txt python -B conformance/profile_exchange.py bindings/target/release/isotrip
 ```
 
 The tests also reject reordered context ordinals and rounded temperatures

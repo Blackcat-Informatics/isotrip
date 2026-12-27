@@ -3,107 +3,14 @@
 
 //! Inclusive logical ceilings. Each independent operation starts at zero.
 
+use super::{Amounts, Quantity};
 use super::{Arc, Cancellation, Code, Error, Location, Phase, Pin, Result};
 use purrdf_lex::{
     allocation::{Admission, Ceiling, Memory, StorageError},
     json,
     json_escape::JsonEscapeErrorKind,
 };
-use std::ops::{Index, IndexMut};
 use thin_rust_sha2::Sha256;
-
-/// Separately charged quantities. Peaks are maxima and other counts are sums.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(usize)]
-pub enum Quantity {
-    /// Distinct declaration bytes.
-    DeclarationBytes,
-    /// Number of distinct authorized pins.
-    Pins,
-    /// Import edges, counting repetitions.
-    Edges,
-    /// Longest import path in edges.
-    Path,
-    /// Maximum JSON container nesting.
-    Depth,
-    /// Parsed JSON values including containers.
-    Values,
-    /// Decoded text bytes including declaration member names.
-    Text,
-    /// Declared field occurrences before composition.
-    Fields,
-    /// Check declarations before composition.
-    Checks,
-    /// Fact declarations before composition.
-    Facts,
-    /// Serialized source bytes.
-    Input,
-    /// Physical output of decompression.
-    Decoded,
-    /// Serialized output bytes charged by the physical writer.
-    Product,
-    /// Logical row count.
-    Rows,
-    /// Cell count including nulls and list items.
-    Cells,
-    /// Active validation checks.
-    Evaluations,
-    /// Active fact evaluations before RDF set union.
-    Assertions,
-    /// Rule target lookups.
-    Lookups,
-    /// Exact coefficient sums.
-    Additions,
-    /// Distinct quads in a projection.
-    Quads,
-    /// Maximum digit count per number.
-    Digits,
-    /// Local scratch admission in bytes.
-    Scratch,
-    /// Additional work for composition, guards and inverse indexing.
-    Work,
-}
-
-/// Counts indexed by [`Quantity`]. Supply limits with [`Self::default`]
-/// and adjust individual entries before compilation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Amounts([usize; Quantity::Work as usize + 1]);
-
-impl Default for Amounts {
-    fn default() -> Self {
-        use Quantity::{Checks, Depth, Digits, Edges, Facts, Fields, Path, Pins, Scratch, Work};
-        let mut limits = Self([1 << 20; Quantity::Work as usize + 1]);
-        for (key, n) in [
-            (Pins, 256),
-            (Path, 64),
-            (Edges, 4096),
-            (Depth, 32),
-            (Fields, 4096),
-            (Checks, 4096),
-            (Facts, 4096),
-            (Digits, 64),
-            (Scratch, 64 << 20),
-            (Work, 16 << 20),
-        ] {
-            limits[key] = n;
-        }
-        limits
-    }
-}
-
-impl Index<Quantity> for Amounts {
-    type Output = usize;
-
-    fn index(&self, key: Quantity) -> &usize {
-        &self.0[key as usize]
-    }
-}
-
-impl IndexMut<Quantity> for Amounts {
-    fn index_mut(&mut self, key: Quantity) -> &mut usize {
-        &mut self.0[key as usize]
-    }
-}
 
 #[derive(Debug)]
 pub(super) struct Meter<'s> {
@@ -152,7 +59,7 @@ impl<'s> Meter<'s> {
     ) -> Result<Self> {
         let meter = Self {
             limits,
-            used: Amounts([0; Quantity::Work as usize + 1]),
+            used: Amounts::ZERO,
             stop,
             phase,
             at: Location::default(),
@@ -212,7 +119,7 @@ impl<'s> Meter<'s> {
         if n > self.limits[key] {
             return Err(self.limit(key));
         }
-        self.used[key] = self.used[key].max(n);
+        self.used.set(key, self.used[key].max(n));
         Ok(())
     }
 

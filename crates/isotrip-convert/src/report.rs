@@ -152,9 +152,10 @@ pub(super) const E_EVIDENCE: &str = "E_EVIDENCE";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Step {
     /// Source interpretation.
-    pub from: &'static str,
+    pub from: String,
     /// Target interpretation.
-    pub to: &'static str,
+    pub to: String,
+    local: Option<Arc<isotrip_ledger::LossProfile>>,
     /// Explicit permission policy. Each realized entry names it.
     pub preset: Preset,
     /// What this step delivers.
@@ -179,10 +180,11 @@ pub struct Step {
 }
 
 impl Step {
-    pub(super) fn new(from: &'static str, to: &'static str, preset: Preset) -> Self {
+    pub(super) fn new(from: &str, to: &str, preset: Preset) -> Self {
         Self {
-            from,
-            to,
+            from: from.into(),
+            to: to.into(),
+            local: None,
             preset,
             operation: Operation::Projection,
             contract: LossLedger::new(),
@@ -194,14 +196,30 @@ impl Step {
         }
     }
 
+    pub(super) fn for_target(format: &super::Format, preset: Preset) -> Result<Self> {
+        let mut step = Self::new("unit", format.name(), preset);
+        if let super::Format::Typed(alias) = format
+            && isotrip_profile()
+                .description("unit", format.name(), SCALE.0)
+                .is_none()
+        {
+            step.local = Some(Arc::new(isotrip_ledger::typed_profile(alias)?));
+        }
+        Ok(step)
+    }
+
+    fn profile(&self) -> &isotrip_ledger::LossProfile {
+        self.local.as_deref().unwrap_or_else(|| isotrip_profile())
+    }
+
     /// Write the contract and begin an empty prediction.
     pub(super) fn permit(&mut self, definitions: &[Definition]) {
         self.contract = LossLedger::contract(
             definitions
                 .iter()
                 .map(|&(code, note)| LossEntry {
-                    from: self.from.into(),
-                    to: self.to.into(),
+                    from: self.from.clone().into(),
+                    to: self.to.clone().into(),
                     code: code.into(),
                     note: note.into(),
                     site: LossSite::Unspecified,
@@ -232,12 +250,12 @@ impl Step {
             }
         } else {
             entries.push(LossEntry {
-                from: self.from.into(),
-                to: self.to.into(),
+                from: self.from.clone().into(),
+                to: self.to.clone().into(),
                 code: code.into(),
                 note: note.into(),
                 site: LossSite::Stage {
-                    name: self.to.to_owned(),
+                    name: self.to.clone(),
                 },
                 subject: LossSubject::Absent,
                 detail: vec![LossDetail::count(COUNT, count)],
@@ -270,12 +288,12 @@ impl Step {
             }
             detail.push(LossDetail::identifier("permission", permission));
             observed.record(LossEntry {
-                from: self.from.into(),
-                to: self.to.into(),
+                from: self.from.clone().into(),
+                to: self.to.clone().into(),
                 code: code.into(),
                 note: note.into(),
                 site: LossSite::Stage {
-                    name: self.to.to_owned(),
+                    name: self.to.clone(),
                 },
                 subject: occurrence.subject,
                 detail,
@@ -379,10 +397,10 @@ impl Step {
     fn check_contract(&self) -> std::result::Result<(), Finding> {
         if !self.contract.is_empty()
             && let Err(refused) = isotrip_ledger::check_ledger_sound_in(
-                isotrip_profile(),
+                self.profile(),
                 &self.contract,
-                self.from,
-                self.to,
+                &self.from,
+                &self.to,
             )
         {
             return Err(Finding {
@@ -662,8 +680,8 @@ impl Ledger {
     /// Refuse a false claim of exactness with the evidence gathered so far.
     pub(super) fn exact(
         &mut self,
-        from: &'static str,
-        to: &'static str,
+        from: &str,
+        to: &str,
         data: &[u8],
         verified: bool,
     ) -> std::result::Result<(), Refusal> {
@@ -691,7 +709,7 @@ impl Ledger {
     /// Add a step that reads `data` without comparing the result with it. The
     /// step states no prediction, observation or recovery, so it claims
     /// nothing about what the reading kept.
-    pub(super) fn unobserved(&mut self, from: &'static str, to: &'static str, data: &[u8]) {
+    pub(super) fn unobserved(&mut self, from: &str, to: &str, data: &[u8]) {
         let mut step = Step::new(from, to, Preset::Strict);
         step.operation = Operation::Exact;
         step.seal(data, None);
@@ -777,7 +795,7 @@ impl Ledger {
             for (code, note) in codes {
                 let known = realized.map(|ledger| occurrences(ledger, code));
                 let row = rows
-                    .entry((step.from, step.to, code))
+                    .entry((&step.from, &step.to, code))
                     .or_insert_with(|| (note.to_owned(), Some(0)));
                 row.1 = match (row.1, known) {
                     (Some(sum), Some(Some(count))) => sum.checked_add(count),
@@ -903,7 +921,6 @@ fn carried_json(ledger: &Ledger, i: usize) -> Result<String> {
 }
 
 fn render(ledger: &Ledger, refusal: Option<&Refusal>) -> Result<String> {
-    let profile = isotrip_profile();
     let mut out = String::from(r#"{"version":2,"status":"#);
     match refusal {
         None => out.push_str(r#""committed""#),
@@ -919,10 +936,11 @@ fn render(ledger: &Ledger, refusal: Option<&Refusal>) -> Result<String> {
     }
     out.push_str(r#","steps":["#);
     for (i, s) in ledger.steps.iter().enumerate() {
+        let profile = s.profile();
         // Refusal evidence may hold the very loss that the registry lacks.
         if refusal.is_none() {
             for observed in [&s.realized, &s.returned].into_iter().flatten() {
-                isotrip_ledger::check_ledger_sound_in(profile, observed, s.from, s.to)
+                isotrip_ledger::check_ledger_sound_in(profile, observed, &s.from, &s.to)
                     .map_err(isotrip_ledger::LossSoundnessError::into_owned)?;
             }
         }

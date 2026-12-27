@@ -9,7 +9,7 @@
 //! [`Table`] is a borrowed view that checks each offset at the access that
 //! follows it and allocates nothing. Every scalar lies at a multiple of its
 //! size from the start of the buffer. A string is UTF-8 with its terminating
-//! zero. A table lies at most [`DEPTH`] offsets below the root. A field that a
+//! zero. The caller bounds offsets below the root. A field that a
 //! vtable does not list is absent, and a field past those that the caller
 //! names is never read. [`Builder`] writes each parent before its children,
 //! so that every unsigned offset points forward.
@@ -20,9 +20,6 @@
     clippy::inline_always,
     reason = "measured in retired instructions for each record batch"
 )]
-
-/// Offsets that a reader follows from the root table to any table.
-const DEPTH: u8 = 64;
 
 /// Why the bytes are not a readable buffer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -113,19 +110,24 @@ pub(super) struct Table<'a> {
     at: usize,
     slots: &'a [[u8; 2]],
     size: usize,
-    depth: u8,
+    remaining: usize,
 }
 
 impl<'a> Table<'a> {
     /// The root table of a buffer.
+    #[cfg(test)]
     pub(super) fn root(buf: &'a [u8]) -> Result<Self> {
-        Self::new(buf, follow(buf, 0)?, 0)
+        Self::bounded(
+            buf,
+            isotrip_format::Amounts::PORTABLE[isotrip_format::Quantity::Depth],
+        )
     }
 
-    fn new(buf: &'a [u8], at: usize, depth: u8) -> Result<Self> {
-        if depth > DEPTH {
-            return refuse(Fault::Depth, at);
-        }
+    pub(super) fn bounded(buf: &'a [u8], depth: usize) -> Result<Self> {
+        Self::new(buf, follow(buf, 0)?, depth)
+    }
+
+    fn new(buf: &'a [u8], at: usize, remaining: usize) -> Result<Self> {
         let back = i32::from_le_bytes(scalar(buf, at)?);
         let Some(start) = isize::try_from(back)
             .ok()
@@ -158,7 +160,7 @@ impl<'a> Table<'a> {
             at,
             slots,
             size,
-            depth,
+            remaining,
         })
     }
 
@@ -200,6 +202,16 @@ impl<'a> Table<'a> {
         }
     }
 
+    /// Check a byte enumeration whose default is zero.
+    pub(super) fn byte_member(&self, slot: usize, members: u8) -> Result<()> {
+        if let Some(at) = self.field(slot, 1)?
+            && self.buf[at] >= members
+        {
+            return refuse(Fault::Enumeration, at);
+        }
+        Ok(())
+    }
+
     fn offset(&self, slot: usize) -> Result<Option<usize>> {
         self.field(slot, 4)?
             .map(|at| follow(self.buf, at))
@@ -207,7 +219,10 @@ impl<'a> Table<'a> {
     }
 
     fn child(&self, at: usize) -> Result<Self> {
-        Self::new(self.buf, at, self.depth.saturating_add(1))
+        let Some(left) = self.remaining.checked_sub(1) else {
+            return refuse(Fault::Depth, at);
+        };
+        Self::new(self.buf, at, left)
     }
 
     #[inline(always)]
@@ -795,7 +810,8 @@ mod tests {
 
     #[test]
     fn tables_are_followed_to_a_bounded_depth() {
-        let follow = |links: u8| {
+        let limit = 3;
+        let follow = |links: usize| {
             let mut builder = Builder::new(0);
             let mut at = ROOT;
             for _ in 0..links {
@@ -803,13 +819,13 @@ mod tests {
             }
             builder.table(at, []);
             let bytes = builder.finish();
-            let mut table = Table::root(&bytes)?;
+            let mut table = Table::bounded(&bytes, limit)?;
             while let Some(next) = table.table(0)? {
                 table = next;
             }
             Ok::<_, Refusal>(())
         };
-        assert_eq!(follow(DEPTH), Ok(()));
-        assert_eq!(follow(DEPTH + 1).map_err(|r| r.kind), Err(Fault::Depth));
+        assert_eq!(follow(limit), Ok(()));
+        assert_eq!(follow(limit + 1).map_err(|r| r.kind), Err(Fault::Depth));
     }
 }

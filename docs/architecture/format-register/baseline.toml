@@ -1,10 +1,11 @@
 # SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
 # SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 #
-# Every row and every name row of the register. A later baseline holds no other row and
-# no higher count, and a state changes only where a direction comes to run from a
-# definition. A row leaves, or names another place, only where the text of its earlier
-# anchor is gone from its file.
+# Every row and every name row of the register. A later baseline holds another row, a
+# higher count or a bypass that was an annotation only for a file that the change leaves
+# byte for byte as it was. Another state changes only where a bypass comes to run from a
+# definition under a behaviour case that is met. A row leaves, or names another place,
+# only where the text of its earlier anchor is gone from its file.
 
 [[row]]
 id = 'direction:isotrip-columnar:arrow-matrix-read'
@@ -22,42 +23,42 @@ count = 1
 
 [[row]]
 id = 'direction:isotrip-columnar:arrow-read'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-columnar/src/ipc.rs'
 anchor = 'pub(super) fn read('
 count = 1
 
 [[row]]
 id = 'direction:isotrip-columnar:arrow-schema-read'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-columnar/src/ipc.rs'
 anchor = 'pub(super) fn overlay('
 count = 1
 
 [[row]]
 id = 'direction:isotrip-columnar:arrow-write'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-columnar/src/ipc/writer.rs'
 anchor = 'pub(crate) fn write('
 count = 1
 
 [[row]]
 id = 'direction:isotrip-columnar:parquet-infer'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = 'pub(crate) fn infer('
+anchor = 'fn infer('
 count = 1
 
 [[row]]
 id = 'direction:isotrip-columnar:parquet-read'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-columnar/src/parquet/reader.rs'
 anchor = 'pub(crate) fn read('
 count = 1
 
 [[row]]
 id = 'direction:isotrip-columnar:parquet-write'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-columnar/src/parquet/writer.rs'
 anchor = 'pub(crate) fn write('
 count = 1
@@ -101,7 +102,7 @@ count = 1
 id = 'direction:isotrip-convert:csv-cover'
 state = 'bypass'
 path = 'crates/isotrip-convert/src/lib.rs'
-anchor = 'if format == Format::Csv {'
+anchor = 'if *format == Format::Csv {'
 count = 1
 
 [[row]]
@@ -169,14 +170,14 @@ count = 1
 
 [[row]]
 id = 'direction:isotrip-exchange:climate-flat-read'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-exchange/src/climate.rs'
-anchor = "fn read<'a>(csv: &'a [u8]"
+anchor = 'fn read(&self, map:'
 count = 1
 
 [[row]]
 id = 'direction:isotrip-exchange:climate-flat-write'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-exchange/src/climate.rs'
 anchor = 'pub(super) fn flat('
 count = 1
@@ -1015,13 +1016,6 @@ anchor = '.take(64 * 1024 * 1024 + 1)'
 count = 1
 
 [[row]]
-id = 'limit:isotrip-cli:convert-input'
-state = 'bypass'
-path = 'bindings/cli/src/main.rs'
-anchor = '.take((8 << 20) + 1)'
-count = 1
-
-[[row]]
 id = 'limit:isotrip-cli:stage-attempts'
 state = 'bypass'
 path = 'bindings/cli/src/publish.rs'
@@ -1032,21 +1026,7 @@ count = 1
 id = 'limit:isotrip-columnar:charge-scratch'
 state = 'annotation'
 path = 'crates/isotrip-columnar/src/lib.rs'
-anchor = 'n.saturating_mul(1024)'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-columnar:extent-i32'
-state = 'bypass'
-path = 'crates/isotrip-columnar/src/lib.rs'
-anchor = '.min(i32::MAX as usize)'
-count = 3
-
-[[row]]
-id = 'limit:isotrip-columnar:flatbuffers-depth'
-state = 'bypass'
-path = 'crates/isotrip-columnar/src/ipc/flatbuffers.rs'
-anchor = 'const DEPTH: u8 = 64'
+anchor = 'self.reserve(n, 1024)'
 count = 1
 
 [[row]]
@@ -1089,13 +1069,6 @@ id = 'limit:isotrip-columnar:thrift-charge'
 state = 'annotation'
 path = 'crates/isotrip-columnar/src/parquet/format.rs'
 anchor = 'const OCTETS: usize = $octets;'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-columnar:thrift-depth'
-state = 'bypass'
-path = 'crates/isotrip-columnar/src/parquet/thrift.rs'
-anchor = 'pub(crate) const MAX_DEPTH: usize = 64'
 count = 1
 
 [[row]]
@@ -1354,63 +1327,7 @@ count = 9
 id = 'limit:isotrip-exchange:adapter-limits'
 state = 'bypass'
 path = 'crates/isotrip-exchange/src/exchange.rs'
-anchor = 'Adapter { limits: RDF, stop }'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-exchange:amounts-compile'
-state = 'bypass'
-path = 'crates/isotrip-exchange/src/contract.rs'
-anchor = 'let limits = Amounts::default();'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-exchange:amounts-discover'
-state = 'bypass'
-path = 'crates/isotrip-exchange/src/lib.rs'
-anchor = 'let limits = Amounts::default();'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-exchange:bound-climate'
-state = 'bypass'
-path = 'crates/isotrip-exchange/src/climate.rs'
-anchor = 'bounded(out, FILE)'
-count = 2
-
-[[row]]
-id = 'limit:isotrip-exchange:bound-climate-csv'
-state = 'bypass'
-path = 'crates/isotrip-exchange/src/climate.rs'
-anchor = 'csv.len() > FILE'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-exchange:bound-contract'
-state = 'bypass'
-path = 'crates/isotrip-exchange/src/contract.rs'
-anchor = 'bounded(self.projection(view)?, FILE)'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-exchange:bound-exchange'
-state = 'bypass'
-path = 'crates/isotrip-exchange/src/exchange.rs'
-anchor = 'bounded(map.projection(&view)?, FILE)'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-exchange:bound-logical'
-state = 'bypass'
-path = 'crates/isotrip-exchange/src/logical.rs'
-anchor = 'bounded(out, FILE)'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-exchange:bound-realization'
-state = 'bypass'
-path = 'crates/isotrip-exchange/src/contract.rs'
-anchor = 'bounded(realization, FILE)'
+anchor = 'limits: rdf(limit),'
 count = 1
 
 [[row]]
@@ -1439,27 +1356,6 @@ id = 'limit:isotrip-exchange:compare-use'
 state = 'bypass'
 path = 'crates/isotrip-exchange/src/exchange.rs'
 anchor = 'view_equal(right, COMPARE'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-exchange:file'
-state = 'bypass'
-path = 'crates/isotrip-exchange/src/lib.rs'
-anchor = 'const FILE: usize = 1 << 20'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-exchange:flat-rows'
-state = 'bypass'
-path = 'crates/isotrip-exchange/src/contract.rs'
-anchor = 'rows > FILE / 64'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-exchange:hex-store'
-state = 'bypass'
-path = 'crates/isotrip-exchange/src/lib.rs'
-anchor = 'text.len() > FILE * 2'
 count = 1
 
 [[row]]
@@ -1759,7 +1655,7 @@ count = 1
 [[row]]
 id = 'limit:isotrip-profile:amounts-default'
 state = 'bypass'
-path = 'crates/isotrip-profile/src/limits.rs'
+path = 'crates/isotrip-format/src/limits.rs'
 anchor = 'impl Default for Amounts'
 count = 1
 
@@ -1775,13 +1671,6 @@ id = 'limit:isotrip-profile:scale'
 state = 'bypass'
 path = 'crates/isotrip-profile/src/value.rs'
 anchor = 'Domain::Scaled(scale, a, b) if scale <= 8 => {'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-profile:type-depth'
-state = 'bypass'
-path = 'crates/isotrip-profile/src/value.rs'
-anchor = 'depth: 64,'
 count = 1
 
 [[row]]
@@ -2191,13 +2080,6 @@ anchor = 'Amounts::default()'
 count = 1
 
 [[row]]
-id = 'limit:isotrip:parquet-infer-amounts'
-state = 'bypass'
-path = 'crates/isotrip/src/parquet.rs'
-anchor = 'Amounts::default()'
-count = 1
-
-[[row]]
 id = 'limit:isotrip:portable-preset'
 state = 'bypass'
 path = 'crates/isotrip/src/operations.rs'
@@ -2244,13 +2126,6 @@ id = 'route:capabilities:matrix-arrow'
 state = 'bypass'
 path = 'docs/capabilities/README.md'
 anchor = 'Use `matrix-arrow` between `json-matrix` and `arrow-matrix-1`'
-count = 1
-
-[[row]]
-id = 'route:capabilities:typed-inference'
-state = 'bypass'
-path = 'docs/capabilities/README.md'
-anchor = 'with inference for Parquet only'
 count = 1
 
 [[row]]
@@ -2408,13 +2283,6 @@ anchor = 'For RDF 1.2 use `ttl`, `trig`, `nt` or `nq`.'
 count = 1
 
 [[row]]
-id = 'route:integrations:typed-files'
-state = 'bypass'
-path = 'integrations/README.md'
-anchor = '`parquet_unit` accepts a pinned profile'
-count = 1
-
-[[row]]
 id = 'route:integrations:value-codecs'
 state = 'bypass'
 path = 'integrations/README.md'
@@ -2433,13 +2301,6 @@ id = 'route:loss-ledger:csv-contract'
 state = 'bypass'
 path = 'spec/loss-ledger/README.md'
 anchor = '**CSV.** Use `csv-matrix-1`'
-count = 1
-
-[[row]]
-id = 'route:profiles:codec-registry'
-state = 'bypass'
-path = 'spec/profiles/README.md'
-anchor = 'The codec registry for this language admits one unencrypted'
 count = 1
 
 [[row]]
@@ -2534,339 +2395,31 @@ anchor = 'path.push(".itp");'
 count = 1
 
 [[row]]
-id = 'selector:isotrip-columnar:bindings'
-state = 'bypass'
-path = 'crates/isotrip-columnar/src/lib.rs'
-anchor = 'pub const BINDINGS: [Binding; 4] = ['
-count = 1
-
-[[row]]
-id = 'selector:isotrip-columnar:ipc-buffer-gap'
-state = 'bypass'
-path = 'crates/isotrip-columnar/src/ipc.rs'
-anchor = 'ensure(start == self.end, "noncontiguous IPC buffers")?;'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-columnar:ipc-byte-order'
-state = 'bypass'
-path = 'crates/isotrip-columnar/src/ipc.rs'
-anchor = 'actual.endianness()? == format::LITTLE'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-columnar:ipc-compression'
-state = 'bypass'
-path = 'crates/isotrip-columnar/src/ipc.rs'
-anchor = 'Error::Unsupported("IPC compression or variadic buffers")'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-columnar:ipc-decimal'
-state = 'bypass'
-path = 'crates/isotrip-columnar/src/ipc/writer.rs'
-anchor = 'bit_width: 128,'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-columnar:ipc-decimal-read'
-state = 'bypass'
-path = 'crates/isotrip-columnar/src/ipc.rs'
-anchor = 'precision == 8 && bit_width == 128'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-columnar:ipc-dictionary'
-state = 'bypass'
-path = 'crates/isotrip-columnar/src/ipc.rs'
-anchor = 'Error::Unsupported("IPC dictionary")'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-columnar:ipc-empty-schema'
-state = 'bypass'
-path = 'crates/isotrip-columnar/src/ipc.rs'
-anchor = 'ensure(width != 0, "batch with empty schema")?;'
-count = 1
-
-[[row]]
 id = 'selector:isotrip-columnar:ipc-end-marker'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-columnar/src/ipc.rs'
-anchor = 'ensure(word(input)? == CONTINUE, "missing IPC continuation")?;'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-columnar:ipc-extension'
-state = 'bypass'
-path = 'crates/isotrip-columnar/src/ipc.rs'
-anchor = 'Error::Unsupported("extension type")'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-columnar:ipc-field-type'
-state = 'bypass'
-path = 'crates/isotrip-columnar/src/ipc.rs'
-anchor = 'Error::Invalid("IPC field type")'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-columnar:ipc-first-offset'
-state = 'bypass'
-path = 'crates/isotrip-columnar/src/ipc.rs'
-anchor = 'ensure(values[0] == 0, "first IPC offset")?;'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-columnar:ipc-list-child'
-state = 'bypass'
-path = 'crates/isotrip-columnar/src/ipc.rs'
-anchor = '"list child type"'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-columnar:ipc-list-child-name'
-state = 'bypass'
-path = 'crates/isotrip-columnar/src/ipc.rs'
-anchor = 'field(child, "element", true, meter)?;'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-columnar:ipc-members'
-state = 'bypass'
-path = 'crates/isotrip-columnar/src/ipc/format.rs'
-anchor = 'const TYPES: u8 = 26;'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-columnar:ipc-schema'
-state = 'bypass'
-path = 'crates/isotrip-columnar/src/ipc.rs'
-anchor = 'Error::Unsupported("IPC schema features")'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-columnar:ipc-timestamp-read'
-state = 'bypass'
-path = 'crates/isotrip-columnar/src/ipc.rs'
-anchor = 'unit == format::MILLISECOND && timezone == Some("UTC")'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-columnar:ipc-version'
-state = 'bypass'
-path = 'crates/isotrip-columnar/src/ipc.rs'
-anchor = 'msg.version()? == format::V5'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-columnar:ipc-width'
-state = 'bypass'
-path = 'crates/isotrip-columnar/src/ipc/writer.rs'
-anchor = 'let width = if matches!(kind, Kind::Utc) { 8 } else { 16 };'
+anchor = 'meter.feature(Feature::ImplicitEnd,'
 count = 1
 
 [[row]]
 id = 'selector:isotrip-columnar:parquet-annotation'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = 'Some(LogicalType::Unknown(union, field)) = element.logical_type'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-columnar:parquet-chunk'
-state = 'bypass'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = 'Error::Unsupported("external, encrypted or indexed chunk")'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-columnar:parquet-chunk-encoding'
-state = 'bypass'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = 'Error::Unsupported("Parquet chunk encoding or index")'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-columnar:parquet-chunk-offset'
-state = 'bypass'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = '"chunk offset",'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-columnar:parquet-column-metadata'
-state = 'bypass'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = 'Error::Unsupported("column-specific metadata")'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-columnar:parquet-extension'
-state = 'bypass'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = 'Error::Unsupported("Parquet extension metadata")'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-columnar:parquet-field-type'
-state = 'bypass'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = 'Error::Unsupported("Parquet field type")'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-columnar:parquet-footer'
-state = 'bypass'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = 'Error::Unsupported("encrypted or signed footer")'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-columnar:parquet-infer-decimal'
-state = 'bypass'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = 'if (0..=8).contains(&scale) => Kind::Scaled {'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-columnar:parquet-infer-distinction'
-state = 'bypass'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = 'distinction: "Datatype".into(),'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-columnar:parquet-infer-predicate'
-state = 'bypass'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = 'predicate: format!("urn:isotrip:field:{}", fields.len()),'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-columnar:parquet-infer-string'
-state = 'bypass'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = 'Some(LogicalType::String) => Kind::Text,'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-columnar:parquet-leaf'
-state = 'bypass'
-path = 'crates/isotrip-columnar/src/parquet.rs'
-anchor = 'Kind::Scaled { .. } => Type::INT32,'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-columnar:parquet-level-encoding'
-state = 'bypass'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = 'Error::Unsupported("Parquet level encoding")'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-columnar:parquet-page-fields'
-state = 'bypass'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = '"expected a data page without a checksum"'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-columnar:parquet-page-stats'
-state = 'bypass'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = 'stat.page_type == PageType::DATA_PAGE && stat.encoding == Encoding::PLAIN,'
+anchor = 'if let Some((union, field)) = unknown_member'
 count = 1
 
 [[row]]
 id = 'selector:isotrip-columnar:parquet-page-v2'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = '(PageType::DATA_PAGE_V2, None, Some(data)) => (size(data.num_values)?, data.encoding),'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-columnar:parquet-refused-chunk'
-state = 'bypass'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = 'const REFUSED_CHUNK: [Noted; 6] = ['
-count = 1
-
-[[row]]
-id = 'selector:isotrip-columnar:parquet-refused-footer'
-state = 'bypass'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = 'const REFUSED_FOOTER: [Noted; 2] = ['
-count = 1
-
-[[row]]
-id = 'selector:isotrip-columnar:parquet-refused-metadata'
-state = 'bypass'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = 'const REFUSED_METADATA: [Noted; 3] = ['
-count = 1
-
-[[row]]
-id = 'selector:isotrip-columnar:parquet-refused-page'
-state = 'bypass'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = 'const REFUSED_PAGE: [Noted; 3] = ['
-count = 1
-
-[[row]]
-id = 'selector:isotrip-columnar:parquet-schema-decimal'
-state = 'bypass'
-path = 'crates/isotrip-columnar/src/parquet.rs'
-anchor = 'precision: 8,'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-columnar:parquet-schema-list'
-state = 'bypass'
-path = 'crates/isotrip-columnar/src/parquet.rs'
-anchor = 'Cow::Borrowed("list"), Repetition::REPEATED'
+anchor = 'if !meter.plan.binding().read.contains(&levels)'
 count = 1
 
 [[row]]
 id = 'selector:isotrip-columnar:parquet-schema-read'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-columnar/src/parquet/reader.rs'
 anchor = 'ensure(*actual == target, "Parquet schema or annotation mismatch")?;'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-columnar:parquet-schema-root'
-state = 'bypass'
-path = 'crates/isotrip-columnar/src/parquet.rs'
-anchor = 'element(Cow::Borrowed("schema"), Repetition::REQUIRED)'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-columnar:parquet-schema-timestamp'
-state = 'bypass'
-path = 'crates/isotrip-columnar/src/parquet.rs'
-anchor = 'adjusted_to_utc: true,'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-columnar:parquet-trailing-pages'
-state = 'bypass'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = '"file row count or trailing pages"'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-columnar:parquet-value-encoding'
-state = 'bypass'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = 'Error::Unsupported("Parquet value encoding")'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-columnar:parquet-version'
-state = 'bypass'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = 'matches!(meta.version, 1 | 2)'
 count = 1
 
 [[row]]
@@ -2874,27 +2427,6 @@ id = 'selector:isotrip-columnar:read-matrix'
 state = 'bypass'
 path = 'crates/isotrip-columnar/src/lib.rs'
 anchor = 'pub fn read_matrix('
-count = 1
-
-[[row]]
-id = 'selector:isotrip-columnar:read-parquet'
-state = 'bypass'
-path = 'crates/isotrip-columnar/src/lib.rs'
-anchor = 'pub fn read_parquet('
-count = 1
-
-[[row]]
-id = 'selector:isotrip-columnar:reexport-ipc'
-state = 'bypass'
-path = 'crates/isotrip-columnar/src/lib.rs'
-anchor = 'Fault as IpcFault'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-columnar:reexport-parquet'
-state = 'bypass'
-path = 'crates/isotrip-columnar/src/lib.rs'
-anchor = 'Annotation as ParquetAnnotation'
 count = 1
 
 [[row]]
@@ -2943,7 +2475,7 @@ count = 1
 id = 'selector:isotrip-convert:cover-csv'
 state = 'bypass'
 path = 'crates/isotrip-convert/src/lib.rs'
-anchor = 'if format == Format::Csv {'
+anchor = 'if *format == Format::Csv {'
 count = 1
 
 [[row]]
@@ -2992,7 +2524,7 @@ count = 1
 id = 'selector:isotrip-convert:encoding-parse'
 state = 'bypass'
 path = 'crates/isotrip-convert/src/plan.rs'
-anchor = 'matches!(part, "gz" | "gzip")'
+anchor = 'matches!(name, "gz" | "gzip")'
 count = 1
 
 [[row]]
@@ -3020,7 +2552,7 @@ count = 1
 id = 'selector:isotrip-convert:format-media'
 state = 'bypass'
 path = 'crates/isotrip-convert/src/plan.rs'
-anchor = 'Self::Parquet => "application/vnd.apache.parquet",'
+anchor = 'Self::Csv => "text/csv",'
 count = 1
 
 [[row]]
@@ -3080,27 +2612,6 @@ anchor = 'Format::Itp => step.exact(),'
 count = 1
 
 [[row]]
-id = 'selector:isotrip-convert:physical'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/columnar.rs'
-anchor = 'readers: [Option<TypedReader>; 2],'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-convert:physical-slot'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/columnar.rs'
-anchor = 'Codec::Parquet => 0,'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-convert:read-typed'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/lib.rs'
-anchor = 'Format::Parquet | Format::Arrow => self.admit_file(format, bytes),'
-count = 1
-
-[[row]]
 id = 'selector:isotrip-convert:records-csv-cover'
 state = 'bypass'
 path = 'crates/isotrip-convert/src/records.rs'
@@ -3118,14 +2629,14 @@ count = 1
 id = 'selector:isotrip-convert:records-tabular'
 state = 'bypass'
 path = 'crates/isotrip-convert/src/records.rs'
-anchor = 'if format == Format::Csv {'
+anchor = 'if *format == Format::Csv {'
 count = 1
 
 [[row]]
 id = 'selector:isotrip-convert:records-typed-csv'
 state = 'bypass'
 path = 'crates/isotrip-convert/src/records.rs'
-anchor = 'if format != Format::Csv {'
+anchor = 'if *format != Format::Csv {'
 count = 1
 
 [[row]]
@@ -3188,7 +2699,7 @@ count = 1
 id = 'selector:isotrip-convert:refuse-mapping-target'
 state = 'bypass'
 path = 'crates/isotrip-convert/src/execute.rs'
-anchor = '"expected a CSV, JSON, Parquet or Arrow target"'
+anchor = '"expected a CSV, JSON, typed file target"'
 count = 1
 
 [[row]]
@@ -3209,7 +2720,7 @@ count = 1
 id = 'selector:isotrip-convert:refuse-supplied-target'
 state = 'bypass'
 path = 'crates/isotrip-convert/src/supplied.rs'
-anchor = '"expected a CSV, JSON, Parquet or Arrow target"'
+anchor = '"expected a CSV, JSON, typed file target"'
 count = 1
 
 [[row]]
@@ -3269,45 +2780,10 @@ anchor = 'const UNIT_ASSETS: usize = 2;'
 count = 1
 
 [[row]]
-id = 'selector:isotrip-convert:typed-codec'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/columnar.rs'
-anchor = 'Self::Parquet => Some(Codec::Parquet),'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-convert:typed-format'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/columnar.rs'
-anchor = 'Codec::Parquet => Format::Parquet,'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-convert:typed-media'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/columnar.rs'
-anchor = 'TYPED.into_iter().find(|format| format.media() == media)'
-count = 1
-
-[[row]]
 id = 'selector:isotrip-convert:typed-refusal'
 state = 'bypass'
 path = 'crates/isotrip-convert/src/columnar.rs'
 anchor = 'pub enum TypedRefusal {'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-convert:typed-routes'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/columnar.rs'
-anchor = 'for format in TYPED {'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-convert:typed-table'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/columnar.rs'
-anchor = 'const TYPED: [Format; 2] = [Format::Parquet, Format::Arrow];'
 count = 1
 
 [[row]]
@@ -3342,14 +2818,14 @@ count = 1
 id = 'selector:isotrip-convert:value'
 state = 'bypass'
 path = 'crates/isotrip-convert/src/documents.rs'
-anchor = 'pub fn value(&self, format: Format'
+anchor = 'pub fn value(&self, format: &Format'
 count = 1
 
 [[row]]
 id = 'selector:isotrip-convert:value-source'
 state = 'bypass'
 path = 'crates/isotrip-convert/src/documents.rs'
-anchor = 'Format::Toml | Format::Yaml => target.format,'
+anchor = 'Format::Toml | Format::Yaml => &target.format,'
 count = 1
 
 [[row]]
@@ -3381,55 +2857,6 @@ anchor = 'pub fn bindings('
 count = 1
 
 [[row]]
-id = 'selector:isotrip-exchange:climate-format'
-state = 'bypass'
-path = 'crates/isotrip-exchange/src/climate.rs'
-anchor = 'const FORMAT: &str = "climate-context-1";'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-exchange:climate-root'
-state = 'bypass'
-path = 'crates/isotrip-exchange/src/climate.rs'
-anchor = 'const ROOT_SHA256: &str ='
-count = 1
-
-[[row]]
-id = 'selector:isotrip-exchange:climate-rows'
-state = 'bypass'
-path = 'crates/isotrip-exchange/src/climate.rs'
-anchor = 'recover != "climate-rows-1"'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-exchange:climate-start'
-state = 'bypass'
-path = 'crates/isotrip-exchange/src/climate.rs'
-anchor = 'const START: usize = 2;'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-exchange:climate-temperature'
-state = 'bypass'
-path = 'crates/isotrip-exchange/src/climate.rs'
-anchor = 'const TEMPERATURE: usize = 4;'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-exchange:discover'
-state = 'bypass'
-path = 'crates/isotrip-exchange/src/lib.rs'
-anchor = 'pub fn discover() -> Value'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-exchange:discover-mappings'
-state = 'bypass'
-path = 'crates/isotrip-exchange/src/lib.rs'
-anchor = '.with("climate-flat-1", Value::array(["residual", "archival"]))'
-count = 1
-
-[[row]]
 id = 'selector:isotrip-exchange:execute'
 state = 'bypass'
 path = 'crates/isotrip-exchange/src/lib.rs'
@@ -3444,24 +2871,10 @@ anchor = 'syntax: Syntax::TriG,'
 count = 1
 
 [[row]]
-id = 'selector:isotrip-exchange:mapping-names'
-state = 'bypass'
-path = 'crates/isotrip-exchange/src/contract.rs'
-anchor = '"parquet-arrow-1" => (&[Codec::Parquet, Codec::ArrowIpc], &[Method::Intrinsic]),'
-count = 1
-
-[[row]]
 id = 'selector:isotrip-exchange:method-table'
 state = 'bypass'
 path = 'crates/isotrip-exchange/src/contract.rs'
 anchor = 'pub(super) const METHODS: [(&str, Method); 3] = ['
-count = 1
-
-[[row]]
-id = 'selector:isotrip-exchange:method-witness'
-state = 'bypass'
-path = 'crates/isotrip-exchange/src/contract.rs'
-anchor = 'Self::Residual => Some("climate-context-1"),'
 count = 1
 
 [[row]]
@@ -3619,13 +3032,6 @@ anchor = 'fn transcode_and_shapes_entries() -> Vec<LossEntry> {'
 count = 1
 
 [[row]]
-id = 'selector:isotrip-ledger:typed-targets'
-state = 'bypass'
-path = 'crates/isotrip-ledger/src/typed.rs'
-anchor = 'const TARGETS: [&str; 2] = ["parquet", "arrow"];'
-count = 1
-
-[[row]]
 id = 'selector:isotrip-mime:refuse-transfer'
 state = 'bypass'
 path = 'crates/isotrip-mime/src/transfer.rs'
@@ -3682,20 +3088,6 @@ anchor = 'return Err(refuse("initial byte order mark"));'
 count = 1
 
 [[row]]
-id = 'selector:isotrip-profile:codec-enum'
-state = 'bypass'
-path = 'crates/isotrip-profile/src/lib.rs'
-anchor = 'pub enum Codec {'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-profile:codec-names'
-state = 'bypass'
-path = 'crates/isotrip-profile/src/compile.rs'
-anchor = '"parquet-1" => Codec::Parquet,'
-count = 1
-
-[[row]]
 id = 'selector:isotrip-profile:display-list'
 state = 'bypass'
 path = 'crates/isotrip-profile/src/value.rs'
@@ -3706,7 +3098,7 @@ count = 1
 id = 'selector:isotrip-profile:display-null'
 state = 'bypass'
 path = 'crates/isotrip-profile/src/value.rs'
-anchor = '(_, Cell::Null) if self.nullable => Ok(String::new()),'
+anchor = '(_, Cell::Null) if nullable => Ok(String::new()),'
 count = 1
 
 [[row]]
@@ -4270,13 +3662,6 @@ anchor = 'Witness::archive("csv-rect", source)'
 count = 1
 
 [[row]]
-id = 'selector:isotrip:discover-columnar'
-state = 'bypass'
-path = 'crates/isotrip/src/operations.rs'
-anchor = 'crate::engine(stop)'
-count = 1
-
-[[row]]
 id = 'selector:isotrip:discover-routes'
 state = 'bypass'
 path = 'crates/isotrip/src/operations.rs'
@@ -4324,34 +3709,6 @@ state = 'bypass'
 path = 'crates/isotrip/src/routes/native.rs'
 anchor = 'FILES.contains(&c.to.as_str())'
 count = 3
-
-[[row]]
-id = 'selector:isotrip:parquet-infer'
-state = 'bypass'
-path = 'crates/isotrip/src/parquet.rs'
-anchor = 'fn infer_parquet('
-count = 1
-
-[[row]]
-id = 'selector:isotrip:parquet-physical'
-state = 'bypass'
-path = 'crates/isotrip/src/parquet.rs'
-anchor = 'const PHYSICAL: Physical = Physical::new()'
-count = 1
-
-[[row]]
-id = 'selector:isotrip:parquet-unit'
-state = 'bypass'
-path = 'crates/isotrip/src/parquet.rs'
-anchor = 'pub fn parquet_unit('
-count = 1
-
-[[row]]
-id = 'selector:isotrip:physical-engine'
-state = 'bypass'
-path = 'crates/isotrip/src/parquet.rs'
-anchor = "pub const fn engine(stop: &Cancellation) -> Engine<'_> {"
-count = 1
 
 [[row]]
 id = 'selector:isotrip:plan-csv'
@@ -4413,7 +3770,7 @@ count = 1
 id = 'selector:isotrip:route-matrix-arrow'
 state = 'bypass'
 path = 'crates/isotrip/src/routes/matrix.rs'
-anchor = '"arrow-matrix-1" => Ok(read_matrix(bytes, self.matrix_limits(), self.stop)?),'
+anchor = 'read_matrix(bytes, self.matrix_limits(), self.stop)'
 count = 1
 
 [[row]]
@@ -4435,13 +3792,6 @@ id = 'selector:isotrip:route-native'
 state = 'bypass'
 path = 'crates/isotrip/src/routes.rs'
 anchor = 'pub(super) const NATIVE: [Syntax; 4] = ['
-count = 1
-
-[[row]]
-id = 'selector:isotrip:shared-engine'
-state = 'bypass'
-path = 'crates/isotrip/src/parquet.rs'
-anchor = 'pub fn shared_engine('
 count = 1
 
 [[row]]
@@ -4509,24 +3859,9 @@ count = 7
 bypass = 7
 
 [[name]]
-id = 'name:crates/isotrip-convert/src/columnar.rs:arrow'
-count = 6
-bypass = 6
-
-[[name]]
 id = 'name:crates/isotrip-convert/src/columnar.rs:csv'
 count = 3
 bypass = 3
-
-[[name]]
-id = 'name:crates/isotrip-convert/src/columnar.rs:ipc'
-count = 3
-bypass = 3
-
-[[name]]
-id = 'name:crates/isotrip-convert/src/columnar.rs:parquet'
-count = 7
-bypass = 7
 
 [[name]]
 id = 'name:crates/isotrip-convert/src/documents.rs:json'
@@ -4574,27 +3909,12 @@ count = 8
 bypass = 8
 
 [[name]]
-id = 'name:crates/isotrip-convert/src/execute.rs:arrow'
-count = 1
-bypass = 1
-
-[[name]]
 id = 'name:crates/isotrip-convert/src/execute.rs:csv'
 count = 2
 bypass = 2
 
 [[name]]
 id = 'name:crates/isotrip-convert/src/execute.rs:json'
-count = 2
-bypass = 2
-
-[[name]]
-id = 'name:crates/isotrip-convert/src/execute.rs:parquet'
-count = 1
-bypass = 1
-
-[[name]]
-id = 'name:crates/isotrip-convert/src/lib.rs:arrow'
 count = 2
 bypass = 2
 
@@ -4612,16 +3932,6 @@ bypass = 5
 id = 'name:crates/isotrip-convert/src/lib.rs:json'
 count = 1
 bypass = 1
-
-[[name]]
-id = 'name:crates/isotrip-convert/src/lib.rs:parquet'
-count = 2
-bypass = 2
-
-[[name]]
-id = 'name:crates/isotrip-convert/src/plan.rs:arrow'
-count = 8
-bypass = 8
 
 [[name]]
 id = 'name:crates/isotrip-convert/src/plan.rs:csv'
@@ -4642,11 +3952,6 @@ bypass = 1
 id = 'name:crates/isotrip-convert/src/plan.rs:gzip'
 count = 10
 bypass = 10
-
-[[name]]
-id = 'name:crates/isotrip-convert/src/plan.rs:ipc'
-count = 1
-bypass = 1
 
 [[name]]
 id = 'name:crates/isotrip-convert/src/plan.rs:itp'
@@ -4695,11 +4000,6 @@ bypass = 2
 
 [[name]]
 id = 'name:crates/isotrip-convert/src/plan.rs:org'
-count = 7
-bypass = 7
-
-[[name]]
-id = 'name:crates/isotrip-convert/src/plan.rs:parquet'
 count = 7
 bypass = 7
 
@@ -4774,11 +4074,6 @@ count = 4
 bypass = 4
 
 [[name]]
-id = 'name:crates/isotrip-convert/src/supplied.rs:arrow'
-count = 1
-bypass = 1
-
-[[name]]
 id = 'name:crates/isotrip-convert/src/supplied.rs:csv'
 count = 2
 bypass = 2
@@ -4789,39 +4084,14 @@ count = 2
 bypass = 2
 
 [[name]]
-id = 'name:crates/isotrip-convert/src/supplied.rs:parquet'
-count = 1
-bypass = 1
-
-[[name]]
-id = 'name:crates/isotrip-exchange/src/climate.rs:csv'
-count = 6
-bypass = 6
-
-[[name]]
 id = 'name:crates/isotrip-exchange/src/climate.rs:json'
-count = 8
-bypass = 8
-
-[[name]]
-id = 'name:crates/isotrip-exchange/src/contract.rs:arrow'
-count = 4
-bypass = 4
-
-[[name]]
-id = 'name:crates/isotrip-exchange/src/contract.rs:ipc'
-count = 2
-bypass = 2
+count = 7
+bypass = 7
 
 [[name]]
 id = 'name:crates/isotrip-exchange/src/contract.rs:json'
 count = 10
 bypass = 10
-
-[[name]]
-id = 'name:crates/isotrip-exchange/src/contract.rs:parquet'
-count = 5
-bypass = 5
 
 [[name]]
 id = 'name:crates/isotrip-exchange/src/document.rs:json'
@@ -4839,19 +4109,9 @@ count = 4
 bypass = 4
 
 [[name]]
-id = 'name:crates/isotrip-exchange/src/lib.rs:arrow'
-count = 2
-bypass = 2
-
-[[name]]
 id = 'name:crates/isotrip-exchange/src/lib.rs:json'
 count = 8
 bypass = 8
-
-[[name]]
-id = 'name:crates/isotrip-exchange/src/lib.rs:parquet'
-count = 2
-bypass = 2
 
 [[name]]
 id = 'name:crates/isotrip-exchange/src/logical.rs:json'
@@ -4984,16 +4244,6 @@ count = 7
 bypass = 3
 
 [[name]]
-id = 'name:crates/isotrip-ledger/src/typed.rs:arrow'
-count = 1
-bypass = 1
-
-[[name]]
-id = 'name:crates/isotrip-ledger/src/typed.rs:parquet'
-count = 1
-bypass = 1
-
-[[name]]
 id = 'name:crates/isotrip-markdown/src/claims.rs:turtle'
 count = 4
 bypass = 4
@@ -5059,21 +4309,6 @@ count = 9
 bypass = 9
 
 [[name]]
-id = 'name:crates/isotrip-profile/src/compile.rs:arrow'
-count = 2
-bypass = 2
-
-[[name]]
-id = 'name:crates/isotrip-profile/src/compile.rs:ipc'
-count = 2
-bypass = 2
-
-[[name]]
-id = 'name:crates/isotrip-profile/src/compile.rs:parquet'
-count = 2
-bypass = 2
-
-[[name]]
 id = 'name:crates/isotrip-profile/src/execute.rs:json'
 count = 6
 bypass = 6
@@ -5084,24 +4319,9 @@ count = 18
 bypass = 18
 
 [[name]]
-id = 'name:crates/isotrip-profile/src/lib.rs:arrow'
-count = 1
-bypass = 1
-
-[[name]]
-id = 'name:crates/isotrip-profile/src/lib.rs:ipc'
-count = 1
-bypass = 1
-
-[[name]]
 id = 'name:crates/isotrip-profile/src/lib.rs:json'
 count = 3
 bypass = 3
-
-[[name]]
-id = 'name:crates/isotrip-profile/src/lib.rs:parquet'
-count = 1
-bypass = 1
 
 [[name]]
 id = 'name:crates/isotrip-profile/src/limits.rs:json'
@@ -5294,11 +4514,6 @@ count = 19
 bypass = 19
 
 [[name]]
-id = 'name:crates/isotrip/src/lib.rs:parquet'
-count = 3
-bypass = 3
-
-[[name]]
 id = 'name:crates/isotrip/src/operations.rs:arrow'
 count = 4
 bypass = 4
@@ -5322,21 +4537,6 @@ bypass = 5
 id = 'name:crates/isotrip/src/operations.rs:json'
 count = 7
 bypass = 7
-
-[[name]]
-id = 'name:crates/isotrip/src/parquet.rs:arrow'
-count = 2
-bypass = 2
-
-[[name]]
-id = 'name:crates/isotrip/src/parquet.rs:ipc'
-count = 2
-bypass = 2
-
-[[name]]
-id = 'name:crates/isotrip/src/parquet.rs:parquet'
-count = 11
-bypass = 11
 
 [[name]]
 id = 'name:crates/isotrip/src/routes.rs:arrow'

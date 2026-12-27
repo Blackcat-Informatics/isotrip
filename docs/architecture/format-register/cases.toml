@@ -5,6 +5,18 @@
 
 [[case]]
 id = 'case:parquet:page-version-admission'
-state = 'unmet'
+state = 'met'
 fixture = 'crates/isotrip/tests/list-v2.parquet'
 note = 'Two definitions supplied after the build, one that admits both data page versions and one that admits version 1 only, decide whether this file with a version 2 data page converts.'
+
+[[case]]
+id = 'case:columnar:table-exchange'
+state = 'met'
+fixture = 'crates/isotrip/tests/list-v2.parquet'
+note = 'Supplied definitions convert grouped pages to batches and back. Independent readers compare typed values, presence, nested lists, batch sizes, row groups and exact decimal and time units. Change embedded schema admission and the end marker rule on identical inputs. Withdraw the operation that admits a clean end.'
+
+[[case]]
+id = 'case:climate:delimited-inverse'
+state = 'met'
+fixture = 'profiles/climate/rows.json'
+note = 'Supply a catalog with a new field order and a quoted time. Reopen the primary and verify the omissions, context pin and residual inverse. Check archival recovery under the installed definition.'

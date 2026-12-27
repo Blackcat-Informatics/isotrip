@@ -1,0 +1,1202 @@
+// SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
+// SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
+
+//! The portable declaration language. Ordered operation uses describe a
+//! traversal from the outermost bytes to the innermost values. A writer
+//! traverses its selected operations in reverse.
+
+use super::{Amounts, Cancellation, Code, Column, Kind, Pin, Quantity, Store};
+use super::{canonical, unpack_with};
+use isotrip_value::Model;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
+use thin_rust_sha2::Sha256;
+
+/// Typed boundaries between operations in a storage plan.
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Model)]
+pub enum Port {
+    /// One bounded input extent.
+    Bytes,
+    /// A schema with ordered column chunks.
+    Chunks,
+    /// Uncompressed data pages.
+    Pages,
+    /// Counts and levels with bounded value extents.
+    Values,
+    /// A schema and its following messages.
+    Messages,
+    /// Validity, offset and data buffers.
+    Buffers,
+    /// One decoded cell before row assembly.
+    Cell,
+    /// Rows of structural cells in traversal order.
+    Rows,
+}
+
+/// An algorithm identity. Operand values belong to individual uses.
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Ord, PartialOrd, Model)]
+pub enum Algorithm {
+    /// Require or write an exact prefix.
+    Prefix,
+    /// Require or write an exact suffix.
+    Suffix,
+    /// Locate a Compact Thrift footer by its little-endian length.
+    CompactFooter,
+    /// Traverse contiguous column chunks in row group order.
+    UncompressedChunks,
+    /// Hybrid runs with lengths inside the page.
+    LevelsV1,
+    /// Hybrid runs with lengths in the header.
+    LevelsV2,
+    /// Decode plain scalar values at definition and repetition levels.
+    Plain,
+    /// Read the V5 schema tables of release 20.0.0 with continuation framing.
+    FlatSchema,
+    /// Traverse contiguous uncompressed batches to an explicit end.
+    Batches,
+    /// Terminate a batch stream at a complete message boundary.
+    BoundaryEnd,
+    /// Resolve validity, offsets and nested buffers.
+    Arrays,
+    /// Check scalar text or a label in a declared enumeration.
+    Text,
+    /// Read and write a signed coefficient at an exact scale.
+    Decimal,
+    /// Convert a UTC count at the declared resolution without rounding.
+    Instant,
+    /// Distinguish a null list, an empty list and nullable text elements.
+    TextList,
+    /// Scan or render doubled-quote records.
+    Delimited,
+}
+
+/// Versioned operation interface. Bounds refer to the caller's account.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OperationContract {
+    /// Stable algorithm identity in this language edition.
+    pub algorithm: Algorithm,
+    /// Edition of the operation.
+    pub version: u8,
+    /// Required outer value.
+    pub input: Port,
+    /// Guaranteed inner value.
+    pub output: Port,
+    /// Quantity bounding traversal in addition to byte and work ceilings.
+    pub bound: Quantity,
+    /// Refusal when an input violates the structural precondition.
+    pub refusal: Code,
+    /// Optional operation selected by an observed feature of another operation.
+    pub extension: Option<(Algorithm, Feature)>,
+}
+
+impl Algorithm {
+    /// The contract checked against the local implementation before use.
+    #[must_use]
+    pub const fn contract(self) -> OperationContract {
+        use Port::{Buffers, Bytes, Chunks, Messages, Pages, Rows, Values};
+        let (input, output, bound) = match self {
+            Self::Prefix | Self::Suffix => (Bytes, Bytes, Quantity::Input),
+            Self::CompactFooter => (Bytes, Chunks, Quantity::Fields),
+            Self::UncompressedChunks => (Chunks, Pages, Quantity::Rows),
+            Self::LevelsV1 | Self::LevelsV2 => (Pages, Values, Quantity::Cells),
+            Self::Plain => (Values, Rows, Quantity::Cells),
+            Self::FlatSchema => (Bytes, Messages, Quantity::Fields),
+            Self::Batches => (Messages, Buffers, Quantity::Rows),
+            Self::BoundaryEnd => (Messages, Messages, Quantity::Work),
+            Self::Arrays => (Buffers, Rows, Quantity::Cells),
+            Self::Text | Self::Decimal | Self::Instant | Self::TextList => {
+                (Values, Port::Cell, Quantity::Cells)
+            }
+            Self::Delimited => (Bytes, Rows, Quantity::Cells),
+        };
+        OperationContract {
+            algorithm: self,
+            version: 1,
+            input,
+            output,
+            bound,
+            refusal: Code::Type,
+            extension: match self {
+                Self::BoundaryEnd => Some((Self::Batches, Feature::ImplicitEnd)),
+                _ => None,
+            },
+        }
+    }
+}
+
+/// A structural distinction admitted by the declaration.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Model)]
+pub enum Scalar {
+    /// Unicode text.
+    Text,
+    /// Signed decimal with a declared scale.
+    Decimal,
+    /// Signed UTC milliseconds.
+    Milliseconds,
+    /// List of nullable text, with a separately nullable list.
+    TextList,
+}
+
+impl Scalar {
+    /// Operation required for each occurrence of this type.
+    #[must_use]
+    pub const fn operation(self) -> Algorithm {
+        match self {
+            Self::Text => Algorithm::Text,
+            Self::Decimal => Algorithm::Decimal,
+            Self::Milliseconds => Algorithm::Instant,
+            Self::TextList => Algorithm::TextList,
+        }
+    }
+}
+
+/// Disposition of an optional bounded member.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Model)]
+pub enum Disposition {
+    /// Validate the member and use its value.
+    Read,
+    /// Validate the extent without asserting preservation.
+    Skip,
+    /// Reject a file containing the member.
+    Refuse,
+}
+
+/// Representation of the signed coefficient of a scaled value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Model)]
+pub enum DecimalSpelling {
+    /// Insert a decimal point at the declared scale.
+    Fixed,
+    /// Write the integer coefficient directly.
+    Coefficient,
+}
+
+/// A named spelling of records. Both control characters are single ASCII bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Model)]
+pub struct Dialect {
+    /// Byte between adjacent fields.
+    pub delimiter: u8,
+    /// Byte enclosing quoted fields, doubled within them.
+    pub quote: u8,
+    /// Require CRLF outside quoted fields. Otherwise require LF.
+    pub crlf: bool,
+    /// Use complete UTC seconds in RFC 3339 form instead of epoch milliseconds.
+    pub utc_seconds: bool,
+    /// A bare marker for null. With no marker a bare empty field is null.
+    pub null: Option<u8>,
+    /// Decimal spelling for both reading and writing.
+    pub decimal: DecimalSpelling,
+    /// Accept an optional leading plus on nonnegative numeric input.
+    pub allow_plus: bool,
+}
+
+/// Physical scale of a signed UTC epoch count. The model holds milliseconds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Model)]
+pub enum Epoch {
+    /// One count per millisecond.
+    Milliseconds,
+    /// One thousand counts per millisecond, with no rounding on admission.
+    Microseconds,
+}
+
+impl Epoch {
+    /// Convert a physical count to model milliseconds.
+    /// # Errors
+    /// Refuse any submillisecond remainder.
+    pub fn read(self, ticks: i64) -> Result<i64, Code> {
+        match self {
+            Self::Milliseconds => Ok(ticks),
+            Self::Microseconds if ticks % 1000 == 0 => Ok(ticks / 1000),
+            Self::Microseconds => Err(Code::Type),
+        }
+    }
+
+    /// Convert model milliseconds to the physical count.
+    /// # Errors
+    /// Refuse an instant outside the range of a signed physical word.
+    pub fn write(self, millis: i64) -> Result<i64, Code> {
+        match self {
+            Self::Milliseconds => Ok(millis),
+            Self::Microseconds => millis.checked_mul(1000).ok_or(Code::Type),
+        }
+    }
+}
+
+/// Signed decimal coefficient width.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Model)]
+pub enum Width {
+    /// Four little-endian octets.
+    I32,
+    /// Eight little-endian octets.
+    I64,
+    /// Sixteen little-endian octets.
+    I128,
+}
+
+impl Width {
+    /// Size of one physical value in bytes.
+    #[must_use]
+    pub const fn bytes(self) -> u8 {
+        match self {
+            Self::I32 => 4,
+            Self::I64 => 8,
+            Self::I128 => 16,
+        }
+    }
+}
+
+/// Wire type of a primitive leaf in the plain page operation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Model)]
+pub enum Leaf {
+    /// A length followed by its octets.
+    ByteArray,
+    /// Signed 32-bit little-endian integer.
+    I32,
+    /// Signed 64-bit little-endian integer.
+    I64,
+}
+
+/// Exact spellings admitted for an array with UTC instants.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Model)]
+pub enum Zone {
+    /// UTC.
+    Utc,
+    /// The IANA name Etc/UTC.
+    EtcUtc,
+}
+
+impl Zone {
+    /// All UTC spellings understood by this edition of the array reader.
+    pub const ALL: [Self; 2] = [Self::Utc, Self::EtcUtc];
+
+    /// Zone name in the timestamp metadata.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Utc => "UTC",
+            Self::EtcUtc => "Etc/UTC",
+        }
+    }
+}
+
+/// Typed operands of a column page traversal.
+#[derive(Debug, Clone, PartialEq, Eq, Model)]
+pub struct PageLayout {
+    /// Matching outer markers that identify a protected footer.
+    pub protected_marker: Vec<u8>,
+    /// Physical integer representation of a decimal in a plain page.
+    pub decimal: Leaf,
+    /// Leaf shared by text fields and list elements.
+    pub text: Leaf,
+    /// Leaf for an epoch count.
+    pub instant: Leaf,
+    /// Whether the timestamp annotation asserts a UTC instant.
+    pub adjusted_to_utc: bool,
+    /// Permitted versions of the file metadata.
+    pub versions: BTreeSet<u8>,
+    /// File metadata version written by the generator.
+    pub version: u8,
+    /// Root name on output. The root carries no column identity.
+    pub root: String,
+    /// Name of the repeated group of a three-level list.
+    pub repeated: String,
+    /// Require, accept or exclude the older annotation alongside each logical type.
+    pub legacy: Disposition,
+    /// Include the older annotation in generated files.
+    pub annotate: bool,
+}
+
+/// Optional features that a definition may explicitly exclude.
+/// Removing an exclusion never supplies the operation that handles a feature.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Model)]
+pub enum Feature {
+    /// Encryption or signing metadata.
+    Protected,
+    /// External column data.
+    External,
+    /// Page or column index, including a membership filter.
+    Index,
+    /// Column-specific key-value annotations.
+    ColumnMetadata,
+    /// Per-page checksums.
+    Checksum,
+    /// Dictionary storage.
+    Dictionary,
+    /// Compression beyond the uncompressed traversal.
+    Compression,
+    /// Extension types.
+    Extension,
+    /// A message version before the current layout.
+    EarlierVersion,
+    /// Big-endian buffers.
+    BigEndian,
+    /// Schema feature flags.
+    SchemaFeatures,
+    /// Variadic buffers.
+    Variadic,
+    /// A value encoding other than the selected plain representation.
+    ValueEncoding,
+    /// A level encoding other than the selected hybrid runs.
+    LevelEncoding,
+    /// Additional octets between consecutive aligned buffers.
+    BufferGap,
+    /// A variable-length array whose first logical offset is positive.
+    OffsetBase,
+    /// A complete stream ending on a message boundary without an end marker.
+    ImplicitEnd,
+    /// A batch of rows with no columns.
+    EmptyBatchSchema,
+    /// Unreferenced bytes before or between column chunks.
+    ChunkGap,
+    /// Unreferenced bytes between the last chunk and the footer.
+    PagePadding,
+    /// A scalar tag outside the available cell operations.
+    FieldType,
+    /// An unsupported child type or presence in a repeated field.
+    ListChild,
+    /// A timestamp without an agreed UTC origin.
+    TimeZone,
+    /// A resolution outside the registered epoch operations.
+    TimeResolution,
+    /// A physical coefficient other than a registered signed width.
+    DecimalStorage,
+    /// A member outside the schema operation's annotation vocabulary.
+    Annotation,
+    /// A page kind outside the registered page operations.
+    PageKind,
+    /// Column chunks whose physical order differs from their schema order.
+    ChunkOrder,
+    /// A repeated primitive without a list annotation.
+    Repeated,
+    /// A length prefix without a continuation marker.
+    LegacyFrame,
+    /// A decimal whose physical scale is negative.
+    NegativeScale,
+    /// A complete last record without its line ending.
+    FinalRecord,
+    /// A decimal whose fractional places exceed the precision of its coefficient.
+    ExcessScale,
+    /// A table whose columns lack distinct nonempty names.
+    FieldIdentity,
+    /// A page file with no physical columns.
+    EmptyPageSchema,
+}
+
+impl PageLayout {
+    fn validate(&self, binding: &StorageBinding, writing: bool) -> Result<(), Code> {
+        // Versioned metadata operations must be available for every declared reader.
+        if self.text != Leaf::ByteArray
+            || self.instant != Leaf::I64
+            || self.decimal == Leaf::ByteArray
+            || (!self.adjusted_to_utc && binding.types.contains(&Scalar::Milliseconds))
+            || self.versions.iter().any(|&v| v > 2)
+        {
+            return Err(Code::Capability);
+        }
+        if self.protected_marker.is_empty()
+            || binding.literals.contains(&self.protected_marker)
+            || self.root.is_empty()
+            || self.repeated.is_empty()
+            || self.versions.is_empty()
+            || self.versions.contains(&0)
+        {
+            return Err(Code::Schema);
+        }
+        if writing
+            && (!self.versions.contains(&self.version)
+                || matches!(
+                    (self.legacy, self.annotate),
+                    (Disposition::Refuse, true) | (Disposition::Read, false)
+                ))
+        {
+            return Err(Code::Conflict);
+        }
+        Ok(())
+    }
+}
+
+/// A complete storage binding with distinct read and generation choices.
+#[derive(Debug, Clone, PartialEq, Eq, Model)]
+pub struct StorageBinding {
+    /// Ordered traversal. An empty sequence withdraws this direction.
+    pub read: Vec<Algorithm>,
+    /// Outer to inner operations for one generated representation.
+    pub write: Vec<Algorithm>,
+    /// Literal operands of the initial envelope operations in traversal order.
+    pub literals: Vec<Vec<u8>>,
+    /// Signed coefficient width of a native array or embedded schema.
+    pub array_decimal: Width,
+    /// Time unit in native storage.
+    pub epoch: Epoch,
+    /// Exact UTC spelling of array fields and embedded array schemas.
+    pub zone: Zone,
+    /// Page metadata and rendering operands for a page traversal.
+    pub pages: Option<PageLayout>,
+    /// Child name of a nullable text list, including any embedded schema.
+    pub element: String,
+    /// Features refused by the publisher before consulting the receiver.
+    pub exclusions: BTreeSet<Feature>,
+    /// Allowed structural column types.
+    pub types: BTreeSet<Scalar>,
+    /// Allow a nullable column.
+    pub nullable: bool,
+    /// Decimal coefficient precision. Every coefficient must fit a signed cell.
+    pub precision: u8,
+    /// Rows per generated group or batch. None emits one nonempty group.
+    pub group_rows: Option<u32>,
+    /// Treatment of the optional embedded schema.
+    pub embedded: Disposition,
+    /// Treatment of unrecognized key-value metadata.
+    pub metadata: Disposition,
+    /// Controls for the record scanner and writer.
+    pub dialect: Option<Dialect>,
+}
+
+/// Role of a named member of an exchange.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Model)]
+pub enum Role {
+    /// File or stream consumed by the traversal.
+    Primary,
+    /// Additional content needed to read the primary.
+    Companion,
+    /// Independently pinned schema, dictionary or other input.
+    Dependency,
+    /// Evidence needed by the inverse.
+    Witness,
+}
+
+/// Named part. Its size is charged to the receiver's input or product account.
+#[derive(Debug, Clone, PartialEq, Eq, Model)]
+pub struct Part {
+    /// Name in the supplied or delivered set.
+    pub name: String,
+    /// How the traversal uses this part.
+    pub role: Role,
+}
+
+/// One versioned format artifact, independent of host permissions.
+#[derive(Debug, Clone, PartialEq, Eq, Model)]
+pub struct FormatSpec {
+    /// Declaration language version.
+    pub language: u8,
+    /// Stable publisher identity.
+    pub id: String,
+    /// Canonical positive decimal revision.
+    pub revision: String,
+    /// Edition of the storage specification.
+    pub edition: String,
+    /// Model identity. The operations in this edition produce ordered rows.
+    pub model: String,
+    /// Required, uniquely named parts in traversal order.
+    pub parts: Vec<Part>,
+    /// Explicit schema for a source whose bytes do not supply it.
+    pub columns: Vec<Column>,
+    /// Physical representation and admitted values.
+    pub storage: StorageBinding,
+}
+
+/// A correspondence between two named fields.
+#[derive(Debug, Clone, PartialEq, Eq, Model)]
+pub struct FieldBinding {
+    /// Exact field name in the source schema.
+    pub source: String,
+    /// Exact field name in the delivered schema.
+    pub target: String,
+}
+
+/// What to do if an occurrence cannot appear in the primary.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Model)]
+pub enum Loss {
+    /// Refuse before delivery.
+    Refuse,
+    /// Retain the occurrence in a separate witness.
+    Witness,
+}
+
+/// How to return to the source model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Model)]
+pub enum Inverse {
+    /// Recover every value from the primary alone.
+    Intrinsic,
+    /// Join omitted cells by original row ordinal.
+    Ordinal,
+}
+
+/// Directed exchange of two independently pinned definitions.
+#[derive(Debug, Clone, PartialEq, Eq, Model)]
+pub struct MappingSpec {
+    /// Declaration language version.
+    pub language: u8,
+    /// Stable mapping identity.
+    pub id: String,
+    /// Canonical positive decimal revision.
+    pub revision: String,
+    /// Authorized input definition.
+    pub source: Pin,
+    /// Authorized output definition.
+    pub target: Pin,
+    /// Ordered selection. An empty selection preserves the input schema.
+    pub fields: Vec<FieldBinding>,
+    /// Rule for omitted occurrences.
+    pub loss: Loss,
+    /// Reconstruction rule.
+    pub inverse: Inverse,
+}
+
+fn identity(id: &str, revision: &str) -> Result<(), Code> {
+    if !id.split_once(':').is_some_and(|(scheme, rest)| {
+        scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+            && scheme
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'.' | b'-'))
+            && !rest.is_empty()
+    }) || id.chars().any(|c| c.is_control() || c.is_whitespace())
+        || id.contains(['<', '>', '"', '{', '}', '|', '\\', '^', '`'])
+        || id.split('%').skip(1).any(|tail| {
+            !tail
+                .as_bytes()
+                .first_chunk::<2>()
+                .is_some_and(|pair| pair.iter().all(u8::is_ascii_hexdigit))
+        })
+        || revision.is_empty()
+        || revision.starts_with('0')
+        || !revision.bytes().all(|b| b.is_ascii_digit())
+    {
+        return Err(Code::Schema);
+    }
+    Ok(())
+}
+
+/// Write a deterministic portable artifact and pin the exact bytes.
+/// # Errors
+/// Reject malformed identities and values outside the portable codec.
+pub fn artifact(
+    id: &str,
+    revision: &str,
+    value: &impl isotrip_value::Encode,
+) -> Result<(Pin, Vec<u8>), Code> {
+    identity(id, revision)?;
+    let bytes = canonical(value)?;
+    let pin = Pin {
+        id: id.to_owned(),
+        revision: revision.to_owned(),
+        digest: Sha256::digest(&bytes),
+    };
+    Ok((pin, bytes))
+}
+
+pub(crate) fn load<'a, T: isotrip_value::Decode<'a> + isotrip_value::Encode>(
+    pin: &Pin,
+    store: &'a Store,
+    left: &mut Amounts,
+    stop: &Cancellation,
+) -> Result<T, Code> {
+    stop.check().map_err(|_stop| Code::Cancel)?;
+    identity(&pin.id, &pin.revision)?;
+    let data = store.get(pin).ok_or(Code::Bind)?;
+    for (q, n) in [
+        (Quantity::Pins, 1),
+        (Quantity::DeclarationBytes, data.len()),
+        (Quantity::Work, data.len()),
+    ] {
+        left.spend(q, n).map_err(|_quantity| Code::Limit)?;
+    }
+    if Sha256::digest(data) != pin.digest {
+        return Err(Code::Bind);
+    }
+    let value: T = unpack_with(data, left, stop).map_err(|code| match code {
+        Code::Evidence => Code::Schema,
+        other => other,
+    })?;
+    stop.check().map_err(|_stop| Code::Cancel)?;
+    Ok(value)
+}
+
+pub(crate) fn load_format(
+    pin: &Pin,
+    store: &Store,
+    left: &mut Amounts,
+    stop: &Cancellation,
+) -> Result<FormatSpec, Code> {
+    let spec: FormatSpec = load(pin, store, left, stop)?;
+    left.spend(Quantity::Fields, spec.columns.len())
+        .map_err(|_quantity| Code::Limit)?;
+    Ok(spec)
+}
+
+/// Receiver-supplied set of implemented operations. An empty registry admits none.
+#[derive(Debug, Clone, Default)]
+pub struct Registry {
+    operations: BTreeSet<Algorithm>,
+    pub(crate) library: Option<Arc<super::Library>>,
+}
+
+impl Registry {
+    /// Select locally available algorithms with the language's exact contract.
+    #[must_use]
+    pub fn new(operations: impl IntoIterator<Item = Algorithm>) -> Self {
+        Self {
+            operations: operations.into_iter().collect(),
+            library: None,
+        }
+    }
+
+    /// Withdraw a capability from this host.
+    pub fn remove(&mut self, algorithm: Algorithm) {
+        self.operations.remove(&algorithm);
+    }
+
+    /// Advertised contracts in stable identity order.
+    pub fn contracts(&self) -> impl Iterator<Item = OperationContract> + '_ {
+        self.operations.iter().map(|op| op.contract())
+    }
+
+    fn traversal(
+        &self,
+        steps: &[Algorithm],
+        literals: &[Vec<u8>],
+        writing: bool,
+    ) -> Result<(), Code> {
+        let mut port = Port::Bytes;
+        let mut operands = literals.iter();
+        for (i, op) in steps.iter().enumerate() {
+            if !self.operations.contains(op) {
+                return Err(Code::Capability);
+            }
+            let contract = op.contract();
+            if matches!(op, Algorithm::Prefix | Algorithm::Suffix)
+                && operands.next().is_none_or(Vec::is_empty)
+            {
+                return Err(Code::Schema);
+            }
+            if *op == Algorithm::LevelsV2 {
+                if writing {
+                    return Err(Code::Capability);
+                }
+                if i > 0 && steps[i - 1] == Algorithm::LevelsV1 {
+                    continue;
+                }
+            }
+            if contract.extension.is_some() || contract.input != port {
+                return Err(Code::Schema);
+            }
+            port = contract.output;
+        }
+        if port != Port::Rows || operands.next().is_some() {
+            return Err(Code::Schema);
+        }
+        Ok(())
+    }
+
+    fn operands(
+        &self,
+        binding: &StorageBinding,
+        terminal: Algorithm,
+        writing: bool,
+    ) -> Result<(), Code> {
+        if binding
+            .types
+            .iter()
+            .any(|s| !self.operations.contains(&s.operation()))
+        {
+            return Err(Code::Capability);
+        }
+        if binding.group_rows == Some(0)
+            || (binding.group_rows.is_some() && terminal == Algorithm::Delimited)
+        {
+            return Err(Code::Schema);
+        }
+        if (terminal == Algorithm::Plain && binding.embedded == Disposition::Skip)
+            || (terminal != Algorithm::Plain && binding.embedded != Disposition::Refuse)
+        {
+            return Err(Code::Schema);
+        }
+        if !writing
+            && binding.embedded == Disposition::Read
+            && !self.operations.contains(&Algorithm::FlatSchema)
+        {
+            return Err(Code::Capability);
+        }
+        if (terminal == Algorithm::Plain) != binding.pages.is_some()
+            || binding.element.is_empty()
+            || (terminal == Algorithm::Delimited && binding.types.contains(&Scalar::TextList))
+        {
+            return Err(Code::Schema);
+        }
+        if let Some(layout) = &binding.pages {
+            layout.validate(binding, writing)?;
+        }
+        if binding.types.is_empty()
+            || binding.precision == 0
+            || binding.metadata == Disposition::Read
+        {
+            return Err(Code::Schema);
+        }
+        if 10_i32.checked_pow(u32::from(binding.precision)).is_none() {
+            return Err(Code::Capability);
+        }
+        match (terminal, binding.dialect) {
+            (Algorithm::Delimited, Some(d))
+                if d.quote != d.delimiter
+                    && d.null.is_none_or(|b| {
+                        b.is_ascii_graphic() && b != d.quote && b != d.delimiter
+                    })
+                    && [d.quote, d.delimiter]
+                        .iter()
+                        .all(|b| b.is_ascii_graphic() || matches!(b, b' ' | b'\t')) =>
+            {
+                Ok(())
+            }
+            (Algorithm::Delimited, _) | (_, Some(_)) => Err(Code::Schema),
+            _ => Ok(()),
+        }
+    }
+
+    /// Check the requested directions and typed operands before opening a file.
+    /// # Errors
+    /// Refuse incomplete plans, unsupported operations or invalid parameters.
+    pub fn compile(
+        &self,
+        spec: impl Into<Arc<FormatSpec>>,
+        direction: super::Direction,
+    ) -> Result<Plan, Code> {
+        let spec = spec.into();
+        if spec.language != 1
+            || spec.edition.is_empty()
+            || spec.parts.is_empty()
+            || spec
+                .parts
+                .iter()
+                .any(|part| part.name.is_empty() || part.name.chars().any(char::is_control))
+        {
+            return Err(Code::Schema);
+        }
+        // All current row traversals take exactly one primary extent.
+        if spec.model != super::ROWS
+            || !matches!(
+                spec.parts.as_slice(),
+                [Part {
+                    role: Role::Primary,
+                    ..
+                }]
+            )
+        {
+            return Err(Code::Capability);
+        }
+        let binding = &spec.storage;
+        let writing = direction == super::Direction::Write;
+        let steps = if writing {
+            &binding.write
+        } else {
+            &binding.read
+        };
+        if steps.is_empty() {
+            return Err(Code::Capability);
+        }
+        self.traversal(steps, &binding.literals, writing)?;
+        let terminal = steps.last().copied().ok_or(Code::Schema)?;
+        self.operands(binding, terminal, writing)?;
+        let (pin, _) = artifact(&spec.id, &spec.revision, spec.as_ref())?;
+        let extensions = self
+            .contracts()
+            .filter_map(|op| {
+                let (parent, feature) = op.extension?;
+                (!writing && steps.contains(&parent)).then_some((feature, op.algorithm))
+            })
+            .collect();
+        let plan = Plan {
+            library: self.library.clone(),
+            extensions,
+            spec,
+            pin,
+            direction,
+            terminal,
+        };
+        let mut names = BTreeSet::new();
+        for column in plan.columns() {
+            if column.name.is_empty() || !names.insert(&column.name) {
+                return Err(Code::Schema);
+            }
+            plan.admit(column)?;
+            match &column.kind {
+                Kind::Enum(_) => return Err(Code::Schema),
+                Kind::List if terminal == Algorithm::Delimited => return Err(Code::Capability),
+                Kind::Scaled { low, high, .. }
+                    if low > high
+                        || low.unsigned_abs().max(high.unsigned_abs())
+                            >= 10_u32.pow(u32::from(plan.binding().precision)) =>
+                {
+                    return Err(Code::Schema);
+                }
+                _ => (),
+            }
+        }
+        Ok(plan)
+    }
+
+    /// Load a single independently pinned definition under caller ceilings.
+    /// # Errors
+    /// Reject unbound bytes, an unavailable direction or exhausted resources.
+    pub fn open(
+        &self,
+        pin: &Pin,
+        store: &Store,
+        direction: super::Direction,
+        mut limits: Amounts,
+        stop: &Cancellation,
+    ) -> Result<(Plan, Amounts), Code> {
+        let spec = load_format(pin, store, &mut limits, stop)?;
+        let plan = self.compile(spec, direction)?;
+        if plan.pin() != pin {
+            return Err(Code::Bind);
+        }
+        Ok((plan, limits))
+    }
+
+    /// Resolve the complete authorized mapping and both physical definitions.
+    /// The target must also support reopening the emitted bytes.
+    /// # Errors
+    /// Reject conflicting identities, noncanonical bytes, unavailable capabilities
+    /// and exhausted receiver budgets before executing the plan.
+    pub fn resolve(
+        &self,
+        pin: &Pin,
+        store: &Store,
+        limits: Amounts,
+        stop: &Cancellation,
+    ) -> Result<ExchangePlan, Code> {
+        use super::Direction::{Read, Write};
+        let mut left = limits;
+        let mapping: MappingSpec = load(pin, store, &mut left, stop)?;
+        if mapping.language != 1
+            || mapping.id != pin.id
+            || mapping.revision != pin.revision
+            || mapping.source.id == pin.id
+            || mapping.target.id == pin.id
+            || (mapping.source.id == mapping.target.id && mapping.source != mapping.target)
+        {
+            return Err(Code::Bind);
+        }
+        if left[Quantity::Path] == 0 {
+            return Err(Code::Limit);
+        }
+        left.spend(Quantity::Edges, 2)
+            .map_err(|_quantity| Code::Limit)?;
+        left.spend(Quantity::Fields, mapping.fields.len())
+            .map_err(|_quantity| Code::Limit)?;
+        let source = Arc::new(load_format(&mapping.source, store, &mut left, stop)?);
+        let target = if mapping.source == mapping.target {
+            Arc::clone(&source)
+        } else {
+            Arc::new(load_format(&mapping.target, store, &mut left, stop)?)
+        };
+        let input = self.compile(source, Read)?;
+        let output = self.compile(Arc::clone(&target), Write)?;
+        let reopen = self.compile(target, Read)?;
+        if input.pin != mapping.source || output.pin != mapping.target {
+            return Err(Code::Bind);
+        }
+        if input.terminal == Algorithm::Delimited && input.columns().is_empty() {
+            return Err(Code::Capability);
+        }
+        mapping.check_fields(&output)?;
+        output.check_reopen(&reopen)?;
+        let forecast = if input.columns().is_empty() {
+            None
+        } else {
+            Some(mapping.select(input.columns(), &output)?)
+        };
+        Ok(ExchangePlan {
+            forecast,
+            input,
+            output,
+            reopen,
+            mapping,
+            pin: pin.clone(),
+            limits: left,
+        })
+    }
+}
+
+/// Immutable checked traversal of a single physical direction.
+#[derive(Debug, Clone)]
+pub struct Plan {
+    pub(crate) library: Option<Arc<super::Library>>,
+    extensions: BTreeMap<Feature, Algorithm>,
+    spec: Arc<FormatSpec>,
+    pin: Pin,
+    direction: super::Direction,
+    terminal: Algorithm,
+}
+
+impl Plan {
+    /// Require a reader of this exact definition that admits every generated representation.
+    /// # Errors
+    /// Reject wrong pins, direction, envelope or generation operations.
+    pub fn check_reopen(&self, reader: &Self) -> Result<(), Code> {
+        if self.direction != super::Direction::Write
+            || reader.direction != super::Direction::Read
+            || self.pin != reader.pin
+            || self.terminal != reader.terminal
+            || self.envelope().ne(reader.envelope())
+            || !self
+                .binding()
+                .write
+                .iter()
+                .all(|op| reader.binding().read.contains(op))
+        {
+            return Err(Code::Conflict);
+        }
+        Ok(())
+    }
+
+    /// The checked declaration with both direction descriptions.
+    #[must_use]
+    pub fn definition(&self) -> Arc<FormatSpec> {
+        Arc::clone(&self.spec)
+    }
+
+    /// Exact definition commitment.
+    #[must_use]
+    pub const fn pin(&self) -> &Pin {
+        &self.pin
+    }
+    /// Check the direction before consuming any input or emitting output.
+    /// # Errors
+    /// Refuse a request for the other direction of this definition.
+    pub fn require(&self, direction: super::Direction) -> Result<(), Code> {
+        if self.direction == direction {
+            Ok(())
+        } else {
+            Err(Code::Capability)
+        }
+    }
+    /// Binding whose operands were checked during compilation.
+    #[must_use]
+    pub fn binding(&self) -> &StorageBinding {
+        &self.spec.storage
+    }
+    /// The admitted interval for a signed coefficient at the given scale.
+    /// # Errors
+    /// Refuse a negative scale or a scale above the declared precision.
+    pub fn decimal(&self, scale: i32) -> Result<Kind, Code> {
+        let scale = u8::try_from(scale).map_err(|_range| Code::Excluded)?;
+        if scale > self.binding().precision {
+            return Err(Code::Excluded);
+        }
+        let high = 10_i32.pow(u32::from(self.binding().precision)) - 1;
+        Ok(Kind::Scaled {
+            scale,
+            low: -high,
+            high,
+        })
+    }
+
+    /// The chunk length used to generate contiguous groups in row order.
+    #[must_use]
+    pub fn chunk_size(&self, count: usize) -> usize {
+        self.binding()
+            .group_rows
+            .map_or(count.max(1), |rows| rows as usize)
+    }
+    /// Name of the bounded primary part.
+    #[must_use]
+    pub fn part(&self) -> &str {
+        &self.spec.parts[0].name
+    }
+    /// Declared columns, empty for a schema determined on admission.
+    #[must_use]
+    pub fn columns(&self) -> &[Column] {
+        &self.spec.columns
+    }
+    /// Value operation for this traversal.
+    #[must_use]
+    pub const fn terminal(&self) -> Algorithm {
+        self.terminal
+    }
+    /// Literal envelope fragments, in traversal order.
+    pub fn envelope(&self) -> impl DoubleEndedIterator<Item = (Algorithm, &[u8])> {
+        let binding = self.binding();
+        let ops = if self.direction == super::Direction::Read {
+            &binding.read
+        } else {
+            &binding.write
+        };
+        ops.iter()
+            .copied()
+            .zip(binding.literals.iter().map(Vec::as_slice))
+    }
+
+    /// Check that the declaration selects this operation before interpreting a field.
+    /// # Errors
+    /// Refuse a scalar excluded by the definition.
+    pub fn require_scalar(&self, scalar: Scalar) -> Result<(), Code> {
+        if self.binding().types.contains(&scalar) {
+            Ok(())
+        } else {
+            Err(Code::Excluded)
+        }
+    }
+
+    /// Resolve an observed feature in the receiver's compiled traversal.
+    /// # Errors
+    /// An explicit exclusion takes precedence over a missing operation.
+    pub fn feature(&self, feature: Feature) -> Result<Algorithm, Code> {
+        if self.binding().exclusions.contains(&feature) {
+            return Err(Code::Excluded);
+        }
+        self.extensions
+            .get(&feature)
+            .copied()
+            .ok_or(Code::Capability)
+    }
+
+    /// Check a structural column against the declared type and presence rules.
+    /// # Errors
+    /// Reject excluded types and precision loss.
+    pub fn admit(&self, field: &Column) -> Result<(), Code> {
+        let b = self.binding();
+        let scalar = match field.kind {
+            Kind::Text | Kind::Enum(_) => Scalar::Text,
+            Kind::List => Scalar::TextList,
+            Kind::Utc => Scalar::Milliseconds,
+            Kind::Scaled { scale, .. } if scale <= b.precision => Scalar::Decimal,
+            Kind::Scaled { .. } => return Err(Code::Excluded),
+        };
+        self.require_scalar(scalar)?;
+        if !field.nullable || b.nullable {
+            Ok(())
+        } else {
+            Err(Code::Excluded)
+        }
+    }
+}
+
+/// The three checked directions of one exchange and its remaining budget.
+#[derive(Debug, Clone)]
+pub struct ExchangePlan {
+    forecast: Option<Selection>,
+    input: Plan,
+    output: Plan,
+    reopen: Plan,
+    mapping: MappingSpec,
+    pin: Pin,
+    limits: Amounts,
+}
+
+impl ExchangePlan {
+    /// Known projection and omitted columns, or none until the source supplies a schema.
+    #[must_use]
+    pub const fn forecast(&self) -> Option<&Selection> {
+        self.forecast.as_ref()
+    }
+
+    /// The selected mapping, its pin and remaining receiver budget.
+    #[must_use]
+    pub const fn mapping(&self) -> (&MappingSpec, &Pin, Amounts) {
+        (&self.mapping, &self.pin, self.limits)
+    }
+    /// Source reader, target writer and independent target reader.
+    #[must_use]
+    pub const fn directions(&self) -> (&Plan, &Plan, &Plan) {
+        (&self.input, &self.output, &self.reopen)
+    }
+}
+
+/// Exact source ordinals in target order and in residual order.
+#[derive(Debug, Clone)]
+pub struct Selection {
+    /// Source positions in delivered order.
+    pub selected: Vec<usize>,
+    /// Source positions omitted from the primary.
+    pub omitted: Vec<usize>,
+    /// Columns in delivered order.
+    pub target: Vec<Column>,
+}
+
+impl MappingSpec {
+    fn check_fields(&self, output: &Plan) -> Result<(), Code> {
+        let mut sources = BTreeSet::new();
+        let mut targets = BTreeSet::new();
+        for field in &self.fields {
+            if field.source.is_empty()
+                || field.target.is_empty()
+                || !sources.insert(&field.source)
+                || !targets.insert(&field.target)
+            {
+                return Err(Code::Conflict);
+            }
+        }
+        if !self.fields.is_empty()
+            && !output.columns().is_empty()
+            && self
+                .fields
+                .iter()
+                .map(|f| &f.target)
+                .ne(output.columns().iter().map(|c| &c.name))
+        {
+            return Err(Code::Conflict);
+        }
+        if (self.loss == Loss::Witness) != (self.inverse == Inverse::Ordinal) {
+            return Err(Code::Conflict);
+        }
+        Ok(())
+    }
+
+    /// Resolve column identities and compute the loss forecast for this schema.
+    /// # Errors
+    /// Refuse missing or ambiguous columns, incompatible targets and forbidden losses.
+    pub fn select(&self, fields: &[Column], output: &Plan) -> Result<Selection, Code> {
+        use std::collections::BTreeMap;
+        if fields.is_empty() || self.fields.len() > fields.len() {
+            return Err(Code::Schema);
+        }
+        let mut names = BTreeMap::new();
+        for (index, f) in fields.iter().enumerate() {
+            if f.name.is_empty() || names.insert(f.name.as_str(), index).is_some() {
+                return Err(Code::Conflict);
+            }
+        }
+        let mut target = Vec::new();
+        let mut selected = Vec::new();
+        let mut targets = BTreeSet::new();
+        let mut select = |source: &str, name: &str| -> Result<(), Code> {
+            let index = names.remove(source).ok_or(Code::Bind)?;
+            if name.is_empty() || !targets.insert(name.to_owned()) {
+                return Err(Code::Conflict);
+            }
+            let mut column = fields[index].clone();
+            name.clone_into(&mut column.name);
+            if matches!(column.kind, Kind::List) && output.terminal() == Algorithm::Delimited {
+                return Err(Code::Capability);
+            }
+            output.admit(&column)?;
+            target.push(column);
+            selected.push(index);
+            Ok(())
+        };
+        if self.fields.is_empty() {
+            for f in fields {
+                select(&f.name, &f.name)?;
+            }
+        } else {
+            for f in &self.fields {
+                select(&f.source, &f.target)?;
+            }
+        }
+        let mut omitted: Vec<_> = names.into_values().collect();
+        omitted.sort_unstable();
+        if !omitted.is_empty() && self.loss == Loss::Refuse {
+            return Err(Code::Constraint);
+        }
+        if !output.columns().is_empty() && output.columns() != target {
+            return Err(Code::Conflict);
+        }
+        Ok(Selection {
+            selected,
+            omitted,
+            target,
+        })
+    }
+}

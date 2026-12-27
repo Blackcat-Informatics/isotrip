@@ -1,8 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
-//! Parquet hybrid runs. A packed run consists of eight-value groups,
-//! with only its final group permitted to pad the requested count.
+//! Parquet hybrid runs. The final packed run can contain padding groups.
 
 use crate::{Error, Meter, Quantity, Result, ensure, number, short, take, word};
 
@@ -59,8 +58,12 @@ pub(super) fn read(
             ensure(v <= max && count <= left, "invalid repeated levels")?;
             result.resize(result.len() + count, v);
         } else {
-            ensure(count <= left.div_ceil(8), "excess packed levels")?;
-            for &byte in take(&mut bytes, count * width)? {
+            // The run length in values fits a signed 32-bit integer.
+            // Consume the entire run, including any final padding, and
+            // visit only the bytes needed for the remaining levels.
+            ensure(count <= i32::MAX as usize / 8, "level run overflow")?;
+            let packed = take(&mut bytes, count * width)?;
+            for &byte in packed.iter().take(left.div_ceil(8 / width)) {
                 for shift in (0..8).step_by(width) {
                     if result.len() == n {
                         break;

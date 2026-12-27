@@ -3,7 +3,7 @@
 
 [package]
 name = "isotrip-columnar"
-description = "Profiled Arrow IPC and Parquet readers and writers for isotrip"
+description = "Structural operations for Arrow IPC, Parquet and delimited records in isotrip"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -16,9 +16,10 @@ exclude = ["/examples", "/tests"]
 workspace = true
 
 [dependencies]
+isotrip-format.workspace = true
 isotrip-core.workspace = true
-isotrip-profile.workspace = true
 purrdf-xsd.workspace = true
+thin-rust-sha2.workspace = true
 
 [dev-dependencies]
-thin-rust-sha2.workspace = true
+isotrip-profile.workspace = true

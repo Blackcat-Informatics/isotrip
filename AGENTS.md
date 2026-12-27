@@ -39,10 +39,14 @@ third and the fourth and the present state are in the
   signature, a route table or a loss table, no limit that the caller cannot
   set, and no refusal of an unsupported feature that an adapter decides
   alone. The register under `docs/architecture/format-register/` lists the
-  places that break the rule. Add no row to it. A change removes the rows of
-  the path that it replaces, and `python3 -B tools/check.py formats` fails
-  when the count rises or a row leaves while the text of its anchor stands
-  in its file.
+  places that break the rule. Add no row to it for code that a change adds
+  or alters. A place that the register missed gets its row in a change that
+  leaves its file untouched, and the pull request lists the row. A change
+  removes the rows of the path that it replaces. A row on an operation that
+  a declaration now selects takes the state `definition` and names the
+  behaviour case that shows it. `python3 -B tools/check.py formats` fails
+  on any other rise of the count and when a row leaves while the text of
+  its anchor stands in its file.
 
 ## Build and Run Checks
 

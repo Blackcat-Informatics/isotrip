@@ -16,22 +16,23 @@ See the [build instructions](../README.md#build-and-check-the-rust-library).
 [`isotrip`](isotrip/src/lib.rs) exposes the
 [operation API](../docs/capabilities/README.md). Use
 [`isotrip-rdf`](isotrip-rdf/src/lib.rs) for native RDF and
-[`isotrip-columnar`](isotrip-columnar/src/lib.rs) for Arrow IPC and Parquet.
-[`isotrip-profile`](isotrip-profile/src/lib.rs) compiles declarations and
-checks logical values. [`isotrip-exchange`](isotrip-exchange/src/lib.rs)
-combines these libraries to compare profiled tables and verify losses.
-Keep domain mappings outside the compiler.
+[`isotrip-columnar`](isotrip-columnar/src/lib.rs) for Arrow IPC, Parquet
+and delimited operations. [`isotrip-format`](isotrip-format/src/lib.rs)
+compiles and pins the structural definitions and mappings. Neither package
+depends on the RDF model. [`isotrip-profile`](isotrip-profile/src/lib.rs)
+checks optional interpretations. [`isotrip-exchange`](isotrip-exchange/src/lib.rs)
+compares profiled tables and verifies losses using the operations that
+the host supplies.
 
 Use [`isotrip-convert`](isotrip-convert/src/lib.rs) for
 [document and dataset conversions](../integrations/README.md#document-conversion).
 It shares the [loss registry](isotrip-ledger/src/lib.rs) and the
 [Rust value model](isotrip-value/src/lib.rs) with its consumers.
-It reads declared physical bindings through `isotrip-profile`. The host
-supplies each physical Parquet and Arrow IPC direction separately. The
-document engine depends on no physical codec. It selects a format through
-the closed `Format` of its plan, which does not meet the
-[format rule](../spec/formats/README.md); the register under
-`docs/architecture/format-register/` lists each such place. It evaluates the
+The host registers the physical directions of each typed alias. An input
+can supply its own structural schema. A profile adds an interpretation
+when the caller requests one. The remaining format choices are listed in
+the [register](../docs/architecture/format-register/README.md).
+The document engine evaluates the
 [supplied bindings](../docs/capabilities/README.md#supplied-bindings) of a
 mapping with the `PurRDF` SPARQL evaluator, which is not a reasoner.
 [`isotrip-rdfs`](isotrip-rdfs/src/lib.rs) adds
@@ -67,8 +68,10 @@ flowchart TD
     API --> Columnar[isotrip-columnar]
     API --> Profile[isotrip-profile]
     API --> Model[isotrip-model]
-    Exchange --> Columnar & Profile & RDF & Model & Core
-    Columnar --> Profile & Core
+    API & Exchange & Convert & Ledger & Profile & Columnar --> Format[isotrip-format]
+    Format --> Core & Value
+    Exchange --> Profile & RDF & Model & Core
+    Columnar --> Core
     RDF --> Model & Value
     Wire --> Model & Core
     Profile --> Model & GPD & Core

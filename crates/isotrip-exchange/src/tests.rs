@@ -25,11 +25,11 @@ fn json_value(bytes: &[u8]) -> Value {
 }
 
 fn written(value: &Value) -> Vec<u8> {
-    encode(value.clone(), FILE).expect("document")
+    encode(value.clone(), COMMAND).expect("document")
 }
 
 fn bytes(field: &Value) -> Vec<u8> {
-    decode(field.as_str().expect("hex")).expect("bytes")
+    decode(field.as_str().expect("hex"), COMMAND).expect("bytes")
 }
 
 fn document(field: &Value) -> Value {
@@ -61,7 +61,16 @@ fn command() -> Value {
 }
 
 fn run(cmd: &Value, status: &str) -> Value {
-    let reply = json_value(&execute(&written(cmd), &Cancellation::default()));
+    let reply = json_value(&execute(
+        &written(cmd),
+        &Receiver {
+            tables: &isotrip_columnar::Operations,
+            registry: &isotrip_columnar::registry(),
+            limits: isotrip_format::Amounts::PORTABLE,
+            storage: &[],
+        },
+        &Cancellation::default(),
+    ));
     assert_eq!(reply["status"], status, "{reply}");
     reply
 }
@@ -279,6 +288,47 @@ fn both_carriers_reopen_the_complete_semantic_view_and_invert_without_input() {
 }
 
 #[test]
+fn source_free_recovery_requires_the_same_authorized_physical_pins() {
+    use isotrip_format::{Alias, Directions, definition};
+    let registry = isotrip_columnar::registry();
+    let mut spec =
+        definition(&Alias::lookup("parquet").expect("installed carrier")).expect("shipped storage");
+    spec.id = "urn:example:single-row-group".into();
+    spec.storage.group_rows = Some(1);
+    let plans = Directions::compile(&registry, spec).expect("reopenable");
+    let pin = plans.reader().pin();
+    let mut cmd = physical(false);
+    let delivery = run(&cmd, "committed");
+    let run_with = |request: &Value| {
+        json_value(&execute(
+            &written(request),
+            &Receiver {
+                tables: &isotrip_columnar::Operations,
+                registry: &registry,
+                limits: Amounts::PORTABLE,
+                storage: &[(
+                    Alias::lookup("parquet").expect("installed carrier"),
+                    plans.reader().clone(),
+                )],
+            },
+            &Cancellation::default(),
+        ))
+    };
+    let old = replay(&cmd, &delivery, "recover");
+    assert_eq!(run_with(&old)["error"]["code"], "E_BIND");
+    let mut contract = document(&cmd["contract"]);
+    let mut context = contract["context"].as_array().expect("pins").clone();
+    context.push(list([&pin.id, &pin.revision, &hex::encode(&pin.digest)]));
+    contract["context"] = Value::Array(context);
+    cmd["contract"] = text(hex::encode(&written(&contract)));
+    let changed = run_with(&cmd);
+    assert_eq!(changed["status"], "committed", "{changed}");
+    let recovered = replay(&cmd, &changed, "recover");
+    assert_eq!(run_with(&recovered)["status"], "recovered");
+    assert_eq!(run(&recovered, "error")["error"]["code"], "E_BIND");
+}
+
+#[test]
 fn source_control_and_root_pins_are_separately_bound() {
     let mut positional = command();
     let request = json_value(CONTRACT);
@@ -350,9 +400,12 @@ fn numbers_take_their_admitted_spelling_or_are_refused() {
 fn a_cancelled_compilation_of_bindings_is_refused_without_a_declaration() {
     let none = || Value::Array(Vec::new());
     let stop = Cancellation::default();
-    assert!(bindings(none(), none(), &stop).is_ok_and(|profiles| profiles.is_empty()));
+    assert!(
+        bindings(none(), none(), Amounts::PORTABLE, &stop)
+            .is_ok_and(|profiles| profiles.is_empty())
+    );
     stop.cancel();
-    let Err(refused) = bindings(none(), none(), &stop) else {
+    let Err(refused) = bindings(none(), none(), Amounts::PORTABLE, &stop) else {
         panic!("a cancelled compilation returns no profiles");
     };
     assert_eq!(refused.code, "E_CANCEL");

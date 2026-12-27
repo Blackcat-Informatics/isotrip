@@ -38,6 +38,7 @@ dependencies = [
  "isotrip-columnar",
  "isotrip-convert",
  "isotrip-exchange",
+ "isotrip-format",
  "isotrip-model",
  "isotrip-profile",
  "isotrip-rdf",
@@ -45,6 +46,7 @@ dependencies = [
  "purrdf-core",
  "purrdf-lex",
  "thin-rust-hex",
+ "thin-rust-sha2",
 ]
 
 [[package]]
@@ -66,14 +68,16 @@ name = "isotrip-columnar"
 version = "0.1.0"
 dependencies = [
  "isotrip-core",
- "isotrip-profile",
+ "isotrip-format",
  "purrdf-xsd",
+ "thin-rust-sha2",
 ]
 
 [[package]]
 name = "isotrip-convert"
 version = "0.1.0"
 dependencies = [
+ "isotrip-format",
  "isotrip-json",
  "isotrip-ledger",
  "isotrip-markdown",
@@ -108,14 +112,24 @@ dependencies = [
 name = "isotrip-exchange"
 version = "0.1.0"
 dependencies = [
- "isotrip-columnar",
  "isotrip-core",
+ "isotrip-format",
  "isotrip-model",
  "isotrip-profile",
  "isotrip-rdf",
  "purrdf-lex",
  "purrdf-xsd",
  "thin-rust-hex",
+ "thin-rust-sha2",
+]
+
+[[package]]
+name = "isotrip-format"
+version = "0.1.0"
+dependencies = [
+ "isotrip-core",
+ "isotrip-value",
+ "purrdf-lex",
  "thin-rust-sha2",
 ]
 
@@ -144,6 +158,7 @@ dependencies = [
 name = "isotrip-ledger"
 version = "0.1.0"
 dependencies = [
+ "isotrip-format",
  "purrdf-events",
  "purrdf-hash",
  "purrdf-iri",
@@ -199,6 +214,7 @@ name = "isotrip-profile"
 version = "0.1.0"
 dependencies = [
  "isotrip-core",
+ "isotrip-format",
  "isotrip-gpd",
  "isotrip-model",
  "purrdf-core",

@@ -206,7 +206,10 @@ fn asset_bearing_selections_report_exclusions_and_keep_assets() -> Result<()> {
             let [conversion] = product.ledger.steps() else {
                 panic!("expected one step from the unit to TriG");
             };
-            assert_eq!((conversion.from, conversion.to), ("unit", "trig12"));
+            assert_eq!(
+                (conversion.from.as_str(), conversion.to.as_str()),
+                ("unit", "trig12")
+            );
             let [asset] = conversion
                 .realized
                 .as_deref()

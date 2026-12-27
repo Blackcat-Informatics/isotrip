@@ -22,7 +22,7 @@ REGISTER = "docs/architecture/format-register"
 # The generated document of the register.
 DOCUMENT = "docs/architecture/format-register/README.md"
 # The SHA-256 of `baseline.toml`.
-BASELINE_SHA256 = "cb55da161bd911a70e8ee39486f2b65e7f3d1cf42d619a510629b9c1bcc08008"
+BASELINE_SHA256 = "4fac225bc9ed27a033e117dee937900367745589646f4e61cc0be6775dc5f01d"
 
 # The files of anchored rows: the file name and the name of its table.
 ROW_FILES = {
@@ -40,7 +40,9 @@ EXTRA_FIELDS = {
     "route": (),
 }
 # A direction of a document that isotrip itself defines states `own`.
-OPTIONAL_FIELDS = {"direction": ("own",)}
+OPTIONAL_FIELDS = {
+    "direction": ("own", "case"), "limit": ("case",), "selector": ("case",), "route": ("case",),
+}
 OWN = ("format", "invariant")
 CLASSES = ("policy", "invariant", "accounting")
 KINDS = ("table", "dispatch", "default", "entry", "refusal", "policy")
@@ -55,13 +57,14 @@ RUST_LEXEMES = re.compile(
 C_LEXEMES = re.compile(
     r"""(?P<line>//[^\n]*)|(?P<block>/\*)|"(?:\\[\s\S]|[^"\\\n])*"|'(?:\\[\s\S]|[^'\\\n])*'"""
 )
-# A slash starts a regular expression literal only after punctuation that cannot end a value,
-# with white space of any length between them. A bracket in such a literal always opens a
-# class, so each text matches in one way only.
+# A slash starts a regular expression literal only after the word `return` or one of the
+# listed characters, with white space of any length between them. A property named `return`
+# is not that word. A bracket in such a literal always opens a class, so each text matches
+# in one way only.
 JS_LEXEMES = re.compile(
     r"""(?P<line>//[^\n]*)|(?P<block>/\*)|"(?:\\[\s\S]|[^"\\\n])*"|'(?:\\[\s\S]|[^'\\\n])*'"""
     r"""|`(?:\\[\s\S]|[^`\\])*`"""
-    r"""|(?:[(,=:\[!&|?{};]|(?<![A-Za-z0-9_$])return(?![A-Za-z0-9_$]))[ \t\r\n]*"""
+    r"""|(?:[(,=:\[!&|?{};]|(?<![A-Za-z0-9_$.])return(?![A-Za-z0-9_$]))[ \t\r\n]*"""
     r"""/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n*\[])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n\[])*/"""
 )
 COMMENT_SYNTAX = {
@@ -329,15 +332,22 @@ def check_row_shape(table: str, row: dict) -> list[str]:
     if not ROW_ID.fullmatch(row["id"]):
         faults.append("needs an `id` of the form `kind:place:short-name` in lower case")
     states = {"direction": ("bypass", "definition"), "case": ("unmet", "met")}.get(
-        table, ("bypass", "annotation")
+        table, ("bypass", "annotation", "definition")
     )
     if row["state"] not in states:
         faults.append(f"has a `state` that is none of {', '.join(states)}")
+    if table != "case":
+        if "case" in row and not text_field(row, "case"):
+            faults.append("needs the text `case` where it holds the field")
+        if ("case" in row) != (row["state"] == "definition"):
+            faults.append("holds `case` exactly when its `state` is `definition`")
     if table == "limit":
         if row["class"] not in CLASSES:
             faults.append(f"has a `class` that is none of {', '.join(CLASSES)}")
-        elif (row["class"] == "policy") != (row["state"] == "bypass"):
-            faults.append("has `state = \"bypass\"` exactly when its `class` is `policy`")
+        elif (row["class"] == "policy") != (row["state"] in ("bypass", "definition")):
+            faults.append(
+                "has the `state` `bypass` or `definition` exactly when its `class` is `policy`"
+            )
     if table == "selector" and row["kind"] not in KINDS:
         faults.append(f"has a `kind` that is none of {', '.join(KINDS)}")
     if "own" in row and row["own"] not in OWN:
@@ -368,6 +378,23 @@ def shaped_rows(register: dict[str, list[dict]], failures: list[str]) -> dict[st
                 if not faults:
                     shaped[table].append(row)
     return shaped
+
+
+def check_cases(register: dict[str, list[dict]], failures: list[str]) -> None:
+    """Require each row that names a behaviour case to name one with the state `met`."""
+    states = {row["id"]: row["state"] for row in register["case"]}
+    for table in ROW_FILES.values():
+        for row in register[table]:
+            case = row.get("case")
+            if case is None:
+                continue
+            if case not in states:
+                failures.append(f"{row['id']}: its case `{case}` is no row of cases.toml")
+            elif states[case] != "met":
+                failures.append(
+                    f"{row['id']}: its case `{case}` has the state `{states[case]}`. A row "
+                    f"has the state `definition` only under a case with the state `met`."
+                )
 
 
 def check_names(root: Path, register: dict[str, list[dict]], failures: list[str]) -> None:
@@ -451,7 +478,8 @@ def check_baseline(
     found = held_rows(register)
     for identity in sorted(found.keys() - held.keys()):
         failures.append(
-            f"{identity}: a row that the baseline does not hold. The register takes no new row."
+            f"{identity}: a row that the baseline does not hold. Only a place that the "
+            f"register missed gets a new row. {REWRITE}"
         )
     for identity in sorted(held.keys() - found.keys()):
         failures.append(
@@ -525,33 +553,88 @@ def fallen_names(old: dict, new: dict) -> list[tuple[dict, dict | None]]:
     ]
 
 
-def grown(old: dict, new: dict, stands=lambda path, anchor: False) -> list[str]:
+def name_path(identity: str) -> str:
+    """Return the path of the file whose names a name row counts."""
+    return identity.removeprefix("name:").rsplit(":", 1)[0]
+
+
+def added(old: dict, new: dict) -> list[tuple[str, str | None, str]]:
+    """Return each row of `new` that holds more than `old`: its id, its path and what it adds.
+
+    Such a row is new, turns an annotation into a bypass or raises a count.
+    """
+    found = []
+    before = {row["id"]: row for row in old.get("row", [])}
+    for row in new.get("row", []):
+        earlier = before.get(row["id"])
+        if earlier is None:
+            what = "a row that the earlier baseline does not hold"
+        elif (earlier["state"], row["state"]) == ("annotation", "bypass"):
+            what = "its state went from `annotation` to `bypass`"
+        elif earlier.get("count") is not None and row.get("count", 0) > earlier["count"]:
+            what = f"its count is {row['count']}, above the earlier baseline {earlier['count']}"
+        else:
+            continue
+        found.append((row["id"], row.get("path"), what))
+    names = {row["id"]: row for row in old.get("name", [])}
+    for row in new.get("name", []):
+        earlier = names.get(row["id"])
+        if earlier is None:
+            what = "a name row that the earlier baseline does not hold"
+        else:
+            what = " and ".join(
+                f"`{field}` is {row[field]}, above the earlier baseline {earlier[field]}"
+                for field in ("count", "bypass")
+                if row[field] > earlier[field]
+            )
+        if what:
+            found.append((row["id"], name_path(row["id"]), what))
+    return found
+
+
+def defined(old: dict, new: dict) -> list[str]:
+    """Return the id of each row of `new` that went from `bypass` to `definition`."""
+    before = {row["id"]: row["state"] for row in old.get("row", [])}
+    return [
+        row["id"]
+        for row in new.get("row", [])
+        if (before.get(row["id"]), row["state"]) == ("bypass", "definition")
+    ]
+
+
+def grown(
+    old: dict,
+    new: dict,
+    stands=lambda path, anchor: False,
+    same=lambda path: False,
+) -> list[str]:
     """Return every way in which the baseline `new` exceeds the earlier baseline `old`.
 
-    No row is added, no count rises, and a state changes only where a direction comes to run
-    from a definition. A row leaves the register, or takes another path or anchor, only where
-    its earlier place is gone: `stands(path, anchor)` says whether the tree still holds it.
+    A bypass comes to run from a definition, and no other state changes but that of a place
+    that the register missed. A row is added, an annotation becomes a bypass and a count
+    rises only for such a place: `same(path)` says whether the tree holds the file of the row
+    byte for byte as the earlier revision does. A row leaves the register, or takes another
+    path or anchor, only where its earlier place is gone: `stands(path, anchor)` says whether
+    the tree still holds it.
     """
     failures = []
     before = {row["id"]: row for row in old.get("row", [])}
     kept = {row["id"] for row in new.get("row", [])}
     for row in new.get("row", []):
         earlier = before.get(row["id"])
-        if earlier is None:
-            failures.append(f"{row['id']}: a row that the earlier baseline does not hold")
+        if earlier is None or row["state"] == earlier["state"]:
             continue
-        if row["state"] != earlier["state"] and not (
-            row["id"].startswith("direction:")
-            and (earlier["state"], row["state"]) == ("bypass", "definition")
-        ):
+        change = (earlier["state"], row["state"])
+        if change not in (("bypass", "definition"), ("annotation", "bypass")):
             failures.append(
                 f"{row['id']}: its state went from `{earlier['state']}` to `{row['state']}`. A "
                 f"row leaves the register with the place that it names."
             )
-        if earlier.get("count") is not None and row.get("count", 0) > earlier["count"]:
+    for identity, path, what in added(old, new):
+        if not same(path):
             failures.append(
-                f"{row['id']}: its count is {row['count']}, above the earlier baseline "
-                f"{earlier['count']}"
+                f"{identity}: {what}. A place that the register missed gets its row only in a "
+                f"change that leaves its file as the earlier revision holds it."
             )
     for earlier, row in moved(old, new):
         if stands(*place(earlier)):
@@ -566,18 +649,6 @@ def grown(old: dict, new: dict, stands=lambda path, anchor: False) -> list[str]:
                 f"{identity}: it left the register, and `{earlier['anchor']}` still stands in "
                 f"{earlier['path']}. A row leaves the register with the place that it names."
             )
-    names = {row["id"]: row for row in old.get("name", [])}
-    for row in new.get("name", []):
-        earlier = names.get(row["id"])
-        if earlier is None:
-            failures.append(f"{row['id']}: a name row that the earlier baseline does not hold")
-            continue
-        for field in ("count", "bypass"):
-            if row[field] > earlier[field]:
-                failures.append(
-                    f"{row['id']}: `{field}` is {row[field]}, above the earlier baseline "
-                    f"{earlier[field]}"
-                )
     return failures
 
 
@@ -666,13 +737,32 @@ def since(root: Path, revision: str) -> list[str]:
         return [f"{path} is missing, and the revision {revision} holds one"]
     codes = {}
 
+    def source(file: str | None) -> Path | None:
+        """Return a file of the tree by the path that a row states, where the tree holds it."""
+        if file is None or PurePosixPath(file).is_absolute() or ".." in file.split("/"):
+            return None
+        return root / file if (root / file).is_file() else None
+
     def stands(file: str, anchor: str) -> bool:
         """Tell whether the code of a file of the tree still holds an anchor."""
         if file not in codes:
-            source = root / file
-            inside = not PurePosixPath(file).is_absolute() and ".." not in file.split("/")
-            codes[file] = code_of(source) if inside and source.is_file() else ""
+            found = source(file)
+            codes[file] = code_of(found) if found else ""
         return anchor in codes[file]
+
+    unchanged = {}
+
+    def same(file: str | None) -> bool:
+        """Tell whether the tree holds a file byte for byte as the revision does."""
+        if file not in unchanged:
+            found = source(file)
+            blob = found and subprocess.run(
+                [*git, "cat-file", "blob", f"{revision}:{file}"], capture_output=True, check=False
+            )
+            unchanged[file] = bool(
+                blob and blob.returncode == 0 and blob.stdout == found.read_bytes()
+            )
+        return unchanged[file]
 
     earlier = tomllib.loads(shown.stdout.decode("utf-8"))
     later = tomllib.loads(current.read_text(encoding="utf-8"))
@@ -700,7 +790,24 @@ def since(root: Path, revision: str) -> list[str]:
             f"bypasses to {now['count']} and {now['bypass']}. Review checks that the change "
             f"removed the name and did not spell it another way."
         )
-    return narrower + grown(earlier, later, stands)
+    for identity, file, what in added(earlier, later):
+        if same(file):
+            print(
+                f"{identity}: {what}, and {file} is as the revision {revision} holds it. The "
+                f"pull request lists the row as one of a place that the register missed."
+            )
+    cases = {
+        row["id"]: row.get("case")
+        for rows in load_register(root, []).values()
+        for row in rows
+        if isinstance(row, dict) and "id" in row
+    }
+    for identity in defined(earlier, later):
+        print(
+            f"{identity}: went from `bypass` to `definition` under the case "
+            f"`{cases.get(identity)}`. Review checks that the case shows it."
+        )
+    return narrower + grown(earlier, later, stands, same)
 
 
 def cell(value: str) -> str:
@@ -717,7 +824,8 @@ def render(register: dict[str, list[dict]]) -> str:
         "",
         "A format is a definition, and code names no format. This directory records each place",
         "that breaks the rule as a bypass, and each invariant or reusable operation as an",
-        "annotation. `python3 -B tools/check.py formats` lets the set of bypasses only shrink.",
+        "annotation. `python3 -B tools/check.py formats` lets the set of bypasses only shrink,",
+        "apart from the row of a place that the register missed.",
         "`python3 -B tools/formats.py document` writes this document.",
         "",
         "## Figures",
@@ -754,11 +862,14 @@ def render(register: dict[str, list[dict]]) -> str:
         "  format, a file outside the scanned trees, and a file or a directory with a name that",
         "  `scope.toml` leaves out, pass unseen.",
         "- In a Rust file the scan leaves out the body of each inline module under",
-        "  `#[cfg(test)]` and reads all other code.",
+        "  `#[cfg(test)]` and reads all other code. It leaves such a module out inside a macro",
+        "  call too, where the macro can drop the attribute.",
         "- In a JavaScript or TypeScript file a slash opens a regular expression literal only",
-        "  after punctuation that cannot end a value, with or without white space between them.",
-        "  After a comment the scan reads a slash as a division, and two slashes in such a",
-        "  literal then open a comment.",
+        "  after the word `return` or one of the characters `( , = : [ ! & | ? { } ;`, with or",
+        "  without white space between them. After anything else, such as an arrow, a closing",
+        "  parenthesis, another word or a comment, the scan reads the slash as a division, and",
+        "  two slashes in such a literal then open a comment. A closing brace can end a value,",
+        "  and the scan reads a division after one as the start of a literal.",
         "- The scan leaves out the scheme and the host of a URL. A name in the path of a URL or",
         "  in a `urn:` counts.",
         "- A name row counts the occurrences of one name in one file. A change that removes one",
@@ -779,18 +890,24 @@ def render(register: dict[str, list[dict]]) -> str:
         "  rows. `python3 -B tools/formats.py since REVISION` prints each row that left or moved",
         "  and each count that fell, name rows included. Review checks that the change removed",
         "  the place or names the same one, and that it did not spell a name another way.",
-        "- The guard refuses every new row, and so it refuses the row of a place that the",
-        "  register missed.",
+        "- A place that the register missed gets its row only in a change that leaves the file",
+        "  of the place byte for byte as the earlier revision holds it. There a new row, an",
+        "  annotation that becomes a bypass and a higher count pass.",
+        "  `python3 -B tools/formats.py since REVISION` prints each such row, and the pull",
+        "  request lists it. The guard cannot tell a place that the register missed from one",
+        "  that an earlier change added without a row.",
         "- A refusal that an outside package raises and the code passes on has no row.",
         "- The hosted check holds a pull request to its base and a push to the head that the",
         "  branch had before it. It reports after the push, and the commit hook refuses before",
         "  it. The guard holds each change to the revision before it and keeps no record of its",
         "  own: a change that lands although its check failed is the revision that the next",
         "  change is held to.",
-        "- Whether a direction with the state `definition` runs from a definition is shown by",
-        "  the behaviour cases and not by the guard. The discovery case holds the names of the",
-        "  top-level members of the reply and searches the reply for the name of the supplied",
-        "  definition. A capability that the reply states under another name passes as unmet.",
+        "- A row has the state `definition` only where it names a behaviour case in `case` and",
+        "  that case has the state `met`. The guard checks that link and prints each row that",
+        "  came to the state. The page case runs the same input through two publications.",
+        "  Independent readers check the typed transfers. A new catalog supplies a framed",
+        "  stream and a quoted climate projection to one binary. Review checks each link",
+        "  between the operation and the declaration that selects it.",
         "",
         "## Documents that isotrip defines",
         "",
@@ -824,8 +941,11 @@ def render(register: dict[str, list[dict]]) -> str:
     ]
     classes = Counter(row["class"] for row in register["limit"])
     for name in CLASSES:
-        state = "bypass" if name == "policy" else "annotation"
-        lines.append(f"| `{name}` | {classes[name]} | `{state}` |")
+        found = sorted({row["state"] for row in register["limit"] if row["class"] == name})
+        states = found or ["bypass" if name == "policy" else "annotation"]
+        lines.append(
+            f"| `{name}` | {classes[name]} | {' and '.join(f'`{state}`' for state in states)} |"
+        )
     lines += [
         "",
         "## Selectors",
@@ -838,12 +958,14 @@ def render(register: dict[str, list[dict]]) -> str:
         "such as a member that occurs twice; the refusal of a query whose replay can differ;",
         "and a refusal that an outside package raises.",
         "",
-        "| Kind | Bypass rows | Annotation rows |",
-        "| --- | ---: | ---: |",
+        "| Kind | Bypass rows | Annotation rows | Definition rows |",
+        "| --- | ---: | ---: | ---: |",
     ]
     kinds = Counter((row["kind"], row["state"]) for row in register["selector"])
     lines += [
-        f"| `{name}` | {kinds[name, 'bypass']} | {kinds[name, 'annotation']} |" for name in KINDS
+        f"| `{name}` | {kinds[name, 'bypass']} | {kinds[name, 'annotation']} | "
+        f"{kinds[name, 'definition']} |"
+        for name in KINDS
     ]
     lines += [
         "",
@@ -876,6 +998,7 @@ def check(root: Path, baseline_sha256: str | None = None) -> list[str]:
     check_names(root, register, failures)
     shaped = shaped_rows(register, failures)
     check_paths(root, shaped, failures)
+    check_cases(shaped, failures)
     check_baseline(
         root,
         shaped,
@@ -968,10 +1091,11 @@ def write_baseline(root: Path, replace: bool = False) -> str:
         key=lambda row: row["id"],
     )
     header = HEADER + [
-        "Every row and every name row of the register. A later baseline holds no other row and",
-        "no higher count, and a state changes only where a direction comes to run from a",
-        "definition. A row leaves, or names another place, only where the text of its earlier",
-        "anchor is gone from its file.",
+        "Every row and every name row of the register. A later baseline holds another row, a",
+        "higher count or a bypass that was an annotation only for a file that the change leaves",
+        "byte for byte as it was. Another state changes only where a bypass comes to run from a",
+        "definition under a behaviour case that is met. A row leaves, or names another place,",
+        "only where the text of its earlier anchor is gone from its file.",
     ]
     content = toml_document(header, [("row", rows), ("name", names)]).encode("utf-8")
     path.write_bytes(content)
@@ -989,7 +1113,8 @@ def write_document(root: Path) -> None:
 def run_check(root: Path = ROOT) -> None:
     """Print every failure of the register and exit with a failing status.
 
-    The register is also held to the baseline of `HEAD`, so a commit adds nothing to it.
+    The register is also held to the baseline of `HEAD`, so a commit adds to it only the row
+    of a place that the register missed.
     """
     if failures := check(root) + since(root, "HEAD"):
         raise SystemExit("\n".join(failures))

@@ -52,14 +52,6 @@ state = 'bypass'
 note = 'The matrix pair and its request parameters are fixed in prose.'
 
 [[route]]
-id = 'route:capabilities:typed-inference'
-path = 'docs/capabilities/README.md'
-anchor = 'with inference for Parquet only'
-count = 1
-state = 'bypass'
-note = 'The host reads and writes two typed formats and infers a schema for one.'
-
-[[route]]
 id = 'route:capabilities:typed-routes'
 path = 'docs/capabilities/README.md'
 anchor = '| The other typed format, or `mapped` to a typed target |'
@@ -73,7 +65,7 @@ path = 'adapters/columnar.md'
 anchor = '| Selection | Read | Write |'
 count = 1
 state = 'bypass'
-note = 'A table lists the columnar selections and what each direction admits.'
+note = 'The matrix binding still has a fixed schema and no supplied definition.'
 
 [[route]]
 id = 'route:crates:value-formats'
@@ -236,14 +228,6 @@ state = 'bypass'
 note = 'The document conversion lists its RDF endpoint names.'
 
 [[route]]
-id = 'route:integrations:typed-files'
-path = 'integrations/README.md'
-anchor = '`parquet_unit` accepts a pinned profile'
-count = 1
-state = 'bypass'
-note = 'Parquet and Arrow IPC are the typed files, with schema inference for Parquet.'
-
-[[route]]
 id = 'route:integrations:value-codecs'
 path = 'integrations/README.md'
 anchor = 'choose JSON, TOML or YAML as the initial document codec'
@@ -257,7 +241,7 @@ path = 'spec/loss-ledger/README.md'
 anchor = '**Climate.** Use `climate-flat-1`'
 count = 1
 state = 'bypass'
-note = 'A domain route with fixed columns, spellings and witness is written in prose.'
+note = 'The climate ledger fixes the witness grammar and the allowed methods in prose.'
 
 [[route]]
 id = 'route:loss-ledger:csv-contract'
@@ -268,20 +252,12 @@ state = 'bypass'
 note = 'The loss contract of the CSV matrix route is written in prose.'
 
 [[route]]
-id = 'route:profiles:codec-registry'
-path = 'spec/profiles/README.md'
-anchor = 'The codec registry for this language admits one unencrypted'
-count = 1
-state = 'bypass'
-note = 'The declaration language registers one Parquet file and one Arrow IPC stream as its only carriers.'
-
-[[route]]
 id = 'route:profiles:codec-storage-table'
 path = 'spec/profiles/README.md'
 anchor = '| Type | `parquet-1` | `arrow-ipc-1` |'
 count = 1
 state = 'bypass'
-note = 'The declaration language maps each value type to storage in exactly two registered codecs.'
+note = 'The table names the two shipped bindings and their physical representations.'
 
 [[route]]
 id = 'route:protocol:itp-copy'

@@ -15,12 +15,13 @@ mod writer;
 pub use format::Union;
 #[cfg(test)]
 pub(super) use reader::FOOTER_SHARE;
-pub(super) use reader::{infer, read};
+pub(super) use reader::read;
 pub use thrift::{Kind as RefusalKind, Refusal};
 pub(super) use writer::write;
 
 use crate::{Column, Columns, Kind, Result, short};
 use format::{ConvertedType, LogicalType, Repetition, SchemaElement, TimeUnit, Type};
+use isotrip_format::{Epoch, Leaf, Width};
 use std::borrow::Cow;
 
 /// An annotation of a column that the reader does not know: a member of a
@@ -55,20 +56,36 @@ impl std::fmt::Display for Annotation {
     }
 }
 
-fn leaf(kind: &Kind) -> Type {
-    match kind {
-        Kind::Text | Kind::Enum(_) | Kind::List => Type::BYTE_ARRAY,
-        Kind::Utc => Type::INT64,
-        Kind::Scaled { .. } => Type::INT32,
+fn leaf(kind: &Kind, pages: &isotrip_format::PageLayout) -> Type {
+    let tag = match kind {
+        Kind::Text | Kind::Enum(_) | Kind::List => pages.text,
+        Kind::Utc => pages.instant,
+        Kind::Scaled { .. } => pages.decimal,
+    };
+    match tag {
+        Leaf::ByteArray => Type::BYTE_ARRAY,
+        Leaf::I32 => Type::INT32,
+        Leaf::I64 => Type::INT64,
     }
 }
 
-fn path<'a>(column: &Column<'a>) -> Vec<Cow<'a, str>> {
+fn coefficient_width(pages: &isotrip_format::PageLayout) -> Result<Width> {
+    match pages.decimal {
+        Leaf::I32 => Ok(Width::I32),
+        Leaf::I64 => Ok(Width::I64),
+        Leaf::ByteArray => Err(crate::Error::Contract(isotrip_format::Code::Schema)),
+    }
+}
+
+fn path<'a>(column: &Column<'a>, meter: &crate::Meter<'a>) -> Result<Vec<Cow<'a, str>>> {
     let mut names = vec![column.name.clone()];
     if matches!(column.kind, Kind::List) {
-        names.extend([Cow::Borrowed("list"), Cow::Borrowed("element")]);
+        names.extend([
+            Cow::Borrowed(meter.pages()?.repeated.as_str()),
+            Cow::Borrowed(meter.plan.binding().element.as_str()),
+        ]);
     }
-    names
+    Ok(names)
 }
 
 fn maximum(column: &Column<'_>) -> u8 {
@@ -88,8 +105,15 @@ fn element(name: Cow<'_, str>, repetition: Repetition) -> SchemaElement<'_> {
     }
 }
 
-fn schema(columns: Columns<'_>) -> Result<Vec<SchemaElement<'_>>> {
-    let mut root = element(Cow::Borrowed("schema"), Repetition::REQUIRED);
+/// These names identify a required tuple even in a group with one member.
+fn tuple_group(parent: &str, repeated: &str) -> bool {
+    repeated == "array" || repeated.strip_suffix("_tuple") == Some(parent)
+}
+
+fn schema<'a>(columns: Columns<'a>, meter: &crate::Meter<'a>) -> Result<Vec<SchemaElement<'a>>> {
+    let pages = meter.pages()?;
+    let precision = meter.plan.binding().precision;
+    let mut root = element(Cow::Borrowed(&pages.root), Repetition::REQUIRED);
     root.num_children = Some(short(columns.len())?);
     let mut schema = vec![root];
     for column in columns.iter() {
@@ -100,36 +124,50 @@ fn schema(columns: Columns<'_>) -> Result<Vec<SchemaElement<'_>>> {
         };
         let mut entry = element(column.name, repetition);
         if matches!(column.kind, Kind::List) {
+            if tuple_group(&entry.name, &pages.repeated) {
+                return Err(
+                    meter.unavailable(isotrip_format::Feature::ListChild, "group list element")
+                );
+            }
             entry.num_children = Some(1);
             entry.converted_type = Some(ConvertedType::LIST);
             entry.logical_type = Some(LogicalType::List);
             schema.push(entry);
-            let mut items = element(Cow::Borrowed("list"), Repetition::REPEATED);
+            let mut items = element(Cow::Borrowed(&pages.repeated), Repetition::REPEATED);
             items.num_children = Some(1);
             schema.push(items);
-            entry = element(Cow::Borrowed("element"), Repetition::OPTIONAL);
+            entry = element(
+                Cow::Borrowed(&meter.plan.binding().element),
+                Repetition::OPTIONAL,
+            );
         }
-        entry.type_ = Some(leaf(column.kind));
+        entry.type_ = Some(leaf(column.kind, pages));
         let (legacy, logical) = match *column.kind {
             Kind::Text | Kind::Enum(_) | Kind::List => (ConvertedType::UTF8, LogicalType::String),
             Kind::Scaled { scale, .. } => {
                 entry.scale = Some(i32::from(scale));
-                entry.precision = Some(8);
+                entry.precision = Some(i32::from(precision));
                 (
                     ConvertedType::DECIMAL,
                     LogicalType::Decimal {
                         scale: i32::from(scale),
-                        precision: 8,
+                        precision: i32::from(precision),
                     },
                 )
             }
-            Kind::Utc => (
-                ConvertedType::TIMESTAMP_MILLIS,
-                LogicalType::Timestamp {
-                    adjusted_to_utc: true,
-                    unit: TimeUnit::Millis,
-                },
-            ),
+            Kind::Utc => {
+                let (legacy, unit) = match meter.plan.binding().epoch {
+                    Epoch::Milliseconds => (ConvertedType::TIMESTAMP_MILLIS, TimeUnit::Millis),
+                    Epoch::Microseconds => (ConvertedType::TIMESTAMP_MICROS, TimeUnit::Micros),
+                };
+                (
+                    legacy,
+                    LogicalType::Timestamp {
+                        adjusted_to_utc: pages.adjusted_to_utc,
+                        unit,
+                    },
+                )
+            }
         };
         entry.converted_type = Some(legacy);
         entry.logical_type = Some(logical);

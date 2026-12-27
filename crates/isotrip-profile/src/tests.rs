@@ -53,17 +53,17 @@ fn root(store: &Store, name: &str) -> Pin {
         .clone()
 }
 
-fn bindings(codec: Codec) -> [Binding; 2] {
-    [Direction::Read, Direction::Write].map(|direction| Binding { codec, direction })
+fn bindings(name: &str) -> [Binding; 2] {
+    let codec = Alias::lookup(name).expect("installed carrier");
+    [Direction::Read, Direction::Write].map(|direction| Binding {
+        codec: codec.clone(),
+        direction,
+    })
 }
 
 fn compile(name: &str, limits: Amounts, stop: &Cancellation) -> Result<Profile> {
     let store = catalog();
-    let codec = if name == "arrow" {
-        Codec::ArrowIpc
-    } else {
-        Codec::Parquet
-    };
+    let codec = if name == "arrow" { "arrow" } else { "parquet" };
     Profile::compile(
         &root(&store, name),
         &store,
@@ -74,7 +74,7 @@ fn compile(name: &str, limits: Amounts, stop: &Cancellation) -> Result<Profile> 
     )
 }
 
-fn source(text: &str, codec: Codec) -> Source<'_> {
+fn source(text: &str, codec: Alias) -> Source<'_> {
     Source {
         bytes: text.as_bytes(),
         digest: Sha256::digest(text.as_bytes()),
@@ -215,16 +215,19 @@ fn pin_authority_and_direction_precede_source_interpretation() {
     let mut store = catalog();
     let pin = root(&store, "parquet");
     let write = [Binding {
-        codec: Codec::Parquet,
+        codec: Alias::lookup("parquet").expect("installed carrier"),
         direction: Direction::Write,
     }];
     let profile = Profile::compile(&pin, &store, &write, None, Amounts::default(), &stop)
         .expect("write only");
-    let mut input = source("invalid", Codec::Parquet);
+    let mut input = source(
+        "invalid",
+        Alias::lookup("parquet").expect("installed carrier"),
+    );
     input.digest = [0; 32];
     assert_eq!(
         profile
-            .open(input, &stop)
+            .open(input.clone(), &stop)
             .expect_err("unavailable read")
             .code,
         Code::Capability
@@ -284,7 +287,7 @@ fn other(text: &str, stop: &Cancellation) -> Result<Profile> {
     Profile::compile(
         &root,
         &store,
-        &bindings(Codec::ArrowIpc),
+        &bindings("arrow"),
         None,
         Amounts::default(),
         stop,
@@ -407,7 +410,7 @@ fn duplicate_imports_count_edges_and_preserve_single_ancestor_contributions() {
     );
     let pin = insert(&mut store, "urn:root", &body);
     let run = |pin: &Pin, store: &Store, limits| {
-        Profile::compile(pin, store, &bindings(Codec::ArrowIpc), None, limits, &stop)
+        Profile::compile(pin, store, &bindings("arrow"), None, limits, &stop)
     };
     let compiled = run(&pin, &store, Amounts::default()).expect("shared ancestor");
     let duplicate =
@@ -438,7 +441,7 @@ fn duplicate_imports_count_edges_and_preserve_single_ancestor_contributions() {
         Code::Conflict
     );
     let mut limits = Amounts::default();
-    limits[Quantity::Edges] = 3;
+    limits.set(Quantity::Edges, 3);
     assert_eq!(
         run(&pin, &store, limits)
             .expect_err("edge budget")
@@ -452,7 +455,7 @@ fn duplicate_imports_count_edges_and_preserve_single_ancestor_contributions() {
 fn projection_limits_and_cancellation_withhold_even_empty_products() {
     let stop = Cancellation::default();
     let mut limits = Amounts::default();
-    limits[Quantity::Digits] = 8;
+    limits.set(Quantity::Digits, 8);
     let narrow = compile("parquet", limits, &stop).expect("all declaration integers fit");
     let e = project(&narrow, ROWS, false, &stop).expect_err("UTC millisecond count");
     assert_eq!(
@@ -460,7 +463,7 @@ fn projection_limits_and_cancellation_withhold_even_empty_products() {
         (Some(Quantity::Digits), Some(2))
     );
     limits = Amounts::default();
-    limits[Quantity::Quads] = 48;
+    limits.set(Quantity::Quads, 48);
     let profile = compile("parquet", limits, &stop).expect("root");
     let error = project(&profile, ROWS, false, &stop).expect_err("last assertion");
     assert_eq!(
@@ -468,7 +471,10 @@ fn projection_limits_and_cancellation_withhold_even_empty_products() {
         (Code::Limit, Some(Quantity::Quads))
     );
     let input = profile
-        .open(source("[]", Codec::Parquet), &stop)
+        .open(
+            source("[]", Alias::lookup("parquet").expect("installed carrier")),
+            &stop,
+        )
         .expect("verified");
     stop.cancel();
     assert_eq!(
@@ -482,16 +488,7 @@ fn inverse_charges_include_both_ground_statement_sets() {
     let stop = Cancellation::default();
     let mut store = Store::new();
     let root = insert(&mut store, "urn:stock", OTHER);
-    let compile = |limits| {
-        Profile::compile(
-            &root,
-            &store,
-            &bindings(Codec::ArrowIpc),
-            None,
-            limits,
-            &stop,
-        )
-    };
+    let compile = |limits| Profile::compile(&root, &store, &bindings("arrow"), None, limits, &stop);
     let profile = compile(Amounts::default()).expect("stock profile");
     let view = project(
         &profile,
@@ -505,13 +502,13 @@ fn inverse_charges_include_both_ground_statement_sets() {
         .expect("verified");
     let mut exact = Amounts::default();
     for key in [Quantity::Work, Quantity::Scratch] {
-        exact[key] = recovered.charges()[key].max(profile.charges()[key]);
+        exact.set(key, recovered.charges()[key].max(profile.charges()[key]));
     }
     compile(exact)
         .expect("same declaration")
         .recover(view.dataset(), false, &stop)
         .expect("same budget");
-    exact[Quantity::Work] -= 1;
+    exact.spend(Quantity::Work, 1).expect("nonzero work");
     let e = compile(exact)
         .expect("declaration still fits")
         .recover(view.dataset(), false, &stop)

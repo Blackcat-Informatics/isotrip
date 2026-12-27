@@ -19,8 +19,8 @@ impl Engine<'_> {
         preset: super::Preset,
     ) -> Result<super::Product> {
         let source = match target.format {
-            Format::Toml | Format::Yaml => target.format,
-            _ => Format::Json,
+            Format::Toml | Format::Yaml => &target.format,
+            _ => &Format::Json,
         };
         self.export(&self.value(source, value)?, target, preset)
     }
@@ -28,7 +28,7 @@ impl Engine<'_> {
     /// Encode a Rust value through its native codec and admit the resulting document.
     /// # Errors
     /// Reject unsupported codecs or values and invalid document covers.
-    pub fn value(&self, format: Format, value: &(impl Encode + ?Sized)) -> Result<Unit> {
+    pub fn value(&self, format: &Format, value: &(impl Encode + ?Sized)) -> Result<Unit> {
         self.stop.check()?;
         let mut bytes = super::limits::Output::new(super::portable_limits().0.bytes);
         match format {
@@ -46,7 +46,7 @@ impl Engine<'_> {
         self.cover(format, source)
     }
 
-    pub(super) fn document(&self, format: Format, bytes: &[u8]) -> Result<Arc<RdfDataset>> {
+    pub(super) fn document(&self, format: &Format, bytes: &[u8]) -> Result<Arc<RdfDataset>> {
         let id = "urn:isotrip:source";
         let (data, verified) = match format {
             Format::Json => {

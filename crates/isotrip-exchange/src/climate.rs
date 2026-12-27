@@ -1,38 +1,111 @@
 // SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
-//! The climate contract operates on logical JSON evidence under one fixed root.
-
+//! Logical row evidence under a receiver-selected language 1 profile.
+use super::contract::Mapping;
 use super::document::{items, string, tuple};
-use super::logical::{array, instant, tree};
+use super::logical::{array, tree};
 use super::{
-    Cancellation, Digest, Error, FILE, Profile, Projection, Result, Sha256, Source, Value, bounded,
+    Cancellation, Digest, Error, Profile, Projection, Result, Sha256, Source, Value, bounded,
     ensure, parse,
 };
-use isotrip_profile::Cell;
+use isotrip_format::{Column, Kind, ProjectionSpec, Quantity, Row, Table};
+use isotrip_profile::Field;
 use purrdf_lex::json;
 use purrdf_lex::json_escape::{JsonEscapes, push_string};
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
-// The mapping is defined against this exact revision of the Parquet profile.
-const ROOT_SHA256: &str = "94dbad2757ee9ef715b8365f43ef87ebb07559ed6e16da4bc846312b880efaeb";
-const START: usize = 2;
-const TEMPERATURE: usize = 4;
-const FORMAT: &str = "climate-context-1";
+struct Selection {
+    positions: Vec<usize>,
+    columns: Vec<Column>,
+}
+
+impl Selection {
+    fn bind(spec: &ProjectionSpec, fields: &[Field]) -> Result<Self> {
+        let mut positions = Vec::new();
+        let mut columns = Vec::new();
+        for selected in &spec.fields {
+            let column = &selected.column;
+            let i = fields
+                .iter()
+                .position(|f| {
+                    f.name == column.name
+                        && f.predicate == selected.predicate
+                        && f.nullable == column.nullable
+                        && match (&f.kind, &column.kind) {
+                            (
+                                Kind::Scaled { scale, low, high },
+                                Kind::Scaled {
+                                    scale: required,
+                                    low: min,
+                                    high: max,
+                                },
+                            ) => scale == required && low >= min && high <= max,
+                            _ => f.kind == column.kind,
+                        }
+                })
+                .ok_or(Error::Bind)?;
+            positions.push(i);
+            columns.push(column.clone());
+        }
+        Ok(Self { positions, columns })
+    }
+
+    fn select(&self, rows: &[Row], stop: &Cancellation) -> Result<Table> {
+        rows.iter()
+            .map(|row| {
+                stop.check()?;
+                self.positions
+                    .iter()
+                    .map(|&i| row.get(i).cloned().ok_or(Error::Evidence))
+                    .collect()
+            })
+            .collect()
+    }
+
+    fn read(&self, map: &Mapping<'_>, primary: &[u8], stop: &Cancellation) -> Result<Table> {
+        let host = map.host;
+        let rows = host
+            .tables
+            .read(
+                map.target_plan.reader(),
+                &self.columns,
+                primary,
+                *map.from.limits(),
+                stop,
+            )
+            .map_err(|code| Error::physical(&map.target_plan, code))?;
+        let canonical = host
+            .tables
+            .write(
+                &map.target_plan,
+                &self.columns,
+                &rows,
+                *map.from.limits(),
+                stop,
+            )
+            .map_err(|code| Error::physical(&map.target_plan, code))?;
+        ensure(canonical == primary)?;
+        Ok(rows)
+    }
+}
 
 pub(super) fn validate(
+    spec: &ProjectionSpec,
     profile: &Profile,
     facts: &BTreeSet<String>,
     rule: Option<&str>,
     recover: &str,
     forward: &[String],
 ) -> Result<bool> {
-    if profile
-        .closure()
-        .last()
-        .is_none_or(|d| super::hex::encode(&d.pin.digest) != ROOT_SHA256)
-    {
+    Selection::bind(spec, profile.fields())?;
+    if !profile.contributions().iter().any(|entry| {
+        entry.member == "facts"
+            && entry.value[0].is_null()
+            && entry.value[1] == spec.property
+            && entry.value[2] == spec.unit
+    }) {
         return Err(Error::Bind);
     }
     let known = |s: &String| {
@@ -40,20 +113,30 @@ pub(super) fn validate(
             || facts.contains(s)
             || rule == Some(s.as_str())
     };
-    if recover != "climate-rows-1"
+    if recover != spec.archive
         || !forward.iter().all(known)
-        || !["start", "temperature"]
+        || !spec
+            .fields
             .iter()
-            .all(|k| forward.iter().any(|s| s == k))
+            .all(|selected| forward.contains(&selected.column.name))
     {
         return Err(Error::Schema);
     }
-    Ok(forward.len() == 2)
+    Ok(forward.len() == spec.fields.len())
 }
 
-pub(super) fn residual(view: &Projection, stop: &Cancellation) -> Result<Vec<u8>> {
+pub(super) fn residual(
+    map: &Mapping<'_>,
+    view: &Projection,
+    stop: &Cancellation,
+) -> Result<Vec<u8>> {
+    let bound = Selection::bind(map.selection()?, view.fields())?;
     let mut out = String::from("[");
-    push_string(&mut out, FORMAT, JsonEscapes::ShortForms);
+    push_string(
+        &mut out,
+        &map.selection()?.residual,
+        JsonEscapes::ShortForms,
+    );
     out.push(',');
     array(&mut out, view.rows().iter().enumerate(), |out, (r, row)| {
         stop.check()?;
@@ -61,93 +144,42 @@ pub(super) fn residual(view: &Projection, stop: &Cancellation) -> Result<Vec<u8>
         let omitted = row
             .iter()
             .enumerate()
-            .filter(|(i, _)| !matches!(*i, START | TEMPERATURE));
+            .filter(|(i, _)| !bound.positions.contains(i));
         array(out, omitted.map(|(_, cell)| cell), tree)?;
         out.push(']');
         Ok(())
     })?;
     out.push(']');
-    bounded(out, FILE)
+    bounded(out, map.host.limits[Quantity::Product])
 }
 
-pub(super) fn flat(view: &Projection, stop: &Cancellation) -> Result<Vec<u8>> {
-    let mut csv = String::new();
-    for row in view.rows() {
-        stop.check()?;
-        let (Some(Cell::Utc(ms)), Some(Cell::Scaled(coefficient))) =
-            (row.get(START), row.get(TEMPERATURE))
-        else {
-            return Err(Error::Evidence);
-        };
-        let time = instant(*ms)?;
-        let _ = writeln!(
-            csv,
-            "{time},{}.{:03}",
-            coefficient / 1000,
-            coefficient % 1000
-        );
-        if csv.len() > FILE {
-            return Err(Error::Limit);
-        }
-    }
-    Ok(csv.into_bytes())
+pub(super) fn flat(map: &Mapping<'_>, view: &Projection, stop: &Cancellation) -> Result<Vec<u8>> {
+    let bound = Selection::bind(map.selection()?, view.fields())?;
+    let rows = bound.select(view.rows(), stop)?;
+    map.host
+        .tables
+        .write(
+            &map.target_plan,
+            &bound.columns,
+            &rows,
+            *map.from.limits(),
+            stop,
+        )
+        .map_err(|code| Error::physical(&map.target_plan, code))
 }
 
-/// Each line of the primary: its instant, and the whole and fractional digits
-/// of its temperature.
-fn read<'a>(csv: &'a [u8], stop: &Cancellation) -> Result<Vec<[&'a str; 3]>> {
-    let text = str::from_utf8(csv).map_err(|_bad| Error::Evidence)?;
-    let mut values = Vec::new();
-    for line in text.split_inclusive('\n') {
-        stop.check()?;
-        let (time, temperature) = line
-            .strip_suffix('\n')
-            .and_then(|s| s.split_once(','))
-            .ok_or(Error::Evidence)?;
-        let (whole, frac) = temperature.split_once('.').ok_or(Error::Evidence)?;
-        ensure(
-            time.len() == 20
-                && whole.len() == 3
-                && frac.len() == 3
-                && whole
-                    .bytes()
-                    .chain(frac.bytes())
-                    .all(|b| b.is_ascii_digit()),
-        )?;
-        values.push([time, whole, frac]);
-    }
-    Ok(values)
+pub(super) fn check(
+    map: &Mapping<'_>,
+    primary: &[u8],
+    view: &Projection,
+    stop: &Cancellation,
+) -> Result<()> {
+    let bound = Selection::bind(map.selection()?, view.fields())?;
+    ensure(bound.read(map, primary, stop)? == bound.select(view.rows(), stop)?)
 }
 
-/// Require each primary line to hold the instant and the coefficient, as
-/// written, of its row.
-fn agree(lines: &[[&str; 3]], view: &Projection, stop: &Cancellation) -> Result<()> {
-    ensure(lines.len() == view.rows().len())?;
-    let mut coefficient = String::new();
-    for (&[time, whole, frac], row) in lines.iter().zip(view.rows()) {
-        stop.check()?;
-        let start = matches!(row.get(START), Some(Cell::Utc(ms)) if instant(*ms)? == time);
-        let temperature = match row.get(TEMPERATURE) {
-            Some(Cell::Scaled(n)) => {
-                coefficient.clear();
-                let _ = write!(coefficient, "{n}");
-                coefficient.strip_prefix(whole) == Some(frac)
-            }
-            _ => false,
-        };
-        ensure(start && temperature)?;
-    }
-    Ok(())
-}
-
-pub(super) fn check(primary: &[u8], view: &Projection, stop: &Cancellation) -> Result<()> {
-    agree(&read(primary, stop)?, view, stop)
-}
-
-/// Ordinals and the cells they omit from the primary.
 type Residual = Vec<(String, Vec<Value>)>;
 
-/// The `[format, [[ordinal, cells], ...]]` residual witness.
 fn context(value: Value) -> Option<(String, Residual)> {
     let [format, rows] = tuple(value)?;
     let rows = items(rows, |row| {
@@ -157,46 +189,41 @@ fn context(value: Value) -> Option<(String, Residual)> {
     Some((string(format)?, rows))
 }
 
-/// The source rows: each witnessed row with the instant and temperature of
-/// its primary line back in place.
-fn reassemble(lines: &[[&str; 3]], witness: &[u8], stop: &Cancellation) -> Result<Vec<u8>> {
+fn reassemble(
+    map: &Mapping<'_>,
+    bound: &Selection,
+    width: usize,
+    lines: &[Row],
+    witness: &[u8],
+    stop: &Cancellation,
+) -> Result<Vec<u8>> {
     let (format, items) = context(parse(witness, stop)?).ok_or(Error::Schema)?;
-    ensure(format == FORMAT && lines.len() == items.len())?;
-    let rows = items.into_iter().zip(lines).enumerate();
-    let mut ordinal = String::new();
+    ensure(format == map.selection()?.residual && lines.len() == items.len())?;
     let mut out = String::new();
     array(
         &mut out,
-        rows,
-        |out, (r, ((written, cells), &[time, whole, frac]))| {
+        items.into_iter().zip(lines).enumerate(),
+        |out, (r, ((written, cells), line))| {
             stop.check()?;
-            ordinal.clear();
-            let _ = write!(ordinal, "{r}");
-            ensure(written == ordinal && cells.len() == 13)?;
-            // The instant before cell START shifts the later cells by one, so the
-            // temperature goes before cell TEMPERATURE - 1.
-            array(out, cells.into_iter().enumerate(), |out, (i, mut cell)| {
-                if i == START {
-                    push_string(out, time, JsonEscapes::ShortForms);
-                    out.push(',');
+            ensure(written == r.to_string() && cells.len() + line.len() == width)?;
+            let mut omitted = cells.into_iter();
+            array(out, 0..width, |out, i| {
+                if let Some(j) = bound.positions.iter().position(|&p| p == i) {
+                    tree(out, line.get(j).ok_or(Error::Evidence)?)
+                } else {
+                    let mut cell = omitted.next().ok_or(Error::Evidence)?;
+                    cell.sort_keys();
+                    json::write_into(out, &cell, json::Format::COMPACT);
+                    Ok(())
                 }
-                if i == TEMPERATURE - 1 {
-                    let _ = write!(out, "\"{whole}{frac}\",");
-                }
-                cell.sort_keys();
-                json::write_into(out, &cell, json::Format::COMPACT);
-                Ok(())
             })
         },
     )?;
-    bounded(out, FILE)
+    bounded(out, map.host.limits[Quantity::Product])
 }
 
-/// The source and its projection, from an archived witness that must match
-/// `input` or from the residual witness the primary completes. `sealed` is
-/// the SHA-256 of `witness`.
 pub(super) fn recover(
-    profile: &Profile,
+    map: &Mapping<'_>,
     primary: &[u8],
     witness: &[u8],
     sealed: &Digest,
@@ -204,14 +231,16 @@ pub(super) fn recover(
     input: &Digest,
     stop: &Cancellation,
 ) -> Result<(Vec<u8>, Projection)> {
-    let (bytes, digest, lines) = if archive {
+    let profile = &map.from;
+    let bound = Selection::bind(map.selection()?, profile.fields())?;
+    let lines = bound.read(map, primary, stop)?;
+    let (bytes, digest) = if archive {
         ensure(sealed == input)?;
-        (witness.to_vec(), *input, None)
+        (witness.to_vec(), *input)
     } else {
-        let lines = read(primary, stop)?;
-        let bytes = reassemble(&lines, witness, stop)?;
+        let bytes = reassemble(map, &bound, profile.fields().len(), &lines, witness, stop)?;
         let digest = Sha256::digest(&bytes);
-        (bytes, digest, Some(lines))
+        (bytes, digest)
     };
     let source = Source {
         bytes: &bytes,
@@ -219,9 +248,6 @@ pub(super) fn recover(
         codec: profile.codec(),
     };
     let view = profile.open(source, stop)?.project_json(false)?;
-    match lines {
-        Some(lines) => agree(&lines, &view, stop)?,
-        None => check(primary, &view, stop)?,
-    }
+    ensure(lines == bound.select(view.rows(), stop)?)?;
     Ok((bytes, view))
 }

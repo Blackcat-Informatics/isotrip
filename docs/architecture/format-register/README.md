@@ -5,28 +5,29 @@
 
 A format is a definition, and code names no format. This directory records each place
 that breaks the rule as a bypass, and each invariant or reusable operation as an
-annotation. `python3 -B tools/check.py formats` lets the set of bypasses only shrink.
+annotation. `python3 -B tools/check.py formats` lets the set of bypasses only shrink,
+apart from the row of a place that the register missed.
 `python3 -B tools/formats.py document` writes this document.
 
 ## Figures
 
 | Kind | Bypass rows | Annotation rows | Definition rows |
 | --- | ---: | ---: | ---: |
-| direction | 142 | 0 | 0 |
-| limit | 123 | 49 | 0 |
-| route | 44 | 0 | 0 |
-| selector | 270 | 13 | 0 |
-| total | 579 | 62 | 0 |
+| direction | 134 | 0 | 8 |
+| limit | 106 | 49 | 0 |
+| route | 41 | 0 | 0 |
+| selector | 193 | 13 | 4 |
+| total | 474 | 62 | 12 |
 
-The figure of the register is 579 bypass rows. Name rows are counted
+The figure of the register is 474 bypass rows. Name rows are counted
 apart. Each states how often one source file names one format:
 
 | Name rows | Count |
 | --- | ---: |
-| rows that hold a bypass | 183 |
+| rows that hold a bypass | 153 |
 | rows that hold none | 7 |
-| occurrences | 1072 |
-| occurrences that are bypasses | 1053 |
+| occurrences | 981 |
+| occurrences that are bypasses | 962 |
 
 ## What the guard does not find
 
@@ -34,11 +35,14 @@ apart. Each states how often one source file names one format:
   format, a file outside the scanned trees, and a file or a directory with a name that
   `scope.toml` leaves out, pass unseen.
 - In a Rust file the scan leaves out the body of each inline module under
-  `#[cfg(test)]` and reads all other code.
+  `#[cfg(test)]` and reads all other code. It leaves such a module out inside a macro
+  call too, where the macro can drop the attribute.
 - In a JavaScript or TypeScript file a slash opens a regular expression literal only
-  after punctuation that cannot end a value, with or without white space between them.
-  After a comment the scan reads a slash as a division, and two slashes in such a
-  literal then open a comment.
+  after the word `return` or one of the characters `( , = : [ ! & | ? { } ;`, with or
+  without white space between them. After anything else, such as an arrow, a closing
+  parenthesis, another word or a comment, the scan reads the slash as a division, and
+  two slashes in such a literal then open a comment. A closing brace can end a value,
+  and the scan reads a division after one as the start of a literal.
 - The scan leaves out the scheme and the host of a URL. A name in the path of a URL or
   in a `urn:` counts.
 - A name row counts the occurrences of one name in one file. A change that removes one
@@ -59,18 +63,24 @@ apart. Each states how often one source file names one format:
   rows. `python3 -B tools/formats.py since REVISION` prints each row that left or moved
   and each count that fell, name rows included. Review checks that the change removed
   the place or names the same one, and that it did not spell a name another way.
-- The guard refuses every new row, and so it refuses the row of a place that the
-  register missed.
+- A place that the register missed gets its row only in a change that leaves the file
+  of the place byte for byte as the earlier revision holds it. There a new row, an
+  annotation that becomes a bypass and a higher count pass.
+  `python3 -B tools/formats.py since REVISION` prints each such row, and the pull
+  request lists it. The guard cannot tell a place that the register missed from one
+  that an earlier change added without a row.
 - A refusal that an outside package raises and the code passes on has no row.
 - The hosted check holds a pull request to its base and a push to the head that the
   branch had before it. It reports after the push, and the commit hook refuses before
   it. The guard holds each change to the revision before it and keeps no record of its
   own: a change that lands although its check failed is the revision that the next
   change is held to.
-- Whether a direction with the state `definition` runs from a definition is shown by
-  the behaviour cases and not by the guard. The discovery case holds the names of the
-  top-level members of the reply and searches the reply for the name of the supplied
-  definition. A capability that the reply states under another name passes as unmet.
+- A row has the state `definition` only where it names a behaviour case in `case` and
+  that case has the state `met`. The guard checks that link and prints each row that
+  came to the state. The page case runs the same input through two publications.
+  Independent readers check the typed transfers. A new catalog supplies a framed
+  stream and a quoted climate projection to one binary. Review checks each link
+  between the operation and the declaration that selects it.
 
 ## Documents that isotrip defines
 
@@ -99,7 +109,7 @@ bounds it.
 
 | Class | Rows | State |
 | --- | ---: | --- |
-| `policy` | 123 | `bypass` |
+| `policy` | 106 | `bypass` |
 | `invariant` | 26 | `annotation` |
 | `accounting` | 23 | `annotation` |
 
@@ -113,14 +123,14 @@ refusal of a value for which no spelling reads back and no loss code is register
 such as a member that occurs twice; the refusal of a query whose replay can differ;
 and a refusal that an outside package raises.
 
-| Kind | Bypass rows | Annotation rows |
-| --- | ---: | ---: |
-| `table` | 66 | 0 |
-| `dispatch` | 24 | 0 |
-| `default` | 16 | 0 |
-| `entry` | 25 | 13 |
-| `refusal` | 107 | 0 |
-| `policy` | 32 | 0 |
+| Kind | Bypass rows | Annotation rows | Definition rows |
+| --- | ---: | ---: | ---: |
+| `table` | 54 | 0 | 0 |
+| `dispatch` | 21 | 0 | 0 |
+| `default` | 11 | 0 | 0 |
+| `entry` | 15 | 13 | 0 |
+| `refusal` | 72 | 0 | 3 |
+| `policy` | 20 | 0 | 1 |
 
 ## Directions
 
@@ -134,12 +144,12 @@ octets and has no row.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `direction:isotrip-columnar:arrow-matrix-read` | `Arrow IPC matrix` | `V5` | `read` | matrix | `crates/isotrip-columnar/src/lib.rs` |  | `bypass` |
 | `direction:isotrip-columnar:arrow-matrix-write` | `Arrow IPC matrix` | `V5` | `write` | matrix | `crates/isotrip-columnar/src/lib.rs` |  | `bypass` |
-| `direction:isotrip-columnar:arrow-read` | `Arrow IPC` | `V5` | `read` | typed records | `crates/isotrip-columnar/src/ipc.rs` |  | `bypass` |
-| `direction:isotrip-columnar:arrow-schema-read` | `Arrow IPC` | `V5` | `read` | typed records | `crates/isotrip-columnar/src/ipc.rs` |  | `bypass` |
-| `direction:isotrip-columnar:arrow-write` | `Arrow IPC` | `V5` | `write` | typed records | `crates/isotrip-columnar/src/ipc/writer.rs` |  | `bypass` |
-| `direction:isotrip-columnar:parquet-infer` | `Parquet` | `2.10.0` | `infer` | typed records | `crates/isotrip-columnar/src/parquet/reader.rs` |  | `bypass` |
-| `direction:isotrip-columnar:parquet-read` | `Parquet` | `2.10.0` | `read` | typed records | `crates/isotrip-columnar/src/parquet/reader.rs` |  | `bypass` |
-| `direction:isotrip-columnar:parquet-write` | `Parquet` | `2.10.0` | `write` | typed records | `crates/isotrip-columnar/src/parquet/writer.rs` |  | `bypass` |
+| `direction:isotrip-columnar:arrow-read` | `Arrow IPC` | `V5` | `read` | typed records | `crates/isotrip-columnar/src/ipc.rs` |  | `definition` |
+| `direction:isotrip-columnar:arrow-schema-read` | `Arrow IPC` | `V5` | `read` | typed records | `crates/isotrip-columnar/src/ipc.rs` |  | `definition` |
+| `direction:isotrip-columnar:arrow-write` | `Arrow IPC` | `V5` | `write` | typed records | `crates/isotrip-columnar/src/ipc/writer.rs` |  | `definition` |
+| `direction:isotrip-columnar:parquet-infer` | `Parquet` | `2.10.0` | `infer` | typed records | `crates/isotrip-columnar/src/parquet/reader.rs` |  | `definition` |
+| `direction:isotrip-columnar:parquet-read` | `Parquet` | `2.10.0` | `read` | typed records | `crates/isotrip-columnar/src/parquet/reader.rs` |  | `definition` |
+| `direction:isotrip-columnar:parquet-write` | `Parquet` | `2.10.0` | `write` | typed records | `crates/isotrip-columnar/src/parquet/writer.rs` |  | `definition` |
 | `direction:isotrip-convert:arrow-cover` | `Arrow IPC` | `V5` | `cover` | source-bearing unit | `crates/isotrip-convert/src/columnar.rs` |  | `bypass` |
 | `direction:isotrip-convert:bytes-copy` | `bytes` | not stated | `copy` | octets | `crates/isotrip-convert/src/lib.rs` |  | `bypass` |
 | `direction:isotrip-convert:bytes-read` | `bytes` | not stated | `read` | octets | `crates/isotrip-convert/src/lib.rs` |  | `bypass` |
@@ -155,8 +165,8 @@ octets and has no row.
 | `direction:isotrip-convert:parquet-cover` | `Parquet` | `2.10.0` | `cover` | source-bearing unit | `crates/isotrip-convert/src/columnar.rs` |  | `bypass` |
 | `direction:isotrip-exchange:climate-context-read` | `climate-context-1` | `1` | `read` | typed records | `crates/isotrip-exchange/src/climate.rs` | `format` | `bypass` |
 | `direction:isotrip-exchange:climate-context-write` | `climate-context-1` | `1` | `write` | typed records | `crates/isotrip-exchange/src/climate.rs` | `format` | `bypass` |
-| `direction:isotrip-exchange:climate-flat-read` | `climate flat CSV` | `climate-flat-1` | `read` | matrix | `crates/isotrip-exchange/src/climate.rs` |  | `bypass` |
-| `direction:isotrip-exchange:climate-flat-write` | `climate flat CSV` | `climate-flat-1` | `write` | matrix | `crates/isotrip-exchange/src/climate.rs` |  | `bypass` |
+| `direction:isotrip-exchange:climate-flat-read` | `climate flat CSV` | `climate-flat-1` | `read` | matrix | `crates/isotrip-exchange/src/climate.rs` |  | `definition` |
+| `direction:isotrip-exchange:climate-flat-write` | `climate flat CSV` | `climate-flat-1` | `write` | matrix | `crates/isotrip-exchange/src/climate.rs` |  | `definition` |
 | `direction:isotrip-exchange:contract-read` | `isotrip-ledger-1 contract` | `1` | `read` | typed records | `crates/isotrip-exchange/src/contract.rs` | `format` | `bypass` |
 | `direction:isotrip-exchange:exchange-command-read` | `profile exchange command` | not stated | `read` | typed records | `crates/isotrip-exchange/src/lib.rs` | `format` | `bypass` |
 | `direction:isotrip-exchange:exchange-reply-write` | `profile exchange reply` | not stated | `write` | typed records | `crates/isotrip-exchange/src/lib.rs` | `format` | `bypass` |

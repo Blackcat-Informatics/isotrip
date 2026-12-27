@@ -180,7 +180,7 @@ pub struct Mapping<'a> {
     /// The identifiers of the external packages that an input requires. An
     /// input requires exactly these.
     pub dependencies: &'a [[u8; 32]],
-    /// The records to write: a CSV, JSON, Parquet or Arrow target.
+    /// The records to write: a CSV, JSON, typed file target.
     pub target: &'a Endpoint,
     /// The authorization of losses under which the plan runs.
     pub preset: Preset,

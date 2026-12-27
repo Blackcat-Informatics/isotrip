@@ -11,7 +11,7 @@ evaluates the target contract before release.
 
 ## Opt-in
 
-Use `read_parquet` for the supported self-describing physical types. Use
+Use `describe` with a compiled reader for structural types and values. Use
 `read_matrix` and `write_matrix` for the separate uncompressed Arrow text
 matrix route. The matrix rejects nulls.
 
@@ -30,12 +30,15 @@ leads the page body.
 Bound input, decoded bytes, rows, cells and scratch in `Amounts`. Allow for
 the whole table and the reopened rows on writes. Matrix encoding borrows
 strings from each row as it builds the column buffers. The Parquet footer
-reader borrows names and keys from the input and reserves only the lists of
-the footer. It charges their elements, at a constant number of bytes for
-each element type, against an allowance of one 8th of scratch before it
-reserves them. A page header reserves nothing. The bytes of the file bound
-two reservations: a list is reserved only when the bytes that remain can
-hold its elements, and the rows of a row group are reserved ahead for no
+reader borrows names and keys from the input. It charges list elements
+at a constant number of bytes per element type before reserving space.
+The footer can use one 8th of remaining scratch and a page header can use
+one 128th. When skipping a field, both readers keep the first 32 open
+containers on the stack. Additional containers use heap storage within
+the corresponding allowance.
+
+The reader reserves a list only when the remaining bytes can hold its
+elements. It reserves the rows of a row group ahead for no
 more than the bytes of the remaining pages. After reading its levels, a
 page of its first column makes rows ahead: at most one for each value that
 it declares, no more than its values that take no byte and the bytes left

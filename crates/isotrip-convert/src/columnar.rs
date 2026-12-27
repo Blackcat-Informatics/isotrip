@@ -10,11 +10,10 @@
 use super::records::Charges;
 use super::{
     Asset, Cancellation, Column as Declared, Engine, Error, Format, Ledger, Operation, Preset,
-    Product, Read, Refusal, Result, Step, Unit, check_size, portable_limits, records, report,
-    units_equal,
+    Product, Read, Refusal, Result, Step, Unit, portable_limits, records, report, units_equal,
 };
-use isotrip_profile::{Cell, Field as Column, Kind, Row, Table};
-pub use isotrip_profile::{Codec, Direction, Pin, Profile, Quantity};
+use isotrip_format::{Amounts, Cell, Column, Interpretation, Kind, Row, Table};
+pub use isotrip_profile::{Alias, Direction, Pin, Profile, Quantity};
 use purrdf_core::RdfDataset;
 use std::sync::Arc;
 
@@ -35,12 +34,15 @@ pub struct Typed {
 /// A reader verifies the physical file, the binding's schema and limits and
 /// the logical values before it returns any row. It returns an error and no
 /// rows otherwise.
-pub type TypedReader = fn(&Profile, &[u8], &Cancellation) -> std::result::Result<Typed, Error>;
+pub type TypedReader =
+    Arc<dyn Fn(&Profile, &[u8], &Cancellation) -> std::result::Result<Typed, Error> + Send + Sync>;
 
 /// Decode a complete file that carries its own schema. The schema holds no
 /// semantic authority. It refuses any physical type outside the registered
 /// subset.
-pub type TypedInferer = fn(&[u8], &Cancellation) -> std::result::Result<Typed, Error>;
+pub type TypedInferer = Arc<
+    dyn Fn(Alias, &[u8], Amounts, &Cancellation) -> std::result::Result<Typed, Error> + Send + Sync,
+>;
 
 /// Encode rows as a complete file under a declared binding.
 ///
@@ -48,57 +50,144 @@ pub type TypedInferer = fn(&[u8], &Cancellation) -> std::result::Result<Typed, E
 /// compares every cell before it returns the bytes. It returns an error and
 /// no bytes otherwise. It returns the same bytes for the same binding and
 /// rows: [`Engine::recover`] writes the file again and compares the bytes.
-pub type TypedWriter = fn(&Profile, &[Row], &Cancellation) -> std::result::Result<Vec<u8>, Error>;
+pub type TypedWriter = Arc<
+    dyn Fn(&Profile, &[Row], &Cancellation) -> std::result::Result<Vec<u8>, Error> + Send + Sync,
+>;
 
-/// The physical functions of a host. Each function serves one codec in one
-/// direction, and a host supplies each separately. A direction that no
-/// function serves is absent from [`Engine::routes`] and is refused before
-/// any physical file is decoded. An archive source is opened first to find
-/// its source file.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct Physical {
-    readers: [Option<TypedReader>; 2],
-    inferers: [Option<TypedInferer>; 2],
-    writers: [Option<TypedWriter>; 2],
+/// A structural writer receives its checked schema directly from the source.
+pub type StructuralWriter = Arc<
+    dyn Fn(Alias, &[Column], &[Row], Amounts, &Cancellation) -> std::result::Result<Vec<u8>, Error>
+        + Send
+        + Sync,
+>;
+
+#[derive(Clone, Default)]
+struct Functions {
+    reader: Option<TypedReader>,
+    describe: Option<TypedInferer>,
+    writer: Option<TypedWriter>,
+    structural: Option<StructuralWriter>,
 }
 
-const fn slot(codec: Codec) -> usize {
-    match codec {
-        Codec::Parquet => 0,
-        Codec::ArrowIpc => 1,
+/// Locally authorized table operations. No direction is installed by default.
+#[derive(Clone)]
+pub struct Physical {
+    bindings: Vec<(Alias, Functions)>,
+    limits: Amounts,
+}
+
+impl std::fmt::Debug for Physical {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Physical")
+            .field(
+                "bindings",
+                &self
+                    .bindings
+                    .iter()
+                    .map(|(alias, _)| alias)
+                    .collect::<Vec<_>>(),
+            )
+            .field("limits", &self.limits)
+            .finish()
     }
 }
 
 impl Physical {
-    /// A host without any physical function.
+    /// Start with no physical operations and the receiver's explicit ceilings.
     #[must_use]
-    pub const fn new() -> Self {
+    pub const fn new(limits: Amounts) -> Self {
         Self {
-            readers: [None; 2],
-            inferers: [None; 2],
-            writers: [None; 2],
+            bindings: Vec::new(),
+            limits,
         }
     }
 
-    /// Supply the read direction of `codec` under a declared binding.
+    fn get(&self, codec: &Alias) -> Functions {
+        self.bindings
+            .iter()
+            .find(|(c, _)| c == codec)
+            .map_or_else(Functions::default, |(_, entry)| entry.clone())
+    }
+
+    fn entry(&mut self, codec: Alias) -> &mut Functions {
+        let pos = self
+            .bindings
+            .iter()
+            .position(|(c, _)| *c == codec)
+            .unwrap_or_else(|| {
+                self.bindings.push((codec, Functions::default()));
+                self.bindings.len() - 1
+            });
+        &mut self.bindings[pos].1
+    }
+
+    /// Reserve a known name even when this receiver lacks both directions.
+    /// Discovery lists only the installed directions.
     #[must_use]
-    pub const fn reading(mut self, codec: Codec, reader: TypedReader) -> Self {
-        self.readers[slot(codec)] = Some(reader);
+    pub fn register(mut self, codec: Alias) -> Self {
+        self.entry(codec);
         self
     }
 
-    /// Let the read direction of `codec` also admit a file without a binding.
-    /// It has no effect unless the host supplies the read direction as well.
+    /// Authorize a read under an explicit interpretation.
     #[must_use]
-    pub const fn inferring(mut self, codec: Codec, inferer: TypedInferer) -> Self {
-        self.inferers[slot(codec)] = Some(inferer);
+    pub fn reading(
+        mut self,
+        codec: Alias,
+        reader: impl Fn(&Profile, &[u8], &Cancellation) -> std::result::Result<Typed, Error>
+        + Send
+        + Sync
+        + 'static,
+    ) -> Self {
+        self.entry(codec).reader = Some(Arc::new(reader));
         self
     }
 
-    /// Supply the write direction of `codec` under a declared binding.
+    /// Authorize a structural read when the file supplies the schema.
     #[must_use]
-    pub const fn writing(mut self, codec: Codec, writer: TypedWriter) -> Self {
-        self.writers[slot(codec)] = Some(writer);
+    pub fn inferring(
+        mut self,
+        codec: Alias,
+        describe: impl Fn(Alias, &[u8], Amounts, &Cancellation) -> std::result::Result<Typed, Error>
+        + Send
+        + Sync
+        + 'static,
+    ) -> Self {
+        self.entry(codec).describe = Some(Arc::new(describe));
+        self
+    }
+
+    /// Authorize a write under an explicit interpretation.
+    #[must_use]
+    pub fn writing(
+        mut self,
+        codec: Alias,
+        writer: impl Fn(&Profile, &[Row], &Cancellation) -> std::result::Result<Vec<u8>, Error>
+        + Send
+        + Sync
+        + 'static,
+    ) -> Self {
+        self.entry(codec).writer = Some(Arc::new(writer));
+        self
+    }
+
+    /// Authorize writing the structural schema obtained from a typed source.
+    #[must_use]
+    pub fn structural(
+        mut self,
+        codec: Alias,
+        writer: impl Fn(
+            Alias,
+            &[Column],
+            &[Row],
+            Amounts,
+            &Cancellation,
+        ) -> std::result::Result<Vec<u8>, Error>
+        + Send
+        + Sync
+        + 'static,
+    ) -> Self {
+        self.entry(codec).structural = Some(Arc::new(writer));
         self
     }
 }
@@ -106,7 +195,7 @@ impl Physical {
 /// One direction that an engine serves, as discovery reports it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Route {
-    /// [`Format::Parquet`] or [`Format::Arrow`].
+    /// The selected storage binding.
     pub format: Format,
     /// The direction the host supplies.
     pub direction: Direction,
@@ -257,16 +346,13 @@ impl std::error::Error for TypedRefusal {}
 
 impl Format {
     /// The physical codec of a typed file format.
-    pub(super) const fn codec(self) -> Option<Codec> {
+    pub(super) fn codec(&self) -> Option<Alias> {
         match self {
-            Self::Parquet => Some(Codec::Parquet),
-            Self::Arrow => Some(Codec::ArrowIpc),
+            Self::Typed(codec) => Some(codec.clone()),
             _ => None,
         }
     }
 }
-
-const TYPED: [Format; 2] = [Format::Parquet, Format::Arrow];
 
 /// The assets of a typed unit: the source file and its readable records.
 const UNIT_ASSETS: usize = 2;
@@ -275,9 +361,9 @@ const UNIT_ASSETS: usize = 2;
 /// same columns in the same order, each with the same kind and scale. The
 /// writer checks each value against the target's nullability, labels and
 /// interval.
-fn fits(format: Format, source: &[Column], target: &[Column]) -> Result<()> {
+fn fits(format: &Format, source: &[Column], target: &[Column]) -> Result<()> {
     let refuse = |field: &str, reason| TypedRefusal::Schema {
-        format,
+        format: format.clone(),
         field: field.to_owned(),
         reason,
     };
@@ -306,21 +392,61 @@ fn fits(format: Format, source: &[Column], target: &[Column]) -> Result<()> {
     }
 }
 
-/// The typed format whose original file carries `media`.
-pub(super) fn typed_format(media: &str) -> Option<Format> {
-    TYPED.into_iter().find(|format| format.media() == media)
+impl Engine<'_> {
+    /// Resolve an endpoint against the physical registrations of this engine.
+    /// # Errors
+    /// Reject unknown encodings and unavailable carrier names.
+    pub fn endpoint(&self, name: &str) -> Result<super::Endpoint> {
+        super::Endpoint::resolve(name, |s| {
+            self.physical
+                .bindings
+                .iter()
+                .find(|(a, _)| a.recognizes(s))
+                .map(|(a, _)| a.clone())
+        })
+    }
+
+    pub(super) fn typed_format(&self, media: &str) -> Option<Format> {
+        // Recognition of a retained source precedes the availability check.
+        // A missing reader must never turn its records into an assertion export.
+        self.physical
+            .bindings
+            .iter()
+            .find(|(a, _)| a.media == media)
+            .map(|(a, _)| a.clone())
+            .or_else(|| {
+                self.bindings
+                    .iter()
+                    .map(|p| p.codec())
+                    .find(|a| a.media == media)
+            })
+            .or_else(|| {
+                isotrip_format::catalog()
+                    .carriers()
+                    .find(|(a, _)| a.media == media)
+                    .map(|(a, _)| a.clone())
+            })
+            .map(Format::Typed)
+    }
+
+    pub(super) fn check_product(&self, bytes: &[u8]) -> Result<()> {
+        if bytes.len() > self.physical.limits[Quantity::Product] {
+            return Err(isotrip_format::Code::Limit.into());
+        }
+        Ok(())
+    }
 }
 
 /// How an engine reads one format.
 enum Decoder<'a> {
     Declared(&'a Profile, TypedReader),
-    Inferred(TypedInferer),
+    Inferred(Alias, TypedInferer),
 }
 
 impl<'a> Engine<'a> {
     /// Use the physical functions of a host.
     #[must_use]
-    pub const fn with_physical(mut self, physical: Physical) -> Self {
+    pub fn with_physical(mut self, physical: Physical) -> Self {
         self.physical = physical;
         self
     }
@@ -332,19 +458,16 @@ impl<'a> Engine<'a> {
     /// # Errors
     /// Returns [`TypedRefusal::Duplicate`] when the codec already has a binding.
     pub fn with_binding(mut self, profile: &'a Profile) -> Result<Self> {
-        if self.binding(profile.codec()).is_some() {
-            let format = match profile.codec() {
-                Codec::Parquet => Format::Parquet,
-                Codec::ArrowIpc => Format::Arrow,
-            };
+        if self.binding(&profile.codec()).is_some() {
+            let format = Format::Typed(profile.codec());
             return Err(TypedRefusal::Duplicate { format }.into());
         }
         self.bindings.push(profile);
         Ok(self)
     }
 
-    fn binding(&self, codec: Codec) -> Option<&'a Profile> {
-        self.bindings.iter().copied().find(|p| p.codec() == codec)
+    fn binding(&self, codec: &Alias) -> Option<&'a Profile> {
+        self.bindings.iter().copied().find(|p| &p.codec() == codec)
     }
 
     /// The directions this engine serves. A direction appears only when the
@@ -353,24 +476,23 @@ impl<'a> Engine<'a> {
     #[must_use]
     pub fn routes(&self) -> Vec<Route> {
         let mut routes = Vec::new();
-        for format in TYPED {
-            let Some(codec) = format.codec() else {
-                continue;
-            };
-            let pins = self.pins(format).unwrap_or_default();
-            if self.physical.readers[slot(codec)].is_some() {
+        for (codec, functions) in &self.physical.bindings {
+            let codec = codec.clone();
+            let format = Format::Typed(codec);
+            let pins = self.pins(&format).unwrap_or_default();
+            if functions.reader.is_some() || functions.describe.is_some() {
                 routes.push(Route {
-                    format,
+                    format: format.clone(),
                     direction: Direction::Read,
-                    binding_required: self.physical.inferers[slot(codec)].is_none(),
+                    binding_required: functions.describe.is_none(),
                     pins: pins.clone(),
                 });
             }
-            if self.physical.writers[slot(codec)].is_some() {
+            if functions.writer.is_some() || functions.structural.is_some() {
                 routes.push(Route {
                     format,
                     direction: Direction::Write,
-                    binding_required: true,
+                    binding_required: functions.structural.is_none(),
                     pins,
                 });
             }
@@ -378,40 +500,61 @@ impl<'a> Engine<'a> {
         routes
     }
 
-    fn decoder(&self, format: Format) -> Result<Decoder<'a>> {
-        let codec = format.codec().ok_or(TypedRefusal::Cover { format })?;
-        let read = self.physical.readers[slot(codec)].ok_or(TypedRefusal::Unsupplied {
-            format,
+    fn decoder(&self, format: &Format) -> Result<Decoder<'a>> {
+        let codec = format.codec().ok_or_else(|| TypedRefusal::Cover {
+            format: format.clone(),
+        })?;
+        let functions = self.physical.get(&codec);
+        if self.binding(&codec).is_none()
+            && let Some(infer) = functions.describe
+        {
+            return Ok(Decoder::Inferred(codec, infer));
+        }
+        let read = functions.reader.ok_or_else(|| TypedRefusal::Unsupplied {
+            format: format.clone(),
             direction: Direction::Read,
         })?;
-        if let Some(profile) = self.binding(codec) {
+        if let Some(profile) = self.binding(&codec) {
             if !profile.directions().contains(&Direction::Read) {
                 return Err(TypedRefusal::Incompatible {
-                    format,
+                    format: format.clone(),
                     direction: Direction::Read,
                 }
                 .into());
             }
             return Ok(Decoder::Declared(profile, read));
         }
-        let infer = self.physical.inferers[slot(codec)].ok_or(TypedRefusal::Unbound {
-            format,
+        Err(TypedRefusal::Unbound {
+            format: format.clone(),
             direction: Direction::Read,
-        })?;
-        Ok(Decoder::Inferred(infer))
+        }
+        .into())
     }
 
     /// The write function and binding of a typed target.
-    pub(super) fn writer(&self, format: Format) -> Result<(TypedWriter, &'a Profile)> {
-        let codec = format.codec().ok_or(TypedRefusal::Cover { format })?;
+    pub(super) fn writer(&self, format: &Format) -> Result<(TypedWriter, &'a Profile)> {
+        let codec = format.codec().ok_or_else(|| TypedRefusal::Cover {
+            format: format.clone(),
+        })?;
         let direction = Direction::Write;
-        let write = self.physical.writers[slot(codec)]
-            .ok_or(TypedRefusal::Unsupplied { format, direction })?;
-        let profile = self
-            .binding(codec)
-            .ok_or(TypedRefusal::Unbound { format, direction })?;
+        let write = self
+            .physical
+            .get(&codec)
+            .writer
+            .ok_or_else(|| TypedRefusal::Unsupplied {
+                format: format.clone(),
+                direction,
+            })?;
+        let profile = self.binding(&codec).ok_or_else(|| TypedRefusal::Unbound {
+            format: format.clone(),
+            direction,
+        })?;
         if !profile.directions().contains(&direction) {
-            return Err(TypedRefusal::Incompatible { format, direction }.into());
+            return Err(TypedRefusal::Incompatible {
+                format: format.clone(),
+                direction,
+            }
+            .into());
         }
         Ok((write, profile))
     }
@@ -420,24 +563,38 @@ impl<'a> Engine<'a> {
     /// decoded. A typed source written to the other typed format also needs
     /// the target's write direction. Another source, such as an archive,
     /// decides its needs once its source asset is known.
-    pub(super) fn preflight(&self, source: Format, target: Format) -> Result<()> {
+    pub(super) fn preflight(&self, source: &Format, target: &Format) -> Result<()> {
         if source.codec().is_none() {
             return Ok(());
         }
         self.decoder(source)?;
-        if target.codec().is_some() && target != source {
+        if let Some(codec) = target.codec()
+            && target != source
+            && (self.binding(&codec).is_some() || self.physical.get(&codec).structural.is_none())
+        {
             self.writer(target)?;
         }
         Ok(())
     }
 
     /// Decode a complete file once.
-    pub(super) fn decode(&self, format: Format, bytes: &[u8]) -> Result<Typed> {
+    pub(super) fn decode(&self, format: &Format, bytes: &[u8]) -> Result<Typed> {
         self.stop.check()?;
-        check_size(bytes)?;
-        let typed = match self.decoder(format)? {
-            Decoder::Declared(profile, read) => read(profile, bytes, self.stop)?,
-            Decoder::Inferred(infer) => infer(bytes, self.stop)?,
+        let decoder = self.decoder(format)?;
+        let limits = self.physical.limits;
+        if bytes.len() > limits[Quantity::Input].min(limits[Quantity::Decoded]) {
+            return Err(isotrip_format::Code::Limit.into());
+        }
+        let typed = match decoder {
+            Decoder::Declared(profile, read) => {
+                if bytes.len() > profile.limits()[Quantity::Input] {
+                    return Err(isotrip_format::Code::Limit.into());
+                }
+                read(profile, bytes, self.stop)?
+            }
+            Decoder::Inferred(codec, infer) => {
+                infer(codec, bytes, self.physical.limits, self.stop)?
+            }
         };
         self.stop.check()?;
         Ok(typed)
@@ -445,14 +602,15 @@ impl<'a> Engine<'a> {
 
     /// Admit a typed file as a unit. The unit carries the file's own bytes as
     /// its first asset and a readable CSV of its rows as its second.
-    pub(super) fn admit_file(&self, format: Format, bytes: &[u8]) -> Result<Unit> {
-        let typed = self.decode(format, bytes)?;
-        self.typed_unit(format, bytes, typed)
+    pub(super) fn admit_file(&self, alias: Alias, bytes: &[u8]) -> Result<Unit> {
+        let format = Format::Typed(alias);
+        let typed = self.decode(&format, bytes)?;
+        self.typed_unit(&format, bytes, typed)
     }
 
     /// Hold the source file and its readable records, [`UNIT_ASSETS`] assets.
-    fn typed_unit(&self, format: Format, bytes: &[u8], typed: Typed) -> Result<Unit> {
-        let rows = readable(&typed.fields, &typed.rows, None, self.stop)?;
+    fn typed_unit(&self, format: &Format, bytes: &[u8], typed: Typed) -> Result<Unit> {
+        let rows = readable(format, &typed, None, self.stop)?;
         let assets = vec![
             Asset {
                 profile: 0,
@@ -484,11 +642,11 @@ impl<'a> Engine<'a> {
         original: &Asset,
         charges: &mut Charges,
     ) -> Result<Vec<Vec<String>>> {
-        let format = typed_format(&original.media).ok_or(TypedRefusal::Cover {
-            format: Format::Parquet,
-        })?;
-        let typed = self.decode(format, &original.source)?;
-        readable(&typed.fields, &typed.rows, Some(charges), self.stop)
+        let format = self
+            .typed_format(&original.media)
+            .ok_or("unknown typed asset")?;
+        let typed = self.decode(&format, &original.source)?;
+        readable(&format, &typed, Some(charges), self.stop)
     }
 
     /// Deliver a typed file from the unit's source file. The same format
@@ -498,20 +656,22 @@ impl<'a> Engine<'a> {
     pub(super) fn typed_export(
         &self,
         unit: &Unit,
-        target: Format,
+        target: &Format,
         step: &mut Step,
     ) -> Result<Vec<u8>> {
         let (original, records, source) = match unit.assets() {
-            [original, records] if original.profile == 0 && records.profile == 2 => {
-                typed_format(&original.media).map(|source| (original, records, source))
-            }
+            [original, records] if original.profile == 0 && records.profile == 2 => self
+                .typed_format(&original.media)
+                .map(|source| (original, records, source)),
             _ => None,
         }
-        .ok_or(TypedRefusal::Cover { format: target })?;
-        self.preflight(source, target)?;
-        if source == target {
+        .ok_or_else(|| TypedRefusal::Cover {
+            format: target.clone(),
+        })?;
+        self.preflight(&source, target)?;
+        if &source == target {
             step.operation = Operation::Original;
-            let admitted = self.admit_file(source, &original.source)?;
+            let admitted = self.read(source, &original.source)?;
             if !units_equal(unit, &admitted, portable_limits().2.comparison, self.stop)? {
                 return Err(format!(
                     "{} source file does not reproduce the unit; reopen the unit under the binding it was read with",
@@ -522,8 +682,8 @@ impl<'a> Engine<'a> {
             step.exact();
             return Ok(original.source.clone());
         }
-        let typed = self.decode(source, &original.source)?;
-        let spelled = readable(&typed.fields, &typed.rows, None, self.stop)?;
+        let typed = self.decode(&source, &original.source)?;
+        let spelled = readable(&source, &typed, None, self.stop)?;
         if records::csv(&spelled)?.exact()? != records.source {
             return Err("typed record projection does not match the source file".into());
         }
@@ -540,7 +700,7 @@ impl<'a> Engine<'a> {
         typed: &Typed,
         explicit: Option<&RdfDataset>,
         assets: usize,
-        target: Format,
+        target: &Format,
         step: &mut Step,
     ) -> Result<Vec<u8>> {
         step.operation = Operation::Typed;
@@ -550,18 +710,33 @@ impl<'a> Engine<'a> {
             self.overlay_losses(explicit, &mut charges)?;
         }
         charges.assets(assets);
-        let (write, profile) = self.writer(target)?;
-        fits(target, &typed.fields, profile.fields())?;
         charges.predict(step);
-        let bytes = self.write_rows(write, profile, &typed.rows)?;
+        let codec = target.codec().ok_or_else(|| TypedRefusal::Cover {
+            format: target.clone(),
+        })?;
+        let bytes = if self.binding(&codec).is_none()
+            && let Some(write) = self.physical.get(&codec).structural
+        {
+            write(
+                codec,
+                &typed.fields,
+                &typed.rows,
+                self.physical.limits,
+                self.stop,
+            )?
+        } else {
+            let (write, profile) = self.writer(target)?;
+            fits(target, &typed.fields, profile.binding().columns)?;
+            self.write_rows(&write, profile, &typed.rows)?
+        };
         charges.observe_reopened(step);
         Ok(bytes)
     }
 
-    fn write_rows(&self, write: TypedWriter, profile: &Profile, rows: &[Row]) -> Result<Vec<u8>> {
+    fn write_rows(&self, write: &TypedWriter, profile: &Profile, rows: &[Row]) -> Result<Vec<u8>> {
         self.stop.check()?;
         let bytes = write(profile, rows, self.stop)?;
-        check_size(&bytes)?;
+        self.check_product(&bytes)?;
         self.stop.check()?;
         Ok(bytes)
     }
@@ -577,16 +752,16 @@ impl<'a> Engine<'a> {
         &self,
         mut ledger: Ledger,
         bytes: &[u8],
-        source: Format,
+        source: &Format,
         target: &super::Endpoint,
         preset: Preset,
     ) -> Result<Product> {
         let typed = self.decode(source, bytes)?;
         // The admitted unit carries the input bytes as its source asset.
         ledger.exact(source.name(), "unit", bytes, true)?;
-        let mut step = Step::new("unit", target.format.name(), preset);
+        let mut step = Step::for_target(&target.format, preset)?;
         let explicit = typed.dataset.as_deref();
-        let primary = self.typed_step(&typed, explicit, UNIT_ASSETS, target.format, &mut step)?;
+        let primary = self.typed_step(&typed, explicit, UNIT_ASSETS, &target.format, &mut step)?;
         let archive = || self.archive(&self.typed_unit(source, bytes, typed)?);
         let mut result = self
             .publish_with(archive, target, preset, step, primary)
@@ -606,11 +781,11 @@ impl<'a> Engine<'a> {
     /// declared columns equal the binding's columns in names and order. A
     /// declared conversion equals the type of its column, and a fixed value is
     /// a value that its column holds.
-    pub(super) fn typed_target(&self, target: Format, columns: &[Declared]) -> Result<Vec<Pin>> {
+    pub(super) fn typed_target(&self, target: &Format, columns: &[Declared]) -> Result<Vec<Pin>> {
         let (_, profile) = self.writer(target)?;
         let bound = profile.fields();
         let refuse = |reason| TypedRefusal::Fields {
-            format: target,
+            format: target.clone(),
             reason,
         };
         if bound.len() != columns.len() {
@@ -638,8 +813,8 @@ impl<'a> Engine<'a> {
 
     /// The pins of the binding that the engine holds for a typed format, in
     /// postorder, or `None` for another format.
-    pub(super) fn pins(&self, format: Format) -> Option<Vec<Pin>> {
-        self.binding(format.codec()?).map(closure_pins)
+    pub(super) fn pins(&self, format: &Format) -> Option<Vec<Pin>> {
+        self.binding(&format.codec()?).map(closure_pins)
     }
 
     /// Write the grouped values of a field mapping as a new typed file. Each
@@ -653,7 +828,7 @@ impl<'a> Engine<'a> {
     /// longer than `limit` bytes is refused.
     pub(super) fn mapped_file(
         &self,
-        target: Format,
+        target: &Format,
         groups: &[Vec<Option<&str>>],
         mut charges: Charges,
         step: &mut Step,
@@ -664,7 +839,7 @@ impl<'a> Engine<'a> {
         step.operation = Operation::Typed;
         let limits = profile.limits();
         let beyond = |quantity| TypedRefusal::Ceiling {
-            format: target,
+            format: target.clone(),
             quantity,
         };
         if groups.len() > limits[Quantity::Rows] {
@@ -710,7 +885,7 @@ impl<'a> Engine<'a> {
             rows.push(row);
         }
         charges.predict(step);
-        let bytes = self.write_rows(write, profile, &rows)?;
+        let bytes = self.write_rows(&write, profile, &rows)?;
         if bytes.len() > limit {
             return Err(format!(
                 "byte limit exceeded: the {} file has {} bytes and the plan allows {limit}",
@@ -727,12 +902,16 @@ impl<'a> Engine<'a> {
 /// Spell a header and the rows as text. Charge each null and list occurrence
 /// at its one-based cell number in row order, excluding the header, and the
 /// omitted schema once.
-pub(super) fn readable(
-    fields: &[Column],
-    rows: &[Row],
+fn readable(
+    format: &Format,
+    typed: &Typed,
     mut evidence: Option<&mut Charges>,
     stop: &Cancellation,
 ) -> Result<Vec<Vec<String>>> {
+    let Format::Typed(alias) = format else {
+        return Err("expected a typed registration".into());
+    };
+    let Typed { fields, rows, .. } = typed;
     if fields.is_empty() {
         return Err("empty columnar schema".into());
     }
@@ -758,7 +937,7 @@ pub(super) fn readable(
             if let (Some(definition), Some(charges)) = (loss, evidence.as_deref_mut()) {
                 charges.charge(definition, "cell", index, None);
             }
-            cells.push(field.display_cell(cell)?);
+            cells.push(isotrip_profile::display_column(field, cell, alias.time)?);
         }
         spelled.push(cells);
     }

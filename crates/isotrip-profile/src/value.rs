@@ -8,27 +8,7 @@ use isotrip_gpd::{Bounds, Domain, Engine, Error as GpdError, Limits};
 use purrdf_xsd::rfc3339;
 use std::{fmt::NumBuffer, ops::RangeInclusive, sync::OnceLock};
 
-/// Effective registered type. An outer nullable wrapper belongs to the field.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Kind {
-    /// Unicode scalar sequence.
-    Text,
-    /// Exact text label from this declaration.
-    Enum(Vec<String>),
-    /// Inclusive coefficient interval after specialization.
-    Scaled {
-        /// Number of fractional decimal places.
-        scale: u8,
-        /// Smallest permitted coefficient.
-        low: i32,
-        /// Largest permitted coefficient.
-        high: i32,
-    },
-    /// Whole UTC seconds, stored as milliseconds.
-    Utc,
-    /// Ordered list of nullable text.
-    List,
-}
+use super::{Cell, Kind};
 
 /// Checked field binding. The schema order fixes its ordinal.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -44,26 +24,6 @@ pub struct Field {
     /// Effective non-null type.
     pub kind: Kind,
 }
-
-/// One cell in declaration order. A null and an empty list are distinct.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Cell {
-    /// Null cell in a nullable field.
-    Null,
-    /// Exact text or enum label.
-    Text(String),
-    /// Signed coefficient at the field's scale.
-    Scaled(i32),
-    /// Signed Unix milliseconds divisible by one thousand.
-    Utc(i64),
-    /// Ordered, potentially repeated, nullable values.
-    List(Vec<Option<String>>),
-}
-
-/// One cell per field without record wrappers.
-pub type Row = Vec<Cell>;
-/// Rows in physical source order.
-pub type Table = Vec<Row>;
 
 fn atom(domain: Domain, meter: &mut Meter<'_>) -> Result<Kind> {
     let fail = || meter.schema("type outside registered subset");
@@ -98,7 +58,7 @@ pub(super) fn kind(value: &Json, meter: &mut Meter<'_>) -> Result<(Kind, bool)> 
         &mut budget,
         Bounds {
             digits: meter.limits[Quantity::Digits],
-            depth: 64,
+            depth: meter.limits[Quantity::Depth],
         },
     );
     let domain = engine.domain_from_json(value).map_err(|e| {
@@ -325,23 +285,46 @@ impl Field {
     /// # Errors
     /// Reject incompatible physical types, precision over eight digits or invalid timestamps.
     pub fn display_cell(&self, cell: &Cell) -> std::result::Result<String, &'static str> {
-        match (&self.kind, cell) {
-            (_, Cell::Null) if self.nullable => Ok(String::new()),
-            (Kind::Text | Kind::Enum(_), Cell::Text(s)) => Ok(s.clone()),
-            (Kind::Utc, Cell::Utc(ms)) => timestamp(*ms).ok_or("invalid UTC timestamp"),
-            (Kind::Scaled { scale, low, high }, Cell::Scaled(n))
-                if *scale <= 8 && (low..=high).contains(&n) =>
-            {
-                let mut text = String::new();
-                push_decimal(&mut text, *n, *scale);
-                Ok(text)
-            }
-            (Kind::List, Cell::List(items)) => Ok(items
-                .iter()
-                .map(|s| s.as_deref().unwrap_or_default())
-                .collect::<Vec<_>>()
-                .join(", ")),
-            _ => Err("incompatible cell"),
+        display(&self.kind, self.nullable, cell)
+    }
+}
+
+/// Render a structural cell for the readable record projection.
+/// # Errors
+/// Refuse mismatched types and values outside the supported range.
+pub fn display_column(
+    column: &isotrip_format::Column,
+    cell: &Cell,
+    time: isotrip_format::TimeDisplay,
+) -> std::result::Result<String, &'static str> {
+    if let (Kind::Utc, Cell::Utc(ms)) = (&column.kind, cell) {
+        if time == isotrip_format::TimeDisplay::Milliseconds {
+            return Ok(ms.to_string());
         }
+        let fraction = std::time::Duration::from_millis(ms.rem_euclid(1000).cast_unsigned());
+        return rfc3339::format(ms.div_euclid(1000), fraction.subsec_nanos())
+            .map_err(|_error| "invalid UTC timestamp");
+    }
+    display(&column.kind, column.nullable, cell)
+}
+
+fn display(kind: &Kind, nullable: bool, cell: &Cell) -> std::result::Result<String, &'static str> {
+    match (kind, cell) {
+        (_, Cell::Null) if nullable => Ok(String::new()),
+        (Kind::Text | Kind::Enum(_), Cell::Text(s)) => Ok(s.clone()),
+        (Kind::Utc, Cell::Utc(ms)) => timestamp(*ms).ok_or("invalid UTC timestamp"),
+        (Kind::Scaled { scale, low, high }, Cell::Scaled(n))
+            if *scale <= 8 && (low..=high).contains(&n) =>
+        {
+            let mut text = String::new();
+            push_decimal(&mut text, *n, *scale);
+            Ok(text)
+        }
+        (Kind::List, Cell::List(items)) => Ok(items
+            .iter()
+            .map(|s| s.as_deref().unwrap_or_default())
+            .collect::<Vec<_>>()
+            .join(", ")),
+        _ => Err("incompatible cell"),
     }
 }

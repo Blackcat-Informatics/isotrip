@@ -709,21 +709,27 @@ it writes: `::isotrip_value::Model`, `::isotrip_value` and
 
 ## Typed files
 
-Parquet and Arrow IPC files cross the
-[document engine](../../crates/isotrip-convert/src/columnar.rs) as typed
-rows. A host supplies each direction of each codec as a separate function
-of `Physical`. `reading` and `writing` work under a declared physical
-binding. `inferring` also lets a read admit a file that carries its own
-schema. That schema has no semantic authority and yields no RDF dataset.
-`isotrip::engine` supplies all of them, with inference for Parquet only.
-`Engine::new` supplies none.
+The [format compiler](../../crates/isotrip-format/src/lib.rs) resolves
+portable declarations for the [table operations](../../crates/isotrip-columnar/src/lib.rs).
+The [format command](../../examples/format-exchange.md) accepts supplied
+definitions, verifies the reopened primary and recovers ordered cells.
 
-A declared physical binding is a compiled, pinned profile given to
-`Engine::with_binding`. An engine holds at most one for each codec. It
-fixes the schema, the authorized directions and the limits. An Arrow IPC
-read always needs one. `Engine::routes` lists each supplied direction,
-whether it needs a binding and the pins of the binding the engine holds.
+The [document engine](../../crates/isotrip-convert/src/columnar.rs) also
+offers short names for the shipped definitions. Both Parquet and Arrow
+IPC supply their own column names, types, order and nullability. Neither
+structural read asserts predicates or produces an RDF dataset.
+`isotrip::engine` installs structural readers and writers for both.
+`Engine::new` installs none.
 
+Use `Engine::with_binding` to add a pinned interpretation. It fixes the
+schema, directions and ceilings. A mapping from graph fields to a typed
+target needs a schema. An ordinary transfer between self-describing files
+can instead use the source schema. `Engine::routes` reports the available
+directions, whether they require a binding and the pins of each binding.
+
+Pass the host's physical ceilings to `isotrip::engine`, `isotrip::shared_engine`
+and `isotrip::transcode`. A compiled binding may tighten each ceiling.
+Resolve names with `Engine::endpoint` against that engine's registrations.
 `isotrip::transcode` takes compiled bindings. The `transcode` command
 declares them in two optional members in the shapes of the profile
 command: `roots` lists the pins to compile, and `store` maps each pin to
@@ -734,8 +740,9 @@ that does not match its declaration, an unknown pin or a second binding
 for one codec refuses the request. One member without the other answers
 `E_BIND`. A declaration that does not compile answers the code that the
 profile command gives it. A second binding for one codec answers
-`E_ROUTE`, as does every other failure of the conversion that carries no
-report. None of these returns a product. The `columnar` member of
+`E_ROUTE`. The receiver reports physical exclusions, exhausted ceilings
+and missing operations with the [format codes](../../examples/format-exchange.md).
+None of these returns a product. The `columnar` member of
 discovery lists each direction of the build and whether it needs a
 binding, which a command supplies through these members.
 

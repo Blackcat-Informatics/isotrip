@@ -1,0 +1,244 @@
+// SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
+// SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
+
+//! Generate the installed catalog in a new file and verify each pin.
+use isotrip_core as _;
+use isotrip_format::{
+    Algorithm as A, Catalog, Column, Dialect, Disposition, Distribution, Epoch, Feature,
+    FormatSpec, Import, Kind, Method, PageLayout, Part, Pin, ProjectionSpec, ROWS, Registration,
+    Role, Scalar, Selected, StorageBinding, Store, Width, artifact, canonical, records, unpack,
+};
+use isotrip_value as _;
+use purrdf_lex as _;
+use std::{env, fs, io::Write};
+use thin_rust_sha2 as _;
+
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+fn arrays() -> FormatSpec {
+    let traversal = vec![A::FlatSchema, A::Batches, A::Arrays];
+    FormatSpec {
+        language: 1,
+        id: "https://isotrip.dev/format/arrow-ipc-1".into(),
+        revision: "1".into(),
+        edition: "arrow-ipc-1".into(),
+        model: ROWS.into(),
+        parts: vec![Part {
+            name: "primary".into(),
+            role: Role::Primary,
+        }],
+        columns: Vec::new(),
+        storage: StorageBinding {
+            read: traversal.clone(),
+            write: traversal,
+            literals: Vec::new(),
+            array_decimal: Width::I128,
+            epoch: Epoch::Milliseconds,
+            zone: isotrip_format::Zone::Utc,
+            pages: None,
+            element: "element".into(),
+            exclusions: [
+                Feature::Dictionary,
+                Feature::Compression,
+                Feature::Extension,
+                Feature::EarlierVersion,
+                Feature::BigEndian,
+                Feature::SchemaFeatures,
+                Feature::Variadic,
+                Feature::BufferGap,
+                Feature::OffsetBase,
+                Feature::ImplicitEnd,
+                Feature::EmptyBatchSchema,
+                Feature::LegacyFrame,
+                Feature::NegativeScale,
+            ]
+            .into(),
+            types: [
+                Scalar::Text,
+                Scalar::Decimal,
+                Scalar::Milliseconds,
+                Scalar::TextList,
+            ]
+            .into(),
+            nullable: true,
+            precision: 8,
+            group_rows: None,
+            embedded: Disposition::Refuse,
+            metadata: Disposition::Skip,
+            dialect: None,
+        },
+    }
+}
+
+fn pages() -> FormatSpec {
+    let mut spec = arrays();
+    spec.id = "https://isotrip.dev/format/parquet-1".into();
+    spec.edition = "parquet-1".into();
+    let s = &mut spec.storage;
+    s.literals = vec![b"PAR1".to_vec(), b"PAR1".to_vec()];
+    s.read = vec![
+        A::Prefix,
+        A::Suffix,
+        A::CompactFooter,
+        A::UncompressedChunks,
+        A::LevelsV1,
+        A::LevelsV2,
+        A::Plain,
+    ];
+    s.write = vec![
+        A::Prefix,
+        A::Suffix,
+        A::CompactFooter,
+        A::UncompressedChunks,
+        A::LevelsV1,
+        A::Plain,
+    ];
+    s.exclusions = [
+        Feature::Dictionary,
+        Feature::Compression,
+        Feature::Extension,
+        Feature::EarlierVersion,
+        Feature::BigEndian,
+        Feature::SchemaFeatures,
+        Feature::Variadic,
+        Feature::Protected,
+        Feature::External,
+        Feature::Index,
+        Feature::ColumnMetadata,
+        Feature::Checksum,
+        Feature::ValueEncoding,
+        Feature::LevelEncoding,
+        Feature::ChunkGap,
+        Feature::PagePadding,
+        Feature::PageKind,
+        Feature::ChunkOrder,
+        Feature::Repeated,
+        Feature::LegacyFrame,
+        Feature::NegativeScale,
+    ]
+    .into();
+    s.embedded = Disposition::Read;
+    s.pages = Some(PageLayout {
+        protected_marker: b"PARE".to_vec(),
+        decimal: isotrip_format::Leaf::I32,
+        text: isotrip_format::Leaf::ByteArray,
+        instant: isotrip_format::Leaf::I64,
+        adjusted_to_utc: true,
+        versions: [1, 2].into(),
+        version: 2,
+        root: "schema".into(),
+        repeated: "list".into(),
+        legacy: Disposition::Skip,
+        annotate: true,
+    });
+    spec
+}
+
+fn add(store: &mut Store, spec: &FormatSpec) -> Result<Pin> {
+    let (pin, data) = artifact(&spec.id, &spec.revision, spec)?;
+    store.insert(pin.clone(), data);
+    Ok(pin)
+}
+
+fn projection(store: &mut Store) -> Result<Import> {
+    let spec = records(
+        "https://isotrip.dev/format/climate-flat-1".into(),
+        Dialect {
+            delimiter: b',',
+            quote: b'"',
+            crlf: false,
+            utc_seconds: true,
+            null: None,
+            decimal: isotrip_format::DecimalSpelling::Fixed,
+            allow_plus: false,
+        },
+    );
+    let field = |name: &str, kind| Selected {
+        column: Column {
+            name: name.into(),
+            nullable: false,
+            kind,
+        },
+        predicate: format!("https://example.org/climate/{name}"),
+    };
+    Ok(Import {
+        name: "climate-flat-1".into(),
+        roots: vec!["parquet".into()],
+        methods: vec![Method::Residual, Method::Archival],
+        projection: Some(ProjectionSpec {
+            target: add(store, &spec)?,
+            fields: vec![
+                field("start", Kind::Utc),
+                field(
+                    "temperature",
+                    Kind::Scaled {
+                        scale: 3,
+                        low: -99_999_999,
+                        high: 99_999_999,
+                    },
+                ),
+            ],
+            property: "https://example.org/climate/temperatureUnit".into(),
+            unit: "http://qudt.org/vocab/unit/K".into(),
+            residual: "climate-context-1".into(),
+            archive: "climate-rows-1".into(),
+        }),
+    })
+}
+
+fn publication() -> Result<Vec<u8>> {
+    let mut store = Store::new();
+    let mut carriers = Vec::new();
+    for (name, media, spec) in [
+        ("parquet", "application/vnd.apache.parquet", pages()),
+        ("arrow", "application/vnd.apache.arrow.stream", arrays()),
+    ] {
+        carriers.push(Registration {
+            time: isotrip_format::TimeDisplay::Rfc3339,
+            name: name.into(),
+            alternate: (name == "arrow").then(|| "arrow-ipc".into()),
+            token: spec.edition.clone(),
+            media: media.into(),
+            pin: add(&mut store, &spec)?,
+        });
+    }
+    let transfer = |from: &str, to: &str| Import {
+        name: format!("{from}-{to}-1"),
+        roots: vec![from.into(), to.into()],
+        methods: vec![Method::Intrinsic],
+        projection: None,
+    };
+    let catalog = Catalog {
+        language: 1,
+        carriers,
+        imports: vec![
+            transfer("parquet", "arrow"),
+            transfer("arrow", "parquet"),
+            projection(&mut store)?,
+        ],
+    };
+    let (root, data) = artifact("https://isotrip.dev/catalog/tables", "1", &catalog)?;
+    store.insert(root.clone(), data);
+    let distribution = Distribution {
+        root,
+        store,
+        matrix: "arrow".into(),
+    };
+    let bytes = canonical(&distribution)?;
+    if unpack::<Distribution>(&bytes, bytes.len())? != distribution {
+        return Err("the distribution did not reopen".into());
+    }
+    Ok(bytes)
+}
+
+fn main() -> Result<()> {
+    let path = env::args_os().nth(1).ok_or("expected a new output file")?;
+    fs::File::create_new(path)?.write_all(&publication()?)?;
+    Ok(())
+}
+
+#[test]
+fn installed_catalog_matches_the_publisher() -> Result<()> {
+    assert_eq!(publication()?, include_bytes!("../tables.cbor").as_slice());
+    Ok(())
+}

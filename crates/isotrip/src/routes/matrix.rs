@@ -8,28 +8,27 @@ use crate::csv::Matrix;
 use isotrip_columnar::{Error, read_matrix, write_matrix};
 use isotrip_profile::{Amounts, Quantity};
 
-impl From<Error> for Failure {
-    fn from(error: Error) -> Self {
-        match error {
-            Error::Cancelled(_) => Code::Cancel,
-            Error::Limit(_) => Code::Limit,
-            Error::Unsupported(_) | Error::Annotation(_) => Code::Route,
-            Error::Utf8(_) => Code::Utf8,
-            Error::Profile(_) => Code::Profile,
-            Error::Invalid(_) | Error::Ipc(_) | Error::Parquet(_) => Code::Table,
-        }
-        .into()
+fn matrix_failure(error: &Error) -> Failure {
+    match error {
+        Error::Cancelled(_) => Code::Cancel,
+        Error::Limit(_) => Code::Limit,
+        Error::Excluded(..) | Error::Unsupported(_) | Error::Annotation(_) => Code::Route,
+        Error::Contract(code) => return (*code).into(),
+        Error::Utf8(_) => Code::Utf8,
+        Error::Profile(_) => Code::Profile,
+        Error::Invalid(_) | Error::Ipc(_) | Error::Parquet(_) => Code::Table,
     }
+    .into()
 }
 
 impl Context<'_> {
     fn matrix_limits(&self) -> Amounts {
         let mut limits = Amounts::default();
         for q in [Quantity::Input, Quantity::Decoded, Quantity::Product] {
-            limits[q] = self.limits.bytes;
+            limits.set(q, self.limits.bytes);
         }
         for q in [Quantity::Rows, Quantity::Cells] {
-            limits[q] = self.limits.items;
+            limits.set(q, self.limits.items);
         }
         limits
     }
@@ -38,7 +37,8 @@ impl Context<'_> {
         self.input(bytes)?;
         match format {
             "json-matrix" => self.matrix(bytes),
-            "arrow-matrix-1" => Ok(read_matrix(bytes, self.matrix_limits(), self.stop)?),
+            "arrow-matrix-1" => read_matrix(bytes, self.matrix_limits(), self.stop)
+                .map_err(|error| matrix_failure(&error)),
             _ => Err(Code::Route.into()),
         }
     }
@@ -46,7 +46,8 @@ impl Context<'_> {
     /// Write `table`, read from `format`, in the opposite matrix format.
     pub(super) fn columnar_matrix(&self, table: &Matrix, format: &str) -> Result<Vec<u8>> {
         match format {
-            "json-matrix" => Ok(write_matrix(table, self.matrix_limits(), self.stop)?),
+            "json-matrix" => write_matrix(table, self.matrix_limits(), self.stop)
+                .map_err(|error| matrix_failure(&error)),
             "arrow-matrix-1" => self.cells(table),
             _ => Err(Code::Route.into()),
         }

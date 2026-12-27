@@ -21,3 +21,9 @@ crates/isotrip-mime/tests/corpus/cpython/msg_*.txt -text whitespace=-blank-at-eo
 # A golden holds the exact bytes of the text it records.
 crates/isotrip-mime/tests/golden/** -text -diff whitespace=cr-at-eol
 conformance/identity/tests/golden/** -text -diff whitespace=cr-at-eol
+
+# Definition pins cover the exact typed CBOR bytes.
+crates/isotrip-format/tables.cbor -text -diff
+examples/definitions/*.cbor -text -diff
+examples/definitions/*.pin -text -diff
+conformance/columnar-files/*.parquet -text -diff

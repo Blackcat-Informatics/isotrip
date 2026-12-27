@@ -8,13 +8,19 @@ reports what each conversion loses. It reads and writes local files.
 
 ```sh
 isotrip --version
-isotrip convert FROM TO INPUT OUTPUT [LEDGER.json|LEDGER.trig]
+isotrip convert FROM TO INPUT OUTPUT [LEDGER.json|LEDGER.trig] [--limit Quantity=COUNT]...
 isotrip [--cancel] COMMAND.json REPLY.json
 ```
 
 `convert` prints the losses to standard error. Add a ledger path to save
 them. The last form runs one JSON command and writes its complete reply.
 Every form refuses an output path that exists.
+
+Use `--limit` once per quantity to set physical ceilings. For example,
+`--limit Input=2097152 --limit Decoded=2097152` allows up to 2 MiB for
+the file read and for decoded bytes. Use `authority.limits` for the
+same settings in a command document. See the
+[format exchange guide](../../examples/format-exchange.md) for details.
 
 List the formats and routes with a discovery command.
 

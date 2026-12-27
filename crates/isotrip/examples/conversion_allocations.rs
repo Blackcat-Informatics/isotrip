@@ -7,7 +7,7 @@
 //! line is one window: its name, its phase, its measurement and one digest.
 
 use isotrip::convert::{
-    Cancellation, Carrier, Codec, Engine, Error, Format, Physical, Preset, Typed, portable_limits,
+    Alias, Cancellation, Carrier, Engine, Error, Format, Physical, Preset, Typed, portable_limits,
 };
 use isotrip_model::datasets_equal;
 use isotrip_profile::{Amounts, Profile, Source as Physics};
@@ -35,11 +35,13 @@ fn read(profile: &Profile, bytes: &[u8], stop: &Cancellation) -> Result<Typed, E
     DECODES.fetch_add(1, Ordering::Relaxed);
     let projection = isotrip_columnar::read(
         profile,
-        Physics::from_bytes(Codec::Parquet, bytes),
+        Physics::from_bytes(Alias::lookup("parquet")?, bytes),
         false,
         stop,
     )?;
-    let fields = projection.fields().to_vec();
+    let fields = isotrip_format::Interpretation::binding(profile)
+        .columns
+        .to_vec();
     let (rows, dataset) = projection.into_rows_and_dataset();
     Ok(Typed {
         fields,
@@ -48,9 +50,19 @@ fn read(profile: &Profile, bytes: &[u8], stop: &Cancellation) -> Result<Typed, E
     })
 }
 
-fn infer(bytes: &[u8], stop: &Cancellation) -> Result<Typed, Error> {
+fn infer(
+    codec: &Alias,
+    bytes: &[u8],
+    limits: Amounts,
+    stop: &Cancellation,
+) -> Result<Typed, Error> {
     DECODES.fetch_add(1, Ordering::Relaxed);
-    let (fields, rows) = isotrip_columnar::read_parquet(bytes, Amounts::default(), stop)?;
+    let (fields, rows) = isotrip_columnar::describe(
+        isotrip_columnar::shipped(codec, isotrip_format::Direction::Read)?,
+        bytes,
+        limits,
+        stop,
+    )?;
     Ok(Typed {
         fields,
         rows,
@@ -64,13 +76,18 @@ fn infer(bytes: &[u8], stop: &Cancellation) -> Result<Typed, Error> {
 /// # Panics
 /// Panics unless the admission decodes the file once and each export once.
 fn two_outputs(out: &mut std::fs::File, stop: &Cancellation) -> Result<(), Error> {
-    let host = Physical::new()
-        .reading(Codec::Parquet, read)
-        .inferring(Codec::Parquet, infer);
+    let host = Physical::new(Amounts::PORTABLE)
+        .reading(Alias::lookup("parquet")?, read)
+        .inferring(Alias::lookup("parquet")?, |codec, data, limits, stop| {
+            infer(&codec, data, limits, stop)
+        });
     let engine = Engine::new(stop).with_physical(host);
     let data = include_bytes!("../tests/list-v2.parquet");
     let run = || {
-        let unit = engine.read(Format::Parquet, data)?;
+        let unit = engine.read(
+            Format::Typed(isotrip_format::Alias::lookup("parquet")?),
+            data,
+        )?;
         let admitted = DECODES.load(Ordering::Relaxed);
         let csv = engine.export(&unit, &Format::Csv.into(), Preset::Useful)?;
         let json = engine.export(&unit, &Format::Json.into(), Preset::Useful)?;
@@ -160,7 +177,7 @@ fn view(
 
 fn main() -> Result<(), Error> {
     let stop = Cancellation::default();
-    let engine = isotrip::engine(&stop);
+    let engine = isotrip::engine(&stop, Amounts::PORTABLE);
     let mut triples = String::new();
     let mut csv = String::from("id,city,comment\r\n");
     for index in 0..1024 {
@@ -169,7 +186,10 @@ fn main() -> Result<(), Error> {
     }
     let rdf = engine.read(Format::Rdf(isotrip_rdf::Syntax::TriG), triples.as_bytes())?;
     let records = engine.read(Format::Csv, csv.as_bytes())?;
-    let parquet = engine.read(Format::Parquet, include_bytes!("../tests/list-v2.parquet"))?;
+    let parquet = engine.read(
+        Format::Typed(isotrip_format::Alias::lookup("parquet")?),
+        include_bytes!("../tests/list-v2.parquet"),
+    )?;
     let path = std::env::args_os()
         .nth(1)
         .ok_or("expected a new output path")?;

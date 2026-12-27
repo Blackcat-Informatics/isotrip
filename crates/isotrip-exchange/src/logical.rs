@@ -3,7 +3,7 @@
 
 //! Preserve the logical JSON evidence for either profile carrier.
 
-use super::{Cancellation, Error, FILE, Projection, Result, bounded};
+use super::{Cancellation, Error, Projection, Result, bounded};
 use isotrip_profile::Cell;
 use purrdf_lex::json_escape::{JsonEscapes, push_string};
 use purrdf_xsd::rfc3339;
@@ -52,11 +52,11 @@ pub(super) fn tree(out: &mut String, cell: &Cell) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn rows(view: &Projection, stop: &Cancellation) -> Result<Vec<u8>> {
+pub(super) fn rows(view: &Projection, limit: usize, stop: &Cancellation) -> Result<Vec<u8>> {
     let mut out = String::new();
     array(&mut out, view.rows(), |out, row| {
         stop.check()?;
         array(out, row, tree)
     })?;
-    bounded(out, FILE)
+    bounded(out, limit)
 }

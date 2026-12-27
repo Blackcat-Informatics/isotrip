@@ -258,9 +258,9 @@ impl Writer {
         let step = &ledger.steps[i];
         let mapping = self.mapping(i)?;
         self.class(mapping, "DirectionalMapping")?;
-        let source = self.profile(step.from)?;
+        let source = self.profile(&step.from)?;
         self.emit(mapping, "mappingSource", source)?;
-        let target = self.profile(step.to)?;
+        let target = self.profile(&step.to)?;
         self.emit(mapping, "mappingTarget", target)?;
         self.link(mapping, "conversionDirection", "conversionForward")?;
         self.emit(self.report, "reportMapping", mapping)?;

@@ -24,17 +24,6 @@ value = '64 MiB'
 note = 'The command line fixes the size of a command file and the caller cannot set it.'
 
 [[limit]]
-id = 'limit:isotrip-cli:convert-input'
-path = 'bindings/cli/src/main.rs'
-anchor = '.take((8 << 20) + 1)'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'bytes read from the input of the convert command'
-value = '8 MiB'
-note = 'The command line fixes the size of a converted input and the caller cannot set it.'
-
-[[limit]]
 id = 'limit:isotrip-cli:stage-attempts'
 path = 'bindings/cli/src/publish.rs'
 anchor = 'const ATTEMPTS: u32 = 16'
@@ -48,35 +37,13 @@ note = 'A collision of a temporary name is retried a fixed number of times and t
 [[limit]]
 id = 'limit:isotrip-columnar:charge-scratch'
 path = 'crates/isotrip-columnar/src/lib.rs'
-anchor = 'n.saturating_mul(1024)'
+anchor = 'self.reserve(n, 1024)'
 count = 1
 state = 'annotation'
 class = 'accounting'
 quantity = 'scratch charged for each column, row, cell and text byte'
 value = '1024, 32, 96 and 4 bytes'
 note = 'The meter charges a fixed scratch cost per element against the scratch ceiling of the caller.'
-
-[[limit]]
-id = 'limit:isotrip-columnar:extent-i32'
-path = 'crates/isotrip-columnar/src/lib.rs'
-anchor = '.min(i32::MAX as usize)'
-count = 3
-state = 'bypass'
-class = 'policy'
-quantity = 'scratch and product extents of the meter'
-value = 'the largest i32'
-note = 'The meter lowers the scratch and product ceilings of the caller to the largest i32 without a report, and the caller cannot raise them.'
-
-[[limit]]
-id = 'limit:isotrip-columnar:flatbuffers-depth'
-path = 'crates/isotrip-columnar/src/ipc/flatbuffers.rs'
-anchor = 'const DEPTH: u8 = 64'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'offsets followed from the root table to any table'
-value = '64'
-note = 'The reader bounds the chain of offsets that it follows so that a hostile buffer cannot exhaust the stack. The caller cannot set the depth.'
 
 [[limit]]
 id = 'limit:isotrip-columnar:footer-share'
@@ -143,17 +110,6 @@ class = 'accounting'
 quantity = 'octets charged for each decoded item of a list'
 value = '4, 104, 32, 12, 24, 152 and 72'
 note = 'The Thrift reader charges a fixed number of octets for each decoded item against the allowance that it was given.'
-
-[[limit]]
-id = 'limit:isotrip-columnar:thrift-depth'
-path = 'crates/isotrip-columnar/src/parquet/thrift.rs'
-anchor = 'pub(crate) const MAX_DEPTH: usize = 64'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'nesting of containers that the skip follows'
-value = '64'
-note = 'The skip recurses into containers and stops at a fixed depth so that a hostile footer cannot exhaust the stack. The caller cannot set the depth.'
 
 [[limit]]
 id = 'limit:isotrip-columnar:thrift-field-id'
@@ -483,7 +439,7 @@ state = 'bypass'
 class = 'policy'
 quantity = 'a ceiling read from the fixed table of the engine'
 value = 'one table of ceilings'
-note = 'This file draws its ceilings from the fixed table and offers the caller no way to set them.'
+note = 'The document cover still uses fixed limits for unit attachment and comparison.'
 
 [[limit]]
 id = 'limit:isotrip-convert:use-documents'
@@ -554,101 +510,13 @@ note = 'This file draws its ceilings from the fixed table and offers the caller 
 [[limit]]
 id = 'limit:isotrip-exchange:adapter-limits'
 path = 'crates/isotrip-exchange/src/exchange.rs'
-anchor = 'Adapter { limits: RDF, stop }'
+anchor = 'limits: rdf(limit),'
 count = 1
 state = 'bypass'
 class = 'policy'
 quantity = 'limits of the RDF adapter'
 value = 'the fixed RDF table of the exchange'
-note = 'The exchange builds its RDF adapter from the fixed table.'
-
-[[limit]]
-id = 'limit:isotrip-exchange:amounts-compile'
-path = 'crates/isotrip-exchange/src/contract.rs'
-anchor = 'let limits = Amounts::default();'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'amounts of the compilation of a declaration'
-value = 'the default amounts of the profile crate'
-note = 'The exchange compiles every declaration under the default amounts and the command cannot set them.'
-
-[[limit]]
-id = 'limit:isotrip-exchange:amounts-discover'
-path = 'crates/isotrip-exchange/src/lib.rs'
-anchor = 'let limits = Amounts::default();'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'amounts of the profile crate published by discovery'
-value = 'the default amounts of the profile crate'
-note = 'Discovery publishes the default amounts as the limits of the profile action.'
-
-[[limit]]
-id = 'limit:isotrip-exchange:bound-climate'
-path = 'crates/isotrip-exchange/src/climate.rs'
-anchor = 'bounded(out, FILE)'
-count = 2
-state = 'bypass'
-class = 'policy'
-quantity = 'bytes of a climate projection'
-value = '1 MiB'
-note = 'The climate codec bounds both of its outputs by the fixed file size.'
-
-[[limit]]
-id = 'limit:isotrip-exchange:bound-climate-csv'
-path = 'crates/isotrip-exchange/src/climate.rs'
-anchor = 'csv.len() > FILE'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'bytes of the climate CSV'
-value = '1 MiB'
-note = 'The climate codec refuses a CSV above the fixed file size.'
-
-[[limit]]
-id = 'limit:isotrip-exchange:bound-contract'
-path = 'crates/isotrip-exchange/src/contract.rs'
-anchor = 'bounded(self.projection(view)?, FILE)'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'bytes of a projection'
-value = '1 MiB'
-note = 'The contract bounds a projection by the fixed file size.'
-
-[[limit]]
-id = 'limit:isotrip-exchange:bound-exchange'
-path = 'crates/isotrip-exchange/src/exchange.rs'
-anchor = 'bounded(map.projection(&view)?, FILE)'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'bytes of a mapping projection'
-value = '1 MiB'
-note = 'The exchange bounds a mapping projection by the fixed file size.'
-
-[[limit]]
-id = 'limit:isotrip-exchange:bound-logical'
-path = 'crates/isotrip-exchange/src/logical.rs'
-anchor = 'bounded(out, FILE)'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'bytes of a logical projection'
-value = '1 MiB'
-note = 'The logical codec bounds its output by the fixed file size.'
-
-[[limit]]
-id = 'limit:isotrip-exchange:bound-realization'
-path = 'crates/isotrip-exchange/src/contract.rs'
-anchor = 'bounded(realization, FILE)'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'bytes of a realization'
-value = '1 MiB'
-note = 'The contract bounds a realization by the fixed file size.'
+note = 'The exchange fixes the model, parser and comparison limits. The receiver sets the extent for each graph.'
 
 [[limit]]
 id = 'limit:isotrip-exchange:command'
@@ -695,39 +563,6 @@ value = 'the fixed comparison table of the exchange'
 note = 'The exchange compares two views under the fixed comparison table.'
 
 [[limit]]
-id = 'limit:isotrip-exchange:file'
-path = 'crates/isotrip-exchange/src/lib.rs'
-anchor = 'const FILE: usize = 1 << 20'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'bytes of a file, rows and items of a model'
-value = '1 MiB'
-note = 'The exchange fixes the size of every file and the caller cannot set it.'
-
-[[limit]]
-id = 'limit:isotrip-exchange:flat-rows'
-path = 'crates/isotrip-exchange/src/contract.rs'
-anchor = 'rows > FILE / 64'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'rows of a flat climate view'
-value = '16,384'
-note = 'The exchange refuses a flat view above a count that it derives from the fixed file size.'
-
-[[limit]]
-id = 'limit:isotrip-exchange:hex-store'
-path = 'crates/isotrip-exchange/src/lib.rs'
-anchor = 'text.len() > FILE * 2'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'hexadecimal text of a stored declaration'
-value = 'twice the bytes of a file'
-note = 'The decoder allows two hexadecimal digits for each byte of the fixed file size, and the caller cannot set that size.'
-
-[[limit]]
 id = 'limit:isotrip-exchange:json-reader'
 path = 'crates/isotrip-exchange/src/lib.rs'
 anchor = 'max_depth: 32,'
@@ -769,7 +604,7 @@ state = 'bypass'
 class = 'policy'
 quantity = 'items and bytes of a model'
 value = '1,048,576 items and 16 MiB'
-note = 'The exchange fixes the model limits from its two constants.'
+note = 'The exchange fixes the item count and uses the command ceiling for model bytes.'
 
 [[limit]]
 id = 'limit:isotrip-exchange:parser'
@@ -1191,7 +1026,7 @@ note = 'The profile bounds its list of task words. The specification of the pack
 
 [[limit]]
 id = 'limit:isotrip-profile:amounts-default'
-path = 'crates/isotrip-profile/src/limits.rs'
+path = 'crates/isotrip-format/src/limits.rs'
 anchor = 'impl Default for Amounts'
 count = 1
 state = 'bypass'
@@ -1221,17 +1056,6 @@ class = 'policy'
 quantity = 'fractional digits of a scaled type'
 value = '8'
 note = 'The compiler admits a scaled type of at most eight fractional digits, and the caller cannot set the number.'
-
-[[limit]]
-id = 'limit:isotrip-profile:type-depth'
-path = 'crates/isotrip-profile/src/value.rs'
-anchor = 'depth: 64,'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'nesting depth of a type expression'
-value = '64'
-note = 'The type expression is read at the cap of the typed-domain parser and the depth ceiling of the caller is not passed to it.'
 
 [[limit]]
 id = 'limit:isotrip-radio:fields'
@@ -1870,17 +1694,6 @@ class = 'policy'
 quantity = 'ceilings of the matrix routes other than bytes, rows and cells'
 value = 'the default amounts of the profile crate'
 note = 'The matrix routes take the default amounts for every quantity that the caller does not set.'
-
-[[limit]]
-id = 'limit:isotrip:parquet-infer-amounts'
-path = 'crates/isotrip/src/parquet.rs'
-anchor = 'Amounts::default()'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'ceilings of the inference of a Parquet file'
-value = 'the default amounts of the profile crate'
-note = 'The inference of a Parquet schema runs under the default amounts and the caller cannot set them.'
 
 [[limit]]
 id = 'limit:isotrip:portable-preset'

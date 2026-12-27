@@ -509,7 +509,7 @@ fn supplied_bindings_run_forward_and_a_reverse_request_is_refused()
     };
     let stop = std::sync::Arc::new(Cancellation::default());
     let engine = Engine::shared(&stop);
-    let turtle: Endpoint = "ttl".parse()?;
+    let turtle: Endpoint = engine.endpoint("ttl")?;
     let unit = engine.read(
         turtle.format,
         br#"<urn:a> <urn:title> "Alpha" . <urn:b> <urn:title> "Beta" ."#,

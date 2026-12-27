@@ -6,7 +6,7 @@ use isotrip_rdf::Syntax;
 use thin_rust_deflate::{Level, gzip};
 
 /// The interpretation of the innermost byte stream.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Format {
     /// Uninterpreted octets.
     Bytes,
@@ -14,11 +14,8 @@ pub enum Format {
     Itp,
     /// One RDF 1.2 grammar.
     Rdf(Syntax),
-    /// Parquet records with verified physical data.
-    Parquet,
-    /// An Arrow IPC stream with verified physical data. It needs a declared
-    /// physical binding.
-    Arrow,
+    /// A typed endpoint identified by a local storage binding.
+    Typed(super::Alias),
     /// CSV records.
     Csv,
     /// Ordinary JSON.
@@ -38,13 +35,12 @@ pub enum Format {
 impl Format {
     /// Stable identifier for a conversion endpoint.
     #[must_use]
-    pub const fn name(self) -> &'static str {
+    pub fn name(&self) -> &str {
         match self {
             Self::Rdf(s) => s.token(),
             Self::Bytes => "bytes",
             Self::Itp => "itp",
-            Self::Parquet => "parquet",
-            Self::Arrow => "arrow",
+            Self::Typed(codec) => &codec.name,
             Self::Csv => "csv",
             Self::Json => "json",
             Self::Toml => "toml",
@@ -54,10 +50,9 @@ impl Format {
             Self::Mime => "mime",
         }
     }
-    pub(super) const fn media(self) -> &'static str {
+    pub(super) fn media(&self) -> &str {
         match self {
-            Self::Parquet => "application/vnd.apache.parquet",
-            Self::Arrow => "application/vnd.apache.arrow.stream",
+            Self::Typed(codec) => &codec.media,
             Self::Csv => "text/csv",
             Self::Json => "application/json",
             Self::Toml => "application/toml",
@@ -103,6 +98,12 @@ pub enum Encoding {
     Gzip,
 }
 
+impl Encoding {
+    fn named(name: &str) -> Option<Self> {
+        matches!(name, "gz" | "gzip").then_some(Self::Gzip)
+    }
+}
+
 /// A format with ordered encodings, innermost first.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Endpoint {
@@ -121,15 +122,22 @@ impl From<Format> for Endpoint {
     }
 }
 
-impl std::str::FromStr for Endpoint {
-    type Err = super::Error;
-    fn from_str(name: &str) -> Result<Self> {
+impl Endpoint {
+    /// Check a carrier spelling against builtin document names, encodings and
+    /// the name of the shared unit in a loss record.
+    #[must_use]
+    pub fn reserved(name: &str) -> bool {
+        name == "unit" || Encoding::named(name).is_some() || Self::resolve(name, |_| None).is_ok()
+    }
+
+    pub(super) fn resolve(
+        name: &str,
+        lookup: impl FnOnce(&str) -> Option<super::Alias>,
+    ) -> Result<Self> {
         let mut parts = name.split('.');
         let format = match parts.next() {
             Some("itp") => Format::Itp,
             Some("bytes") => Format::Bytes,
-            Some("parquet") => Format::Parquet,
-            Some("arrow" | "arrow-ipc") => Format::Arrow,
             Some("csv") => Format::Csv,
             Some("json") => Format::Json,
             Some("toml") => Format::Toml,
@@ -141,14 +149,16 @@ impl std::str::FromStr for Endpoint {
             Some("ttl" | "turtle12") => Format::Rdf(Syntax::Turtle),
             Some("nq" | "nquads12") => Format::Rdf(Syntax::NQuads),
             Some("nt" | "ntriples12") => Format::Rdf(Syntax::NTriples),
-            _ => return Err(format!("unknown format {name}").into()),
+            Some(token) => {
+                Format::Typed(lookup(token).ok_or_else(|| format!("unknown format {name}"))?)
+            }
+            None => return Err(format!("unknown format {name}").into()),
         };
         let mut endpoint = Self::from(format);
         for part in parts {
-            if !matches!(part, "gz" | "gzip") {
-                return Err(format!("unknown encoding {part}").into());
-            }
-            endpoint.encodings.push(Encoding::Gzip);
+            endpoint
+                .encodings
+                .push(Encoding::named(part).ok_or_else(|| format!("unknown encoding {part}"))?);
         }
         Ok(endpoint)
     }
@@ -168,7 +178,9 @@ impl Endpoint {
         ledger: &mut Ledger,
         stop: &Cancellation,
     ) -> Result<std::borrow::Cow<'a, [u8]>> {
-        check_size(input)?;
+        if self.format.codec().is_none() || !self.encodings.is_empty() {
+            check_size(input)?;
+        }
         let mut data = std::borrow::Cow::Borrowed(input);
         for &Encoding::Gzip in self.encodings.iter().rev() {
             stop.check()?;

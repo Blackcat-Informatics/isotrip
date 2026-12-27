@@ -11,15 +11,36 @@
   [format register](docs/architecture/format-register/README.md) lists
   the places of the code and the documents that break the rule and states
   what its search does not find. `python3 -B tools/check.py formats`,
-  which `make policy` runs, lets the set of those places only shrink. `make test` runs
-  `python3 -B tools/behaviour.py`, which holds the first behaviour case as
-  not met. No package changes.
+  which `make policy` runs, lets the set of those places only shrink, apart from a
+  place that the register missed and whose file the change leaves untouched. `make test` runs
+  `python3 -B tools/behaviour.py` on one command with two supplied
+  page definitions, a fresh carrier and a quoted climate projection.
+- [`isotrip-format`](crates/isotrip-format/src/lib.rs) compiles portable
+  definitions for Parquet, Arrow IPC and a delimited projection. The
+  [command](examples/format-exchange.md) reads structural tables without a
+  semantic profile. Register local names through `Library::open` and
+  `Registry::extend`. The types `Format` and `Source` now require a clone
+  when reused after a move. Use `Alias` and `Format::Typed` for typed carriers,
+  `describe` for self-describing input and `Receiver` to supply physical
+  permissions for a semantic exchange. Read a budget with `limits[key]`,
+  set a ceiling with `limits.set(key, value)` and deduct a charge with
+  `limits.spend(key, count)`. Indexed assignment is no longer available.
+  Pass physical ceilings to `engine`, `shared_engine`, `transcode`,
+  `Physical::new` and `isotrip_exchange::bindings`. Resolve endpoint
+  names with `Engine::endpoint`. Pass a borrowed format to `Engine::value`.
+  Set physical ceilings on `isotrip convert` with `--limit Quantity=COUNT`.
+  A declared schema preserves the distinction between a missing operation,
+  an explicit exclusion and a mismatch of supported types.
+  Use `ArrayFault` and `ArrayRefusal` for batch metadata and `PageFault`,
+  `PageRefusal`, `PageAnnotation` and `PageUnion` for page metadata.
+  A definition exclusion gives
+  `E_EXCLUDED` and an unavailable operation gives `E_CAPABILITY`.
 - The Parquet reader of `isotrip-columnar` refuses a member of
   `LogicalType` or of `TimeUnit` that release 2.10.0 of the format does
   not name as `Code::Capability` instead of `Code::Type`, in both readers.
-  The text of that refusal from `read_parquet` begins with `E_CODEC`, where
-  it began with `E_TABLE`. `Error` gains the variant `Annotation`, which carries the new public type
-  `ParquetAnnotation` with its `ParquetUnion`; a `match` on `Error` without
+  The text of that refusal begins with `E_CODEC`. The variant
+  `Error::Annotation` carries the public type
+  `PageAnnotation` with its `PageUnion`; a `match` on `Error` without
   a wildcard arm needs an arm for it. A union that holds a second field
   that the release does not name is refused as `Code::Type`; a logical
   type union with one named member and such a field is therefore newly
@@ -71,7 +92,7 @@
 - `isotrip-columnar` reads and writes the Arrow IPC messages with its own
   FlatBuffers codec. The bytes of every written Arrow IPC stream change, with
   the same schema and values and an equal or smaller size. `Error::Ipc` carries
-  `IpcRefusal`, whose `IpcFault` names the fault. Damaged streams of four forms
+  `ArrayRefusal`, whose `ArrayFault` names the fault. Damaged streams of four forms
   are newly refused: a vtable or table size that leaves the buffer or is below
   the header, a field beyond the declared size of its table, a string without
   its terminating zero, and a value that is not at its alignment. A stream whose
@@ -92,7 +113,7 @@
   varint carries bits above 32, an `i64` whose tenth varint octet exceeds
   1, a string length, list count or map count wider than 32 bits in a
   decoded or a skipped field, and an empty list or set in a skipped field
-  that declares the element type 0. `ParquetRefusal` and `ParquetFault`
+  that declares the element type 0. `PageRefusal` and `PageFault`
   name what `Error::Parquet` carries. Every other file that the reader
   accepted before reads under the same limits: the footer decoder may take
   one 8th of the remaining scratch for its lists, which holds every footer

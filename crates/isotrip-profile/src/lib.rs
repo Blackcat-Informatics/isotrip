@@ -15,57 +15,16 @@ mod value;
 
 use std::{collections::BTreeMap, sync::Arc};
 
-pub use execute::{Assessment, Fact, Input, Projection, Source, State};
+pub use execute::{Assessment, Fact, Input, Projection, State};
 pub use isotrip_core::Cancellation;
-pub use limits::{Amounts, Quantity};
-pub use value::{Cell, Field, Kind, Row, Table};
+pub use isotrip_format::{
+    Alias, Amounts, Binding, Cell, Code, Digest, Direction, Error, Kind, Location, Phase, Pin,
+    Quantity, Row, Source, Store, Table,
+};
+pub use value::{Field, display_column};
 
 use limits::Meter;
 use purrdf_lex::json::Value as Json;
-
-/// Exact SHA-256 commitment to one byte sequence.
-pub type Digest = [u8; 32];
-
-/// Declaration identity with a canonical positive decimal revision.
-#[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd)]
-pub struct Pin {
-    /// Absolute publisher IRI.
-    pub id: String,
-    /// Revision in the publisher's namespace.
-    pub revision: String,
-    /// Digest of the exact declaration bytes.
-    pub digest: Digest,
-}
-
-/// Caller-authorized declarations only. No network fallback exists.
-pub type Store = BTreeMap<Pin, Vec<u8>>;
-
-/// Registered logical carrier.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Codec {
-    /// Parquet file.
-    Parquet,
-    /// Arrow IPC stream.
-    ArrowIpc,
-}
-
-/// Direction of a registered operation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Direction {
-    /// Read ordered cells and generate RDF.
-    Read,
-    /// Recover ordered cells from RDF.
-    Write,
-}
-
-/// Admission of a logical binding. Physical adapters check their own variants.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Binding {
-    /// Exact carrier named in the declaration.
-    pub codec: Codec,
-    /// Supported direction.
-    pub direction: Direction,
-}
 
 /// Verified declaration in postorder.
 #[derive(Debug)]
@@ -104,10 +63,11 @@ pub struct Profile {
     vocabulary: Option<Digest>,
     limits: Amounts,
     charges: Amounts,
-    codec: Codec,
+    codec: Alias,
     directions: Vec<Direction>,
     base: String,
     fields: Arc<[Field]>,
+    columns: Vec<isotrip_format::Column>,
     key: usize,
     facts: Vec<rule::Constant>,
     checks: Vec<rule::Check>,
@@ -135,8 +95,8 @@ impl Profile {
 
     /// Exact carrier of this root.
     #[must_use]
-    pub const fn codec(&self) -> Codec {
-        self.codec
+    pub fn codec(&self) -> Alias {
+        self.codec.clone()
     }
 
     /// Enabled directions of this root.
@@ -173,135 +133,50 @@ impl Profile {
         &self.closure[self.closure.len() - 1].pin
     }
 
-    fn require(&self, binding: Binding, meter: &Meter<'_>) -> Result<()> {
-        if self.codec != binding.codec || !self.directions.contains(&binding.direction) {
+    fn require(&self, codec: &Alias, direction: Direction, meter: &Meter<'_>) -> Result<()> {
+        if &self.codec != codec || !self.directions.contains(&direction) {
             return Err(meter.error(Code::Capability, "unregistered codec or direction"));
         }
         Ok(())
     }
 }
 
-/// First refusing phase.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Phase {
-    /// Pin, identity, graph or syntax check.
-    Resolution,
-    /// Composition and static typing.
-    Composition,
-    /// Selection of an authorized storage operation.
-    Capability,
-    /// Source binding, schema and cell checks.
-    Admission,
-    /// Key and row constraints.
-    Validation,
-    /// One-pass support assessment.
-    Inference,
-    /// Graph generation.
-    Projection,
-    /// Inverse and evidence checks.
-    Inverse,
-}
+type Result<T> = std::result::Result<T, Error>;
 
-/// Language 1 diagnostics.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Code {
-    /// Invalid syntax or static reference.
-    Schema,
-    /// Missing, malformed or inconsistent pin or source.
-    Bind,
-    /// Incompatible assignments or restrictions.
-    Conflict,
-    /// Unavailable carrier or operation.
-    Capability,
-    /// Invalid cell or storage shape.
-    Type,
-    /// Failed validation or required support.
-    Constraint,
-    /// Resource limit.
-    Limit,
-    /// Interrupted by the caller.
-    Cancel,
-    /// Failed reconstruction or comparison.
-    Evidence,
-}
+impl isotrip_format::Interpretation for Profile {
+    type View = Projection;
 
-impl std::fmt::Display for Code {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Schema => f.write_str("E_SCHEMA"),
-            Self::Bind => f.write_str("E_BIND"),
-            Self::Conflict => f.write_str("E_CONFLICT"),
-            Self::Capability => f.write_str("E_CAPABILITY"),
-            Self::Type => f.write_str("E_TYPE"),
-            Self::Constraint => f.write_str("E_CONSTRAINT"),
-            Self::Limit => f.write_str("E_LIMIT"),
-            Self::Cancel => f.write_str("E_CANCEL"),
-            Self::Evidence => f.write_str("E_EVIDENCE"),
+    fn binding(&self) -> isotrip_format::TableBinding<'_> {
+        isotrip_format::TableBinding {
+            root: self.root(),
+            codec: self.codec.clone(),
+            directions: &self.directions,
+            limits: &self.limits,
+            columns: &self.columns,
         }
     }
-}
 
-impl std::error::Error for Code {}
+    fn authorize<'a>(
+        &'a self,
+        source: Source<'a>,
+        support: bool,
+        stop: &'a Cancellation,
+    ) -> Result<impl FnOnce(Table) -> Result<Projection> + 'a> {
+        let length = source.bytes.len();
+        let checked = self.open(source, stop)?;
+        Ok(move |rows| checked.project(rows, length, support))
+    }
 
-/// Address within one declaration or operation.
-#[derive(Debug, Clone, Default)]
-pub struct Location {
-    /// JSON Pointer when processing a declaration.
-    pub pointer: Option<String>,
-    /// Zero-based row, if known.
-    pub row: Option<usize>,
-    /// Zero-based column, if known.
-    pub field: Option<usize>,
-    /// Evaluated rule, if applicable.
-    pub rule: Option<String>,
-    /// Resource that was exhausted.
-    pub limit: Option<Quantity>,
-}
-
-/// A refused operation. No tentative plan or dataset accompanies a failure.
-#[derive(Debug)]
-
-pub struct Error {
-    /// Machine-readable failure.
-    pub code: Code,
-    /// Earliest failing phase.
-    pub phase: Phase,
-    /// Declaration responsible for the operation or clause.
-    pub pin: Arc<Pin>,
-    /// Address of this refusal.
-    pub location: Box<Location>,
-    /// Violated invariant.
-    pub reason: &'static str,
-    /// Underlying parser, builder or comparison error.
-    pub source: Option<Box<dyn std::error::Error + Send + Sync>>,
-}
-
-impl std::fmt::Display for Error {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "{} in {:?} at {:?} {:?}: {}",
-            self.code, self.phase, self.pin, self.location, self.reason
-        )
+    fn verify_rows(
+        &self,
+        rows: Table,
+        bytes: usize,
+        support: bool,
+        stop: &Cancellation,
+    ) -> Result<()> {
+        self.validate_output(rows, bytes, support, stop).map(drop)
     }
 }
-
-impl std::error::Error for Error {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        self.source
-            .as_deref()
-            .map(|e| e as &(dyn std::error::Error + 'static))
-    }
-}
-
-impl Error {
-    fn caused(mut self, source: impl std::error::Error + Send + Sync + 'static) -> Self {
-        self.source = Some(Box::new(source));
-        self
-    }
-}
-
-type Result<T> = std::result::Result<T, Error>;
 
 #[cfg(test)]
 mod tests;

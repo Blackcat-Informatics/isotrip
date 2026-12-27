@@ -183,20 +183,22 @@ fn a_constructed_message_is_refused_for_what_the_profile_leaves_out() {
     }
     for place in [Place::Message, Place::Schema, Place::Field] {
         let refused = read(Extra::Metadata(place, "ARROW:extension:name"));
-        assert!(matches!(refused, Err(Error::Unsupported("extension type"))));
-    }
-    for (extra, reason) in [
-        (Extra::Features, "IPC schema features"),
-        (Extra::Dictionary, "IPC dictionary"),
-        (Extra::Compression, "IPC compression or variadic buffers"),
-        (Extra::VariadicCounts, "IPC compression or variadic buffers"),
-    ] {
-        assert!(matches!(read(extra), Err(Error::Unsupported(r)) if r == reason));
+        assert!(matches!(refused, Err(Error::Excluded(_, "extension type"))));
     }
     for (extra, reason) in [
         (Extra::BigEndian, "IPC byte order"),
-        (Extra::DictionaryBatch, "expected record batch"),
+        (Extra::Features, "IPC schema features"),
+        (Extra::Dictionary, "IPC dictionary"),
+        (Extra::Compression, "IPC compression"),
     ] {
-        assert!(matches!(read(extra), Err(Error::Invalid(r)) if r == reason));
+        assert!(matches!(read(extra), Err(Error::Excluded(_, r)) if r == reason));
     }
+    assert!(matches!(
+        read(Extra::VariadicCounts),
+        Err(Error::Invalid("unexpected variadic buffers"))
+    ));
+    assert!(matches!(
+        read(Extra::DictionaryBatch),
+        Err(Error::Invalid("expected record batch"))
+    ));
 }

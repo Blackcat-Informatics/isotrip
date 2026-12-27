@@ -3,14 +3,15 @@
 
 //! Check the primary before using any witness. Invert without the source.
 
+use super::Receiver;
 use super::document::{Fields, items, string, tuple, variant};
 use super::{
-    Adapter, COMPARE, Cancellation, Digest, Error, FILE, Profile, Projection, RDF, Result, Sha256,
-    Source, Syntax, Value, bounded, canonical, climate,
+    Adapter, COMPARE, Cancellation, Digest, Error, Profile, Projection, Result, Sha256, Source,
+    Syntax, Value, bounded, canonical, climate,
     contract::{Authority, METHODS, Mapping, Method, pair, triple},
-    decode, digest, ensure, hex, parse,
+    decode, digest, ensure, hex, parse, rdf,
 };
-use isotrip_columnar::{read, write};
+use isotrip_format::{Directions, Interpretation, Quantity};
 use purrdf_lex::json::Object;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -108,12 +109,17 @@ fn compare(left: &Projection, right: &Projection, stop: &Cancellation) -> Result
     ensure(left.view_equal(right, COMPARE, stop)?)
 }
 
-fn adapter(stop: &Cancellation) -> Adapter<'_> {
-    Adapter { limits: RDF, stop }
+fn adapter(limit: usize, stop: &Cancellation) -> Adapter<'_> {
+    Adapter {
+        limits: rdf(limit),
+        stop,
+    }
 }
 
 /// Reopen `bytes`, whose SHA-256 is `digest`, under `profile`.
 fn reopen(
+    host: &Receiver<'_>,
+    plans: &Directions,
     profile: &Profile,
     bytes: &[u8],
     digest: Digest,
@@ -124,28 +130,61 @@ fn reopen(
         digest,
         codec: profile.codec(),
     };
-    Ok(read(profile, source, false, stop)?)
+    let project = profile.authorize(source, false, stop)?;
+    let rows = host
+        .tables
+        .read(
+            plans.reader(),
+            profile.binding().columns,
+            bytes,
+            *profile.limits(),
+            stop,
+        )
+        .map_err(|code| Error::physical(plans, code))?;
+    Ok(project(rows)?)
 }
 
-fn graph(profile: &Profile, bytes: &[u8], stop: &Cancellation) -> Result<Projection> {
+fn graph(profile: &Profile, bytes: &[u8], limit: usize, stop: &Cancellation) -> Result<Projection> {
     let source = isotrip_rdf::Source {
         bytes,
         syntax: Syntax::TriG,
         base: None,
     };
-    let data = adapter(stop).read(source)?;
+    let data = adapter(limit, stop).read(source)?;
     Ok(profile.recover(&data, false, stop)?)
 }
 
-impl Mapping {
+impl Mapping<'_> {
+    fn write(
+        &self,
+        profile: &Profile,
+        plans: &Directions,
+        view: &Projection,
+        stop: &Cancellation,
+    ) -> Result<Vec<u8>> {
+        let bytes = self
+            .host
+            .tables
+            .write(
+                plans,
+                profile.binding().columns,
+                view.rows(),
+                *profile.limits(),
+                stop,
+            )
+            .map_err(|code| Error::physical(plans, code))?;
+        profile.verify_rows(view.rows().to_vec(), bytes.len(), false, stop)?;
+        Ok(bytes)
+    }
+
     fn source(&self, bytes: &[u8], stop: &Cancellation) -> Result<Projection> {
         let input = Source {
             bytes,
             digest: self.input,
             codec: self.from.codec(),
         };
-        if self.to.is_some() {
-            Ok(read(&self.from, input, false, stop)?)
+        if let Some(pair) = &self.source_plan {
+            reopen(self.host, pair, &self.from, bytes, self.input, stop)
         } else {
             Ok(self.from.open(input, stop)?.project_json(false)?)
         }
@@ -158,10 +197,11 @@ impl Mapping {
         stop: &Cancellation,
     ) -> Result<(Delivery, Option<Vec<u8>>)> {
         if let Some(to) = &self.to {
-            let rdf = adapter(stop).write(view.dataset(), Syntax::TriG)?;
-            let mapped = graph(to, &rdf, stop)?;
+            let rdf = adapter(self.host.limits[Quantity::Product], stop)
+                .write(view.dataset(), Syntax::TriG)?;
+            let mapped = graph(to, &rdf, self.host.limits[Quantity::Product], stop)?;
             compare(view, &mapped, stop)?;
-            let primary = Hashed::new(write(to, mapped.rows(), false, stop)?);
+            let primary = Hashed::new(self.write(to, &self.target_plan, &mapped, stop)?);
             Ok((
                 Delivery {
                     primary,
@@ -170,10 +210,15 @@ impl Mapping {
                 Some(rdf),
             ))
         } else {
-            let primary = Hashed::new(climate::flat(view, stop)?);
+            let primary = Hashed::new(climate::flat(self, view, stop)?);
             let evidence = match self.method() {
-                Some(Method::Residual) => Hashed::new(climate::residual(view, stop)?),
+                Some(Method::Residual) => Hashed::new(climate::residual(self, view, stop)?),
                 // `source` is the input `Mapping::source` opened under `input`.
+                Some(Method::Archival)
+                    if source.len() > self.host.limits[isotrip_format::Quantity::Product] =>
+                {
+                    return Err(Error::Limit);
+                }
                 Some(Method::Archival) => Hashed {
                     bytes: source.to_vec(),
                     digest: self.input,
@@ -199,11 +244,18 @@ impl Mapping {
         stop: &Cancellation,
     ) -> Result<Option<Projection>> {
         if let Some(to) = &self.to {
-            let delivered = reopen(to, &primary.bytes, primary.digest, stop)?;
+            let delivered = reopen(
+                self.host,
+                &self.target_plan,
+                to,
+                &primary.bytes,
+                primary.digest,
+                stop,
+            )?;
             compare(source, &delivered, stop)?;
             Ok(Some(delivered))
         } else {
-            climate::check(&primary.bytes, source, stop)?;
+            climate::check(self, &primary.bytes, source, stop)?;
             Ok(None)
         }
     }
@@ -219,19 +271,39 @@ impl Mapping {
         let primary = &delivery.primary;
         if let Some(to) = &self.to {
             ensure(delivery.witness.is_none())?;
-            let delivered =
-                delivered.map_or_else(|| reopen(to, &primary.bytes, primary.digest, stop), Ok)?;
-            let rdf = adapter(stop).write(delivered.dataset(), Syntax::TriG)?;
-            let inverse = graph(&self.from, &rdf, stop)?;
+            let delivered = delivered.map_or_else(
+                || {
+                    reopen(
+                        self.host,
+                        &self.target_plan,
+                        to,
+                        &primary.bytes,
+                        primary.digest,
+                        stop,
+                    )
+                },
+                Ok,
+            )?;
+            let rdf = adapter(self.host.limits[Quantity::Product], stop)
+                .write(delivered.dataset(), Syntax::TriG)?;
+            let inverse = graph(&self.from, &rdf, self.host.limits[Quantity::Product], stop)?;
             compare(&delivered, &inverse, stop)?;
-            let recovered = write(&self.from, inverse.rows(), false, stop)?;
-            let readback = reopen(&self.from, &recovered, Sha256::digest(&recovered), stop)?;
+            let plans = self.source_plan.as_ref().ok_or(Error::Bind)?;
+            let recovered = self.write(&self.from, plans, &inverse, stop)?;
+            let readback = reopen(
+                self.host,
+                plans,
+                &self.from,
+                &recovered,
+                Sha256::digest(&recovered),
+                stop,
+            )?;
             compare(&inverse, &readback, stop)?;
             Ok((recovered, readback))
         } else {
             let witness = delivery.witness.as_ref().ok_or(Error::Evidence)?;
             climate::recover(
-                &self.from,
+                self,
                 &primary.bytes,
                 &witness.bytes,
                 &witness.digest,
@@ -259,7 +331,14 @@ impl Mapping {
             reply.insert("witness", witness);
             if let Some(rdf) = rdf {
                 reply.insert("rdf", hex::encode(&rdf));
-                reply.insert("rows", hex::encode(&super::logical::rows(view, stop)?));
+                reply.insert(
+                    "rows",
+                    hex::encode(&super::logical::rows(
+                        view,
+                        self.host.limits[Quantity::Product],
+                        stop,
+                    )?),
+                );
             }
             Some(delivery)
         } else {
@@ -287,14 +366,15 @@ struct Documents {
     delivery: Option<Delivery>,
 }
 
-fn required(field: Option<&str>) -> Result<Vec<u8>> {
-    decode(field.ok_or(Error::Evidence)?)
+fn required(field: Option<&str>, limit: usize) -> Result<Vec<u8>> {
+    decode(field.ok_or(Error::Evidence)?, limit)
 }
 
 impl Documents {
-    fn read(cmd: &Command, map: &Mapping, stop: &Cancellation) -> Result<Self> {
-        let forecast = required(cmd.projection.as_deref())?;
-        let report = required(cmd.realization.as_deref())?;
+    fn read(cmd: &Command, map: &Mapping<'_>, stop: &Cancellation) -> Result<Self> {
+        let limit = map.host.limits[Quantity::Product];
+        let forecast = required(cmd.projection.as_deref(), limit)?;
+        let report = required(cmd.realization.as_deref(), limit)?;
         if cmd.action == Action::Recover || cmd.commitment.is_some() {
             ensure(cmd.commitment.as_deref() == Some(&digest(&report)))?;
         }
@@ -307,14 +387,18 @@ impl Documents {
                 && realized["projection"] == projection,
         )?;
         let delivery = if let Some(method) = map.method() {
-            let primary = Hashed::new(required(cmd.primary.as_deref())?);
+            let primary = Hashed::new(required(cmd.primary.as_deref(), limit)?);
             ensure(realized["primary"] == hex::encode(&primary.digest))?;
-            let witness = cmd.witness.as_deref().map(decode).transpose()?;
+            let witness = cmd
+                .witness
+                .as_deref()
+                .map(|data| decode(data, limit))
+                .transpose()?;
             let witness = witness.map(Hashed::new);
             ensure(
-                method.witness().is_some() == witness.is_some()
+                map.witness(method).is_some() == witness.is_some()
                     && realized["witness"]
-                        == pair(method.witness(), witness.as_ref().map(|w| &w.digest)),
+                        == pair(map.witness(method), witness.as_ref().map(|w| &w.digest)),
             )?;
             Some(Delivery { primary, witness })
         } else {
@@ -329,7 +413,7 @@ impl Documents {
         })
     }
 
-    fn verify(&self, map: &Mapping, view: &Projection) -> Result<()> {
+    fn verify(&self, map: &Mapping<'_>, view: &Projection) -> Result<()> {
         let (primary, witness) = seals(self.delivery.as_ref());
         ensure(
             self.projected == map.projection(view)?
@@ -338,16 +422,24 @@ impl Documents {
     }
 }
 
-fn verify(cmd: &Command, map: &Mapping, view: &Projection, stop: &Cancellation) -> Result<Value> {
+fn verify(
+    cmd: &Command,
+    map: &Mapping<'_>,
+    view: &Projection,
+    stop: &Cancellation,
+) -> Result<Value> {
     let docs = Documents::read(cmd, map, stop)?;
     docs.verify(map, view)?;
     if let Some(delivery) = &docs.delivery {
         let delivered = map.forward(view, &delivery.primary, stop)?;
         if map.to.is_some() {
-            let rdf = required(cmd.rdf.as_deref())?;
-            ensure(rdf == adapter(stop).write(view.dataset(), Syntax::TriG)?)?;
-            compare(view, &graph(&map.from, &rdf, stop)?, stop)?;
-            ensure(required(cmd.rows.as_deref())? == super::logical::rows(view, stop)?)?;
+            let limit = map.host.limits[Quantity::Product];
+            let rdf = required(cmd.rdf.as_deref(), limit)?;
+            ensure(rdf == adapter(limit, stop).write(view.dataset(), Syntax::TriG)?)?;
+            compare(view, &graph(&map.from, &rdf, limit, stop)?, stop)?;
+            ensure(
+                required(cmd.rows.as_deref(), limit)? == super::logical::rows(view, limit, stop)?,
+            )?;
         } else {
             ensure(cmd.rows.is_none() && cmd.rdf.is_none())?;
         }
@@ -367,7 +459,7 @@ fn evidence(error: Error) -> Error {
     }
 }
 
-fn recover(cmd: &Command, map: &Mapping, stop: &Cancellation) -> Result<Value> {
+fn recover(cmd: &Command, map: &Mapping<'_>, stop: &Cancellation) -> Result<Value> {
     ensure(cmd.source.is_none() && cmd.rows.is_none() && cmd.rdf.is_none())?;
     let docs = Documents::read(cmd, map, stop)?;
     let delivery = docs.delivery.as_ref().ok_or(Error::Evidence)?;
@@ -379,22 +471,22 @@ fn recover(cmd: &Command, map: &Mapping, stop: &Cancellation) -> Result<Value> {
         .into())
 }
 
-pub(super) fn run(bytes: &[u8], stop: &Cancellation) -> Result<Value> {
+pub(super) fn run(bytes: &[u8], host: &Receiver<'_>, stop: &Cancellation) -> Result<Value> {
     let mut cmd = Command::read(super::object(bytes, stop)?).ok_or(Error::Schema)?;
     if cmd.op != "profile" {
         return Err(Error::Schema);
     }
-    let contract = decode(&cmd.contract)?;
+    let contract = decode(&cmd.contract, host.limits[Quantity::DeclarationBytes])?;
     let authority = Authority {
         roots: std::mem::take(&mut cmd.roots),
         store: std::mem::take(&mut cmd.store),
         methods: std::mem::take(&mut cmd.methods),
     };
-    let map = authority.resolve(&contract, stop)?;
+    let map = authority.resolve(&contract, host, stop)?;
     if cmd.action == Action::Recover {
         return recover(&cmd, &map, stop).map_err(evidence);
     }
-    let source = required(cmd.source.as_deref())?;
+    let source = required(cmd.source.as_deref(), host.limits[Quantity::Input])?;
     let view = map.source(&source, stop)?;
     if cmd.action == Action::Verify {
         return verify(&cmd, &map, &view, stop).map_err(evidence);
@@ -410,7 +502,10 @@ pub(super) fn run(bytes: &[u8], stop: &Cancellation) -> Result<Value> {
         return Err(Error::Schema);
     }
     let mut reply = if cmd.action == Action::Plan {
-        let projected = bounded(map.projection(&view)?, FILE)?;
+        let projected = bounded(
+            map.projection(&view)?,
+            host.limits[isotrip_format::Quantity::Product],
+        )?;
         let method = map.method();
         Object::new()
             .with(
@@ -423,7 +518,7 @@ pub(super) fn run(bytes: &[u8], stop: &Cancellation) -> Result<Value> {
             )
             .with("error", method.is_none().then_some("E_LOSS"))
             .with("projection", hex::encode(&projected))
-            .with("method", method.map(Method::name))
+            .with("method", method.map(super::contract::name))
     } else {
         map.convert(&view, &source, stop)?
     };

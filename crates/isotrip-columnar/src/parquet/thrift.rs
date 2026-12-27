@@ -27,13 +27,10 @@
 //!   the size of the type, so the storage that a reader reserves never
 //!   exceeds its allowance and the inputs that it accepts are the same on
 //!   every target. Strings and binary values borrow the input.
-//! - [`Reader::skip`] follows containers to a depth of [`MAX_DEPTH`], and
+//! - [`Reader::skip`] follows containers to the caller’s depth ceiling, and
 //!   each step consumes input, so the work is linear in the input.
 
 use std::fmt;
-
-/// The deepest nesting of containers that [`Reader::skip`] follows.
-pub(crate) const MAX_DEPTH: usize = 64;
 
 /// The largest field identifier: the specification allows an `i16`.
 const MAX_FIELD_ID: i32 = 32_767;
@@ -151,7 +148,7 @@ impl fmt::Display for Kind {
             Self::Count => f.write_str("element count beyond the remaining bytes"),
             Self::UnknownType => f.write_str("unknown wire type"),
             Self::FieldId => f.write_str("field identifier out of range"),
-            Self::Depth => f.write_str("nesting beyond 64 levels"),
+            Self::Depth => f.write_str("metadata nesting exceeds the depth limit"),
             Self::Utf8 => f.write_str("string is not UTF-8"),
             Self::Allowance => f.write_str("size beyond the allowance"),
             Self::FieldType(id) => write!(f, "wire type of field {id}"),
@@ -247,10 +244,53 @@ pub(crate) trait Charge {
     const OCTETS: usize;
 }
 
+/// One open container while skipping metadata. Counts track only the
+/// remaining values, so a declared run never allocates a list.
+#[derive(Clone, Copy)]
+enum Frame {
+    Fields(i16),
+    Sequence(usize, Wire),
+    Pairs(usize, Wire, Wire, bool),
+}
+
+const FRAME_OCTETS: usize = 16;
+const _: () = assert!(size_of::<Frame>() <= FRAME_OCTETS);
+
+impl Frame {
+    fn next(&mut self, r: &mut Reader<'_>) -> Result<Option<Wire>> {
+        match self {
+            Self::Fields(last) => {
+                while let Some(field) = r.field(last)? {
+                    if !field.wire.is_bool() {
+                        return Ok(Some(field.wire));
+                    }
+                }
+                Ok(None)
+            }
+            Self::Sequence(0, _) | Self::Pairs(0, ..) => Ok(None),
+            Self::Sequence(n, element) => {
+                *n -= 1;
+                Ok(Some(*element))
+            }
+            Self::Pairs(n, key, value, pending) => {
+                if *pending {
+                    *pending = false;
+                    *n -= 1;
+                    Ok(Some(*value))
+                } else {
+                    *pending = true;
+                    Ok(Some(*key))
+                }
+            }
+        }
+    }
+}
+
 /// A reader over a byte slice.
 #[derive(Debug)]
 pub(crate) struct Reader<'a> {
     rest: &'a [u8],
+    depth: usize,
     total: usize,
     /// The allowance that the reader was given.
     limit: usize,
@@ -262,9 +302,15 @@ impl<'a> Reader<'a> {
     /// Read `data`. Over its whole life the reader reserves at most
     /// `allowance` octets of storage, and no length or count that `data`
     /// declares may exceed `allowance`.
+    #[cfg(test)]
     pub(crate) const fn new(data: &'a [u8], allowance: usize) -> Self {
+        Self::bounded(data, allowance, 64)
+    }
+
+    pub(crate) const fn bounded(data: &'a [u8], allowance: usize, depth: usize) -> Self {
         Self {
             rest: data,
+            depth,
             total: data.len(),
             limit: allowance,
             allowance,
@@ -475,6 +521,11 @@ impl<'a> Reader<'a> {
     fn sequence(&mut self) -> Result<(usize, Wire)> {
         let at = self.position();
         let header = self.byte()?;
+        if header == 0 {
+            // Some writers omit the type on an empty list. As with an
+            // empty map, the traversal never reads an element.
+            return Ok((0, Wire::I8));
+        }
         let element = Wire::from_nibble(header & 0x0f).ok_or(Refusal {
             kind: Kind::UnknownType,
             offset: at,
@@ -521,7 +572,7 @@ impl<'a> Reader<'a> {
         mut each: impl FnMut(&mut Self) -> Result<T>,
     ) -> Result<Vec<T>> {
         let (count, element) = self.list(field)?;
-        if element != wire {
+        if count != 0 && element != wire {
             return Err(field.refuse(Kind::ElementType));
         }
         let mut values = self.reserve(count)?;
@@ -552,8 +603,7 @@ impl<'a> Reader<'a> {
     /// Skip the value of `field` by its wire type.
     ///
     /// # Errors
-    /// Refuses a truncated or malformed value and a nesting beyond
-    /// [`MAX_DEPTH`].
+    /// Refuses a truncated or malformed value or excess nesting.
     pub(crate) fn skip(&mut self, field: Field) -> Result<()> {
         if field.wire.is_bool() {
             return Ok(());
@@ -561,29 +611,85 @@ impl<'a> Reader<'a> {
         self.skip_value(field.wire, 0)
     }
 
-    /// Skip the elements of a list field and return their count.
+    /// Skip the elements of a list with the given wire type and return their count.
     ///
     /// # Errors
-    /// Refuses what [`Self::list`] and [`Self::skip`] refuse.
-    pub(crate) fn skip_list(&mut self, field: Field) -> Result<usize> {
+    /// Refuses a different element type for a nonempty list and what
+    /// [`Self::list`] and [`Self::skip`] refuse.
+    pub(crate) fn skip_list(&mut self, field: Field, wire: Wire) -> Result<usize> {
+        self.enter(0)?;
         let (count, element) = self.list(field)?;
+        if count != 0 && element != wire {
+            return Err(field.refuse(Kind::ElementType));
+        }
         for _ in 0..count {
             self.skip_value(element, 1)?;
         }
         Ok(count)
     }
 
-    /// The caller has entered `depth` containers; a container opens only
-    /// below [`MAX_DEPTH`].
+    /// Check the number of containers already open before entering one more.
     fn enter(&self, depth: usize) -> Result<()> {
-        if depth < MAX_DEPTH {
+        if depth < self.depth {
             Ok(())
         } else {
             Err(self.refuse(Kind::Depth))
         }
     }
 
-    fn skip_value(&mut self, wire: Wire, depth: usize) -> Result<()> {
+    fn skip_value(&mut self, mut wire: Wire, depth: usize) -> Result<()> {
+        // Keep ordinary walks on the stack. A larger caller allowance can
+        // open more frames without growing the machine stack. Only entered
+        // containers consume storage, independent of their declared counts.
+        let mut local = [Frame::Fields(0); 32];
+        let mut extra = Vec::new();
+        let mut open = 0;
+        loop {
+            if matches!(wire, Wire::Struct | Wire::List | Wire::Set | Wire::Map) {
+                self.enter(depth + open)?;
+                let frame = self.container(wire)?;
+                if let Some(slot) = local.get_mut(open) {
+                    *slot = frame;
+                } else {
+                    if extra.len() == extra.capacity() {
+                        let refused = self.refuse(Kind::Allowance);
+                        let available = self.allowance / FRAME_OCTETS;
+                        let add = available
+                            .saturating_sub(extra.len())
+                            .min(extra.len().max(1));
+                        if add == 0 {
+                            return Err(refused);
+                        }
+                        extra.try_reserve_exact(add).map_err(|_alloc| refused)?;
+                    }
+                    extra.push(frame);
+                }
+                open += 1;
+            } else {
+                self.skip_scalar(wire)?;
+            }
+            loop {
+                if open == 0 {
+                    return Ok(());
+                }
+                let top = if open > local.len() {
+                    extra.last_mut().ok_or_else(|| self.refuse(Kind::Depth))?
+                } else {
+                    &mut local[open - 1]
+                };
+                if let Some(next) = top.next(self)? {
+                    wire = next;
+                    break;
+                }
+                if open > local.len() {
+                    extra.pop();
+                }
+                open -= 1;
+            }
+        }
+    }
+
+    fn skip_scalar(&mut self, wire: Wire) -> Result<()> {
         match wire {
             Wire::True | Wire::False | Wire::I8 => {
                 self.byte()?;
@@ -601,36 +707,24 @@ impl<'a> Reader<'a> {
                 let count = self.length()?;
                 self.take(count)?;
             }
-            Wire::List | Wire::Set => {
-                self.enter(depth)?;
-                let (count, element) = self.sequence()?;
-                for _ in 0..count {
-                    self.skip_value(element, depth + 1)?;
-                }
-            }
-            Wire::Map => {
-                self.enter(depth)?;
-                self.skip_map(depth + 1)?;
-            }
-            Wire::Struct => {
-                self.enter(depth)?;
-                let mut last = 0;
-                while let Some(field) = self.field(&mut last)? {
-                    if !field.wire.is_bool() {
-                        self.skip_value(field.wire, depth + 1)?;
-                    }
-                }
-            }
+            _ => return Err(self.refuse(Kind::UnknownType)),
         }
         Ok(())
     }
 
-    /// A map is its size, which is `0` for an empty map and otherwise
-    /// followed by one byte of key and value types and the pairs.
-    fn skip_map(&mut self, depth: usize) -> Result<()> {
+    fn container(&mut self, wire: Wire) -> Result<Frame> {
+        match wire {
+            Wire::Struct => return Ok(Frame::Fields(0)),
+            Wire::List | Wire::Set => {
+                let (count, element) = self.sequence()?;
+                return Ok(Frame::Sequence(count, element));
+            }
+            Wire::Map => (),
+            _ => return Err(self.refuse(Kind::UnknownType)),
+        }
         let count = self.count()?;
         if count == 0 {
-            return Ok(());
+            return Ok(Frame::Sequence(0, Wire::I8));
         }
         let at = self.position();
         let types = self.byte()?;
@@ -640,11 +734,7 @@ impl<'a> Reader<'a> {
         };
         let key = Wire::from_nibble(types >> 4).ok_or(unknown)?;
         let value = Wire::from_nibble(types & 0x0f).ok_or(unknown)?;
-        for _ in 0..count {
-            self.skip_value(key, depth)?;
-            self.skip_value(value, depth)?;
-        }
-        Ok(())
+        Ok(Frame::Pairs(count, key, value, false))
     }
 }
 
@@ -1051,7 +1141,7 @@ mod tests {
             reader(&[0x25, 0, 0]).list(at(Wire::List)),
             Ok((2, Wire::I32))
         );
-        for header in [0x00, 0x0e, 0x0f] {
+        for header in [0x10, 0x0e, 0x0f] {
             refused(reader(&[header]).list(at(Wire::List)), Kind::UnknownType, 0);
         }
         refused(
@@ -1103,9 +1193,9 @@ mod tests {
         }
     }
 
-    /// Containers nest to 64 levels; the next level is refused.
+    /// A receiver can raise or lower the depth for skipped containers.
     #[test]
-    fn skip_refuses_containers_beyond_64_levels() {
+    fn skip_obeys_the_declared_depth() {
         let lists = |n: usize| {
             let mut bytes = vec![0x19; n - 1];
             bytes.push(0x09);
@@ -1113,6 +1203,15 @@ mod tests {
         };
         assert_eq!(reader(&lists(64)).skip(at(Wire::List)), Ok(()));
         refused(reader(&lists(65)).skip(at(Wire::List)), Kind::Depth, 64);
+        assert_eq!(
+            Reader::bounded(&lists(100), 4096, 100).skip(at(Wire::List)),
+            Ok(())
+        );
+        refused(
+            Reader::bounded(&lists(4), 4096, 3).skip(at(Wire::List)),
+            Kind::Depth,
+            3,
+        );
         let structs = |n: usize| {
             let mut bytes = vec![0x1c; n - 1];
             bytes.extend(vec![0; n]);

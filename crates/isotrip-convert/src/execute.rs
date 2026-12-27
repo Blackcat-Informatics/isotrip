@@ -104,10 +104,10 @@ impl Engine<'_> {
         if mapping.flow == Flow::Reverse {
             return Err(MapRefusal::Reverse.into());
         }
-        let format = mapping.target.format;
+        let format = &mapping.target.format;
         let typed = format.codec().is_some();
         if !typed && !matches!(format, Format::Csv | Format::Json) {
-            return Err("expected a CSV, JSON, Parquet or Arrow target".into());
+            return Err("expected a CSV, JSON, typed file target".into());
         }
         let pins = if typed {
             Some(self.typed_target(format, mapping.columns)?)
@@ -278,7 +278,7 @@ impl Engine<'_> {
         let data = super::carrier::selected(unit, carrier.selection);
         let target = &plan.bound.target;
         let typed = target.format.codec().is_some();
-        let mut step = Step::new("unit", target.format.name(), preset);
+        let mut step = Step::for_target(&target.format, preset)?;
         step.permit(if typed {
             report::TYPED_FILE
         } else {
@@ -304,10 +304,16 @@ impl Engine<'_> {
             .collect();
         let names: Vec<&str> = direct.columns.iter().map(|c| c.name.as_str()).collect();
         let primary = if typed {
-            self.mapped_file(target.format, &cells, charges, &mut step, plan.limits.bytes)?
+            self.mapped_file(
+                &target.format,
+                &cells,
+                charges,
+                &mut step,
+                plan.limits.bytes,
+            )?
         } else {
             mapped_text(
-                target.format,
+                &target.format,
                 &names,
                 cells,
                 charges,
@@ -392,8 +398,8 @@ impl Engine<'_> {
     /// Refuse a plan whose typed target was bound to other pins than this
     /// engine's binding of that target.
     pub(super) fn check_binding(&self, plan: &Prepared) -> Result<()> {
-        let format = plan.bound.target.format;
-        if plan.bound.pins != self.pins(format) {
+        let format = plan.bound.target.format.clone();
+        if plan.bound.pins != self.pins(&format) {
             return Err(super::Mismatch::Binding { format }.into());
         }
         Ok(())
@@ -422,7 +428,7 @@ impl Engine<'_> {
     /// Repeated values require a separate aggregation policy and are refused.
     ///
     /// A CSV or JSON target receives readable text, with an absent value as an
-    /// empty string. A Parquet or Arrow target is a newly bound typed file: the
+    /// empty string. A typed file target is a newly bound typed file: the
     /// engine's declared binding for that codec fixes the column types, and
     /// the fields must name its columns in order. Each value is read as its
     /// column's type, an absent value is a null in a nullable column, and a
@@ -470,7 +476,7 @@ impl Engine<'_> {
     ) -> Result<Product> {
         self.stop.check()?;
         if target.format.codec().is_some() {
-            self.writer(target.format)?;
+            self.writer(&target.format)?;
         }
         self.admit(carrier)?;
         let unit = self.freeze(carrier)?;

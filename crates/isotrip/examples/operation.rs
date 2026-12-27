@@ -10,8 +10,8 @@ use std::{
     io::{Read, Write},
 };
 use {
-    isotrip_columnar as _, isotrip_exchange as _, isotrip_model as _, isotrip_profile as _,
-    isotrip_rdf as _, isotrip_wire as _, purrdf_core as _, purrdf_lex as _,
+    isotrip_columnar as _, isotrip_exchange as _, isotrip_format as _, isotrip_model as _,
+    isotrip_profile as _, isotrip_rdf as _, isotrip_wire as _, purrdf_core as _, purrdf_lex as _,
     thin_rust_alloc_probe as _, thin_rust_hex as _, thin_rust_sha2 as _,
 };
 

@@ -29,436 +29,44 @@ kind = 'entry'
 note = 'The command line names the witness file by the archive suffix.'
 
 [[selector]]
-id = 'selector:isotrip-columnar:bindings'
-path = 'crates/isotrip-columnar/src/lib.rs'
-anchor = 'pub const BINDINGS: [Binding; 4] = ['
-count = 1
-state = 'bypass'
-kind = 'table'
-note = 'The authority of the physical adapters is a fixed list of two codecs in two directions.'
-
-[[selector]]
-id = 'selector:isotrip-columnar:ipc-buffer-gap'
-path = 'crates/isotrip-columnar/src/ipc.rs'
-anchor = 'ensure(start == self.end, "noncontiguous IPC buffers")?;'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The IPC reader refuses a buffer that does not begin where the last one ended, rounded up to eight bytes.'
-
-[[selector]]
-id = 'selector:isotrip-columnar:ipc-byte-order'
-path = 'crates/isotrip-columnar/src/ipc.rs'
-anchor = 'actual.endianness()? == format::LITTLE'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The IPC reader admits little-endian data only and reports the other byte order as invalid.'
-
-[[selector]]
-id = 'selector:isotrip-columnar:ipc-compression'
-path = 'crates/isotrip-columnar/src/ipc.rs'
-anchor = 'Error::Unsupported("IPC compression or variadic buffers")'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The IPC reader refuses compressed and variadic buffers.'
-
-[[selector]]
-id = 'selector:isotrip-columnar:ipc-decimal'
-path = 'crates/isotrip-columnar/src/ipc/writer.rs'
-anchor = 'bit_width: 128,'
-count = 1
-state = 'bypass'
-kind = 'policy'
-note = 'The IPC writer gives every scaled column the 128-bit decimal layout.'
-
-[[selector]]
-id = 'selector:isotrip-columnar:ipc-decimal-read'
-path = 'crates/isotrip-columnar/src/ipc.rs'
-anchor = 'precision == 8 && bit_width == 128'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The IPC reader admits a decimal column of precision 8 in 128 bits only and reports every other as invalid.'
-
-[[selector]]
-id = 'selector:isotrip-columnar:ipc-dictionary'
-path = 'crates/isotrip-columnar/src/ipc.rs'
-anchor = 'Error::Unsupported("IPC dictionary")'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The IPC reader refuses a dictionary.'
-
-[[selector]]
-id = 'selector:isotrip-columnar:ipc-empty-schema'
-path = 'crates/isotrip-columnar/src/ipc.rs'
-anchor = 'ensure(width != 0, "batch with empty schema")?;'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The IPC reader refuses a record batch under a schema without a field.'
-
-[[selector]]
 id = 'selector:isotrip-columnar:ipc-end-marker'
 path = 'crates/isotrip-columnar/src/ipc.rs'
-anchor = 'ensure(word(input)? == CONTINUE, "missing IPC continuation")?;'
+anchor = 'meter.feature(Feature::ImplicitEnd,'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:columnar:table-exchange'
 kind = 'refusal'
-note = 'The IPC reader ends a stream only at a continuation word with the length zero, and reports a stream that ends after its last message as cut short.'
-
-[[selector]]
-id = 'selector:isotrip-columnar:ipc-extension'
-path = 'crates/isotrip-columnar/src/ipc.rs'
-anchor = 'Error::Unsupported("extension type")'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The IPC reader refuses an extension type.'
-
-[[selector]]
-id = 'selector:isotrip-columnar:ipc-field-type'
-path = 'crates/isotrip-columnar/src/ipc.rs'
-anchor = 'Error::Invalid("IPC field type")'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The IPC reader admits four field types and reports every other as invalid.'
-
-[[selector]]
-id = 'selector:isotrip-columnar:ipc-first-offset'
-path = 'crates/isotrip-columnar/src/ipc.rs'
-anchor = 'ensure(values[0] == 0, "first IPC offset")?;'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The IPC reader refuses offsets that do not begin at zero.'
-
-[[selector]]
-id = 'selector:isotrip-columnar:ipc-list-child'
-path = 'crates/isotrip-columnar/src/ipc.rs'
-anchor = '"list child type"'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The IPC reader admits a list of text only and reports every other element type as invalid.'
-
-[[selector]]
-id = 'selector:isotrip-columnar:ipc-list-child-name'
-path = 'crates/isotrip-columnar/src/ipc.rs'
-anchor = 'field(child, "element", true, meter)?;'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The IPC reader refuses a list whose child is not named `element` or is not nullable.'
-
-[[selector]]
-id = 'selector:isotrip-columnar:ipc-members'
-path = 'crates/isotrip-columnar/src/ipc/format.rs'
-anchor = 'const TYPES: u8 = 26;'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The IPC reader fixes the members of the unions and enumerations of one release of the format, among them the header, the byte order and the time unit, and reports a later member as a fault.'
-
-[[selector]]
-id = 'selector:isotrip-columnar:ipc-schema'
-path = 'crates/isotrip-columnar/src/ipc.rs'
-anchor = 'Error::Unsupported("IPC schema features")'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The IPC reader refuses every schema feature that it does not know.'
-
-[[selector]]
-id = 'selector:isotrip-columnar:ipc-timestamp-read'
-path = 'crates/isotrip-columnar/src/ipc.rs'
-anchor = 'unit == format::MILLISECOND && timezone == Some("UTC")'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The IPC reader admits a timestamp column in milliseconds with the zone UTC only and reports every other as invalid.'
-
-[[selector]]
-id = 'selector:isotrip-columnar:ipc-version'
-path = 'crates/isotrip-columnar/src/ipc.rs'
-anchor = 'msg.version()? == format::V5'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The IPC reader admits the metadata version 5 only and reports every other version as invalid.'
-
-[[selector]]
-id = 'selector:isotrip-columnar:ipc-width'
-path = 'crates/isotrip-columnar/src/ipc/writer.rs'
-anchor = 'let width = if matches!(kind, Kind::Utc) { 8 } else { 16 };'
-count = 1
-state = 'bypass'
-kind = 'policy'
-note = 'The IPC writer stores an instant in eight bytes and every other fixed value in sixteen.'
+note = 'A clean end requires both admission by the definition and the BoundaryEnd operation. A partial marker is corrupt.'
 
 [[selector]]
 id = 'selector:isotrip-columnar:parquet-annotation'
 path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = 'Some(LogicalType::Unknown(union, field)) = element.logical_type'
+anchor = 'if let Some((union, field)) = unknown_member'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:columnar:table-exchange'
 kind = 'refusal'
-note = 'The Parquet reader refuses an annotation that it does not know.'
-
-[[selector]]
-id = 'selector:isotrip-columnar:parquet-chunk'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = 'Error::Unsupported("external, encrypted or indexed chunk")'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The Parquet reader refuses an external, encrypted or indexed chunk.'
-
-[[selector]]
-id = 'selector:isotrip-columnar:parquet-chunk-encoding'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = 'Error::Unsupported("Parquet chunk encoding or index")'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The Parquet reader refuses a compressed chunk and any index or Bloom filter.'
-
-[[selector]]
-id = 'selector:isotrip-columnar:parquet-chunk-offset'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = '"chunk offset",'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The Parquet reader refuses a column chunk that does not begin where the last one ended, from the fourth octet on.'
-
-[[selector]]
-id = 'selector:isotrip-columnar:parquet-column-metadata'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = 'Error::Unsupported("column-specific metadata")'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The Parquet reader refuses key and value metadata on a column.'
-
-[[selector]]
-id = 'selector:isotrip-columnar:parquet-extension'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = 'Error::Unsupported("Parquet extension metadata")'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The Parquet reader refuses a schema that carries an Arrow extension type.'
-
-[[selector]]
-id = 'selector:isotrip-columnar:parquet-field-type'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = 'Error::Unsupported("Parquet field type")'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The Parquet reader refuses every inferred field type but four.'
-
-[[selector]]
-id = 'selector:isotrip-columnar:parquet-footer'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = 'Error::Unsupported("encrypted or signed footer")'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The Parquet reader refuses an encrypted or signed footer.'
-
-[[selector]]
-id = 'selector:isotrip-columnar:parquet-infer-decimal'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = 'if (0..=8).contains(&scale) => Kind::Scaled {'
-count = 1
-state = 'bypass'
-kind = 'policy'
-note = 'The Parquet reader infers a scaled column from a decimal of scale 0 through 8 and an invented range.'
-
-[[selector]]
-id = 'selector:isotrip-columnar:parquet-infer-distinction'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = 'distinction: "Datatype".into(),'
-count = 1
-state = 'bypass'
-kind = 'policy'
-note = 'The Parquet reader invents a distinction for each field of an undeclared file.'
-
-[[selector]]
-id = 'selector:isotrip-columnar:parquet-infer-predicate'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = 'predicate: format!("urn:isotrip:field:{}", fields.len()),'
-count = 1
-state = 'bypass'
-kind = 'policy'
-note = 'The Parquet reader invents a predicate for each field of an undeclared file.'
-
-[[selector]]
-id = 'selector:isotrip-columnar:parquet-infer-string'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = 'Some(LogicalType::String) => Kind::Text,'
-count = 1
-state = 'bypass'
-kind = 'policy'
-note = 'The Parquet reader infers a text column from a string annotation.'
-
-[[selector]]
-id = 'selector:isotrip-columnar:parquet-leaf'
-path = 'crates/isotrip-columnar/src/parquet.rs'
-anchor = 'Kind::Scaled { .. } => Type::INT32,'
-count = 1
-state = 'bypass'
-kind = 'policy'
-note = 'The Parquet writer stores each kind of column in a fixed physical type.'
-
-[[selector]]
-id = 'selector:isotrip-columnar:parquet-level-encoding'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = 'Error::Unsupported("Parquet level encoding")'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The Parquet reader refuses every level encoding but the hybrid run.'
-
-[[selector]]
-id = 'selector:isotrip-columnar:parquet-page-fields'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = '"expected a data page without a checksum"'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The Parquet reader refuses a page header that carries a checksum, an index page or a dictionary page.'
-
-[[selector]]
-id = 'selector:isotrip-columnar:parquet-page-stats'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = 'stat.page_type == PageType::DATA_PAGE && stat.encoding == Encoding::PLAIN,'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'Where a chunk states its page encoding statistics, the Parquet reader admits an entry only for the first data page type with plain encoding, and reports an entry that names the second type as invalid.'
+note = 'The compact footer operation preserves the unknown union and column in the refusal for a missing interpretation.'
 
 [[selector]]
 id = 'selector:isotrip-columnar:parquet-page-v2'
 path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = '(PageType::DATA_PAGE_V2, None, Some(data)) => (size(data.num_values)?, data.encoding),'
+anchor = 'if !meter.plan.binding().read.contains(&levels)'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:parquet:page-version-admission'
 kind = 'policy'
-note = 'The Parquet reader selects the page layouts that it accepts by a closed match.'
-
-[[selector]]
-id = 'selector:isotrip-columnar:parquet-refused-chunk'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = 'const REFUSED_CHUNK: [Noted; 6] = ['
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The Parquet reader lists the column chunk fields that it refuses.'
-
-[[selector]]
-id = 'selector:isotrip-columnar:parquet-refused-footer'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = 'const REFUSED_FOOTER: [Noted; 2] = ['
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The Parquet reader lists the footer fields that it refuses.'
-
-[[selector]]
-id = 'selector:isotrip-columnar:parquet-refused-metadata'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = 'const REFUSED_METADATA: [Noted; 3] = ['
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The Parquet reader lists the column metadata fields that it refuses.'
-
-[[selector]]
-id = 'selector:isotrip-columnar:parquet-refused-page'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = 'const REFUSED_PAGE: [Noted; 3] = ['
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The Parquet reader lists the page header fields that it refuses.'
-
-[[selector]]
-id = 'selector:isotrip-columnar:parquet-schema-decimal'
-path = 'crates/isotrip-columnar/src/parquet.rs'
-anchor = 'precision: 8,'
-count = 1
-state = 'bypass'
-kind = 'policy'
-note = 'The Parquet writer gives every scaled column the precision 8.'
-
-[[selector]]
-id = 'selector:isotrip-columnar:parquet-schema-list'
-path = 'crates/isotrip-columnar/src/parquet.rs'
-anchor = 'Cow::Borrowed("list"), Repetition::REPEATED'
-count = 1
-state = 'bypass'
-kind = 'policy'
-note = 'The Parquet writer spells a list column as the three-level nested layout.'
+note = 'The reader admits a second version data page only when its traversal includes the corresponding level decoder.'
 
 [[selector]]
 id = 'selector:isotrip-columnar:parquet-schema-read'
 path = 'crates/isotrip-columnar/src/parquet/reader.rs'
 anchor = 'ensure(*actual == target, "Parquet schema or annotation mismatch")?;'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:columnar:table-exchange'
 kind = 'refusal'
-note = 'The Parquet reader admits for each declared column only the schema element that its own writer emits, and reports every other physical type, unit and list layout as invalid.'
-
-[[selector]]
-id = 'selector:isotrip-columnar:parquet-schema-root'
-path = 'crates/isotrip-columnar/src/parquet.rs'
-anchor = 'element(Cow::Borrowed("schema"), Repetition::REQUIRED)'
-count = 1
-state = 'bypass'
-kind = 'policy'
-note = 'The Parquet writer names the root of every schema it writes.'
-
-[[selector]]
-id = 'selector:isotrip-columnar:parquet-schema-timestamp'
-path = 'crates/isotrip-columnar/src/parquet.rs'
-anchor = 'adjusted_to_utc: true,'
-count = 1
-state = 'bypass'
-kind = 'policy'
-note = 'The Parquet writer gives every instant column the millisecond UTC timestamp.'
-
-[[selector]]
-id = 'selector:isotrip-columnar:parquet-trailing-pages'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = '"file row count or trailing pages"'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The Parquet reader refuses a file that holds an octet between its last column chunk and its footer.'
-
-[[selector]]
-id = 'selector:isotrip-columnar:parquet-value-encoding'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = 'Error::Unsupported("Parquet value encoding")'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The Parquet reader refuses every value encoding but PLAIN.'
-
-[[selector]]
-id = 'selector:isotrip-columnar:parquet-version'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = 'matches!(meta.version, 1 | 2)'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The Parquet reader admits the footer versions 1 and 2 only.'
+note = 'The declared type, coefficient width, precision, epoch, list names and legacy annotation rule govern the schema comparison.'
 
 [[selector]]
 id = 'selector:isotrip-columnar:read-matrix'
@@ -468,33 +76,6 @@ count = 1
 state = 'bypass'
 kind = 'entry'
 note = 'The columnar crate exports a reader of a matrix of strings in Arrow.'
-
-[[selector]]
-id = 'selector:isotrip-columnar:read-parquet'
-path = 'crates/isotrip-columnar/src/lib.rs'
-anchor = 'pub fn read_parquet('
-count = 1
-state = 'bypass'
-kind = 'entry'
-note = 'The columnar crate exports a Parquet reader that infers its schema.'
-
-[[selector]]
-id = 'selector:isotrip-columnar:reexport-ipc'
-path = 'crates/isotrip-columnar/src/lib.rs'
-anchor = 'Fault as IpcFault'
-count = 1
-state = 'bypass'
-kind = 'entry'
-note = 'The columnar crate re-exports the refusal types of the IPC adapter by name.'
-
-[[selector]]
-id = 'selector:isotrip-columnar:reexport-parquet'
-path = 'crates/isotrip-columnar/src/lib.rs'
-anchor = 'Annotation as ParquetAnnotation'
-count = 1
-state = 'bypass'
-kind = 'entry'
-note = 'The columnar crate re-exports the refusal types of the Parquet adapter by name.'
 
 [[selector]]
 id = 'selector:isotrip-columnar:write-matrix'
@@ -553,7 +134,7 @@ note = 'The engine exports a projection of a Rust value to any target through JS
 [[selector]]
 id = 'selector:isotrip-convert:cover-csv'
 path = 'crates/isotrip-convert/src/lib.rs'
-anchor = 'if format == Format::Csv {'
+anchor = 'if *format == Format::Csv {'
 count = 1
 state = 'bypass'
 kind = 'dispatch'
@@ -616,7 +197,7 @@ note = 'The closed enumeration of byte encodings holds gzip alone.'
 [[selector]]
 id = 'selector:isotrip-convert:encoding-parse'
 path = 'crates/isotrip-convert/src/plan.rs'
-anchor = 'matches!(part, "gz" | "gzip")'
+anchor = 'matches!(name, "gz" | "gzip")'
 count = 1
 state = 'bypass'
 kind = 'table'
@@ -652,11 +233,11 @@ note = 'The closed enumeration of endpoint formats has one variant for each form
 [[selector]]
 id = 'selector:isotrip-convert:format-media'
 path = 'crates/isotrip-convert/src/plan.rs'
-anchor = 'Self::Parquet => "application/vnd.apache.parquet",'
+anchor = 'Self::Csv => "text/csv",'
 count = 1
 state = 'bypass'
 kind = 'table'
-note = 'The media type of each endpoint format is a closed match.'
+note = 'A closed match selects media types for the remaining document formats.'
 
 [[selector]]
 id = 'selector:isotrip-convert:format-name'
@@ -731,33 +312,6 @@ kind = 'dispatch'
 note = 'A write to the archive format is exact by name because the writer reopened and compared it.'
 
 [[selector]]
-id = 'selector:isotrip-convert:physical'
-path = 'crates/isotrip-convert/src/columnar.rs'
-anchor = 'readers: [Option<TypedReader>; 2],'
-count = 1
-state = 'bypass'
-kind = 'entry'
-note = 'The engine exports a host table of physical functions for the two typed formats.'
-
-[[selector]]
-id = 'selector:isotrip-convert:physical-slot'
-path = 'crates/isotrip-convert/src/columnar.rs'
-anchor = 'Codec::Parquet => 0,'
-count = 1
-state = 'bypass'
-kind = 'dispatch'
-note = 'The host table of physical functions is indexed by a slot for each codec.'
-
-[[selector]]
-id = 'selector:isotrip-convert:read-typed'
-path = 'crates/isotrip-convert/src/lib.rs'
-anchor = 'Format::Parquet | Format::Arrow => self.admit_file(format, bytes),'
-count = 1
-state = 'bypass'
-kind = 'dispatch'
-note = 'The reader sends the two typed formats to the file admission by name.'
-
-[[selector]]
 id = 'selector:isotrip-convert:records-csv-cover'
 path = 'crates/isotrip-convert/src/records.rs'
 anchor = 'asset.profile == 2'
@@ -778,7 +332,7 @@ note = 'The projection of a JSON cover to CSV takes a special path.'
 [[selector]]
 id = 'selector:isotrip-convert:records-tabular'
 path = 'crates/isotrip-convert/src/records.rs'
-anchor = 'if format == Format::Csv {'
+anchor = 'if *format == Format::Csv {'
 count = 1
 state = 'bypass'
 kind = 'dispatch'
@@ -787,7 +341,7 @@ note = 'The projection to a table writes CSV or else JSON.'
 [[selector]]
 id = 'selector:isotrip-convert:records-typed-csv'
 path = 'crates/isotrip-convert/src/records.rs'
-anchor = 'if format != Format::Csv {'
+anchor = 'if *format != Format::Csv {'
 count = 1
 state = 'bypass'
 kind = 'dispatch'
@@ -868,11 +422,11 @@ note = 'The columnar cover refuses a table without a column.'
 [[selector]]
 id = 'selector:isotrip-convert:refuse-mapping-target'
 path = 'crates/isotrip-convert/src/execute.rs'
-anchor = '"expected a CSV, JSON, Parquet or Arrow target"'
+anchor = '"expected a CSV, JSON, typed file target"'
 count = 1
 state = 'bypass'
 kind = 'refusal'
-note = 'The execution of a mapping refuses every target but four.'
+note = 'A mapping to a document accepts CSV and JSON by name.'
 
 [[selector]]
 id = 'selector:isotrip-convert:refuse-ragged-csv'
@@ -895,11 +449,11 @@ note = 'The supplied plan refuses a record whose name is no IRI, while the direc
 [[selector]]
 id = 'selector:isotrip-convert:refuse-supplied-target'
 path = 'crates/isotrip-convert/src/supplied.rs'
-anchor = '"expected a CSV, JSON, Parquet or Arrow target"'
+anchor = '"expected a CSV, JSON, typed file target"'
 count = 1
 state = 'bypass'
 kind = 'refusal'
-note = 'A supplied binding refuses every target but four.'
+note = 'A supplied mapping to a document accepts CSV and JSON by name.'
 
 [[selector]]
 id = 'selector:isotrip-convert:refuse-triple-term'
@@ -953,7 +507,7 @@ anchor = 'if !matches!(format, Format::Csv | Format::Json) && format.codec().is_
 count = 1
 state = 'bypass'
 kind = 'dispatch'
-note = 'A supplied binding admits CSV, JSON and the typed formats by name.'
+note = 'A supplied binding admits CSV and JSON as text targets by name.'
 
 [[selector]]
 id = 'selector:isotrip-convert:typed-assets'
@@ -974,33 +528,6 @@ kind = 'policy'
 note = 'A typed unit holds exactly two assets, the original file and its records.'
 
 [[selector]]
-id = 'selector:isotrip-convert:typed-codec'
-path = 'crates/isotrip-convert/src/columnar.rs'
-anchor = 'Self::Parquet => Some(Codec::Parquet),'
-count = 1
-state = 'bypass'
-kind = 'table'
-note = 'The codec of each typed format is a closed match.'
-
-[[selector]]
-id = 'selector:isotrip-convert:typed-format'
-path = 'crates/isotrip-convert/src/columnar.rs'
-anchor = 'Codec::Parquet => Format::Parquet,'
-count = 1
-state = 'bypass'
-kind = 'table'
-note = 'The format of each registered codec is a closed match that repeats the table above.'
-
-[[selector]]
-id = 'selector:isotrip-convert:typed-media'
-path = 'crates/isotrip-convert/src/columnar.rs'
-anchor = 'TYPED.into_iter().find(|format| format.media() == media)'
-count = 1
-state = 'bypass'
-kind = 'table'
-note = 'A typed unit is recognised by the media type of its first asset against the closed list.'
-
-[[selector]]
 id = 'selector:isotrip-convert:typed-refusal'
 path = 'crates/isotrip-convert/src/columnar.rs'
 anchor = 'pub enum TypedRefusal {'
@@ -1008,24 +535,6 @@ count = 1
 state = 'bypass'
 kind = 'entry'
 note = 'The engine exports a refusal type for the typed formats.'
-
-[[selector]]
-id = 'selector:isotrip-convert:typed-routes'
-path = 'crates/isotrip-convert/src/columnar.rs'
-anchor = 'for format in TYPED {'
-count = 1
-state = 'bypass'
-kind = 'entry'
-note = 'The engine exports the directions of the two typed formats that the host supplies.'
-
-[[selector]]
-id = 'selector:isotrip-convert:typed-table'
-path = 'crates/isotrip-convert/src/columnar.rs'
-anchor = 'const TYPED: [Format; 2] = [Format::Parquet, Format::Arrow];'
-count = 1
-state = 'bypass'
-kind = 'table'
-note = 'The list of typed formats names the two physical formats.'
 
 [[selector]]
 id = 'selector:isotrip-convert:typed-transfer'
@@ -1066,7 +575,7 @@ note = 'The ledger of a transfer treats RDF and the archive format as unobserved
 [[selector]]
 id = 'selector:isotrip-convert:value'
 path = 'crates/isotrip-convert/src/documents.rs'
-anchor = 'pub fn value(&self, format: Format'
+anchor = 'pub fn value(&self, format: &Format'
 count = 1
 state = 'bypass'
 kind = 'entry'
@@ -1075,7 +584,7 @@ note = 'The engine exports an encoder of a Rust value for JSON, TOML and YAML al
 [[selector]]
 id = 'selector:isotrip-convert:value-source'
 path = 'crates/isotrip-convert/src/documents.rs'
-anchor = 'Format::Toml | Format::Yaml => target.format,'
+anchor = 'Format::Toml | Format::Yaml => &target.format,'
 count = 1
 state = 'bypass'
 kind = 'dispatch'
@@ -1118,69 +627,6 @@ kind = 'entry'
 note = 'The exchange exports the bindings of the climate mappings.'
 
 [[selector]]
-id = 'selector:isotrip-exchange:climate-format'
-path = 'crates/isotrip-exchange/src/climate.rs'
-anchor = 'const FORMAT: &str = "climate-context-1";'
-count = 1
-state = 'bypass'
-kind = 'default'
-note = 'The climate codec fixes the name of its context format.'
-
-[[selector]]
-id = 'selector:isotrip-exchange:climate-root'
-path = 'crates/isotrip-exchange/src/climate.rs'
-anchor = 'const ROOT_SHA256: &str ='
-count = 1
-state = 'bypass'
-kind = 'default'
-note = 'The climate codec fixes the digest of its root declaration.'
-
-[[selector]]
-id = 'selector:isotrip-exchange:climate-rows'
-path = 'crates/isotrip-exchange/src/climate.rs'
-anchor = 'recover != "climate-rows-1"'
-count = 1
-state = 'bypass'
-kind = 'default'
-note = 'The climate codec fixes the name of its rows format.'
-
-[[selector]]
-id = 'selector:isotrip-exchange:climate-start'
-path = 'crates/isotrip-exchange/src/climate.rs'
-anchor = 'const START: usize = 2;'
-count = 1
-state = 'bypass'
-kind = 'default'
-note = 'The climate codec fixes the position of the start column.'
-
-[[selector]]
-id = 'selector:isotrip-exchange:climate-temperature'
-path = 'crates/isotrip-exchange/src/climate.rs'
-anchor = 'const TEMPERATURE: usize = 4;'
-count = 1
-state = 'bypass'
-kind = 'default'
-note = 'The climate codec fixes the position of the temperature column.'
-
-[[selector]]
-id = 'selector:isotrip-exchange:discover'
-path = 'crates/isotrip-exchange/src/lib.rs'
-anchor = 'pub fn discover() -> Value'
-count = 1
-state = 'bypass'
-kind = 'entry'
-note = 'The exchange exports a hand-written discovery of its three mappings.'
-
-[[selector]]
-id = 'selector:isotrip-exchange:discover-mappings'
-path = 'crates/isotrip-exchange/src/lib.rs'
-anchor = '.with("climate-flat-1", Value::array(["residual", "archival"]))'
-count = 1
-state = 'bypass'
-kind = 'table'
-note = 'The discovery of the exchange lists its mappings and methods by hand.'
-
-[[selector]]
 id = 'selector:isotrip-exchange:execute'
 path = 'crates/isotrip-exchange/src/lib.rs'
 anchor = 'pub fn execute('
@@ -1199,15 +645,6 @@ kind = 'default'
 note = 'The exchange fixes TriG as the RDF syntax between two profiles.'
 
 [[selector]]
-id = 'selector:isotrip-exchange:mapping-names'
-path = 'crates/isotrip-exchange/src/contract.rs'
-anchor = '"parquet-arrow-1" => (&[Codec::Parquet, Codec::ArrowIpc], &[Method::Intrinsic]),'
-count = 1
-state = 'bypass'
-kind = 'table'
-note = 'The mapping names bind each pair of codecs and methods in a closed match.'
-
-[[selector]]
 id = 'selector:isotrip-exchange:method-table'
 path = 'crates/isotrip-exchange/src/contract.rs'
 anchor = 'pub(super) const METHODS: [(&str, Method); 3] = ['
@@ -1215,15 +652,6 @@ count = 1
 state = 'bypass'
 kind = 'table'
 note = 'The method names are a fixed list.'
-
-[[selector]]
-id = 'selector:isotrip-exchange:method-witness'
-path = 'crates/isotrip-exchange/src/contract.rs'
-anchor = 'Self::Residual => Some("climate-context-1"),'
-count = 1
-state = 'bypass'
-kind = 'table'
-note = 'The witness name of each method is a closed match that names the climate formats.'
 
 [[selector]]
 id = 'selector:isotrip-exchange:refuse-contract-exclusions'
@@ -1424,15 +852,6 @@ kind = 'table'
 note = 'The registry lists the transcode pairs of the codecs by name.'
 
 [[selector]]
-id = 'selector:isotrip-ledger:typed-targets'
-path = 'crates/isotrip-ledger/src/typed.rs'
-anchor = 'const TARGETS: [&str; 2] = ["parquet", "arrow"];'
-count = 1
-state = 'bypass'
-kind = 'table'
-note = 'The registry names the typed file targets of a unit in a literal list.'
-
-[[selector]]
 id = 'selector:isotrip-mime:refuse-transfer'
 path = 'crates/isotrip-mime/src/transfer.rs'
 anchor = 'TransferEncoding::Unknown(field) => Err(DecodeError::Unsupported(field)),'
@@ -1505,24 +924,6 @@ kind = 'refusal'
 note = 'The CSV reader refuses a text that begins with a byte order mark.'
 
 [[selector]]
-id = 'selector:isotrip-profile:codec-enum'
-path = 'crates/isotrip-profile/src/lib.rs'
-anchor = 'pub enum Codec {'
-count = 1
-state = 'bypass'
-kind = 'table'
-note = 'The closed enumeration of registered codecs holds Parquet and Arrow IPC.'
-
-[[selector]]
-id = 'selector:isotrip-profile:codec-names'
-path = 'crates/isotrip-profile/src/compile.rs'
-anchor = '"parquet-1" => Codec::Parquet,'
-count = 1
-state = 'bypass'
-kind = 'table'
-note = 'A declaration names its codec by a closed match on two strings.'
-
-[[selector]]
 id = 'selector:isotrip-profile:display-list'
 path = 'crates/isotrip-profile/src/value.rs'
 anchor = '.join(", ")),'
@@ -1534,7 +935,7 @@ note = 'A list cell is spelled as its items joined by a comma and a space.'
 [[selector]]
 id = 'selector:isotrip-profile:display-null'
 path = 'crates/isotrip-profile/src/value.rs'
-anchor = '(_, Cell::Null) if self.nullable => Ok(String::new()),'
+anchor = '(_, Cell::Null) if nullable => Ok(String::new()),'
 count = 1
 state = 'bypass'
 kind = 'policy'
@@ -2261,15 +1662,6 @@ kind = 'table'
 note = 'The CSV route names its archival witness as a literal.'
 
 [[selector]]
-id = 'selector:isotrip:discover-columnar'
-path = 'crates/isotrip/src/operations.rs'
-anchor = 'crate::engine(stop)'
-count = 1
-state = 'bypass'
-kind = 'table'
-note = 'Discovery lists the columnar directions from the built-in engine alone.'
-
-[[selector]]
 id = 'selector:isotrip:discover-routes'
 path = 'crates/isotrip/src/operations.rs'
 anchor = 'add("csv-matrix-1", "csv-rect", "json-matrix");'
@@ -2331,42 +1723,6 @@ count = 3
 state = 'bypass'
 kind = 'table'
 note = 'The native route tests the target against the fixed list of wire modes.'
-
-[[selector]]
-id = 'selector:isotrip:parquet-infer'
-path = 'crates/isotrip/src/parquet.rs'
-anchor = 'fn infer_parquet('
-count = 1
-state = 'bypass'
-kind = 'entry'
-note = 'The facade holds a reader of Parquet that infers its schema, which no other format has.'
-
-[[selector]]
-id = 'selector:isotrip:parquet-physical'
-path = 'crates/isotrip/src/parquet.rs'
-anchor = 'const PHYSICAL: Physical = Physical::new()'
-count = 1
-state = 'bypass'
-kind = 'dispatch'
-note = 'The facade registers the physical functions of the two typed formats at build time.'
-
-[[selector]]
-id = 'selector:isotrip:parquet-unit'
-path = 'crates/isotrip/src/parquet.rs'
-anchor = 'pub fn parquet_unit('
-count = 1
-state = 'bypass'
-kind = 'entry'
-note = 'The facade exports a constructor of a unit from one Parquet file.'
-
-[[selector]]
-id = 'selector:isotrip:physical-engine'
-path = 'crates/isotrip/src/parquet.rs'
-anchor = "pub const fn engine(stop: &Cancellation) -> Engine<'_> {"
-count = 1
-state = 'bypass'
-kind = 'entry'
-note = 'The facade exports an engine with the physical functions of the two typed formats.'
 
 [[selector]]
 id = 'selector:isotrip:plan-csv'
@@ -2443,7 +1799,7 @@ note = 'The route tokens of the three wire modes are a fixed list.'
 [[selector]]
 id = 'selector:isotrip:route-matrix-arrow'
 path = 'crates/isotrip/src/routes/matrix.rs'
-anchor = '"arrow-matrix-1" => Ok(read_matrix(bytes, self.matrix_limits(), self.stop)?),'
+anchor = 'read_matrix(bytes, self.matrix_limits(), self.stop)'
 count = 1
 state = 'bypass'
 kind = 'table'
@@ -2475,15 +1831,6 @@ count = 1
 state = 'bypass'
 kind = 'table'
 note = 'The native RDF syntaxes that a route admits are a fixed list of four.'
-
-[[selector]]
-id = 'selector:isotrip:shared-engine'
-path = 'crates/isotrip/src/parquet.rs'
-anchor = 'pub fn shared_engine('
-count = 1
-state = 'bypass'
-kind = 'entry'
-note = 'The facade builds its engine with the physical functions of the two typed formats.'
 
 [[selector]]
 id = 'selector:isotrip:transcode'
