@@ -597,3 +597,43 @@ fn a_replaced_stop_token_refuses_a_supplied_run() -> Result<()> {
     assert_eq!(refusal(&error)?, &MapRefusal::Unshared);
     Ok(())
 }
+
+/// A product of a supplied plan recovers from its witness under the plan
+/// that made it. The witness holds each blank node under the label of its
+/// key, so a selection whose answer depends on a label of the source gives
+/// another answer in the replay, and recovery refuses the product.
+#[test]
+fn a_supplied_product_recovers_unless_its_answer_depends_on_a_blank_label() -> Result<()> {
+    let stop = Arc::new(Cancellation::default());
+    let engine = Engine::shared(&stop);
+    let unit = turtle(
+        &engine,
+        r#"<urn:a> <urn:title> "Alpha" ; <urn:by> _:z .
+            <urn:b> <urn:title> "Beta" ; <urn:by> _:y ."#,
+    )?;
+    let schema = Schema::of(unit.expanded());
+    let target = Format::Csv.into();
+    let sidecar = |order: &str| -> Result<(Prepared, Product)> {
+        let source = format!(
+            "SELECT ?s ?t WHERE {{ ?s <urn:title> ?t ; <urn:by> ?b }} ORDER BY {order} LIMIT 1"
+        );
+        let bindings = [single("b", &source, "title", "t")];
+        let plan = engine.prepare_supplied(&Supplied {
+            preset: Preset::Sidecar,
+            ..supplied(&bindings, &schema, &target)
+        })?;
+        let carrier = Carrier::unit(&unit, View::Expanded);
+        let product = engine.execute(&plan, &carrier, Preset::Sidecar)?.product;
+        Ok((plan, product))
+    };
+    let (plan, product) = sidecar("?t")?;
+    assert_eq!(product.primary, b"title\r\nAlpha\r\n");
+    engine.recover_prepared(&product, &plan)?;
+    let (plan, product) = sidecar("?b")?;
+    assert_eq!(product.primary, b"title\r\nBeta\r\n");
+    let refused = engine
+        .recover_prepared(&product, &plan)
+        .expect_err("another answer over the witness");
+    assert!(refused.to_string().contains("mismatch"), "{refused}");
+    Ok(())
+}

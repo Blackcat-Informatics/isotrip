@@ -1194,3 +1194,29 @@ fn a_plan_refuses_another_binding_or_columns_the_binding_does_not_hold() -> Outc
     assert_eq!(records[0]["value"], "1.50");
     Ok(())
 }
+
+/// A declaration member that is `null` counts as absent, as every optional
+/// member of a command does: two nulls declare nothing, and one member
+/// beside a null is one member without the other.
+#[test]
+fn a_null_declaration_member_counts_as_absent() -> Outcome {
+    let stop = Cancellation::default();
+    let source = hex::encode(br#"[{"a":"1"}]"#);
+    let reply = |members: &str| -> Outcome<json::Value> {
+        let text = format!(
+            r#"{{"op":"transcode","from":"json","to":"csv","source":"{source}"{members}}}"#
+        );
+        json::read(std::str::from_utf8(&execute(text.as_bytes(), &stop))?).map_err(Error::from)
+    };
+    let plain = reply("")?;
+    assert_eq!(plain["status"], "converted");
+    assert_eq!(reply(r#","roots":null,"store":null"#)?, plain);
+    for one in [
+        r#","roots":[],"store":null"#,
+        r#","roots":null,"store":[]"#,
+        r#","roots":[]"#,
+    ] {
+        assert_eq!(reply(one)?["error"]["code"], "E_BIND", "{one}");
+    }
+    Ok(())
+}

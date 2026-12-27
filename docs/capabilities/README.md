@@ -416,8 +416,12 @@ Columns follow the order of the bindings and then the order of their
 selected templates. Bindings whose source selections are the same text
 overlap: both run, and the plan names them. The value of each of those
 four functions differs between two runs over one input, and recovery
-replays a plan and compares the bytes, so a plan reads no such value in a
-projection or in a filter.
+replays a plan and compares the bytes, so a selection calls none of them
+in any position. For the same reason the answer of a selection must not
+depend on the label of a blank node, as an order over blank nodes with a
+slice does: the witness holds each blank node under the label of its key,
+whatever label the source holds, and recovery refuses a product whose
+replay gives other bytes. Preparation does not detect such a selection.
 
 A run evaluates each binding under the `QueryLimits` of the plan and under
 the cancellation of the engine, so the plan runs in an engine made by
@@ -723,7 +727,9 @@ whether it needs a binding and the pins of the binding the engine holds.
 `isotrip::transcode` takes compiled bindings. The `transcode` command
 declares them in two optional members in the shapes of the profile
 command: `roots` lists the pins to compile, and `store` maps each pin to
-its declaration in lowercase hexadecimal. Give both or neither. A pin
+its declaration in lowercase hexadecimal. Give both or neither. A member
+that is `null` counts as absent, as every optional member of a command
+does. A pin
 that does not match its declaration, an unknown pin or a second binding
 for one codec refuses the request. One member without the other answers
 `E_BIND`. A declaration that does not compile answers the code that the

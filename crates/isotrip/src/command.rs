@@ -338,7 +338,8 @@ impl Context<'_> {
 
     /// Convert under the declared bindings of `roots` and `store`, which take
     /// the shapes, checks and refusal codes of the profile command. Both
-    /// members are present or both are absent.
+    /// members are present or both are absent, and a `null` member counts
+    /// as absent.
     fn transcode_reply(
         &self,
         (from, to, source): (&str, &str, &str),

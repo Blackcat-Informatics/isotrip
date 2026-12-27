@@ -333,8 +333,8 @@
   forward or reversed, or holds a fixed value, and may declare an exact
   conversion. For a readable target, a fixed value that the conversion
   refuses is a `MapRefusal::Declaration` at preparation.
-  `Execution::records` names the assertion or solution behind every cell,
-  and overlaps are reported. `Engine::mapped` and
+  `Execution::records` names the assertion or solution behind each cell
+  that one fills, and overlaps are reported. `Engine::mapped` and
   `Engine::recover_mapped` run through the same plan. A repeated value is
   `MapRefusal::Multiple`, which names the field, the record and both
   sources. `Engine::prepare_supplied` prepares the
@@ -343,9 +343,11 @@
   `QueryLimits` and cancellation, and validates the whole final match
   before it writes any record. A source selection that calls `NOW`,
   `RAND`, `UUID` or `STRUUID` is refused at preparation, because recovery
-  replays a plan and compares the bytes. A selected variable that the
-  selection does
-  not project is `MapRefusal::Unprojected` at preparation, and an engine
+  replays a plan and compares the bytes. The answer of a selection must
+  not depend on the label of a blank node: preparation does not detect
+  that, and recovery refuses such a product. A selected variable that
+  the selection does not project is `MapRefusal::Unprojected` at
+  preparation, and an engine
   without a shared cancellation token, or whose `stop` holds another token
   at a run, is `MapRefusal::Unshared`. A supplied run holds once the cells
   of each answer that a selected template reads and releases the others when
