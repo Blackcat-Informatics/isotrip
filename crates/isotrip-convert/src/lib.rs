@@ -3,6 +3,7 @@
 
 //! Conversion through shared RDF 1.2 datasets and checked isotrip units.
 mod carrier;
+mod columnar;
 mod documents;
 mod fields;
 mod limits;
@@ -12,6 +13,10 @@ mod records;
 mod report;
 
 pub use carrier::Carrier;
+pub use columnar::{
+    Codec, Direction, Physical, Pin, Profile, Quantity, Route, Typed, TypedInferer, TypedReader,
+    TypedRefusal, TypedWriter,
+};
 pub use fields::{
     Binding, Field, Inference, InferenceError, InferenceLimits, Resolution, Semantics, correspond,
 };
@@ -25,7 +30,7 @@ use isotrip_wire::{Mode, PriorStore, Reader, write_unit};
 pub use limits::portable_limits;
 pub use plan::{Encoding, Endpoint, Format, Preset};
 use purrdf_core::{FallibleDatasetView, RdfDataset};
-pub use report::{Carried, Count, Ledger, Refusal, Step};
+pub use report::{Carried, Count, Ledger, Operation, Refusal, Step};
 use std::sync::Arc;
 
 /// A failed admission, unsupported correspondence or verification error.
@@ -56,45 +61,27 @@ pub struct Product {
     selection: View,
 }
 
-/// A physical cell whose readable projection can lose type information.
-#[derive(Debug)]
-pub enum ParquetCell {
-    /// A scalar in its checked lexical representation.
-    Scalar(String),
-    /// An absent cell.
-    Null,
-    /// A list rendered for display.
-    List(String),
-}
-
-/// A checked columnar adapter. The first row contains the column names.
-pub type ParquetReader =
-    fn(&[u8], &Cancellation) -> std::result::Result<Vec<Vec<ParquetCell>>, Error>;
-
 /// Portable conversions use a shared cancellation signal.
 #[derive(Debug)]
 pub struct Engine<'a> {
     /// Cancellation is sticky across stages.
     pub stop: &'a Cancellation,
-    parquet: Option<ParquetReader>,
+    physical: Physical,
+    bindings: Vec<&'a Profile>,
 }
 
 impl<'a> Engine<'a> {
-    /// Use the portable document codecs and no physical columnar reader.
+    /// Use the portable document codecs. The engine has no physical columnar
+    /// function and no declared binding until
+    /// [`with_physical`](Self::with_physical) and
+    /// [`with_binding`](Self::with_binding) supply them.
     #[must_use]
     pub const fn new(stop: &'a Cancellation) -> Self {
         Self {
             stop,
-            parquet: None,
+            physical: Physical::new(),
+            bindings: Vec::new(),
         }
-    }
-
-    /// Supply a trusted physical reader. It must verify the input and return
-    /// the column names followed by rectangular rows in source order.
-    #[must_use]
-    pub const fn with_parquet_reader(mut self, reader: ParquetReader) -> Self {
-        self.parquet = Some(reader);
-        self
     }
 
     fn adapter(&self) -> Adapter<'_> {
@@ -116,19 +103,17 @@ impl<'a> Engine<'a> {
         )?)
     }
 
-    /// Read a decoded document or a self-contained archive.
+    /// Read a decoded document, a typed file or a self-contained archive.
     /// # Errors
-    /// Reject malformed, unsupported or oversized input.
+    /// Reject malformed, unsupported or oversized input. A typed file returns a
+    /// [`TypedRefusal`] when the host supplies no read function for it or the
+    /// binding it needs is missing or incompatible.
     pub fn read(&self, format: Format, bytes: &[u8]) -> Result<Unit> {
         self.stop.check()?;
         check_size(bytes)?;
         let limits = portable_limits().2;
         match format {
-            Format::Parquet => self.parquet_records(
-                bytes,
-                &self.parquet_rows(bytes, None)?,
-                purrdf_core::RdfDatasetBuilder::new().freeze()?,
-            ),
+            Format::Parquet | Format::Arrow => self.admit_file(format, bytes),
             Format::Itp => Ok(Reader {
                 mode: Mode::from_header(bytes).ok_or("invalid isotrip header")?,
                 expected: None,
@@ -199,7 +184,9 @@ impl<'a> Engine<'a> {
     /// The unit is the carrier of its expanded view: this is
     /// [`Engine::export_view`] over [`Carrier::unit`].
     /// # Errors
-    /// Refuse unauthorized losses, unrepresentable values or a failed forward check.
+    /// Refuse unauthorized losses, unrepresentable values or a failed forward
+    /// check, with a [`Refusal`] or a [`TypedRefusal`] as
+    /// [`Engine::export_view`] states.
     pub fn export(&self, unit: &Unit, target: &Endpoint, preset: Preset) -> Result<Product> {
         self.export_view(&Carrier::unit(unit, View::Expanded), target, preset)
     }
@@ -223,8 +210,9 @@ impl<'a> Engine<'a> {
     /// loss that the contract, the prediction or the preset does not cover, a
     /// source cell that a reopened table lacks, a part of the selection that
     /// an RDF text target cannot represent, and an RDF target that does not
-    /// reproduce the selection. A mismatch of an archive or of a Parquet cover
-    /// with the unit, a failed view and a cancellation are plain errors.
+    /// reproduce the selection. A mismatch of an archive or of a typed source
+    /// file with the unit, a [`TypedRefusal`] of a typed source or target, a
+    /// failed view and a cancellation are plain errors.
     pub fn export_view<V: FallibleDatasetView>(
         &self,
         carrier: &Carrier<'_, V>,
@@ -255,7 +243,9 @@ impl<'a> Engine<'a> {
         let mut exclusions = Vec::new();
         let primary = match target.format {
             Format::Itp => self.archive(self.freeze(carrier)?)?,
-            Format::Parquet => self.parquet_cover(self.freeze(carrier)?)?,
+            Format::Parquet | Format::Arrow => {
+                self.typed_export(self.freeze(carrier)?, target.format, step)?
+            }
             Format::Rdf(syntax) => {
                 if !carrier.assets.is_empty() {
                     step.assets(carrier.assets.len());
@@ -298,31 +288,14 @@ impl<'a> Engine<'a> {
                     carrier.assets.len().saturating_sub(reopened),
                 ));
             }
-            // The archive writer and the Parquet cover reopened the target and
-            // compared it with the unit.
-            Format::Itp | Format::Parquet => step.exact(),
+            // The archive writer reopened the target and compared it with the
+            // unit. A typed export states its own observation.
+            Format::Itp => step.exact(),
             _ => {}
         }
         let mut product = self.publish(carrier, target, preset, step.clone(), primary)?;
         product.exclusions = exclusions;
         Ok(product)
-    }
-
-    fn parquet_cover(&self, unit: &Unit) -> Result<Vec<u8>> {
-        let [original, _] = unit.assets() else {
-            return Err("missing Parquet source cover".into());
-        };
-        if original.media != Format::Parquet.media()
-            || !units_equal(
-                unit,
-                &self.read(Format::Parquet, &original.source)?,
-                portable_limits().2.comparison,
-                self.stop,
-            )?
-        {
-            return Err("Parquet source cover does not reproduce the unit".into());
-        }
-        Ok(original.source.clone())
     }
 
     fn document_cover(
@@ -341,6 +314,7 @@ impl<'a> Engine<'a> {
                 self.stop,
             )?
         {
+            step.operation = Operation::Original;
             step.exact();
             Ok(asset.source.clone())
         } else if matches!(format, Format::Csv | Format::Json) {
@@ -355,6 +329,24 @@ impl<'a> Engine<'a> {
         carrier: &Carrier<'_, V>,
         target: &Endpoint,
         preset: Preset,
+        step: Step,
+        primary: Vec<u8>,
+    ) -> Result<Product> {
+        let archive = || self.archive(self.freeze(carrier)?);
+        let mut product = self.publish_with(archive, target, preset, step, primary)?;
+        product.dependencies = carrier.dependencies.to_vec();
+        product.selection = carrier.selection;
+        Ok(product)
+    }
+
+    /// Finish a step. `archive` builds the recovery archive and runs only when
+    /// the preset and the realized losses call for one. The product is that of
+    /// a source with no dependencies under the expanded selection.
+    fn publish_with(
+        &self,
+        archive: impl FnOnce() -> Result<Vec<u8>>,
+        target: &Endpoint,
+        preset: Preset,
         mut step: Step,
         primary: Vec<u8>,
     ) -> Result<Product> {
@@ -362,7 +354,7 @@ impl<'a> Engine<'a> {
         check_size(&primary)?;
         ledger.check(&step)?;
         let witness = if preset == Preset::Archive || (preset == Preset::Sidecar && step.lossy()) {
-            Some(self.archive(self.freeze(carrier)?)?)
+            Some(archive()?)
         } else {
             None
         };
@@ -377,10 +369,10 @@ impl<'a> Engine<'a> {
             witness,
             ledger,
             exclusions: Vec::new(),
-            dependencies: carrier.dependencies.to_vec(),
+            dependencies: Vec::new(),
             admission: Vec::new(),
             policy: preset,
-            selection: carrier.selection,
+            selection: View::Expanded,
         })
     }
 
@@ -391,6 +383,10 @@ impl<'a> Engine<'a> {
     /// A loss that the contract, the prediction or the preset does not cover,
     /// and an exactness claim that the evidence contradicts, return a
     /// [`Refusal`] with the evidence gathered so far and no product.
+    /// A typed source or target returns a [`TypedRefusal`], which carries no
+    /// report, when its direction is unsupplied, its binding is missing or
+    /// incompatible, the target binding does not hold the source columns or
+    /// the source has no typed file for a typed target.
     pub fn convert(
         &self,
         source: &Endpoint,
@@ -425,6 +421,7 @@ impl<'a> Engine<'a> {
         prior.continues(bytes)?;
         let mut ledger = prior.clone();
         ledger.begin_operation();
+        self.preflight(source.format, target.format)?;
         let bytes = source.decode(bytes, &mut ledger, self.stop)?;
         if source.format == Format::Bytes && target.format == Format::Bytes {
             let bytes = bytes.into_owned();
@@ -446,6 +443,7 @@ impl<'a> Engine<'a> {
             };
             let admission = ledger.steps.clone();
             let mut step = Step::new("bytes", "bytes", preset);
+            step.operation = Operation::Exact;
             step.exact();
             ledger.check(&step)?;
             step.seal(&bytes, witness.as_deref());
@@ -460,6 +458,12 @@ impl<'a> Engine<'a> {
                 policy: preset,
                 selection: View::Expanded,
             });
+        }
+        if source.format.codec().is_some()
+            && target.format.codec().is_some()
+            && source.format != target.format
+        {
+            return self.transfer(ledger, &bytes, source.format, target, preset);
         }
         let unit = self.read(source.format, &bytes)?;
         let name = source.format.name();
@@ -487,7 +491,9 @@ impl<'a> Engine<'a> {
 
     /// Verify the primary and witness against their recorded hashes and replay the projection.
     /// # Errors
-    /// Refuse absent or mismatched evidence and invalid archives.
+    /// Refuse absent or mismatched evidence and invalid archives. The replay
+    /// returns the [`Refusal`] or [`TypedRefusal`] of the conversion that it
+    /// repeats, for example in an engine without the binding.
     pub fn recover(&self, product: &Product, target: &Endpoint) -> Result<Unit> {
         self.recover_with(product, |unit| {
             if target.format == Format::Bytes {

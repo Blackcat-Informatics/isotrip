@@ -15,7 +15,8 @@ use std::sync::{Arc, OnceLock};
 ///
 /// A carrier copies nothing. A native RDF target reads the view directly while
 /// the carrier holds no unit. An export that needs a resident dataset (a JSON
-/// or CSV projection, an archive or a recovery witness) freezes the view once
+/// or CSV projection, a typed file, a mapped export to any target, an archive
+/// or a recovery witness) freezes the view once
 /// through [`Engine::freeze`], under the engine's model limits, and so does the
 /// validation of declared assets. From then on every target of the same
 /// carrier, a native RDF target included, reads that [`Unit`] and no row of

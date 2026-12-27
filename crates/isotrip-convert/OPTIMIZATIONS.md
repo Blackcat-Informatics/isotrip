@@ -15,7 +15,10 @@ missing. A step without a witness shares its observed entries with what
 remains after recovery, and the JSON report writes them once. A `Sidecar` witness relies on the archive writer's
 own reopen and comparison and is not read again. A native RDF target is read
 back a second time only when its carrier holds assets, to count the assets
-the target carries.
+the target carries. A conversion between two
+typed files decodes the input once and writes the target from its rows without
+an intermediate CSV or JSON document. It builds the recovery archive only when
+the preset includes one.
 
 The JSON report holds one entry for each observed occurrence and grows with
 the occurrences; the
@@ -35,6 +38,8 @@ the witness. Use `Engine::mapped` with a field correspondence for one row per
 subject and graph. A repeated value without an aggregation policy is refused.
 Exact and bound predicates resolve without a reasoner. Supply a `Semantics`
 only for fields that need inference.
+Supply `Physical` functions and a binding for each typed codec a request reads
+or writes.
 
 ## Maximum throughput
 
@@ -42,8 +47,11 @@ Reuse parsed endpoints and export a checked `Unit` to multiple targets.
 `Engine::export` validates the unit for each call. Reuse one `Carrier` for
 the targets of a view: JSON, CSV, archive and witness targets share the unit
 that the first of them freezes, and a later native RDF target reads that unit
-instead of the view. A Parquet projection
-rereads the physical source and checks the cached records before use.
+instead of the view. A typed projection
+rereads the physical source and checks the cached records before use. The
+same typed format reopens the source once and returns its bytes. Another
+typed format reopens the source, checks the cached records and writes the
+new file from its rows.
 
 ## Minimum memory
 
@@ -53,11 +61,17 @@ nothing unless the preset is `Archive`. Inspect `Ledger::steps` or `Ledger::coun
 without serializing the report. Each gzip layer needs its own output buffer. A CSV or
 JSON assertion export, and a mapped export, of a dataset with reifiers or annotations
 sorts the identifiers of every row once, 16 bytes for each row, so that it reads the
-rows in the order of the Archive writer. A CSV or JSON export of a Parquet unit sorts
+rows in the order of the Archive writer. A CSV or JSON export of a typed unit sorts
 the rows of an overlay with reifiers or annotations in the same way.
+A typed unit holds the source file and its readable CSV. Its rows are released
+after admission and decoded again for each export.
 
 ## Trade-offs
 
 `Strict` refuses realized losses. `Sidecar` adds an archive when information
 is lost. `Archive` always carries a witness. These choices affect recovery and
 memory while preserving the ledger in each successful product.
+
+Keeping the rows of a typed unit would avoid one decode for each export.
+The unit keeps the source bytes instead, so each export checks the file
+that it describes.

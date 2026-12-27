@@ -20,12 +20,15 @@ available. `Source::from_bytes` computes a digest of the given bytes.
 Reuse the profile while the selected root, authorized store, bindings,
 vocabulary and limits stay fixed. Borrow projection fields, rows and facts
 directly. The projected dataset is shared through an `Arc`.
+`Projection::into_rows_and_dataset` releases the checked rows and the RDF
+snapshot without copying them.
 
 ## Minimum memory
 
 Inspect `Profile::charges` and `Projection::charges` separately. Bound cells
 as well as rows since nulls and list items count. Bound assertions before RDF
-set union.
+set union. `Field::parse_cell` builds one cell from text without a
+table.
 
 ## Trade-offs
 

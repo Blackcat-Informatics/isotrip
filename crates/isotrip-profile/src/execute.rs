@@ -128,6 +128,13 @@ impl Projection {
         &self.rows
     }
 
+    /// Release the checked rows and the RDF snapshot without copying them.
+    /// Take the fields, facts and commitment first when they are needed.
+    #[must_use]
+    pub fn into_rows_and_dataset(self) -> (Table, Arc<RdfDataset>) {
+        (self.rows, self.dataset)
+    }
+
     /// Subject-bound fact occurrences.
     #[must_use]
     pub fn facts(&self) -> &[Fact] {
