@@ -15,7 +15,9 @@ use super::records::Charges;
 use super::{Carrier, Endpoint, Engine, Format, Preset, Result, Step, Unit, View, report};
 use isotrip_model::Limits;
 use purrdf_core::{FallibleDatasetView, RdfLiteral, SparqlResult, TermValue};
-use purrdf_sparql_algebra::{GraphPattern, ProjectionNames, Query};
+use purrdf_sparql_algebra::{
+    Expression, Function, GraphPattern, NodeRef, ProjectionNames, Query, walk_pre_post,
+};
 use purrdf_sparql_eval::{
     GovernedOutcome, NativeSparqlEngine, PreparedQuery, QueryGovernors, QueryOptions, StopCause,
     StopSignal, TrippedGovernor,
@@ -146,7 +148,8 @@ impl Engine<'_> {
     /// Refuse a reverse flow, a binding with a lowering residue
     /// ([`MapRefusal::Residue`]), bindings that share an order
     /// ([`MapRefusal::Order`]), an empty or repeated identity or field name, a
-    /// source selection that does not parse or is not a SELECT query, a selected
+    /// source selection that does not parse, is not a SELECT query or calls
+    /// `NOW`, `RAND`, `UUID` or `STRUUID`, a selected
     /// template whose variable the selection does not project
     /// ([`MapRefusal::Unprojected`]), and a target other than CSV, JSON, Parquet
     /// or Arrow. A typed target returns a [`TypedRefusal`](super::TypedRefusal)
@@ -408,6 +411,11 @@ fn selection(
     let Query::Select { pattern, .. } = query.query() else {
         return Err(declaration("is not a SELECT query".to_owned()));
     };
+    if let Some(name) = volatile(pattern) {
+        return Err(declaration(format!(
+            "calls {name}, whose value differs between two runs over one input"
+        )));
+    }
     let projected = projection(pattern)
         .ok_or_else(|| declaration("has no projection that a template can read".to_owned()))?;
     for selected in &binding.selected {
@@ -422,6 +430,31 @@ fn selection(
         }
     }
     Ok(query)
+}
+
+/// The first function in a SELECT pattern whose value differs between two
+/// runs over one input, wherever the pattern calls it. Recovery replays a
+/// plan and compares the bytes, so no plan may read such a value.
+fn volatile(pattern: &GraphPattern) -> Option<&'static str> {
+    use purrdf_sparql_algebra::Flow as Walk;
+    let mut found = None;
+    walk_pre_post(NodeRef::Pattern(pattern), |_, node| {
+        if let NodeRef::Expr(Expression::FunctionCall(function, _)) = node {
+            found = match function {
+                Function::Now => Some("NOW"),
+                Function::Rand => Some("RAND"),
+                Function::Uuid => Some("UUID"),
+                Function::StrUuid => Some("STRUUID"),
+                _ => None,
+            };
+        }
+        if found.is_some() {
+            Walk::Stop
+        } else {
+            Walk::Descend
+        }
+    });
+    found
 }
 
 /// The variables that a SELECT pattern projects, below its modifiers.
@@ -664,6 +697,12 @@ fn assemble<'m>(
             }
         }
     }
+    // One copy of each identity serves every cell that its binding fills.
+    let ids: Vec<Arc<str>> = select
+        .bindings
+        .iter()
+        .map(|binding| Arc::from(binding.id.as_str()))
+        .collect();
     let mut texts = Vec::with_capacity(groups.len());
     let mut records = Vec::with_capacity(groups.len());
     for (r, (subject, cells)) in groups.into_iter().enumerate() {
@@ -675,7 +714,7 @@ fn assemble<'m>(
                 charges.cell(r * width + c + 1, value.features);
                 row.push(Some(value.text));
                 origins.push(Some(Origin::Solution {
-                    binding: select.bindings[held.binding].id.clone(),
+                    binding: Arc::clone(&ids[held.binding]),
                     row: held.row,
                 }));
             } else {

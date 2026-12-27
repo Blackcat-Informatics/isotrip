@@ -17,6 +17,7 @@ use isotrip_model::Limits;
 use purrdf_core::{FallibleDatasetView, RdfDataset, TermRef};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 /// The source occurrence of one cell.
@@ -28,8 +29,9 @@ pub enum Origin {
     /// A solution of a supplied binding, numbered from one in the order of the
     /// answer.
     Solution {
-        /// The identity of the binding.
-        binding: String,
+        /// The identity of the binding. The cells that one binding fills
+        /// share one copy of it.
+        binding: Arc<str>,
         /// The number of the solution.
         row: usize,
     },

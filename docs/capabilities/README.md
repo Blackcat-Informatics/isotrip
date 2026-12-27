@@ -349,8 +349,10 @@ one fixed text (`Column::fixed`). Each case has one outcome:
 | Two columns that read one property in one direction | Both carry each value, and `Prepared::overlaps` and `Execution::overlaps` name them |
 | A reverse `Flow` | `MapRefusal::Reverse` at preparation |
 
-`Execution::records` names the source of every cell: the Archive number of
-an assertion, or the solution of a supplied binding. The ledger numbers its
+`Execution::records` names the source of each cell that an assertion or a
+solution fills: the Archive number of the assertion, or the solution of a
+supplied binding. A cell that holds a fixed value or no value has no
+source. The ledger numbers its
 `record` and `cell` entries in output order, so record `n` of the ledger is
 `records[n - 1]`. An assertion that fills no column is charged as
 `unmapped-assertion`.
@@ -406,12 +408,16 @@ value. The program is already lowered, so isotrip needs no solver: the
 Preparation refuses a binding with a lowering residue
 (`MapRefusal::Residue`), bindings that share an order
 (`MapRefusal::Order`), a source selection that is not a SPARQL SELECT
-query, a selected template whose subject or value variable the selection
+query or that calls `NOW`, `RAND`, `UUID` or `STRUUID` anywhere, a
+selected template whose subject or value variable the selection
 does not project (`MapRefusal::Unprojected`, which names the binding, the
 field and the variable), a repeated identity or field, and a reverse flow.
 Columns follow the order of the bindings and then the order of their
 selected templates. Bindings whose source selections are the same text
-overlap: both run, and the plan names them.
+overlap: both run, and the plan names them. The value of each of those
+four functions differs between two runs over one input, and recovery
+replays a plan and compares the bytes, so a plan reads no such value in a
+projection or in a filter.
 
 A run evaluates each binding under the `QueryLimits` of the plan and under
 the cancellation of the engine, so the plan runs in an engine made by
@@ -841,8 +847,9 @@ byte, and checks the operation and loss cells of each ledger.
 
 `ParquetReader`, `ParquetCell`, `Engine::with_parquet_reader` and
 `Engine::parquet_records` are removed. A host that embeds the standalone
-engine builds a `Physical` with `reading`, `inferring` and `writing`
-functions that return `Typed` rows, and passes it to `with_physical`.
+engine builds a `Physical` with `reading` and `inferring` functions that
+return `Typed` rows and a `writing` function that takes rows and returns
+the bytes of the file, and passes it to `with_physical`.
 Admit a file with `Engine::read` and a typed format. A binding given to
 `with_binding` replaces the dataset previously passed to `parquet_records`.
 

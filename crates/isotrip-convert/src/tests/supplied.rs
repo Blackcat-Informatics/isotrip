@@ -104,7 +104,7 @@ fn a_supplied_mapping_runs_over_two_inputs_and_carries_its_notes_through() -> Re
     assert_eq!(reused.records[1].cells[1], None);
     assert!(matches!(
         &reused.records[0].cells[0],
-        Some(Origin::Solution { binding, .. }) if binding == "b"
+        Some(Origin::Solution { binding, .. }) if &**binding == "b"
     ));
     for unit in [&first, &second] {
         let own = Engine::shared(&stop);
@@ -174,6 +174,55 @@ fn unsafe_programs_are_refused_before_any_run() -> Result<()> {
         .expect_err("token");
     assert_eq!(refusal(&error)?, &MapRefusal::Unshared);
     assert_eq!(engine.preparations(), 0);
+    Ok(())
+}
+
+/// A selection that calls a function whose value differs between two runs
+/// over one input is refused at preparation, in a projection, in a filter
+/// and in a nested pattern. Recovery replays a plan and compares the bytes.
+#[test]
+fn a_selection_whose_value_differs_between_two_runs_is_refused() -> Result<()> {
+    let stop = Arc::new(Cancellation::default());
+    let engine = Engine::shared(&stop);
+    let unit = turtle(&engine, FIRST)?;
+    let schema = Schema::of(unit.expanded());
+    let target = Format::Csv.into();
+    for (name, source) in [
+        (
+            "NOW",
+            "SELECT ?s ?t ?a WHERE { ?s <urn:title> ?x . BIND(STR(NOW()) AS ?t) }",
+        ),
+        (
+            "UUID",
+            "SELECT ?s ?t ?a WHERE { ?s <urn:title> ?x . BIND(UUID() AS ?t) }",
+        ),
+        (
+            "STRUUID",
+            "SELECT ?s ?t ?a WHERE { ?s <urn:title> ?x . BIND(STRUUID() AS ?t) }",
+        ),
+        (
+            "RAND",
+            "SELECT ?s ?t ?a WHERE { ?s <urn:title> ?t . FILTER(RAND() < 2) }",
+        ),
+        (
+            "RAND",
+            "SELECT ?s ?t ?a WHERE { ?s <urn:title> ?t . FILTER EXISTS { ?s ?p ?o . FILTER(RAND() < 2) } }",
+        ),
+    ] {
+        let error = engine
+            .prepare_supplied(&supplied(&[binding("v", 1, source)], &schema, &target))
+            .expect_err(name);
+        assert!(
+            matches!(refusal(&error)?, MapRefusal::Declaration(reason) if reason.contains(&format!("calls {name},"))),
+            "{name}: {error}"
+        );
+    }
+    let stable = "SELECT ?s ?t ?a WHERE { ?s <urn:title> ?x . BIND(UCASE(STR(?x)) AS ?t) }";
+    Engine::shared(&stop).prepare_supplied(&supplied(
+        &[binding("v", 1, stable)],
+        &schema,
+        &target,
+    ))?;
     Ok(())
 }
 

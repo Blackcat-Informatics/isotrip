@@ -341,7 +341,10 @@
   [selected bindings](docs/capabilities/README.md#supplied-bindings) that a
   host supplies, runs them through the `PurRDF` evaluator under
   `QueryLimits` and cancellation, and validates the whole final match
-  before it writes any record. A selected variable that the selection does
+  before it writes any record. A source selection that calls `NOW`,
+  `RAND`, `UUID` or `STRUUID` is refused at preparation, because recovery
+  replays a plan and compares the bytes. A selected variable that the
+  selection does
   not project is `MapRefusal::Unprojected` at preparation, and an engine
   without a shared cancellation token, or whose `stop` holds another token
   at a run, is `MapRefusal::Unshared`. A supplied run holds once the cells
