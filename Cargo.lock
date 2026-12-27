@@ -119,6 +119,9 @@ dependencies = [
  "purrdf-core",
  "purrdf-hash",
  "purrdf-lex",
+ "purrdf-rdf",
+ "purrdf-sparql-eval",
+ "purrdf-testkit",
 ]
 
 [[package]]
@@ -140,6 +143,8 @@ dependencies = [
  "purrdf-core",
  "purrdf-hash",
  "purrdf-lex",
+ "purrdf-rdf",
+ "purrdf-testkit",
 ]
 
 [[package]]
@@ -149,6 +154,10 @@ dependencies = [
  "purrdf-core",
  "purrdf-hash",
  "purrdf-lex",
+ "purrdf-rdf",
+ "purrdf-sparql-algebra",
+ "purrdf-sparql-eval",
+ "purrdf-testkit",
  "purrdf-xsd",
  "thin-rust-alloc-probe",
  "thin-rust-hex",
@@ -231,6 +240,9 @@ dependencies = [
  "purrdf-core",
  "purrdf-hash",
  "purrdf-lex",
+ "purrdf-rdf",
+ "purrdf-sparql-eval",
+ "purrdf-testkit",
  "purrdf-xsd",
 ]
 

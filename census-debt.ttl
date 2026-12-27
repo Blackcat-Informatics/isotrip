@@ -1,5 +1,5 @@
 VERSION "1.2"
-BASE <https://blackcatinformatics.ca/.well-known/genid/raf-report/391a8c24c84648ab37cbca7cf74c465aea08f94696e97079d455d959282aeb87>
+BASE <https://blackcatinformatics.ca/.well-known/genid/raf-report/c0b55bb6a80af7a8f91aec54d00aee436cc4026e550e86f85796da159fde0cdb>
 <> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://blackcatinformatics.ca/raf/report/1#DebtRecord> .
 <> <https://blackcatinformatics.ca/raf/report/1#excludeDir> "bindings" .
 <> <https://blackcatinformatics.ca/raf/report/1#normalForm> "1"^^<http://www.w3.org/2001/XMLSchema#integer> .
@@ -147,9 +147,6 @@ BASE <https://blackcatinformatics.ca/.well-known/genid/raf-report/391a8c24c84648
 <#debt/body/isotrip_value::xml::read::RangeRefusal::source,isotrip_value::xml::read::ScalarRefusal::source> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://blackcatinformatics.ca/raf/report/1#BodyDebt> .
 <#debt/body/isotrip_value::xml::read::RangeRefusal::source,isotrip_value::xml::read::ScalarRefusal::source> <https://blackcatinformatics.ca/raf/report/1#memberSymbol> "isotrip_value::xml::read::RangeRefusal::source" .
 <#debt/body/isotrip_value::xml::read::RangeRefusal::source,isotrip_value::xml::read::ScalarRefusal::source> <https://blackcatinformatics.ca/raf/report/1#memberSymbol> "isotrip_value::xml::read::ScalarRefusal::source" .
-<#debt/body/isotrip_wire::example_crate::binary::reader,isotrip_wire::file::tests::reader> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://blackcatinformatics.ca/raf/report/1#BodyDebt> .
-<#debt/body/isotrip_wire::example_crate::binary::reader,isotrip_wire::file::tests::reader> <https://blackcatinformatics.ca/raf/report/1#memberSymbol> "isotrip_wire::example_crate::binary::reader" .
-<#debt/body/isotrip_wire::example_crate::binary::reader,isotrip_wire::file::tests::reader> <https://blackcatinformatics.ca/raf/report/1#memberSymbol> "isotrip_wire::file::tests::reader" .
 <#debt/shim/isotrip_exchange::digest,isotrip_gpd::digest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://blackcatinformatics.ca/raf/report/1#ShimDebt> .
 <#debt/shim/isotrip_exchange::digest,isotrip_gpd::digest> <https://blackcatinformatics.ca/raf/report/1#memberSymbol> "isotrip_exchange::digest" .
 <#debt/shim/isotrip_exchange::digest,isotrip_gpd::digest> <https://blackcatinformatics.ca/raf/report/1#memberSymbol> "isotrip_gpd::digest" .

@@ -14,6 +14,15 @@ caller-declared resource excess and broken cover invariants are hard failures.
 Every entry point requires an explicit profile. The profile names its vocabulary
 and source-byte/header/part/depth/line maxima. An absent maximum explicitly means
 memory-only admission; there is no compiled size, occurrence or depth limit.
+A maximum refuses a count only when the count is greater than it. Source, line,
+header, part and depth counts are `usize` values compared as `u64`, and no
+constant caps them, so one comparison decides at every size. The case
+`large_original_source_and_header_multiset_have_only_caller_limits` of
+[`tests/lossless.rs`](tests/lossless.rs) exceeds the source, line and header
+maxima with a source of 385 bytes and five headers. No case analyzes a source of
+more than 16 MiB or more than 65,536 headers. That analysis admits such a source
+and such a header count under absent maxima follows from the comparison and the
+counts above; no case observes it, or the time and memory it takes.
 Parsing, ownership and destruction use flat part indices and an iterative queue.
 The offered standard namespace is available only by explicit selection.
 
@@ -103,3 +112,13 @@ message. Editing source bytes requires analysis of the changed source.
 
 A repair, OCR result, embedding window or extracted region can cite the kernel's
 digest-bound `SpanReference`; it does not overwrite this carrier's covered source.
+
+## Verification
+
+[`tests/lossless.rs`](tests/lossless.rs) checks the cover, identities,
+structure, projection and refusals of this contract over authored messages and
+the two public messages that
+[`tests/corpus/cpython/PROVENANCE.md`](tests/corpus/cpython/PROVENANCE.md)
+describes. [`tests/structured_errors.rs`](tests/structured_errors.rs) checks the
+part and absolute offset that a refused attachment reports.
+`cargo test -p isotrip-mime` runs both.

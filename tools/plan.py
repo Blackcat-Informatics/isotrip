@@ -12,10 +12,17 @@ import subprocess
 from typing import Any
 
 # Markdown that a job reads. The workspace gate reads every optimization guide and their summary,
-# the identity test includes the climate example, and a release test packs the README of the
-# command.
+# the identity test includes the climate example, a release test packs the README of the
+# command, and the Markdown tests include the specification of their crate and two fixtures.
 GUIDE = "OPTIMIZATIONS.md"
-READ = frozenset({"bindings/cli/README.md", "docs/HOW_TO_OPTIMIZE.md", "examples/climate.md"})
+READ = frozenset({
+    "bindings/cli/README.md",
+    "crates/isotrip-markdown/SPEC.md",
+    "crates/isotrip-markdown/tests/fixtures/README.md",
+    "crates/isotrip-markdown/tests/fixtures/field-guide.md",
+    "docs/HOW_TO_OPTIMIZE.md",
+    "examples/climate.md",
+})
 
 
 def document(path: str) -> bool:

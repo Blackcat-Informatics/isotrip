@@ -23,4 +23,16 @@ purrdf-xsd.workspace = true
 thin-rust-hex.workspace = true
 
 [dev-dependencies]
+purrdf-rdf.workspace = true
+purrdf-sparql-algebra.workspace = true
+purrdf-sparql-eval.workspace = true
+purrdf-testkit.workspace = true
 thin-rust-alloc-probe.workspace = true
+
+[[test]]
+name = "lossless"
+harness = false
+
+[[test]]
+name = "structured_errors"
+harness = false

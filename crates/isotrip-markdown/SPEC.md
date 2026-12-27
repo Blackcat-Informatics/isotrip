@@ -970,15 +970,16 @@ any, and the three strings are what it needs.
 ## 9. Conformance
 
 An implementation conforms to this specification when, for the reference
-profile and every input of the vector suite published with it — the file
-[`crates/markdown/tests/slicer.rs`](https://github.com/Blackcat-Informatics/purrdf/blob/fddc38f678c0b5da682d93d4200b608b4b33ece2/crates/markdown/tests/slicer.rs)
-of PurRDF at revision `fddc38f678c0b5da682d93d4200b608b4b33ece2` and the fixtures it reads — it produces
+profile and every input of the vector suite published with it — the test
+target [`tests/slicer`](tests/slicer/main.rs) and the fixtures it reads — it produces
 **byte-identical** output, and states the same refusal, by kind and by
-the values that name it, for every input the suite refuses. This repository
-does not hold the suite. Its
+the values that name it, for every input the suite refuses. The suite holds
+the cases of the file `crates/markdown/tests/slicer.rs` of PurRDF at revision
+`fddc38f678c0b5da682d93d4200b608b4b33ece2`, and `cargo test -p isotrip-markdown`
+runs it against this crate. The
 [identity comparison](https://github.com/Blackcat-Informatics/isotrip/blob/main/conformance/identity/tests/identity.rs)
-requires the claims and the two profile identities of `purrdf-markdown` 5.1.3
-for two documents.
+of this repository also requires the claims and the two profile identities of
+`purrdf-markdown` 5.1.3 for two documents.
 
 **Determinism is normative.** The same source bytes under the same
 profile MUST produce byte-identical output, on every run, on every host
