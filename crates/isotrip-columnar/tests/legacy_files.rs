@@ -27,7 +27,9 @@
     reason = "a helper outside a test function fails its test"
 )]
 
-use isotrip_columnar::{BINDINGS, Error, read, read_matrix, read_parquet, write, write_matrix};
+use isotrip_columnar::{
+    BINDINGS, Error, ParquetUnion, read, read_matrix, read_parquet, write, write_matrix,
+};
 use isotrip_core::Cancellation;
 use isotrip_profile::{
     Amounts, Cell, Code, Codec, Field, Kind, Pin, Profile, Quantity, Source, Store, Table,
@@ -346,6 +348,7 @@ impl Edit {
 enum Variant {
     Invalid,
     Unsupported,
+    Annotation,
     Limit,
     Ipc,
     Parquet,
@@ -356,6 +359,7 @@ fn variant(error: &Error) -> Variant {
     match error {
         Error::Invalid(_) => Variant::Invalid,
         Error::Unsupported(_) => Variant::Unsupported,
+        Error::Annotation(_) => Variant::Annotation,
         Error::Limit(_) => Variant::Limit,
         Error::Ipc(_) => Variant::Ipc,
         Error::Parquet(_) => Variant::Parquet,
@@ -391,6 +395,11 @@ fn invalid(name: &'static str, edit: Edit) -> Refusal {
 /// A variant outside the profile: [`Code::Capability`].
 fn unsupported(name: &'static str, edit: Edit) -> Refusal {
     refusal(name, edit, Code::Capability, Variant::Unsupported)
+}
+
+/// A member of a union that the reader does not know: [`Code::Capability`].
+fn annotation(name: &'static str, edit: Edit) -> Refusal {
+    refusal(name, edit, Code::Capability, Variant::Annotation)
 }
 
 /// A `FlatBuffers` structure that does not decode.
@@ -627,7 +636,15 @@ fn damaged_footers() -> Vec<Refusal> {
         allowance("path list of 2 GiB", Footer(303, 1, huge(&[0xf8]))),
         allowance("name of 2 GiB", Footer(165, 1, huge(&[]))),
         thrift("unterminated varint", Footer(159, 1, vec![0x80; 11])),
-        thrift("unknown logical type", Set(186, &[0x9c])),
+        annotation("unknown logical type", Set(186, &[0x9c])),
+        thrift("empty logical type", Footer(186, 2, Vec::new())),
+        thrift("two logical types", Footer(188, 0, vec![0x1c, 0])),
+        thrift(
+            "logical type beside an unknown one",
+            Footer(188, 0, vec![0x0c, 0xf6, 0x27, 0]),
+        ),
+        thrift("empty time unit", Footer(233, 2, Vec::new())),
+        thrift("two time units", Footer(235, 0, vec![0x1c, 0])),
         thrift("structs nested 64 deep", Footer(431, 0, nested_structs(64))),
         thrift(
             "structs nested 2^17 deep",
@@ -738,6 +755,86 @@ fn damaged_files_are_refused_by_both_readers() {
         assert_refused(&profile, Codec::Parquet, &bytes, &case);
         let physical = read_parquet(&bytes, Amounts::default(), &stop).expect_err(case.name);
         assert_eq!(variant(&physical), case.variant, "{}", case.name);
+    }
+}
+
+/// A member of `LogicalType`, or a time unit, that the reader does not know
+/// is an unsupported feature of the file, and both readers name the union,
+/// the field and the column that holds it. The inferred read does not take
+/// the physical type in its place.
+#[test]
+fn an_unknown_annotation_names_its_member_and_column() {
+    use Edit::{Footer, Set};
+    use ParquetUnion::{LogicalType, TimeUnit};
+    let stop = Cancellation::default();
+    let profile = profile(REQUIRED, Codec::Parquet, Amounts::default());
+    let file = file!("required.parquet");
+    // Field 2555 as an empty struct, the member of the public test file
+    // `unknown-logical-type.parquet`.
+    let later = || vec![0x0c, 0xf6, 0x27];
+    for (edit, union, field, column) in [
+        (Footer(186, 1, later()), LogicalType, 2555, Some((0, "id"))),
+        (Set(233, &[0x4c]), TimeUnit, 4, Some((2, "when"))),
+        // The same unit under `TIME`.
+        (
+            Set(230, &[0x7c, 0x11, 0x1c, 0x4c]),
+            TimeUnit,
+            4,
+            Some((2, "when")),
+        ),
+        // The leaf of a list belongs to the column of the list.
+        (
+            Footer(283, 1, later()),
+            LogicalType,
+            2555,
+            Some((3, "tags")),
+        ),
+        // The root of the schema belongs to no column.
+        (
+            Footer(174, 0, vec![0x5c, 0x0c, 0xf6, 0x27, 0, 0]),
+            LogicalType,
+            2555,
+            None,
+        ),
+    ] {
+        let bytes = edit.apply(file);
+        let source = Source::from_bytes(Codec::Parquet, &bytes);
+        let Err(Error::Profile(refused)) = read(&profile, source, false, &stop) else {
+            panic!("{column:?}: no profile refusal");
+        };
+        assert_eq!(refused.code, Code::Capability, "{column:?}");
+        assert_eq!(refused.location.field, column.map(|c| c.0), "{column:?}");
+        let carried = std::error::Error::source(refused.as_ref())
+            .and_then(|source| source.downcast_ref::<Error>())
+            .expect("physical cause");
+        let inferred = read_parquet(&bytes, Amounts::default(), &stop).expect_err("inferred");
+        for error in [carried, &inferred] {
+            let Error::Annotation(met) = error else {
+                panic!("{column:?}: {error}");
+            };
+            assert_eq!(
+                (met.union, met.field, met.column.as_deref()),
+                (union, field, column.map(|c| c.1))
+            );
+        }
+    }
+}
+
+/// An annotation that the reader knows and does not carry keeps its refusal:
+/// a mismatch against a profile, and an unsupported type without one.
+#[test]
+fn a_known_annotation_outside_the_profile_is_not_an_unknown_one() {
+    let stop = Cancellation::default();
+    let profile = profile(REQUIRED, Codec::Parquet, Amounts::default());
+    for (name, edit) in [
+        ("UUID", Edit::Set(186, &[0xec])),
+        ("TIME in milliseconds", Edit::Set(230, &[0x7c])),
+    ] {
+        let case = invalid(name, edit);
+        let bytes = case.edit.apply(file!("required.parquet"));
+        assert_refused(&profile, Codec::Parquet, &bytes, &case);
+        let inferred = read_parquet(&bytes, Amounts::default(), &stop).expect_err(name);
+        assert_eq!(variant(&inferred), Variant::Unsupported, "{name}");
     }
 }
 

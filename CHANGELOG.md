@@ -5,6 +5,18 @@
 
 ## Unreleased packages
 
+- The Parquet reader of `isotrip-columnar` refuses a member of
+  `LogicalType` or of `TimeUnit` that release 2.10.0 of the format does
+  not name as `Code::Capability` instead of `Code::Type`, in both readers.
+  The text of that refusal from `read_parquet` begins with `E_CODEC`, where
+  it began with `E_TABLE`. `Error` gains the variant `Annotation`, which carries the new public type
+  `ParquetAnnotation` with its `ParquetUnion`; a `match` on `Error` without
+  a wildcard arm needs an arm for it. A union that holds a second field
+  that the release does not name is refused as `Code::Type`; a logical
+  type union with one named member and such a field is therefore newly
+  refused. The reader decodes a `TIME` as it does a `TIMESTAMP`, so one
+  that lacks a required field, or whose unit is a union without a field or
+  with two, is refused as `Code::Type`.
 - The specifications of the JSON, TOML, Org, Markdown and MIME formats and
   the guide to the XML mapping of `isotrip-value` are in this repository,
   each beside its crate and in its package. The

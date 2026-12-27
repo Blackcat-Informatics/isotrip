@@ -5,9 +5,9 @@
 
 use super::format::{
     ColumnChunk, CompressionCodec, DataPageHeaderV2, Encoding, FileMetaData, KeyValue, LogicalType,
-    Noted, PageHeader, PageType, Repetition, Standalone,
+    Noted, PageHeader, PageType, Repetition, SchemaElement, Standalone, Union,
 };
-use super::{leaf, levels, maximum, path, schema};
+use super::{Annotation, leaf, levels, maximum, path, schema};
 use crate::{
     Cell, Column, Columns, Error, Field, Kind, Meter, Quantity, Result, Table, ensure, ipc, number,
     size, take, word,
@@ -107,12 +107,58 @@ fn metadata_and_pages<'a>(
     Ok((meta, pages))
 }
 
+/// Refuse the first annotation of the schema that the reader does not know,
+/// before anything compares the schema. The location names the column where
+/// it is one of the `declared` fields of a profile.
+fn known(schema: &[SchemaElement<'_>], declared: usize, meter: &mut Meter<'_>) -> Result<()> {
+    for (at, element) in schema.iter().enumerate() {
+        if let Some(LogicalType::Unknown(union, field)) = element.logical_type {
+            let column = column(schema, at);
+            meter.at.field = column.map(|(i, _)| i).filter(|&i| i < declared);
+            return Err(unknown(union, field, column.map(|(_, name)| name)));
+        }
+    }
+    Ok(())
+}
+
+#[cold]
+fn unknown(union: Union, field: i16, column: Option<&str>) -> Error {
+    Error::Annotation(Box::new(Annotation {
+        union,
+        field,
+        column: column.map(str::to_owned),
+    }))
+}
+
+/// The position and name of the top-level column that holds the element at
+/// `at` of the flattened schema; the root belongs to none.
+#[cold]
+fn column<'s>(schema: &'s [SchemaElement<'_>], at: usize) -> Option<(usize, &'s str)> {
+    let mut next = 1;
+    let mut index = 0;
+    loop {
+        let head = schema.get(next)?;
+        let mut open = 1_usize;
+        while open > 0 {
+            let element = schema.get(next)?;
+            if next == at {
+                return Some((index, &head.name));
+            }
+            let children = element.num_children.and_then(|n| usize::try_from(n).ok());
+            open = (open - 1).saturating_add(children.unwrap_or(0));
+            next += 1;
+        }
+        index += 1;
+    }
+}
+
 fn footer<'a>(
     bytes: &'a [u8],
     columns: Columns<'_>,
     meter: &mut Meter<'_>,
 ) -> Result<(FileMetaData<'a>, &'a [u8])> {
     let (meta, pages) = metadata_and_pages(bytes, meter)?;
+    known(&meta.schema, columns.len(), meter)?;
     metadata(&meta.key_value_metadata, columns, meter)?;
     let expected = schema(columns)?;
     ensure(expected.len() == meta.schema.len(), "Parquet schema arity")?;
@@ -493,6 +539,7 @@ pub(crate) fn read(bytes: &[u8], fields: &[Field], meter: &mut Meter<'_>) -> Res
 
 pub(crate) fn infer(bytes: &[u8], meter: &mut Meter<'_>) -> Result<Vec<Field>> {
     let (meta, _) = metadata_and_pages(bytes, meter)?;
+    known(&meta.schema, 0, meter)?;
     let (root, mut remaining) = meta
         .schema
         .split_first()

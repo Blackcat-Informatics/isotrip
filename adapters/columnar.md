@@ -128,19 +128,43 @@ bytes from the start of the footer, or of the page header, that was being
 read.
 
 The reader skips every field that the profile does not use, including a
-field that a later release of the format adds, by its Thrift type, to a
-nesting depth of 64. A logical type that a later release adds is a field
-of the union `LogicalType` that release 2.10.0 does not name; a union that
-holds only such a field is refused with `Code::Type`. The reader notes by
-presence, without decoding them, the fields that the profile refuses: the
-column and offset indexes, a Bloom filter, encryption, a signed footer, the
-checksum of a page and the index and dictionary pages. A required field
-must be present, and a field that the reader decodes or notes occurs once
-in a struct. A field that the reader decodes or notes, and each element of
-a list that it decodes, carries the Thrift type of its definition. A field
-that it skips, such as a variant of `LogicalType` or of a time unit that
-the profile does not use, is passed over by the type that it declares. A
-union holds exactly one of the fields that the definition names. The writer measures
-the footer before it writes it, so the output grows once by the exact
-length. It writes PLAIN values and version 1 data pages without
-compression.
+field that a later release of the format adds to a struct, by its Thrift
+type, to a nesting depth of 64. The reader notes by presence, without
+decoding them, the fields that the profile refuses: the column and offset
+indexes, a Bloom filter, encryption, a signed footer, the checksum of a
+page and the index and dictionary pages. A required field must be present,
+and a field that the reader decodes or notes occurs once in a struct. A
+field that the reader decodes or notes, and each element of a list that it
+decodes, carries the Thrift type of its definition. A field that it skips,
+such as the content of a logical type that the profile does not use, is
+passed over by the type that it declares.
+
+A union holds exactly one field, and every field of it counts, whether
+release 2.10.0 names it or not. A union of the metadata that the reader
+decodes and that holds no field or two is refused with `Code::Type`.
+
+The writer measures the footer before it writes it, so the output grows
+once by the exact length. It writes PLAIN values and version 1 data pages
+without compression.
+
+### Annotations of a later release
+
+A later release adds members to the unions `LogicalType` and `TimeUnit`.
+The reader carries no column by such a member: a file that holds one, as a
+logical type or as the unit of a `TIME` or a `TIMESTAMP`, is refused with
+`Code::Capability` as soon as its footer is decoded, before its schema is
+compared with a profile. `read_parquet` does not infer a column from its
+physical type instead.
+
+`read_parquet` returns `Error::Annotation`, which carries a
+`ParquetAnnotation`: `union` is the `ParquetUnion` that holds the member,
+`field` is the field identifier of the member in it, and `column` is the
+name of the top-level column of the file, or `None` for the root of the
+schema. `read` returns `Error::Profile`; its error source is that
+`Error::Annotation`, and its location gives the zero-based field where the
+column stands at a field of the profile.
+
+A logical type that release 2.10.0 names and the reader does not carry,
+such as `UUID`, is not one of these. `read_parquet` refuses it as
+`Error::Unsupported`, and `read` refuses it as a mismatch of schema and
+profile with `Code::Type`.
