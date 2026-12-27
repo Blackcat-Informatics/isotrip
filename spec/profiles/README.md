@@ -123,6 +123,10 @@ signed Unix milliseconds to UTC using 86,400 seconds per day. Require an
 exact multiple of 1000 in the permitted years. Invert by multiplying the
 signed whole seconds by 1000. Validate UTF-8 and enum membership.
 
+This language fixes its two storage bindings by name. Under the
+[format rule](../formats/README.md) a storage binding is a definition, and
+this language does not meet that rule.
+
 The codec registry for this language admits one unencrypted, self-contained
 [Parquet file](https://github.com/apache/parquet-format/blob/apache-parquet-format-2.10.0/LogicalTypes.md)
 or one non-dictionary [Arrow IPC stream](https://arrow.apache.org/docs/20.0/format/Columnar.html)

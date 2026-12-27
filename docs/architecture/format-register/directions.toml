@@ -1,0 +1,1767 @@
+# SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
+# SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
+
+# Every direction of a format that the code implements.
+
+[[direction]]
+id = 'direction:isotrip-columnar:arrow-matrix-read'
+path = 'crates/isotrip-columnar/src/lib.rs'
+anchor = 'pub fn read_matrix('
+count = 1
+state = 'bypass'
+format = 'Arrow IPC matrix'
+edition = 'V5'
+direction = 'read'
+model = 'matrix'
+note = 'The matrix reader requires string cells under the fixed c0, c1 schema.'
+
+[[direction]]
+id = 'direction:isotrip-columnar:arrow-matrix-write'
+path = 'crates/isotrip-columnar/src/lib.rs'
+anchor = 'pub fn write_matrix('
+count = 1
+state = 'bypass'
+format = 'Arrow IPC matrix'
+edition = 'V5'
+direction = 'write'
+model = 'matrix'
+note = 'The matrix writer emits the fixed string column schema and compares the reopened matrix.'
+
+[[direction]]
+id = 'direction:isotrip-columnar:arrow-read'
+path = 'crates/isotrip-columnar/src/ipc.rs'
+anchor = 'pub(super) fn read('
+count = 1
+state = 'bypass'
+format = 'Arrow IPC'
+edition = 'V5'
+direction = 'read'
+model = 'typed records'
+note = 'The IPC reader admits one uncompressed non-dictionary stream, with the schema fields or a matrix schema.'
+
+[[direction]]
+id = 'direction:isotrip-columnar:arrow-schema-read'
+path = 'crates/isotrip-columnar/src/ipc.rs'
+anchor = 'pub(super) fn overlay('
+count = 1
+state = 'bypass'
+format = 'Arrow IPC'
+edition = 'V5'
+direction = 'read'
+model = 'typed records'
+note = 'The Parquet reader reads the Arrow schema message that a footer embeds and compares it with the declared columns.'
+
+[[direction]]
+id = 'direction:isotrip-columnar:arrow-write'
+path = 'crates/isotrip-columnar/src/ipc/writer.rs'
+anchor = 'pub(crate) fn write('
+count = 1
+state = 'bypass'
+format = 'Arrow IPC'
+edition = 'V5'
+direction = 'write'
+model = 'typed records'
+note = 'The IPC writer emits one schema and one batch for nonempty input.'
+
+[[direction]]
+id = 'direction:isotrip-columnar:parquet-infer'
+path = 'crates/isotrip-columnar/src/parquet/reader.rs'
+anchor = 'pub(crate) fn infer('
+count = 1
+state = 'bypass'
+format = 'Parquet'
+edition = '2.10.0'
+direction = 'infer'
+model = 'typed records'
+note = 'The Parquet reader derives column names and kinds from the file when no profile is bound.'
+
+[[direction]]
+id = 'direction:isotrip-columnar:parquet-read'
+path = 'crates/isotrip-columnar/src/parquet/reader.rs'
+anchor = 'pub(crate) fn read('
+count = 1
+state = 'bypass'
+format = 'Parquet'
+edition = '2.10.0'
+direction = 'read'
+model = 'typed records'
+note = 'The Parquet reader admits uncompressed PLAIN V1 and V2 data pages for the field kinds of a compiled profile.'
+
+[[direction]]
+id = 'direction:isotrip-columnar:parquet-write'
+path = 'crates/isotrip-columnar/src/parquet/writer.rs'
+anchor = 'pub(crate) fn write('
+count = 1
+state = 'bypass'
+format = 'Parquet'
+edition = '2.10.0'
+direction = 'write'
+model = 'typed records'
+note = 'The Parquet writer emits one V1 data page for each column in one row group.'
+
+[[direction]]
+id = 'direction:isotrip-convert:arrow-cover'
+path = 'crates/isotrip-convert/src/columnar.rs'
+anchor = 'pub(super) fn admit_file('
+count = 1
+state = 'bypass'
+format = 'Arrow IPC'
+edition = 'V5'
+direction = 'cover'
+model = 'source-bearing unit'
+note = 'An Arrow IPC stream is admitted as its original octets plus a generated CSV asset of its rows.'
+
+[[direction]]
+id = 'direction:isotrip-convert:bytes-copy'
+path = 'crates/isotrip-convert/src/lib.rs'
+anchor = 'if source.format == Format::Bytes && target.format == Format::Bytes'
+count = 1
+state = 'bypass'
+format = 'bytes'
+edition = ''
+direction = 'copy'
+model = 'octets'
+note = 'The engine copies opaque octets to a byte target and archives them as a profile 00 asset on request, which is a copy and no writer.'
+
+[[direction]]
+id = 'direction:isotrip-convert:bytes-read'
+path = 'crates/isotrip-convert/src/lib.rs'
+anchor = 'Format::Bytes => Err("raw bytes require a byte target".into()),'
+count = 1
+state = 'bypass'
+format = 'bytes'
+edition = ''
+direction = 'read'
+model = 'octets'
+note = 'The engine refuses to read opaque octets into a unit and admits them only on the byte path.'
+
+[[direction]]
+id = 'direction:isotrip-convert:conversion-report-json-write'
+path = 'crates/isotrip-convert/src/report.rs'
+anchor = 'fn render(ledger: &Ledger'
+count = 1
+state = 'bypass'
+format = 'conversion report JSON'
+edition = '2'
+direction = 'write'
+model = 'typed records'
+own = 'format'
+note = 'The conversion ledger and a refusal are rendered as JSON with fixed members.'
+
+[[direction]]
+id = 'direction:isotrip-convert:conversion-report-trig-write'
+path = 'crates/isotrip-convert/src/rdf_report.rs'
+anchor = 'pub(super) fn trig('
+count = 1
+state = 'bypass'
+format = 'conversion report TriG'
+edition = ''
+direction = 'write'
+model = 'graph'
+own = 'format'
+note = 'The ledger is written as TriG with a fixed vocabulary and a fixed distinction for each code.'
+
+[[direction]]
+id = 'direction:isotrip-convert:csv-cover'
+path = 'crates/isotrip-convert/src/lib.rs'
+anchor = 'if format == Format::Csv {'
+count = 1
+state = 'bypass'
+format = 'CSV'
+edition = ''
+direction = 'cover'
+model = 'source-bearing unit'
+note = 'A CSV source is attached as a profile 02 asset with an empty dataset, without a dataset read.'
+
+[[direction]]
+id = 'direction:isotrip-convert:csv-records-read'
+path = 'crates/isotrip-convert/src/records.rs'
+anchor = 'fn parse_csv(bytes: &[u8])'
+count = 1
+state = 'bypass'
+format = 'CSV'
+edition = ''
+direction = 'read'
+model = 'typed records'
+note = 'A CSV asset is parsed into rows of text for a readable projection, with the portable item limit.'
+
+[[direction]]
+id = 'direction:isotrip-convert:csv-records-write'
+path = 'crates/isotrip-convert/src/records.rs'
+anchor = 'fn csv_within('
+count = 1
+state = 'bypass'
+format = 'CSV'
+edition = 'RFC 4180'
+direction = 'write'
+model = 'typed records'
+note = 'The record writer quotes by the RFC 4180 dialect, ends rows with CRLF and reopens the table.'
+
+[[direction]]
+id = 'direction:isotrip-convert:gzip-read'
+path = 'crates/isotrip-convert/src/plan.rs'
+anchor = "pub(super) fn decode<'a>("
+count = 1
+state = 'bypass'
+format = 'gzip'
+edition = 'RFC 1952'
+direction = 'read'
+model = 'octets'
+note = 'Each gzip layer is decompressed under the byte ceiling of the portable preset.'
+
+[[direction]]
+id = 'direction:isotrip-convert:gzip-write'
+path = 'crates/isotrip-convert/src/plan.rs'
+anchor = 'pub(super) fn encode('
+count = 1
+state = 'bypass'
+format = 'gzip'
+edition = 'RFC 1952'
+direction = 'write'
+model = 'octets'
+note = 'Each gzip layer is compressed at the fixed default level and checked by decompression.'
+
+[[direction]]
+id = 'direction:isotrip-convert:json-records-read'
+path = 'crates/isotrip-convert/src/records.rs'
+anchor = 'fn json_records('
+count = 1
+state = 'bypass'
+format = 'JSON'
+edition = ''
+direction = 'read'
+model = 'typed records'
+note = 'A flat object or array of objects with the same ordered keys is read as table rows, and any other shape is not.'
+
+[[direction]]
+id = 'direction:isotrip-convert:json-records-write'
+path = 'crates/isotrip-convert/src/records.rs'
+anchor = 'fn json(rows: &[Vec<impl AsRef<str>>], limit: usize)'
+count = 1
+state = 'bypass'
+format = 'JSON'
+edition = ''
+direction = 'write'
+model = 'typed records'
+note = 'Rows are written as an array of objects keyed by the header and reopened.'
+
+[[direction]]
+id = 'direction:isotrip-convert:parquet-cover'
+path = 'crates/isotrip-convert/src/columnar.rs'
+anchor = 'pub(super) fn admit_file('
+count = 1
+state = 'bypass'
+format = 'Parquet'
+edition = '2.10.0'
+direction = 'cover'
+model = 'source-bearing unit'
+note = 'A Parquet file is admitted as its original octets plus a generated CSV asset of its rows.'
+
+[[direction]]
+id = 'direction:isotrip-exchange:climate-context-read'
+path = 'crates/isotrip-exchange/src/climate.rs'
+anchor = 'fn context(value: Value) -> Option<(String, Residual)>'
+count = 1
+state = 'bypass'
+format = 'climate-context-1'
+edition = '1'
+direction = 'read'
+model = 'typed records'
+own = 'format'
+note = 'The residual witness is read as a name with ordinals and remaining cells.'
+
+[[direction]]
+id = 'direction:isotrip-exchange:climate-context-write'
+path = 'crates/isotrip-exchange/src/climate.rs'
+anchor = 'pub(super) fn residual('
+count = 1
+state = 'bypass'
+format = 'climate-context-1'
+edition = '1'
+direction = 'write'
+model = 'typed records'
+own = 'format'
+note = 'The residual witness holds every cell except the start and temperature columns by fixed position.'
+
+[[direction]]
+id = 'direction:isotrip-exchange:climate-flat-read'
+path = 'crates/isotrip-exchange/src/climate.rs'
+anchor = "fn read<'a>(csv: &'a [u8]"
+count = 1
+state = 'bypass'
+format = 'climate flat CSV'
+edition = 'climate-flat-1'
+direction = 'read'
+model = 'matrix'
+note = 'Each line is read as a 20-octet instant and a temperature of three whole and three fraction digits.'
+
+[[direction]]
+id = 'direction:isotrip-exchange:climate-flat-write'
+path = 'crates/isotrip-exchange/src/climate.rs'
+anchor = 'pub(super) fn flat('
+count = 1
+state = 'bypass'
+format = 'climate flat CSV'
+edition = 'climate-flat-1'
+direction = 'write'
+model = 'matrix'
+note = 'Two fixed columns are written as instant and kelvin with three decimals.'
+
+[[direction]]
+id = 'direction:isotrip-exchange:contract-read'
+path = 'crates/isotrip-exchange/src/contract.rs'
+anchor = 'fn read(value: Value) -> Option<Self>'
+count = 1
+state = 'bypass'
+format = 'isotrip-ledger-1 contract'
+edition = '1'
+direction = 'read'
+model = 'typed records'
+own = 'format'
+note = 'The exchange reads a stored contract by its fixed members.'
+
+[[direction]]
+id = 'direction:isotrip-exchange:exchange-command-read'
+path = 'crates/isotrip-exchange/src/lib.rs'
+anchor = 'pub fn execute(command: &[u8]'
+count = 1
+state = 'bypass'
+format = 'profile exchange command'
+edition = ''
+direction = 'read'
+model = 'typed records'
+own = 'format'
+note = 'The profile command is read as JSON with a closed set of actions and answered in JSON.'
+
+[[direction]]
+id = 'direction:isotrip-exchange:exchange-reply-write'
+path = 'crates/isotrip-exchange/src/lib.rs'
+anchor = 'let bytes = encode(reply, COMMAND)?;'
+count = 1
+state = 'bypass'
+format = 'profile exchange reply'
+edition = ''
+direction = 'write'
+model = 'typed records'
+own = 'format'
+note = 'The profile command reply is written as JSON under the command ceiling.'
+
+[[direction]]
+id = 'direction:isotrip-exchange:json-document-read'
+path = 'crates/isotrip-exchange/src/document.rs'
+anchor = 'pub fn read(text: &str, limits: json::Limits'
+count = 1
+state = 'bypass'
+format = 'JSON'
+edition = 'RFC 8259'
+direction = 'read'
+model = 'ordered tree'
+note = 'Command documents are read with an added admission rule for numbers.'
+
+[[direction]]
+id = 'direction:isotrip-exchange:logical-rows-write'
+path = 'crates/isotrip-exchange/src/logical.rs'
+anchor = 'pub(super) fn rows('
+count = 1
+state = 'bypass'
+format = 'logical JSON rows'
+edition = '1'
+direction = 'write'
+model = 'typed records'
+own = 'format'
+note = 'The exchange writes the rows of a projection as a JSON array of row arrays.'
+
+[[direction]]
+id = 'direction:isotrip-exchange:projection-write'
+path = 'crates/isotrip-exchange/src/contract.rs'
+anchor = 'pub(super) fn projection(&self, view: &Projection)'
+count = 1
+state = 'bypass'
+format = 'isotrip-ledger-1 projection'
+edition = '1'
+direction = 'write'
+model = 'typed records'
+own = 'format'
+note = 'The exchange writes its own forecast ledger as compact JSON with fixed members.'
+
+[[direction]]
+id = 'direction:isotrip-exchange:realization-write'
+path = 'crates/isotrip-exchange/src/contract.rs'
+anchor = 'pub(super) fn realization('
+count = 1
+state = 'bypass'
+format = 'isotrip-ledger-1 realization'
+edition = '1'
+direction = 'write'
+model = 'typed records'
+own = 'format'
+note = 'The exchange writes its own realized ledger as compact JSON with fixed members.'
+
+[[direction]]
+id = 'direction:isotrip-gpd:gpd-binding-read'
+path = 'crates/isotrip-gpd/src/binding.rs'
+anchor = 'pub fn read_binding('
+count = 1
+state = 'bypass'
+format = 'gpd-2007-v1 binding'
+edition = 'gpd-2007-v1'
+direction = 'read'
+model = 'typed records'
+own = 'format'
+note = 'The profile 04 wrapper is read as six strings that admit only source profiles 1 and 2.'
+
+[[direction]]
+id = 'direction:isotrip-gpd:gpd-binding-write'
+path = 'crates/isotrip-gpd/src/binding.rs'
+anchor = 'pub fn write_binding('
+count = 1
+state = 'bypass'
+format = 'gpd-2007-v1 binding'
+edition = 'gpd-2007-v1'
+direction = 'write'
+model = 'typed records'
+own = 'format'
+note = 'The profile 04 wrapper is written as six strings that admit only source profiles 1 and 2.'
+
+[[direction]]
+id = 'direction:isotrip-gpd:gpd-csv-read'
+path = 'crates/isotrip-gpd/src/value.rs'
+anchor = 'pub fn from_records<R>('
+count = 1
+state = 'bypass'
+format = 'CSV'
+edition = 'gpd-2007-v1'
+direction = 'read'
+model = 'typed values'
+note = 'Decoded CSV cells are interpreted as a sequence of records of required atomic fields.'
+
+[[direction]]
+id = 'direction:isotrip-gpd:gpd-declaration-read'
+path = 'crates/isotrip-gpd/src/domain.rs'
+anchor = 'pub fn declare('
+count = 1
+state = 'bypass'
+format = 'gpd-2007-v1 type expression'
+edition = 'gpd-2007-v1'
+direction = 'read'
+model = 'typed values'
+own = 'format'
+note = 'A JSON type expression is read into the closed set of constructors.'
+
+[[direction]]
+id = 'direction:isotrip-gpd:gpd-json-read'
+path = 'crates/isotrip-gpd/src/value.rs'
+anchor = 'pub fn from_json('
+count = 1
+state = 'bypass'
+format = 'JSON'
+edition = 'gpd-2007-v1'
+direction = 'read'
+model = 'typed values'
+note = 'A profile 01 source is interpreted under a supplied schema by the fixed native form.'
+
+[[direction]]
+id = 'direction:isotrip-gpd:gpd-json-write'
+path = 'crates/isotrip-gpd/src/value.rs'
+anchor = 'pub fn representative('
+count = 1
+state = 'bypass'
+format = 'JSON'
+edition = 'gpd-2007-v1'
+direction = 'write'
+model = 'typed values'
+note = 'A new JSON representative is written in declaration order and read back.'
+
+[[direction]]
+id = 'direction:isotrip-gpd:gpd-values-read'
+path = 'crates/isotrip-gpd/src/value.rs'
+anchor = 'pub fn read_view('
+count = 1
+state = 'bypass'
+format = 'gpd-values'
+edition = 'gpd-2007-v1'
+direction = 'read'
+model = 'typed values'
+own = 'format'
+note = 'The four-member typed view is read with its pin and canonical tree check.'
+
+[[direction]]
+id = 'direction:isotrip-gpd:gpd-values-write'
+path = 'crates/isotrip-gpd/src/value.rs'
+anchor = 'pub fn write_view('
+count = 1
+state = 'bypass'
+format = 'gpd-values'
+edition = 'gpd-2007-v1'
+direction = 'write'
+model = 'typed values'
+own = 'format'
+note = 'The typed view is written as token, pin, schema text and tree.'
+
+[[direction]]
+id = 'direction:isotrip-json:json-cover'
+path = 'crates/isotrip-json/src/decode.rs'
+anchor = 'pub fn decode_document('
+count = 1
+state = 'bypass'
+format = 'JSON'
+edition = 'RFC 8259'
+direction = 'cover'
+model = 'source-bearing unit'
+note = 'The original octets are reconstructed from the RDF byte cover.'
+
+[[direction]]
+id = 'direction:isotrip-json:json-describe'
+path = 'crates/isotrip-json/src/project.rs'
+anchor = 'pub fn project('
+count = 1
+state = 'bypass'
+format = 'JSON'
+edition = 'RFC 8259'
+direction = 'describe'
+model = 'graph'
+note = 'The document cover is described as RDF with the fixed vocabulary of this package.'
+
+[[direction]]
+id = 'direction:isotrip-json:json-edit'
+path = 'crates/isotrip-json/src/edit.rs'
+anchor = "pub fn edit<T: for<'de> Decode<'de>>("
+count = 1
+state = 'bypass'
+format = 'JSON'
+edition = 'RFC 8259'
+direction = 'edit'
+model = 'ordered tree'
+note = 'Edits are spliced into the source and the revised document is read again.'
+
+[[direction]]
+id = 'direction:isotrip-json:json-read'
+path = 'crates/isotrip-json/src/lib.rs'
+anchor = "pub fn analyze<'a>("
+count = 1
+state = 'bypass'
+format = 'JSON'
+edition = 'RFC 8259'
+direction = 'read'
+model = 'ordered tree'
+note = 'The document reader yields an ordered occurrence tree under a profile with fixed offered limits.'
+
+[[direction]]
+id = 'direction:isotrip-ledger:gts-loss-matrix-json-write'
+path = 'crates/isotrip-ledger/src/lib.rs'
+anchor = 'pub fn rdf_gts_loss_matrix_json('
+count = 1
+state = 'bypass'
+format = 'RDF and GTS loss matrix JSON'
+edition = ''
+direction = 'write'
+model = 'typed records'
+own = 'format'
+note = 'The fixed RDF and GTS loss contracts are written as a JSON array, without any GTS reader or writer.'
+
+[[direction]]
+id = 'direction:isotrip-ledger:loss-ledger-json-write'
+path = 'crates/isotrip-ledger/src/lib.rs'
+anchor = 'pub fn render_json_in('
+count = 1
+state = 'bypass'
+format = 'loss ledger JSON'
+edition = ''
+direction = 'write'
+model = 'typed records'
+own = 'format'
+note = 'Loss entries are sorted and written in a JSON shape with a schema version.'
+
+[[direction]]
+id = 'direction:isotrip-ledger:loss-matrix-json-write'
+path = 'crates/isotrip-ledger/src/lib.rs'
+anchor = 'pub fn loss_matrix_json('
+count = 1
+state = 'bypass'
+format = 'loss matrix JSON'
+edition = ''
+direction = 'write'
+model = 'typed records'
+own = 'format'
+note = 'The built-in registry of loss pairs is written as a JSON array.'
+
+[[direction]]
+id = 'direction:isotrip-markdown:markdown-author'
+path = 'crates/isotrip-markdown/src/syntax/authoring.rs'
+anchor = 'pub fn authoring(source: &str'
+count = 1
+state = 'bypass'
+format = 'Markdown'
+edition = ''
+direction = 'author'
+model = 'ordered tree'
+note = 'The authoring reader applies a second fixed policy for headings, entities and references.'
+
+[[direction]]
+id = 'direction:isotrip-markdown:markdown-code-span-edit'
+path = 'crates/isotrip-markdown/src/syntax/code_span.rs'
+anchor = 'pub fn replace_code_spans('
+count = 1
+state = 'bypass'
+format = 'Markdown'
+edition = ''
+direction = 'edit'
+model = 'source-bearing unit'
+note = 'Code spans are replaced by fixed delimiter matching rules and all other octets are kept.'
+
+[[direction]]
+id = 'direction:isotrip-markdown:markdown-cover'
+path = 'crates/isotrip-markdown/src/decode.rs'
+anchor = 'pub fn decode_document('
+count = 1
+state = 'bypass'
+format = 'Markdown'
+edition = ''
+direction = 'cover'
+model = 'source-bearing unit'
+note = 'The original text is reconstructed from the claim graph.'
+
+[[direction]]
+id = 'direction:isotrip-markdown:markdown-parse'
+path = 'crates/isotrip-markdown/src/syntax/mod.rs'
+anchor = 'pub fn syntax(source: &str, limits: SyntaxLimits)'
+count = 1
+state = 'bypass'
+format = 'Markdown'
+edition = ''
+direction = 'parse'
+model = 'ordered tree'
+note = 'The parser reads Markdown text into the shared syntax model by the fixed block and inline grammar.'
+
+[[direction]]
+id = 'direction:isotrip-markdown:markdown-read'
+path = 'crates/isotrip-markdown/src/lib.rs'
+anchor = "pub fn analyze<'a>("
+count = 1
+state = 'bypass'
+format = 'Markdown'
+edition = ''
+direction = 'read'
+model = 'ordered tree'
+note = 'The document reader splits Markdown into spans under the dialect of this package.'
+
+[[direction]]
+id = 'direction:isotrip-markdown:markdown-render'
+path = 'crates/isotrip-markdown/src/claims.rs'
+anchor = "pub fn render(document: &Document<'_>)"
+count = 1
+state = 'bypass'
+format = 'Markdown'
+edition = ''
+direction = 'render'
+model = 'graph'
+note = 'A read document is rendered as claims in Turtle text with the fixed vocabulary.'
+
+[[direction]]
+id = 'direction:isotrip-markdown:markdown-syntax-read'
+path = 'crates/isotrip-markdown/src/lib.rs'
+anchor = "pub fn analyze_syntax<'a>("
+count = 1
+state = 'bypass'
+format = 'Markdown'
+edition = ''
+direction = 'read-syntax'
+model = 'ordered tree'
+note = 'The syntax reader applies the fixed block and inline grammar.'
+
+[[direction]]
+id = 'direction:isotrip-mime:mime-cover'
+path = 'crates/isotrip-mime/src/decode.rs'
+anchor = 'pub fn decode_document('
+count = 1
+state = 'bypass'
+format = 'MIME'
+edition = 'RFC 2045'
+direction = 'cover'
+model = 'source-bearing unit'
+note = 'The original octets are reconstructed from the RDF byte cover.'
+
+[[direction]]
+id = 'direction:isotrip-mime:mime-describe'
+path = 'crates/isotrip-mime/src/project.rs'
+anchor = 'pub fn project('
+count = 1
+state = 'bypass'
+format = 'MIME'
+edition = 'RFC 2045'
+direction = 'describe'
+model = 'graph'
+note = 'The message cover is described as RDF with the fixed vocabulary of this package.'
+
+[[direction]]
+id = 'direction:isotrip-mime:mime-read'
+path = 'crates/isotrip-mime/src/parse.rs'
+anchor = "pub fn analyze<'a>("
+count = 1
+state = 'bypass'
+format = 'MIME'
+edition = 'RFC 2045'
+direction = 'read'
+model = 'ordered tree'
+note = 'The message reader applies the fixed header, boundary and part grammar.'
+
+[[direction]]
+id = 'direction:isotrip-mime:mime-transfer-read'
+path = 'crates/isotrip-mime/src/model.rs'
+anchor = 'pub fn decoded_attachment('
+count = 1
+state = 'bypass'
+format = 'MIME'
+edition = 'RFC 2045'
+direction = 'decode'
+model = 'octets'
+note = 'One part is decoded by the transfer encodings that the code lists.'
+
+[[direction]]
+id = 'direction:isotrip-model:asset-csv-describe'
+path = 'crates/isotrip-model/src/profiles.rs'
+anchor = 'fn csv(&mut self, text: &str)'
+count = 1
+state = 'bypass'
+format = 'CSV'
+edition = '0.3'
+direction = 'describe'
+model = 'graph'
+note = 'Asset profile 02 turns rectangular CSV into generated row and cell statements.'
+
+[[direction]]
+id = 'direction:isotrip-model:asset-json-describe'
+path = 'crates/isotrip-model/src/profiles.rs'
+anchor = 'fn json(&mut self, text: &str)'
+count = 1
+state = 'bypass'
+format = 'JSON'
+edition = '0.3'
+direction = 'describe'
+model = 'graph'
+note = 'Asset profile 01 turns a JSON source into the generated occurrence graph of the fidelity contract.'
+
+[[direction]]
+id = 'direction:isotrip-model:asset-lines-describe'
+path = 'crates/isotrip-model/src/profiles.rs'
+anchor = 'fn lines(&mut self, text: &str)'
+count = 1
+state = 'bypass'
+format = 'UTF-8 lines'
+edition = '0.3'
+direction = 'describe'
+model = 'graph'
+note = 'Asset profile 03 turns UTF-8 text into one generated statement set for each line split at LF.'
+
+[[direction]]
+id = 'direction:isotrip-model:csv-read'
+path = 'crates/isotrip-model/src/profiles.rs'
+anchor = 'pub fn csv_reader('
+count = 1
+state = 'bypass'
+format = 'CSV'
+edition = '0.3'
+direction = 'read'
+model = 'matrix'
+note = 'The strict rectangular CSV grammar refuses an initial byte order mark, a bare CR and a quote in a raw field.'
+
+[[direction]]
+id = 'direction:isotrip-org:org-author'
+path = 'crates/isotrip-org/src/graph.rs'
+anchor = 'pub fn author('
+count = 1
+state = 'bypass'
+format = 'Org'
+edition = ''
+direction = 'author'
+model = 'source-bearing unit'
+note = 'Changes in the RDF carrier are written back as Org text by rules in Rust.'
+
+[[direction]]
+id = 'direction:isotrip-org:org-cover'
+path = 'crates/isotrip-org/src/graph.rs'
+anchor = 'pub fn decode_document('
+count = 1
+state = 'bypass'
+format = 'Org'
+edition = ''
+direction = 'cover'
+model = 'source-bearing unit'
+note = 'The original text is reconstructed from the RDF carrier.'
+
+[[direction]]
+id = 'direction:isotrip-org:org-describe'
+path = 'crates/isotrip-org/src/graph.rs'
+anchor = 'pub fn project('
+count = 1
+state = 'bypass'
+format = 'Org'
+edition = ''
+direction = 'describe'
+model = 'graph'
+note = 'The outline is described as RDF with the fixed vocabulary of this package.'
+
+[[direction]]
+id = 'direction:isotrip-org:org-edit'
+path = 'crates/isotrip-org/src/edit.rs'
+anchor = 'pub fn edit('
+count = 1
+state = 'bypass'
+format = 'Org'
+edition = ''
+direction = 'edit'
+model = 'source-bearing unit'
+note = 'A fixed set of edit operations is spliced into the source and checked.'
+
+[[direction]]
+id = 'direction:isotrip-org:org-read'
+path = 'crates/isotrip-org/src/lib.rs'
+anchor = "pub fn analyze<'a>("
+count = 1
+state = 'bypass'
+format = 'Org'
+edition = ''
+direction = 'read'
+model = 'ordered tree'
+note = 'The document reader applies the fixed line grammar with the task words of the profile.'
+
+[[direction]]
+id = 'direction:isotrip-profile:declaration-read'
+path = 'crates/isotrip-profile/src/grammar.rs'
+anchor = 'pub(super) fn parse(bytes: &[u8]'
+count = 1
+state = 'bypass'
+format = 'isotrip-profile-1 declaration'
+edition = '1'
+direction = 'read'
+model = 'typed records'
+own = 'format'
+note = 'A declaration is read as one JSON object with a closed member set.'
+
+[[direction]]
+id = 'direction:isotrip-profile:logical-rows-read'
+path = 'crates/isotrip-profile/src/execute.rs'
+anchor = 'pub fn project_json('
+count = 1
+state = 'bypass'
+format = 'logical JSON rows'
+edition = '1'
+direction = 'read'
+model = 'typed records'
+own = 'format'
+note = 'A JSON array of row arrays is read as typed cells under the compiled profile.'
+
+[[direction]]
+id = 'direction:isotrip-profile:projection-graph-read'
+path = 'crates/isotrip-profile/src/rdf/inverse.rs'
+anchor = 'pub(crate) fn recover('
+count = 1
+state = 'bypass'
+format = 'isotrip-profile-1 projection graph'
+edition = '1'
+direction = 'read'
+model = 'graph'
+own = 'format'
+note = 'The RDF graph of the profile is read back into a table by the fixed vocabulary.'
+
+[[direction]]
+id = 'direction:isotrip-profile:projection-graph-write'
+path = 'crates/isotrip-profile/src/rdf.rs'
+anchor = 'pub(super) fn project('
+count = 1
+state = 'bypass'
+format = 'isotrip-profile-1 projection graph'
+edition = '1'
+direction = 'write'
+model = 'graph'
+own = 'format'
+note = 'Rows, facts and assessments are written as the RDF graph of the profile with a fixed vocabulary.'
+
+[[direction]]
+id = 'direction:isotrip-radio:radio-read'
+path = 'crates/isotrip-radio/src/lib.rs'
+anchor = 'pub fn decode(&self, packet: &[u8]'
+count = 1
+state = 'bypass'
+format = 'Radio-1'
+edition = '0.3'
+direction = 'read'
+model = 'typed records'
+own = 'format'
+note = 'A packet is decoded under a declared slot and field maxima with the fixed two-octet header.'
+
+[[direction]]
+id = 'direction:isotrip-radio:radio-write'
+path = 'crates/isotrip-radio/src/lib.rs'
+anchor = 'pub fn encode(&self, sequence: u8'
+count = 1
+state = 'bypass'
+format = 'Radio-1'
+edition = '0.3'
+direction = 'write'
+model = 'typed records'
+own = 'format'
+note = 'A packet is encoded under a declared slot and field maxima with the fixed two-octet header.'
+
+[[direction]]
+id = 'direction:isotrip-rdf:layout-binding-read'
+path = 'crates/isotrip-rdf/src/resource/layout.rs'
+anchor = 'pub fn read<B: AsRef<[u8]>>('
+count = 1
+state = 'bypass'
+format = 'pinned fixed layout'
+edition = ''
+direction = 'read'
+model = 'graph'
+own = 'format'
+note = 'The layout binding reads image fields as RDF terms from a declared layout and a Rust-declared field binding.'
+
+[[direction]]
+id = 'direction:isotrip-rdf:layout-binding-write'
+path = 'crates/isotrip-rdf/src/resource/layout.rs'
+anchor = 'pub fn write<B: AsRef<[u8]> + AsMut<[u8]>>('
+count = 1
+state = 'bypass'
+format = 'pinned fixed layout'
+edition = ''
+direction = 'write'
+model = 'graph'
+own = 'format'
+note = 'The layout binding writes RDF terms into image fields from a declared layout and a Rust-declared field binding.'
+
+[[direction]]
+id = 'direction:isotrip-rdf:nquads-read'
+path = 'crates/isotrip-rdf/src/read.rs'
+anchor = "pub fn read(&self, source: Source<'_>)"
+count = 1
+state = 'bypass'
+format = 'N-Quads'
+edition = '1.2'
+direction = 'read'
+model = 'graph'
+note = 'The adapter selects the N-Quads parser from a closed syntax enumeration and yields a dataset with named graphs.'
+
+[[direction]]
+id = 'direction:isotrip-rdf:nquads-write'
+path = 'crates/isotrip-rdf/src/write.rs'
+anchor = 'pub fn write<V: FallibleDatasetView>('
+count = 1
+state = 'bypass'
+format = 'N-Quads'
+edition = '1.2'
+direction = 'write'
+model = 'graph'
+note = 'The adapter writes N-Quads with graph refusals chosen by the syntax and reopens the output to compare datasets.'
+
+[[direction]]
+id = 'direction:isotrip-rdf:ntriples-read'
+path = 'crates/isotrip-rdf/src/read.rs'
+anchor = "pub fn read(&self, source: Source<'_>)"
+count = 1
+state = 'bypass'
+format = 'N-Triples'
+edition = '1.2'
+direction = 'read'
+model = 'graph'
+note = 'The adapter selects the N-Triples parser from a closed syntax enumeration and yields a default graph only.'
+
+[[direction]]
+id = 'direction:isotrip-rdf:ntriples-write'
+path = 'crates/isotrip-rdf/src/write.rs'
+anchor = 'pub fn write<V: FallibleDatasetView>('
+count = 1
+state = 'bypass'
+format = 'N-Triples'
+edition = '1.2'
+direction = 'write'
+model = 'graph'
+note = 'The adapter writes N-Triples with graph refusals chosen by the syntax and reopens the output to compare datasets.'
+
+[[direction]]
+id = 'direction:isotrip-rdf:trig-read'
+path = 'crates/isotrip-rdf/src/read.rs'
+anchor = "pub fn read(&self, source: Source<'_>)"
+count = 1
+state = 'bypass'
+format = 'TriG'
+edition = '1.2'
+direction = 'read'
+model = 'graph'
+note = 'The adapter selects the TriG parser from a closed syntax enumeration and yields a dataset with named graphs.'
+
+[[direction]]
+id = 'direction:isotrip-rdf:trig-write'
+path = 'crates/isotrip-rdf/src/write.rs'
+anchor = 'pub fn write<V: FallibleDatasetView>('
+count = 1
+state = 'bypass'
+format = 'TriG'
+edition = '1.2'
+direction = 'write'
+model = 'graph'
+note = 'The adapter writes TriG with graph refusals chosen by the syntax and reopens the output to compare datasets.'
+
+[[direction]]
+id = 'direction:isotrip-rdf:turtle-read'
+path = 'crates/isotrip-rdf/src/read.rs'
+anchor = "pub fn read(&self, source: Source<'_>)"
+count = 1
+state = 'bypass'
+format = 'Turtle'
+edition = '1.2'
+direction = 'read'
+model = 'graph'
+note = 'The adapter selects the Turtle parser from a closed syntax enumeration and yields a default graph only.'
+
+[[direction]]
+id = 'direction:isotrip-rdf:turtle-write'
+path = 'crates/isotrip-rdf/src/write.rs'
+anchor = 'pub fn write<V: FallibleDatasetView>('
+count = 1
+state = 'bypass'
+format = 'Turtle'
+edition = '1.2'
+direction = 'write'
+model = 'graph'
+note = 'The adapter writes Turtle with graph refusals chosen by the syntax and reopens the output to compare datasets.'
+
+[[direction]]
+id = 'direction:isotrip-toml:toml-cover'
+path = 'crates/isotrip-toml/src/codec.rs'
+anchor = 'pub fn decode_document('
+count = 1
+state = 'bypass'
+format = 'TOML'
+edition = '1.1'
+direction = 'cover'
+model = 'source-bearing unit'
+note = 'The original octets are reconstructed from the RDF byte cover.'
+
+[[direction]]
+id = 'direction:isotrip-toml:toml-describe'
+path = 'crates/isotrip-toml/src/codec.rs'
+anchor = 'pub fn project('
+count = 1
+state = 'bypass'
+format = 'TOML'
+edition = '1.1'
+direction = 'describe'
+model = 'graph'
+note = 'The document cover is described as RDF with the fixed vocabulary of this package.'
+
+[[direction]]
+id = 'direction:isotrip-toml:toml-edit'
+path = 'crates/isotrip-toml/src/edit.rs'
+anchor = "pub fn edit<T: for<'de> Decode<'de>>("
+count = 1
+state = 'bypass'
+format = 'TOML'
+edition = '1.1'
+direction = 'edit'
+model = 'ordered tree'
+note = 'Edits are spliced into the source and the revised document is read again.'
+
+[[direction]]
+id = 'direction:isotrip-toml:toml-read'
+path = 'crates/isotrip-toml/src/lib.rs'
+anchor = "pub fn analyze<'a>("
+count = 1
+state = 'bypass'
+format = 'TOML'
+edition = '1.1'
+direction = 'read'
+model = 'ordered tree'
+note = 'The TOML document reader yields a source-bearing tree under the profile of this package.'
+
+[[direction]]
+id = 'direction:isotrip-value:cbor-read'
+path = 'crates/isotrip-value/src/cbor.rs'
+anchor = "fn reader<'de>(&self, input: &'de [u8])"
+count = 1
+state = 'bypass'
+format = 'CBOR'
+edition = 'RFC 8949'
+direction = 'read'
+model = 'typed values'
+note = 'The CBOR codec maps items to model events by its own head and tag rules.'
+
+[[direction]]
+id = 'direction:isotrip-value:cbor-write'
+path = 'crates/isotrip-value/src/cbor.rs'
+anchor = "fn writer<'out, S: Sink + ?Sized + 'out>("
+count = 1
+state = 'bypass'
+format = 'CBOR'
+edition = 'RFC 8949'
+direction = 'write'
+model = 'typed values'
+note = 'The CBOR codec chooses the integer heads and item lengths it writes.'
+
+[[direction]]
+id = 'direction:isotrip-value:frame-read'
+path = 'crates/isotrip-value/src/stream.rs'
+anchor = "pub fn read<'a, T: Decode<'a>>("
+count = 1
+state = 'bypass'
+format = 'framed model stream'
+edition = ''
+direction = 'read'
+model = 'typed values'
+own = 'format'
+note = 'Records are cut by one of two fixed framings, lines or an eight-octet length, and decoded by the chosen codec.'
+
+[[direction]]
+id = 'direction:isotrip-value:frame-read-async'
+path = 'crates/isotrip-value/src/stream.rs'
+anchor = "pub async fn read_async<'a, T: Decode<'a>>("
+count = 1
+state = 'bypass'
+format = 'framed model stream'
+edition = ''
+direction = 'read-async'
+model = 'typed values'
+own = 'format'
+note = 'The asynchronous reader applies the same two fixed framings over caller callbacks.'
+
+[[direction]]
+id = 'direction:isotrip-value:frame-write'
+path = 'crates/isotrip-value/src/stream.rs'
+anchor = 'pub fn stage('
+count = 1
+state = 'bypass'
+format = 'framed model stream'
+edition = ''
+direction = 'write'
+model = 'typed values'
+own = 'format'
+note = 'One record is encoded and framed by one of two fixed framings before it drains.'
+
+[[direction]]
+id = 'direction:isotrip-value:json-record-read'
+path = 'crates/isotrip-value/src/json/record.rs'
+anchor = "pub fn index<'a, const N: usize>("
+count = 1
+state = 'bypass'
+format = 'JSON'
+edition = 'RFC 8259'
+direction = 'read'
+model = 'typed values'
+note = 'The record reader indexes a JSON object by the declared names of a record.'
+
+[[direction]]
+id = 'direction:isotrip-value:json-record-write'
+path = 'crates/isotrip-value/src/json/record.rs'
+anchor = 'pub fn write_record('
+count = 1
+state = 'bypass'
+format = 'JSON'
+edition = 'RFC 8259'
+direction = 'write'
+model = 'typed values'
+note = 'The record writer spells a declared record as compact JSON.'
+
+[[direction]]
+id = 'direction:isotrip-value:json-typed-read'
+path = 'crates/isotrip-value/src/json.rs'
+anchor = "fn reader<'de>(&self, input: &'de [u8])"
+count = 1
+state = 'bypass'
+format = 'JSON'
+edition = 'RFC 8259'
+direction = 'read'
+model = 'typed values'
+note = 'The JSON codec maps text to model events by rules written in Rust.'
+
+[[direction]]
+id = 'direction:isotrip-value:json-typed-write'
+path = 'crates/isotrip-value/src/json.rs'
+anchor = "fn writer<'out, S: Sink + ?Sized + 'out>("
+count = 1
+state = 'bypass'
+format = 'JSON'
+edition = 'RFC 8259'
+direction = 'write'
+model = 'typed values'
+note = 'The JSON codec spells model events by rules written in Rust.'
+
+[[direction]]
+id = 'direction:isotrip-value:layout-open'
+path = 'crates/isotrip-value/src/layout/image.rs'
+anchor = 'pub fn open(layout: SharedLayout'
+count = 1
+state = 'bypass'
+format = 'pinned fixed layout'
+edition = ''
+direction = 'open'
+model = 'typed records'
+own = 'format'
+note = 'Octets are admitted as an image of a layout compiled from a pinned schema and placement.'
+
+[[direction]]
+id = 'direction:isotrip-value:layout-read'
+path = 'crates/isotrip-value/src/layout/image.rs'
+anchor = 'pub fn read(&self, field: FieldRef'
+count = 1
+state = 'bypass'
+format = 'pinned fixed layout'
+edition = ''
+direction = 'read'
+model = 'typed records'
+own = 'format'
+note = 'A field is read at the placement the compiled layout declares.'
+
+[[direction]]
+id = 'direction:isotrip-value:layout-relayout'
+path = 'crates/isotrip-value/src/layout/image.rs'
+anchor = 'pub fn relayout('
+count = 1
+state = 'bypass'
+format = 'pinned fixed layout'
+edition = ''
+direction = 'relayout'
+model = 'typed records'
+own = 'format'
+note = 'An image is copied into another declared placement of the same schema.'
+
+[[direction]]
+id = 'direction:isotrip-value:layout-write'
+path = 'crates/isotrip-value/src/layout/image.rs'
+anchor = 'pub fn write('
+count = 1
+state = 'bypass'
+format = 'pinned fixed layout'
+edition = ''
+direction = 'write'
+model = 'typed records'
+own = 'format'
+note = 'A field is written at the placement the compiled layout declares.'
+
+[[direction]]
+id = 'direction:isotrip-value:toml-parse'
+path = 'crates/isotrip-value/src/toml/parse.rs'
+anchor = 'pub fn parse_bytes('
+count = 1
+state = 'bypass'
+format = 'TOML'
+edition = '1.1'
+direction = 'parse'
+model = 'ordered tree'
+note = 'The parser reads a TOML document into its nodes, statements and keys by the grammar written in Rust.'
+
+[[direction]]
+id = 'direction:isotrip-value:toml-typed-read'
+path = 'crates/isotrip-value/src/toml.rs'
+anchor = 'fn reader(&self, input: &[u8])'
+count = 1
+state = 'bypass'
+format = 'TOML'
+edition = '1.1'
+direction = 'read'
+model = 'typed values'
+note = 'The TOML codec maps a document to model events by rules written in Rust.'
+
+[[direction]]
+id = 'direction:isotrip-value:toml-typed-write'
+path = 'crates/isotrip-value/src/toml.rs'
+anchor = "fn writer<'out, S: Sink + ?Sized + 'out>("
+count = 1
+state = 'bypass'
+format = 'TOML'
+edition = '1.1'
+direction = 'write'
+model = 'typed values'
+note = 'The TOML codec spells model events by rules written in Rust.'
+
+[[direction]]
+id = 'direction:isotrip-value:xml-read'
+path = 'crates/isotrip-value/src/xml.rs'
+anchor = "fn reader<'de>(&self, input: &'de [u8])"
+count = 1
+state = 'bypass'
+format = 'XML'
+edition = '1.0'
+direction = 'read'
+model = 'typed values'
+note = 'The XML codec reads under a static Rust element layout that maps names and content and does not define the grammar.'
+
+[[direction]]
+id = 'direction:isotrip-value:xml-write'
+path = 'crates/isotrip-value/src/xml.rs'
+anchor = "fn writer<'out, S: Sink + ?Sized + 'out>("
+count = 1
+state = 'bypass'
+format = 'XML'
+edition = '1.0'
+direction = 'write'
+model = 'typed values'
+note = 'The XML codec writes under a static Rust element layout that maps names and content and does not define the grammar.'
+
+[[direction]]
+id = 'direction:isotrip-value:yaml-document-read'
+path = 'crates/isotrip-value/src/yaml.rs'
+anchor = "pub fn decode<'input, T: Decode<'input>>("
+count = 1
+state = 'bypass'
+format = 'YAML'
+edition = '1.2'
+direction = 'read'
+model = 'typed values'
+note = 'One YAML document is mapped to model values under the Core profile.'
+
+[[direction]]
+id = 'direction:isotrip-value:yaml-document-write'
+path = 'crates/isotrip-value/src/yaml.rs'
+anchor = 'pub fn encode('
+count = 1
+state = 'bypass'
+format = 'YAML'
+edition = '1.2'
+direction = 'write'
+model = 'typed values'
+note = 'One model value is written as one YAML document.'
+
+[[direction]]
+id = 'direction:isotrip-value:yaml-stream-read'
+path = 'crates/isotrip-value/src/yaml.rs'
+anchor = "pub fn decode_stream<'input, T: Decode<'input>>("
+count = 1
+state = 'bypass'
+format = 'YAML stream'
+edition = '1.2'
+direction = 'read'
+model = 'typed values'
+note = 'Each document of a YAML stream is mapped to model values.'
+
+[[direction]]
+id = 'direction:isotrip-value:yaml-stream-write'
+path = 'crates/isotrip-value/src/yaml.rs'
+anchor = "pub fn encode_stream<'value"
+count = 1
+state = 'bypass'
+format = 'YAML stream'
+edition = '1.2'
+direction = 'write'
+model = 'typed values'
+note = 'A sequence of model values is written as a YAML stream.'
+
+[[direction]]
+id = 'direction:isotrip-wire:itp-archive-read'
+path = 'crates/isotrip-wire/src/read.rs'
+anchor = "fn archive<'a>("
+count = 1
+state = 'bypass'
+format = 'itp Archive'
+edition = '0.3'
+direction = 'read'
+model = 'source-bearing unit'
+own = 'format'
+note = 'The Archive envelope reader verifies the directory, record digests and root of the fixed layout.'
+
+[[direction]]
+id = 'direction:isotrip-wire:itp-archive-write'
+path = 'crates/isotrip-wire/src/file/output.rs'
+anchor = 'Mode::Archive => rdf::write::archive::archive('
+count = 1
+state = 'bypass'
+format = 'itp Archive'
+edition = '0.3'
+direction = 'write'
+model = 'source-bearing unit'
+own = 'format'
+note = 'The Archive writer uses ordinary groups for the dataset and uncompressed records.'
+
+[[direction]]
+id = 'direction:isotrip-wire:itp-compact-read'
+path = 'crates/isotrip-wire/src/read.rs'
+anchor = 'Mode::Compact => {'
+count = 1
+state = 'bypass'
+format = 'itp Compact'
+edition = '0.3'
+direction = 'read'
+model = 'source-bearing unit'
+own = 'format'
+note = 'The Compact envelope reader admits a body of at most 65536 octets with its commitment.'
+
+[[direction]]
+id = 'direction:isotrip-wire:itp-compact-write'
+path = 'crates/isotrip-wire/src/file/output.rs'
+anchor = 'Mode::Compact => {'
+count = 1
+state = 'bypass'
+format = 'itp Compact'
+edition = '0.3'
+direction = 'write'
+model = 'source-bearing unit'
+own = 'format'
+note = 'The Compact writer emits uncompressed Rows or an empty payload and refuses a unit with assets with E_SELECTION.'
+
+[[direction]]
+id = 'direction:isotrip-wire:itp-envelope-write'
+path = 'crates/isotrip-wire/src/write.rs'
+anchor = 'pub fn encode('
+count = 1
+state = 'bypass'
+format = 'itp'
+edition = '0.3'
+direction = 'write'
+model = 'octets'
+own = 'format'
+note = 'The physical writer encodes the envelope of each of the three modes from bodies that are already encoded.'
+
+[[direction]]
+id = 'direction:isotrip-wire:itp-map-read'
+path = 'crates/isotrip-wire/src/assets/map.rs'
+anchor = 'pub(super) fn mapped('
+count = 1
+state = 'bypass'
+format = 'itp MAP'
+edition = '0.3'
+direction = 'read'
+model = 'source-bearing unit'
+own = 'format'
+note = 'The MAP record reader rebuilds a CSV or text source from its parts and indexes rows, cells and lines.'
+
+[[direction]]
+id = 'direction:isotrip-wire:itp-stream-read'
+path = 'crates/isotrip-wire/src/read.rs'
+anchor = "fn stream<'a>("
+count = 1
+state = 'bypass'
+format = 'itp Stream'
+edition = '0.3'
+direction = 'read'
+model = 'source-bearing unit'
+own = 'format'
+note = 'The Stream envelope reader verifies the record chain up to END.'
+
+[[direction]]
+id = 'direction:isotrip-wire:itp-stream-write'
+path = 'crates/isotrip-wire/src/file/output.rs'
+anchor = 'Mode::Stream => {'
+count = 1
+state = 'bypass'
+format = 'itp Stream'
+edition = '0.3'
+direction = 'write'
+model = 'source-bearing unit'
+own = 'format'
+note = 'The Stream writer emits one independent batch when the unit holds RDF, then the assets and END.'
+
+[[direction]]
+id = 'direction:isotrip-wire:itp-table-read'
+path = 'crates/isotrip-wire/src/assets/table.rs'
+anchor = 'pub(super) fn table('
+count = 1
+state = 'bypass'
+format = 'itp TABLE'
+edition = '0.3'
+direction = 'read'
+model = 'matrix'
+own = 'format'
+note = 'The TABLE record reader rebuilds a CSV source from its fixed reversible column encodings, and no writer emits a TABLE.'
+
+[[direction]]
+id = 'direction:isotrip-wire:itp-unit-read'
+path = 'crates/isotrip-wire/src/file.rs'
+anchor = 'pub fn open(self, wire: &[u8], stop: &Cancellation)'
+count = 1
+state = 'bypass'
+format = 'itp'
+edition = '0.3'
+direction = 'open'
+model = 'source-bearing unit'
+own = 'format'
+note = 'The file reader assembles a unit from whichever of the three modes the caller names, with a mode-specific branch for Compact and for the predicate index.'
+
+[[direction]]
+id = 'direction:isotrip-wire:itp-zstd-read'
+path = 'crates/isotrip-wire/src/payload.rs'
+anchor = 'fn inflate('
+count = 1
+state = 'bypass'
+format = 'Zstandard'
+edition = ''
+direction = 'read'
+model = 'octets'
+note = 'The reader decompresses record bodies that the itp codec octet selects, with or without a prior dictionary.'
+
+[[direction]]
+id = 'direction:isotrip-yaml:yaml-cover'
+path = 'crates/isotrip-yaml/src/decode.rs'
+anchor = 'pub fn decode_stream('
+count = 1
+state = 'bypass'
+format = 'YAML'
+edition = '1.2'
+direction = 'cover'
+model = 'source-bearing unit'
+note = 'The original octets are reconstructed from the RDF byte cover.'
+
+[[direction]]
+id = 'direction:isotrip-yaml:yaml-describe'
+path = 'crates/isotrip-yaml/src/project.rs'
+anchor = 'pub fn project('
+count = 1
+state = 'bypass'
+format = 'YAML'
+edition = '1.2'
+direction = 'describe'
+model = 'graph'
+note = 'The document cover is described as RDF with the fixed vocabulary of this package.'
+
+[[direction]]
+id = 'direction:isotrip-yaml:yaml-edit'
+path = 'crates/isotrip-yaml/src/edit.rs'
+anchor = "pub fn edit<T: for<'de> Decode<'de>>("
+count = 1
+state = 'bypass'
+format = 'YAML'
+edition = '1.2'
+direction = 'edit'
+model = 'ordered tree'
+note = 'Edits are spliced into the source and the revised document is read again.'
+
+[[direction]]
+id = 'direction:isotrip-yaml:yaml-read'
+path = 'crates/isotrip-yaml/src/model.rs'
+anchor = "pub fn analyze<'a>("
+count = 1
+state = 'bypass'
+format = 'YAML'
+edition = '1.2'
+direction = 'read'
+model = 'ordered tree'
+note = 'The YAML document reader yields a source-bearing tree under the profile of this package.'
+
+[[direction]]
+id = 'direction:isotrip:chain-triples-write'
+path = 'crates/isotrip/src/chain.rs'
+anchor = 'fn step_evidence('
+count = 1
+state = 'bypass'
+format = 'composition digest triples'
+edition = ''
+direction = 'write'
+model = 'typed records'
+own = 'format'
+note = 'Each composed step contributes its report pair and ledger digest triple in a fixed shape.'
+
+[[direction]]
+id = 'direction:isotrip:command-error-reply-write'
+path = 'crates/isotrip/src/command.rs'
+anchor = 'fn compact(reply: Object) -> Vec<u8> {'
+count = 1
+state = 'bypass'
+format = 'host reply JSON'
+edition = ''
+direction = 'write'
+model = 'typed records'
+own = 'format'
+note = 'The error reply of the host interface is written as compact JSON outside the reply ceiling.'
+
+[[direction]]
+id = 'direction:isotrip:command-read'
+path = 'crates/isotrip/src/command.rs'
+anchor = 'fn read(value: Value) -> Option<Self>'
+count = 1
+state = 'bypass'
+format = 'host command JSON'
+edition = ''
+direction = 'read'
+model = 'typed records'
+own = 'format'
+note = 'A command is read by its op member with a closed member set for each op.'
+
+[[direction]]
+id = 'direction:isotrip:command-reply-write'
+path = 'crates/isotrip/src/command.rs'
+anchor = 'fn reply_within('
+count = 1
+state = 'bypass'
+format = 'host reply JSON'
+edition = ''
+direction = 'write'
+model = 'typed records'
+own = 'format'
+note = 'A reply is written as JSON under the reply ceiling with documents in hexadecimal.'
+
+[[direction]]
+id = 'direction:isotrip:contract-write'
+path = 'crates/isotrip/src/ledger.rs'
+anchor = 'pub(super) fn forecast('
+count = 1
+state = 'bypass'
+format = 'isotrip-ledger-1 contract'
+edition = '1'
+direction = 'write'
+model = 'typed records'
+own = 'format'
+note = 'The contract document is written with fixed members.'
+
+[[direction]]
+id = 'direction:isotrip:control-read'
+path = 'crates/isotrip/src/control.rs'
+anchor = 'pub(super) fn read(value: Value) -> Option<Self>'
+count = 1
+state = 'bypass'
+format = 'control request JSON'
+edition = '0.3'
+direction = 'read'
+model = 'typed records'
+own = 'format'
+note = 'The control record is read with a closed member set.'
+
+[[direction]]
+id = 'direction:isotrip:csv-matrix-read'
+path = 'crates/isotrip/src/csv.rs'
+anchor = 'fn csv(&self, bytes: &[u8])'
+count = 1
+state = 'bypass'
+format = 'CSV'
+edition = '0.3'
+direction = 'read'
+model = 'matrix'
+note = 'The csv-rect route reads a rectangular matrix and records its quote flags and row endings.'
+
+[[direction]]
+id = 'direction:isotrip:csv-matrix-write'
+path = 'crates/isotrip/src/csv.rs'
+anchor = 'pub(super) fn render_csv('
+count = 1
+state = 'bypass'
+format = 'CSV'
+edition = '0.3'
+direction = 'write'
+model = 'matrix'
+note = 'The writer quotes every cell and ends rows with CRLF unless a shape witness states otherwise.'
+
+[[direction]]
+id = 'direction:isotrip:csv-shape-read'
+path = 'crates/isotrip/src/csv.rs'
+anchor = 'fn read(value: Value) -> Option<Self>'
+count = 1
+state = 'bypass'
+format = 'csv-shape-1'
+edition = '1'
+direction = 'read'
+model = 'typed records'
+own = 'format'
+note = 'The shape witness is read as a name with flags and an ending for each row.'
+
+[[direction]]
+id = 'direction:isotrip:csv-shape-write'
+path = 'crates/isotrip/src/csv.rs'
+anchor = 'fn value(&self) -> Value'
+count = 1
+state = 'bypass'
+format = 'csv-shape-1'
+edition = '1'
+direction = 'write'
+model = 'typed records'
+own = 'format'
+note = 'The shape witness is written as a name with flags and an ending for each row.'
+
+[[direction]]
+id = 'direction:isotrip:discovery-reply-write'
+path = 'crates/isotrip/src/operations.rs'
+anchor = 'pub fn discover(&self) -> Result<Vec<u8>> {'
+count = 1
+state = 'bypass'
+format = 'discovery reply JSON'
+edition = ''
+direction = 'write'
+model = 'typed records'
+own = 'format'
+note = 'The discovery reply is written as JSON with a fixed member set.'
+
+[[direction]]
+id = 'direction:isotrip:inspection-reply-write'
+path = 'crates/isotrip/src/operations.rs'
+anchor = 'pub fn inspect(&self, control: &[u8], bytes: &[u8]) -> Result<Vec<u8>> {'
+count = 1
+state = 'bypass'
+format = 'inspection reply JSON'
+edition = ''
+direction = 'write'
+model = 'typed records'
+own = 'format'
+note = 'The inspection reply is written as JSON with a fixed member set.'
+
+[[direction]]
+id = 'direction:isotrip:json-matrix-read'
+path = 'crates/isotrip/src/csv.rs'
+anchor = 'pub(super) fn matrix(&self, bytes: &[u8])'
+count = 1
+state = 'bypass'
+format = 'JSON matrix'
+edition = '0.3'
+direction = 'read'
+model = 'matrix'
+own = 'format'
+note = 'A JSON array of equal-width string arrays is read as a matrix.'
+
+[[direction]]
+id = 'direction:isotrip:json-matrix-write'
+path = 'crates/isotrip/src/csv.rs'
+anchor = 'pub(super) fn cells(&self, rows: &[Vec<String>])'
+count = 1
+state = 'bypass'
+format = 'JSON matrix'
+edition = '0.3'
+direction = 'write'
+model = 'matrix'
+own = 'format'
+note = 'A matrix is written as compact nested JSON arrays.'
+
+[[direction]]
+id = 'direction:isotrip:projection-write'
+path = 'crates/isotrip/src/ledger.rs'
+anchor = 'pub(super) fn projection('
+count = 1
+state = 'bypass'
+format = 'isotrip-ledger-1 projection'
+edition = '1'
+direction = 'write'
+model = 'typed records'
+own = 'format'
+note = 'The projected ledger is written with fixed members.'
+
+[[direction]]
+id = 'direction:isotrip:realization-write'
+path = 'crates/isotrip/src/ledger.rs'
+anchor = 'pub(super) fn realize('
+count = 1
+state = 'bypass'
+format = 'isotrip-ledger-1 realization'
+edition = '1'
+direction = 'write'
+model = 'typed records'
+own = 'format'
+note = 'The realized ledger is written with fixed members.'
+
+[[direction]]
+id = 'direction:isotrip:report-read'
+path = 'crates/isotrip/src/transfer.rs'
+anchor = 'fn report_fields('
+count = 1
+state = 'bypass'
+format = 'report JSON'
+edition = '0.3'
+direction = 'read'
+model = 'typed records'
+own = 'format'
+note = 'A claimed report is admitted by a fixed member count and echo list.'
+
+[[direction]]
+id = 'direction:isotrip:report-write'
+path = 'crates/isotrip/src/control.rs'
+anchor = 'pub(super) fn report_document('
+count = 1
+state = 'bypass'
+format = 'report JSON'
+edition = '0.3'
+direction = 'write'
+model = 'typed records'
+own = 'format'
+note = 'The report members and their spellings are fixed by the code.'

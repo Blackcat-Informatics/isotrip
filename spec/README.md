@@ -20,6 +20,9 @@ independently versioned language `isotrip-profile-1`. Its compiler exposes
 preservation obligations to the [loss ledger](loss-ledger/README.md).
 These contracts add no edition 0.3 wire or report fields.
 
+[Format definitions](formats/README.md) states the rule that a format is a
+definition, and what a definition declares for each direction.
+
 ## Document formats
 
 Each document crate but `isotrip-yaml` carries the specification of its

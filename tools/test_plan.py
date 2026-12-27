@@ -14,6 +14,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+import formats
 import plan
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -78,6 +79,14 @@ class PlanTest(unittest.TestCase):
                             named.add(f"directory/{name}")
         self.assertLessEqual({"examples/climate.md", "bindings/cli/README.md"}, named)
         self.assertEqual([path for path in sorted(named) if plan.document(path)], [])
+
+    def test_markdown_that_the_format_register_reads_is_no_document(self):
+        rows = formats.load_register(ROOT, [])
+        read = {row["path"] for table in formats.ROW_FILES.values() for row in rows[table]}
+        self.assertIn("spec/fidelity/isotrip-fidelity-0.3.md", read)
+        self.assertEqual(
+            [path for path in sorted({*read, formats.DOCUMENT}) if plan.document(path)], []
+        )
 
     def test_a_guide_renamed_to_a_document_plans_a_build(self):
         environment = {

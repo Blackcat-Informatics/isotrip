@@ -14,14 +14,29 @@ from typing import Any
 # Markdown that a job reads. The workspace gate reads every optimization guide and their summary,
 # the identity test includes the climate example, a release test packs the README of the
 # command, and the Markdown tests include the specification of their crate and two fixtures.
+# The format guard compares the generated document of the format register and counts the
+# anchor of each route row in the document that defines the route.
 GUIDE = "OPTIMIZATIONS.md"
 READ = frozenset({
+    "adapters/README.md",
+    "adapters/columnar.md",
     "bindings/cli/README.md",
+    "crates/README.md",
     "crates/isotrip-markdown/SPEC.md",
     "crates/isotrip-markdown/tests/fixtures/README.md",
     "crates/isotrip-markdown/tests/fixtures/field-guide.md",
+    "crates/isotrip-radio/README.md",
     "docs/HOW_TO_OPTIMIZE.md",
+    "docs/architecture/README.md",
+    "docs/architecture/format-register/README.md",
+    "docs/capabilities/README.md",
     "examples/climate.md",
+    "integrations/README.md",
+    "spec/README.md",
+    "spec/fidelity/isotrip-fidelity-0.3.md",
+    "spec/loss-ledger/README.md",
+    "spec/profiles/README.md",
+    "spec/protocol/isotrip-specification-0.3.md",
 })
 
 

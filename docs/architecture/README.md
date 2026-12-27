@@ -16,7 +16,7 @@ compiler through [exchange and verification](../capabilities/README.md).
 
 ## Foundations
 
-Three rules bound every design in this repository. A change that cannot keep
+Four rules bound every design in this repository. A change that cannot keep
 them states the conflict before it is written.
 
 ### The typed model stands alone
@@ -220,6 +220,72 @@ crates. These entries start the chains of the list:
 Every other entry is a package that one of these crates brings. The list
 holds no entry for the conformance program: its lockfile holds only packages
 that arrive through our own published crates.
+
+### A format is a definition
+
+A format is a definition. Code names no format.
+
+- An algorithm stays code, as a typed operation with bounded operands.
+  Every choice and every composition is declared: the envelope and its
+  parts, what is read, skipped or refused, the encodings that are admitted
+  and the one that the writer produces, presence, nesting and the mapping
+  of physical values to typed values.
+- A refusal of an unsupported feature comes from the definition, which
+  does not admit the feature, or from the registry, which holds no
+  operation for it. A refusal of that kind that an adapter decides alone
+  is a bypass.
+- An operation still rejects a corrupt length, offset, structure or
+  arithmetic result, stops for cancellation and enforces the budget of the
+  caller. No definition makes an invalid envelope valid.
+- Limits come from the caller. The engine holds no table of limits.
+- Discovery, planning, conversion, verification and recovery consume one
+  registry. The account of what a conversion loses is computed from the
+  mappings between definitions.
+- A document that isotrip itself defines and that another party reads is
+  a format: a report, a ledger, a witness, a published product and a
+  logical exchange document each have a definition under a version of
+  their own.
+- One thing is no definition: the bootstrap. It is the encoding in which
+  a definition arrives and the envelope in which the host states the
+  permissions and the ceilings of a request. Input from a sender never
+  redefines the grammar by which it gains authority.
+
+**Reason.** The purpose of this repository is a computable specification:
+a format that the reader has never met can be described to it. A format
+that exists as a member of an enumeration, an entry of a name table or a
+function of its own can be added only by a change to the code, and what
+it admits can be read only in that code.
+
+**Test.** Two checks, and both must hold.
+
+1. Behaviour. One built binary takes a definition that is supplied after
+   the build and reads a structure that it has not met. A narrower
+   definition changes what the same binary admits from the same file. The
+   check runs on the public path, and no registry exists for tests only.
+2. Source. `python3 -B tools/check.py formats` fails on a format name in
+   dispatch, a default, a signature, a route table or a loss table outside
+   definitions and operations.
+
+**Present state.** The rule is not met. Formats are members of the closed
+`Format` of [`isotrip-convert`](../../crates/isotrip-convert/src/plan.rs),
+entries of route, mapping and loss tables, and functions of their own. The
+page reader of [`isotrip-columnar`](../../crates/isotrip-columnar/src/parquet/reader.rs)
+refuses unsupported features by its own code, and the engine holds limits
+that no caller can set.
+
+The [format register](format-register/README.md) lists the places that
+break the rule: each direction that does not run from a definition, each
+limit that is hidden policy, each table that names formats, each refusal
+that an adapter decides alone and each route that a document defines in
+prose. Its document states what the search does not find. A row is held
+by its identity, its place and its count. The count of rows can only
+fall, and the guard lets a row leave only when the text of its anchor is
+gone from its file. A change removes the rows of the path that it
+replaces and adds none. The first behaviour case stands in the register
+as not met.
+
+The [programme check](format-programme.md) tests the boundaries of the
+rule on paper against the 48 formats of the planned programme.
 
 ## From a declaration to an exchange
 

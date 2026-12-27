@@ -1,0 +1,356 @@
+# SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
+# SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
+
+# Every route, mapping and list of formats that a document fixes in prose.
+
+[[route]]
+id = 'route:adapters:rdf-syntax-table'
+path = 'adapters/README.md'
+anchor = '| Route token | Syntax | Admitted graph structure |'
+count = 1
+state = 'bypass'
+note = 'A table lists the four RDF syntaxes of the adapter and their graph admission.'
+
+[[route]]
+id = 'route:architecture:present-readers'
+path = 'docs/architecture/README.md'
+anchor = '**Present state.** isotrip has its own readers and writers today'
+count = 1
+state = 'bypass'
+note = 'The architecture lists the formats that have readers and writers of their own.'
+
+[[route]]
+id = 'route:capabilities:composition'
+path = 'docs/capabilities/README.md'
+anchor = 'repacks or alternating CSV and JSON matrix operations ending in JSON'
+count = 1
+state = 'bypass'
+note = 'Prose fixes which routes compose.'
+
+[[route]]
+id = 'route:capabilities:csv-matrix-account'
+path = 'docs/capabilities/README.md'
+anchor = 'For `csv-matrix-1`, account for each cell'
+count = 1
+state = 'bypass'
+note = 'Ledger accounting differs for the CSV matrix route and all other routes.'
+
+[[route]]
+id = 'route:capabilities:field-mapping-targets'
+path = 'docs/capabilities/README.md'
+anchor = 'writes one record per subject and graph, as CSV or JSON text'
+count = 1
+state = 'bypass'
+note = 'Field mappings write four listed target formats.'
+
+[[route]]
+id = 'route:capabilities:matrix-arrow'
+path = 'docs/capabilities/README.md'
+anchor = 'Use `matrix-arrow` between `json-matrix` and `arrow-matrix-1`'
+count = 1
+state = 'bypass'
+note = 'The matrix pair and its request parameters are fixed in prose.'
+
+[[route]]
+id = 'route:capabilities:typed-inference'
+path = 'docs/capabilities/README.md'
+anchor = 'with inference for Parquet only'
+count = 1
+state = 'bypass'
+note = 'The host reads and writes two typed formats and infers a schema for one.'
+
+[[route]]
+id = 'route:capabilities:typed-routes'
+path = 'docs/capabilities/README.md'
+anchor = '| The other typed format, or `mapped` to a typed target |'
+count = 1
+state = 'bypass'
+note = 'A table fixes the ledger operation and result for each kind of typed request.'
+
+[[route]]
+id = 'route:columnar:selection-table'
+path = 'adapters/columnar.md'
+anchor = '| Selection | Read | Write |'
+count = 1
+state = 'bypass'
+note = 'A table lists the columnar selections and what each direction admits.'
+
+[[route]]
+id = 'route:crates:value-formats'
+path = 'crates/README.md'
+anchor = 'writes JSON, YAML, TOML, CBOR and XML without the RDF model'
+count = 1
+state = 'bypass'
+note = 'A list fixes the formats of the typed model.'
+
+[[route]]
+id = 'route:fidelity:anchor-profiles'
+path = 'spec/fidelity/isotrip-fidelity-0.3.md'
+anchor = '### U.5 Persistent anchors across revisions'
+count = 1
+state = 'bypass'
+note = 'Persistent anchors are admitted only for asset profiles 01 and 02 with fixed shapes.'
+
+[[route]]
+id = 'route:fidelity:asset-profiles'
+path = 'spec/fidelity/isotrip-fidelity-0.3.md'
+anchor = '### U.4 Asset admission and generated graphs'
+count = 1
+state = 'bypass'
+note = 'Asset profile codes 00 to 04 fix which formats a unit interprets and the graph each one generates.'
+
+[[route]]
+id = 'route:fidelity:csv-asset-matrix'
+path = 'spec/fidelity/isotrip-fidelity-0.3.md'
+anchor = 'the route `csv-matrix` outputs `json-matrix`'
+count = 1
+state = 'bypass'
+note = 'The route from a selected CSV asset to a JSON matrix is defined in prose and no code offers it.'
+
+[[route]]
+id = 'route:fidelity:csv-matrix'
+path = 'spec/fidelity/isotrip-fidelity-0.3.md'
+anchor = 'The directed mapping `csv-matrix-1` takes `csv-rect`'
+count = 1
+state = 'bypass'
+note = 'The route from rectangular CSV to a JSON string matrix with its return methods is defined in prose.'
+
+[[route]]
+id = 'route:fidelity:gpd-binding-sources'
+path = 'spec/fidelity/isotrip-fidelity-0.3.md'
+anchor = '### U.6 Profile 04 · Strong General-Purpose Datatype binding'
+count = 1
+state = 'bypass'
+note = 'A typed binding admits JSON and CSV sources only.'
+
+[[route]]
+id = 'route:fidelity:gpd-values'
+path = 'spec/fidelity/isotrip-fidelity-0.3.md'
+anchor = 'For `gpd-values` the typed JSON format token is `gpd-values`.'
+count = 1
+state = 'bypass'
+note = 'The typed view route in either direction is defined in prose.'
+
+[[route]]
+id = 'route:fidelity:gts-blob'
+path = 'spec/fidelity/isotrip-fidelity-0.3.md'
+anchor = '- **`gts-blob`** stores'
+count = 1
+state = 'bypass'
+note = 'The GTS blob carriage route is defined in prose and no code offers it.'
+
+[[route]]
+id = 'route:fidelity:gts-rdf'
+path = 'spec/fidelity/isotrip-fidelity-0.3.md'
+anchor = '- **`gts-rdf`** takes'
+count = 1
+state = 'bypass'
+note = 'The GTS dataset projection route is defined in prose and no code offers it.'
+
+[[route]]
+id = 'route:fidelity:matrix-arrow'
+path = 'spec/fidelity/isotrip-fidelity-0.3.md'
+anchor = 'The additional `matrix-arrow` pair'
+count = 1
+state = 'bypass'
+note = 'The pair between a JSON matrix and an Arrow IPC matrix is defined in prose.'
+
+[[route]]
+id = 'route:fidelity:matrix-csv'
+path = 'spec/fidelity/isotrip-fidelity-0.3.md'
+anchor = 'This operation is `matrix-csv-1`'
+count = 1
+state = 'bypass'
+note = 'The route from a JSON string matrix to canonical CSV is defined in prose.'
+
+[[route]]
+id = 'route:fidelity:named-route-binding'
+path = 'spec/fidelity/isotrip-fidelity-0.3.md'
+anchor = 'names in Profiles U, T and N and Binary §§7.3.4 and 8.1 bind to the named definitions'
+count = 1
+state = 'bypass'
+note = 'The edition binds its route names to definitions written in prose.'
+
+[[route]]
+id = 'route:fidelity:native-admission'
+path = 'spec/fidelity/isotrip-fidelity-0.3.md'
+anchor = '| Target | Exact `dataset` admission |'
+count = 1
+state = 'bypass'
+note = 'A table states the dataset features each native RDF syntax admits.'
+
+[[route]]
+id = 'route:fidelity:rdf-dataset'
+path = 'spec/fidelity/isotrip-fidelity-0.3.md'
+anchor = 'Use `rdf-dataset-1` between an advertised pair of native syntaxes'
+count = 1
+state = 'bypass'
+note = 'The native RDF route and its seven syntax tokens are listed in prose.'
+
+[[route]]
+id = 'route:fidelity:t5-bindings'
+path = 'spec/fidelity/isotrip-fidelity-0.3.md'
+anchor = '### T.3 Transport bindings'
+count = 1
+state = 'bypass'
+note = 'The T5 table lists seven transport bindings by format identifier.'
+
+[[route]]
+id = 'route:integrations:asset-profile-list'
+path = 'integrations/README.md'
+anchor = 'Profiles 00 through 03 cover opaque bytes, ordered JSON, rectangular'
+count = 1
+state = 'bypass'
+note = 'The asset profiles are listed by format.'
+
+[[route]]
+id = 'route:integrations:document-covers'
+path = 'integrations/README.md'
+anchor = 'JSON, YAML, TOML, Markdown, Org and MIME use checked source covers.'
+count = 1
+state = 'bypass'
+note = 'A list fixes which documents are carried as verified covers.'
+
+[[route]]
+id = 'route:integrations:gzip-suffix'
+path = 'integrations/README.md'
+anchor = 'Append `.gz` once per gzip layer'
+count = 1
+state = 'bypass'
+note = 'Gzip is the one encoding a target name can stack.'
+
+[[route]]
+id = 'route:integrations:json-to-csv'
+path = 'integrations/README.md'
+anchor = 'Flat JSON objects and arrays of objects with the same ordered, unique'
+count = 1
+state = 'bypass'
+note = 'JSON of one fixed shape maps to CSV columns and other JSON to the assertion view.'
+
+[[route]]
+id = 'route:integrations:rdf-tokens'
+path = 'integrations/README.md'
+anchor = 'For RDF 1.2 use `ttl`, `trig`, `nt` or `nq`.'
+count = 1
+state = 'bypass'
+note = 'The document conversion lists its RDF endpoint names.'
+
+[[route]]
+id = 'route:integrations:typed-files'
+path = 'integrations/README.md'
+anchor = '`parquet_unit` accepts a pinned profile'
+count = 1
+state = 'bypass'
+note = 'Parquet and Arrow IPC are the typed files, with schema inference for Parquet.'
+
+[[route]]
+id = 'route:integrations:value-codecs'
+path = 'integrations/README.md'
+anchor = 'choose JSON, TOML or YAML as the initial document codec'
+count = 1
+state = 'bypass'
+note = 'Typed values start in one of three listed document codecs.'
+
+[[route]]
+id = 'route:loss-ledger:climate-flat'
+path = 'spec/loss-ledger/README.md'
+anchor = '**Climate.** Use `climate-flat-1`'
+count = 1
+state = 'bypass'
+note = 'A domain route with fixed columns, spellings and witness is written in prose.'
+
+[[route]]
+id = 'route:loss-ledger:csv-contract'
+path = 'spec/loss-ledger/README.md'
+anchor = '**CSV.** Use `csv-matrix-1`'
+count = 1
+state = 'bypass'
+note = 'The loss contract of the CSV matrix route is written in prose.'
+
+[[route]]
+id = 'route:profiles:codec-registry'
+path = 'spec/profiles/README.md'
+anchor = 'The codec registry for this language admits one unencrypted'
+count = 1
+state = 'bypass'
+note = 'The declaration language registers one Parquet file and one Arrow IPC stream as its only carriers.'
+
+[[route]]
+id = 'route:profiles:codec-storage-table'
+path = 'spec/profiles/README.md'
+anchor = '| Type | `parquet-1` | `arrow-ipc-1` |'
+count = 1
+state = 'bypass'
+note = 'The declaration language maps each value type to storage in exactly two registered codecs.'
+
+[[route]]
+id = 'route:protocol:itp-copy'
+path = 'spec/protocol/isotrip-specification-0.3.md'
+anchor = '| `itp-copy-1` | Same file format on both ends.'
+count = 1
+state = 'bypass'
+note = 'The copy route for one file mode is defined in a prose table.'
+
+[[route]]
+id = 'route:protocol:itp-extract'
+path = 'spec/protocol/isotrip-specification-0.3.md'
+anchor = '| `itp-extract-1` | Archive or Stream'
+count = 1
+state = 'bypass'
+note = 'The asset extraction route is defined in a prose table.'
+
+[[route]]
+id = 'route:protocol:itp-lift'
+path = 'spec/protocol/isotrip-specification-0.3.md'
+anchor = '| `itp-lift-1` | One native'
+count = 1
+state = 'bypass'
+note = 'The asset lifting route is defined in a prose table.'
+
+[[route]]
+id = 'route:protocol:itp-repack'
+path = 'spec/protocol/isotrip-specification-0.3.md'
+anchor = '| `itp-repack-1` | Between'
+count = 1
+state = 'bypass'
+note = 'The repack route between the three file modes is defined in a prose table.'
+
+[[route]]
+id = 'route:protocol:mode-transcoding'
+path = 'spec/protocol/isotrip-specification-0.3.md'
+anchor = '## 8. Transcoding and physical identity'
+count = 1
+state = 'bypass'
+note = 'Transcoding among Archive, Stream and Compact is fixed in prose.'
+
+[[route]]
+id = 'route:protocol:radio-collect'
+path = 'spec/protocol/isotrip-specification-0.3.md'
+anchor = 'The named route `radio-collect-1` takes one accepted packet'
+count = 1
+state = 'bypass'
+note = 'The route from a Radio-1 packet to an Archive or Stream is defined in prose and no code offers it.'
+
+[[route]]
+id = 'route:protocol:radio-emit'
+path = 'spec/protocol/isotrip-specification-0.3.md'
+anchor = 'Its inverse `radio-emit-1` accepts'
+count = 1
+state = 'bypass'
+note = 'The route that emits a Radio-1 packet from a unit is defined in prose and no code offers it.'
+
+[[route]]
+id = 'route:radio-readme:field-codec'
+path = 'crates/isotrip-radio/README.md'
+anchor = 'implements both directions of `radio-field-codec-1`'
+count = 1
+state = 'bypass'
+note = 'The package is defined as the field codec of one named datagram format.'
+
+[[route]]
+id = 'route:spec:document-formats'
+path = 'spec/README.md'
+anchor = '## Document formats'
+count = 1
+state = 'bypass'
+note = 'A table lists the document formats and the specification that owns each.'

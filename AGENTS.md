@@ -15,8 +15,8 @@ Find reproducibility experiments in `binary-study/`, `stream-study/`, and
 
 ## Foundations
 
-Three rules bound every change. Their reasons, the tests of the first and
-the third and the present state are in the
+Four rules bound every change. Their reasons, the tests of the first, the
+third and the fourth and the present state are in the
 [architecture](docs/architecture/README.md#foundations).
 
 - **The typed model stands alone.** The model and its derive are usable
@@ -33,6 +33,16 @@ the third and the present state are in the
   `inherited`. Only `approved` approves, and only for the members under
   `chosen by`. A member depends directly on a listed package only where its
   entry names the member.
+- **A format is a definition.** Code names no format. An algorithm stays
+  code as a typed operation with bounded operands, and every choice and
+  composition is declared. Add no format name to dispatch, a default, a
+  signature, a route table or a loss table, no limit that the caller cannot
+  set, and no refusal of an unsupported feature that an adapter decides
+  alone. The register under `docs/architecture/format-register/` lists the
+  places that break the rule. Add no row to it. A change removes the rows of
+  the path that it replaces, and `python3 -B tools/check.py formats` fails
+  when the count rises or a row leaves while the text of its anchor stands
+  in its file.
 
 ## Build and Run Checks
 

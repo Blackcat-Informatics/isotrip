@@ -28,7 +28,10 @@ It shares the [loss registry](isotrip-ledger/src/lib.rs) and the
 [Rust value model](isotrip-value/src/lib.rs) with its consumers.
 It reads declared physical bindings through `isotrip-profile`. The host
 supplies each physical Parquet and Arrow IPC direction separately. The
-document engine depends on no physical codec. It evaluates the
+document engine depends on no physical codec. It selects a format through
+the closed `Format` of its plan, which does not meet the
+[format rule](../spec/formats/README.md); the register under
+`docs/architecture/format-register/` lists each such place. It evaluates the
 [supplied bindings](../docs/capabilities/README.md#supplied-bindings) of a
 mapping with the `PurRDF` SPARQL evaluator, which is not a reasoner.
 [`isotrip-rdfs`](isotrip-rdfs/src/lib.rs) adds

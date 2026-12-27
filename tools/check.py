@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
 # SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
-"""Check the Rust workspace, its outside packages and staged prose from the repository root."""
+"""Check the workspace, its outside packages, the format register and staged prose from the root."""
 
 import argparse
 from collections import Counter, defaultdict
@@ -11,6 +11,8 @@ import re
 import subprocess
 import tomllib
 from typing import NamedTuple
+
+import formats
 
 # The root workspace, the host bindings and the conformance program. Each has a lockfile.
 WORKSPACES = tuple(
@@ -459,6 +461,7 @@ def outside() -> None:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    checks = {"documents": documents, "workspace": workspace, "outside": outside}
+    checks = {"documents": documents, "workspace": workspace, "outside": outside,
+              "formats": formats.run_check}
     parser.add_argument("check", choices=checks)
     checks[parser.parse_args().check]()

@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
+# SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
+
+# The behaviour cases that `tools/behaviour.py` runs on one built command.
+
+[[case]]
+id = 'case:parquet:page-version-admission'
+state = 'unmet'
+fixture = 'crates/isotrip/tests/list-v2.parquet'
+note = 'Two definitions supplied after the build, one that admits both data page versions and one that admits version 1 only, decide whether this file with a version 2 data page converts.'
