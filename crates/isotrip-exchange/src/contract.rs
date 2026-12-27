@@ -207,7 +207,7 @@ fn check_context(
         host.storage
             .iter()
             .find(|(key, _)| key.name == *alias)
-            .map(|(_, pair)| pair.reader().pin())
+            .map(|(_, reader)| reader.pin())
     });
     let expected = profiles
         .iter()

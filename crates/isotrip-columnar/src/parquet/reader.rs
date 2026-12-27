@@ -124,9 +124,20 @@ fn metadata_and_pages<'a>(
 /// it is one of the `declared` fields of a profile.
 fn known(schema: &[SchemaElement<'_>], declared: usize, meter: &mut Meter<'_>) -> Result<()> {
     let mut open = 1_usize;
+    let mut owner = None;
+    let mut top = 0;
+    let mut remaining = 0;
     for (at, element) in schema.iter().enumerate() {
         meter.stop.check()?;
         ensure(open > 0, "surplus schema element")?;
+        // The next top-level element starts when only its siblings remain
+        // open. Descendants keep their parent's location, even on malformed input.
+        if at > 0 && open == remaining {
+            owner = Some(element.name.as_ref());
+            meter.at.field = (top < declared).then_some(top);
+            top += 1;
+            remaining -= 1;
+        }
         if at == 0 {
             // A root has no parent. Its repetition never sets a level.
             ensure(
@@ -161,6 +172,9 @@ fn known(schema: &[SchemaElement<'_>], declared: usize, meter: &mut Meter<'_>) -
             _ => return Err(Error::Invalid("invalid schema element shape")),
         };
         open = (open - 1).saturating_add(children);
+        if at == 0 {
+            remaining = children;
+        }
         ensure(open < schema.len() - at, "incomplete schema")?;
         // The only child of a LIST immediately follows its parent in the
         // flattened schema. A two-level list can itself be that child.
@@ -169,10 +183,7 @@ fn known(schema: &[SchemaElement<'_>], declared: usize, meter: &mut Meter<'_>) -
             && schema
                 .get(at + 1)
                 .is_some_and(|child| child.repetition_type == Some(Repetition::REPEATED));
-        if let Err(error) = check_leaf(element, nested_list) {
-            meter.at.field = column(schema, at).map(|(i, _)| i).filter(|&i| i < declared);
-            return Err(error);
-        }
+        check_leaf(element, nested_list)?;
         let unknown_member = match element.logical_type {
             Some(LogicalType::Timestamp {
                 unit: TimeUnit::Unknown(id),
@@ -186,11 +197,10 @@ fn known(schema: &[SchemaElement<'_>], declared: usize, meter: &mut Meter<'_>) -
             if !matches!(cause, Error::Unsupported(_)) {
                 return Err(cause);
             }
-            let column = column(schema, at);
-            meter.at.field = column.map(|(i, _)| i).filter(|&i| i < declared);
-            return Err(unknown(union, field, column.map(|(_, name)| name)));
+            return Err(unknown(union, field, owner));
         }
     }
+    meter.at.field = None;
     Ok(())
 }
 
@@ -201,28 +211,6 @@ fn unknown(union: Union, field: i16, column: Option<&str>) -> Error {
         field,
         column: column.map(str::to_owned),
     }))
-}
-
-/// The position and name of the top-level column that holds the element at
-/// `at` of the flattened schema; the root belongs to none.
-#[cold]
-fn column<'s>(schema: &'s [SchemaElement<'_>], at: usize) -> Option<(usize, &'s str)> {
-    let mut next = 1;
-    let mut index = 0;
-    loop {
-        let head = schema.get(next)?;
-        let mut open = 1_usize;
-        while open > 0 {
-            let element = schema.get(next)?;
-            if next == at {
-                return Some((index, &head.name));
-            }
-            let children = element.num_children.and_then(|n| usize::try_from(n).ok());
-            open = (open - 1).saturating_add(children.unwrap_or(0));
-            next += 1;
-        }
-        index += 1;
-    }
 }
 
 fn footer(meta: &FileMetaData<'_>, columns: Columns<'_>, meter: &mut Meter<'_>) -> Result<()> {

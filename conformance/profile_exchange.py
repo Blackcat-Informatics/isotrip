@@ -107,6 +107,18 @@ def profiled_pages(send, files, contract, expected):
     pq.write_table(expected, sink, compression="NONE", use_dictionary=False,
                    data_page_version="2.0", store_decimal_as_integer=True, row_group_size=2)
     source = sink.getvalue().to_pybytes()
+    # Unknown field 100 is a compact struct with 65 nested structs. A
+    # structural read admits it at depth 96. The profile caps depth at 64.
+    equal(source[-9], 0)
+    extra = b"\x0c\xc8\x01" + b"\x1c" * 65 + b"\0" * 66
+    length = int.from_bytes(source[-8:-4], "little") + len(extra)
+    deep = source[:-9] + extra + b"\0" + length.to_bytes(4, "little") + source[-4:]
+    authority = {"limits": {"Depth": "96"}}
+    raw = send({"op": "transcode", "from": "parquet", "to": "arrow",
+                "source": deep.hex(), "authority": authority}, "converted")
+    observe(bytes.fromhex(raw["primary"]), "arrow", expected)
+    profiled = command(dict(contract, input=digest(deep)), deep, [PARQUET[-1], ARROW[-1]])
+    equal(send(dict(profiled, authority=authority), "error")["error"]["code"], "E_LIMIT")
     for name, revision in (("wide", "1"), ("narrow", "2")):
         pin = (files / f"{name}.pin").read_bytes().hex()
         spec = (files / f"{name}.cbor").read_bytes()
@@ -1325,8 +1337,9 @@ def supplied_catalog(send, files, pages, rows):
     equal([d["direction"] for d in discovered["columnar"] if d["format"] == name],
           ["read", "write"])
     equal(discovered["profile"]["directions"][route["name"]], ["residual"])
-    info = send(dict(op="format", action="discover", limits={"Rows": "2097152"},
+    info = send(dict(op="format", action="discover", limits={"Rows": "2097152", "Fields": "2"},
                      **authority), None)
+    equal(info["limits"]["Fields"], "0")
     equal(info["definitions"][name]["pin"], typed_cbor(stream).hex())
     equal(info["limits"]["Rows"], "2097152")
     expected = pq.read_table(pa.BufferReader(pages), use_threads=False)

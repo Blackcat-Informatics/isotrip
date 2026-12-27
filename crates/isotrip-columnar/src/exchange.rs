@@ -132,8 +132,8 @@ fn omissions(bound: &Selection, schema: &[Field]) -> Vec<String> {
 
 /// Apply a mapping, reopen the native product and exercise its inverse.
 /// # Errors
-/// Refuse unavailable operations, every undeclared loss, corruption, interrupted
-/// work and any disagreement between the original values and the returned ones.
+/// Refuse unavailable operations, undeclared loss, corruption, interrupted work,
+/// a changed value or insufficient allowance to verify and recover the result.
 pub fn convert(plan: &ExchangePlan, source: &[u8], stop: &Cancellation) -> Result<Delivery> {
     let (mapping, pin, limits) = plan.mapping();
     let (input, output, reopen) = plan.directions();
@@ -154,21 +154,32 @@ pub fn convert(plan: &ExchangePlan, source: &[u8], stop: &Cancellation) -> Resul
     if rows != restored {
         return Err(Code::Evidence.into());
     }
-    let omitted = omissions(&bound, &schema);
-    let report = bounded(
-        &Evidence {
-            mapping: pin.clone(),
-            input: Sha256::digest(source),
-            schema,
-            count: rows.len() as u64,
-            omitted,
-            cells: Sha256::digest(&bounded(&rows, meter.left[Quantity::Scratch])?),
-            primary: Sha256::digest(&primary),
-            witness: witness.as_deref().map(Sha256::digest),
-        },
-        meter.left[Quantity::Product],
+    drop(restored);
+    // Replay validates the entire inverse, including cells absent from the
+    // primary. Admit that work and the source-free reply before committing.
+    meter.plan = input;
+    validate(Columns::Profile(&schema), &rows, &mut meter)?;
+    let encoded = bounded(
+        &rows,
+        meter.left[Quantity::Scratch].min(limits[Quantity::Product]),
     )?;
-    meter.charge(Quantity::Product, report.len())?;
+    let row_bytes = encoded.len();
+    let cells = Sha256::digest(&encoded);
+    drop(encoded);
+    bounded(&schema, limits[Quantity::Product] - row_bytes)?;
+    let omitted = omissions(&bound, &schema);
+    let report = Evidence {
+        mapping: pin.clone(),
+        input: Sha256::digest(source),
+        schema,
+        count: rows.len() as u64,
+        omitted,
+        cells,
+        primary: Sha256::digest(&primary),
+        witness: witness.as_deref().map(Sha256::digest),
+    }
+    .publish(&mut meter.left, meter.stop)?;
+    meter.charge(Quantity::Scratch, row_bytes)?;
     Ok(Delivery {
         primary,
         witness,

@@ -171,7 +171,18 @@ The host admits one additional catalog with distinct names, media types
 and tokens. A local name binds its exact pin. The host may also supply
 a restricted storage definition for any registered alias. It must preserve
 the edition, named parts, envelope literals and positions, terminal read
-operation and complete writer traversal.
+operation and, when present, the complete writer traversal. An empty
+writer traversal restricts the binding to reads. A reversible exchange
+requires both directions.
+
+Count both mapping references against `Edges`, even when their pins
+match. Within a mapping or catalog, deduct the columns of each distinct
+storage declaration and the fields of each mapping or projection from
+`Fields`. Opening a definition or resolving a mapping against an
+independent store charges that request for its own declarations.
+The remainder bounds the width of each physical schema. For example,
+a mapping with two distinct three-column declarations and no explicit
+field selection needs six fields to resolve and nine to run.
 
 Each storage binding gives the outer-to-inner operation order. Check the
 input and output ports and the local availability of every operation.
@@ -207,6 +218,10 @@ row. Check the primary before consulting the witness. Bind the report
 to the mapping pin, input digest, source schema, row count, omissions,
 row digest, primary digest and optional witness digest. Recovery requires
 the independent commitment to that report. It returns structural rows.
+Before committing, admit the complete verification input under both
+`Input` and `Decoded`. Count the source, primary, report and any witness.
+Allow for decoding the report, validating the restored rows and returning
+the encoded rows and schema under the same receiver ceilings.
 Exact input bytes require separate evidence.
 
 The [format register](../../docs/architecture/format-register/README.md)

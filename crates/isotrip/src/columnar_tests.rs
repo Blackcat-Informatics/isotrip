@@ -838,6 +838,34 @@ fn counting_reader(profile: &Profile, bytes: &[u8], stop: &Cancellation) -> Resu
     })
 }
 
+#[test]
+fn exporting_a_retained_table_requires_its_reader_even_with_cached_records() -> Outcome {
+    let stop = Cancellation::default();
+    let binding = bound("parquet-1", EVENTS);
+    let (bytes, _) = files(&binding, &bound("arrow-ipc-1", EVENTS))?;
+    let unit = engine(&stop, Amounts::PORTABLE).read(carrier("parquet"), &bytes)?;
+    for receiver in [
+        Engine::new(&stop),
+        Engine::new(&stop).with_binding(&binding)?,
+    ] {
+        let error = receiver
+            .export_view(
+                &Carrier::unit(&unit, View::Explicit),
+                &Format::Csv.into(),
+                Preset::Useful,
+            )
+            .expect_err("missing reader");
+        assert_eq!(
+            refusal(&error),
+            &TypedRefusal::Unsupplied {
+                format: carrier("parquet"),
+                direction: Direction::Read,
+            }
+        );
+    }
+    Ok(())
+}
+
 /// A host without a physical writer does not list that direction, and a
 /// request for it is refused before any decoding.
 #[test]

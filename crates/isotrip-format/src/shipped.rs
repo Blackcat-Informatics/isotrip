@@ -5,7 +5,7 @@
 use super::{
     Algorithm as A, Alias, Amounts, Binding, Cancellation, Catalog, Code, Direction, Disposition,
     FormatSpec, Import, Pin, Quantity, Registration, Registry, Scalar, StorageBinding, Store,
-    definition::load,
+    definition::{load, load_format},
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, LazyLock};
@@ -67,9 +67,8 @@ impl Library {
                 return Err(Code::Schema);
             }
             if let Some(p) = &import.projection {
-                if p.fields.len() > left[Quantity::Fields] {
-                    return Err(Code::Limit);
-                }
+                left.spend(Quantity::Fields, p.fields.len())
+                    .map_err(|_quantity| Code::Limit)?;
                 let mut fields = BTreeSet::new();
                 if p.fields.iter().any(|field| {
                     field.predicate.is_empty()
@@ -121,6 +120,13 @@ impl Library {
         })
     }
 
+    fn cached(&self, pin: &Pin) -> Option<Arc<FormatSpec>> {
+        self.carriers()
+            .find(|(alias, _)| &alias.pin == pin)
+            .map(|(_, spec)| Arc::clone(spec))
+            .or_else(|| self.projection(pin))
+    }
+
     fn storage(
         &self,
         pin: &Pin,
@@ -138,20 +144,12 @@ impl Library {
         left.spend(Quantity::Edges, 1)
             .map_err(|_quantity| Code::Limit)?;
         // Every reference costs an edge, including a second name for the same pin.
-        if let Some(spec) = self
-            .carriers()
-            .find(|(alias, _)| &alias.pin == pin)
-            .map(|(_, spec)| Arc::clone(spec))
-            .or_else(|| self.projection(pin))
-        {
+        if let Some(spec) = self.cached(pin) {
             return Ok(spec);
         }
-        let spec: FormatSpec = load(pin, store, left, stop)?;
+        let spec = load_format(pin, store, left, stop)?;
         if spec.id != pin.id || spec.revision != pin.revision || spec.language != 1 {
             return Err(Code::Bind);
-        }
-        if spec.columns.len() > left[Quantity::Fields] {
-            return Err(Code::Limit);
         }
         Ok(Arc::new(spec))
     }
@@ -294,6 +292,13 @@ impl Registry {
         self.library = Some(Arc::new(library));
         Ok(())
     }
+    /// An exact definition already charged to the supplied catalog's account.
+    /// Embedded defaults alone do not establish a supplied pin.
+    #[must_use]
+    pub fn supplied(&self, pin: &Pin) -> Option<Arc<FormatSpec>> {
+        self.library.as_ref()?.cached(pin)
+    }
+
     /// All physical registrations in the current receiver.
     pub fn carriers(&self) -> impl Iterator<Item = (&Alias, &Arc<FormatSpec>)> {
         catalog()
@@ -354,7 +359,7 @@ pub fn records(id: String, dialect: super::Dialect) -> FormatSpec {
 
 impl super::Plan {
     /// Require the edition, part layout, envelope and generation traversal
-    /// of a registered alias before applying a language 1 interpretation.
+    /// (when present) of a registered alias before applying an interpretation.
     /// # Errors
     /// Refuse an unknown alias or a different physical carrier.
     pub fn check_alias(&self, alias: &Alias) -> Result<(), super::Code> {
@@ -375,7 +380,7 @@ impl super::Plan {
             || spec.storage.pages.as_ref().map(|p| &p.protected_marker)
                 != base.storage.pages.as_ref().map(|p| &p.protected_marker)
             || spec.storage.read.get(..markers) != base.storage.read.get(..markers)
-            || spec.storage.write != base.storage.write
+            || (!spec.storage.write.is_empty() && spec.storage.write != base.storage.write)
             || spec.parts != base.parts
             || self.terminal() != *base.storage.read.last().ok_or(super::Code::Bind)?
         {

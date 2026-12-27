@@ -23,8 +23,9 @@ pub struct Receiver<'a> {
     pub registry: &'a Registry,
     /// Resource ceilings for each physical and logical operation.
     pub limits: Amounts,
-    /// Optional, independently authorized replacements for local storage aliases.
-    pub storage: &'a [(Alias, Directions)],
+    /// Selected readers for local storage aliases. A reversible exchange also
+    /// requires the corresponding writer under the current registry.
+    pub storage: &'a [(Alias, isotrip_format::Plan)],
 }
 
 impl std::fmt::Debug for Receiver<'_> {
@@ -40,12 +41,13 @@ impl std::fmt::Debug for Receiver<'_> {
 impl Receiver<'_> {
     fn directions(&self, alias: &Alias) -> Result<Directions> {
         let mut found = self.storage.iter().filter(|(key, _)| key == alias);
-        if let Some((_, pair)) = found.next() {
+        if let Some((_, reader)) = found.next() {
             if found.next().is_some() {
                 return Err(Error::Bind);
             }
-            pair.reader().check_alias(alias)?;
-            return Ok(pair.reauthorize(self.registry)?);
+            reader.require(isotrip_format::Direction::Read)?;
+            reader.check_alias(alias)?;
+            return Ok(Directions::compile(self.registry, reader.definition())?);
         }
         Ok(Directions::compile(
             self.registry,

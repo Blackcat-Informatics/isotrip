@@ -10,7 +10,7 @@ use std::sync::Arc;
 pub(crate) struct Local {
     pub registry: Registry,
     pub limits: Amounts,
-    pub storage: Vec<(Alias, Directions)>,
+    pub storage: Vec<(Alias, isotrip_format::Plan)>,
 }
 
 impl Local {
@@ -38,10 +38,7 @@ impl Local {
                 .storage
                 .iter()
                 .find(|(key, _)| key == alias)
-                .map_or_else(
-                    || Arc::clone(spec),
-                    |(_, plans)| plans.reader().definition(),
-                );
+                .map_or_else(|| Arc::clone(spec), |(_, reader)| reader.definition());
             match Directions::compile(&self.registry, Arc::clone(&selected)) {
                 Ok(pair) => {
                     host =

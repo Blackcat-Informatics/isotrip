@@ -2549,6 +2549,13 @@ anchor = 'pub enum Format {'
 count = 1
 
 [[row]]
+id = 'selector:isotrip-convert:format-media'
+state = 'bypass'
+path = 'crates/isotrip-convert/src/plan.rs'
+anchor = 'Self::Csv => "text/csv",'
+count = 1
+
+[[row]]
 id = 'selector:isotrip-convert:format-name'
 state = 'bypass'
 path = 'crates/isotrip-convert/src/plan.rs'

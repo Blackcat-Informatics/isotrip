@@ -104,7 +104,10 @@ hexadecimal `source`. Optional `roots` and `store` members declare the
 bindings of a typed file, as the
 [typed file contract](../docs/capabilities/README.md#typed-files)
 describes. The file CLI uses the same operation on raw bytes and
-declares no binding.
+declares no binding. The receiver checks the source length before
+selecting a route. The default input ceiling is 1 MiB for every format.
+Set `authority.limits.Input` in a command or pass `--limit Input=COUNT`
+to the file CLI to change the ceiling in bytes.
 Run these examples from the repository root with fresh output paths.
 
 ```sh
@@ -156,8 +159,11 @@ ledger cannot be written, that line also names the reason. A request
 whose `roots` and `store` are refused before the conversion replies with
 the status `error` and the code that the
 [typed file contract](../docs/capabilities/README.md#typed-files) gives
-the refusal. A conversion that fails for any other reason replies with
-the status `error` and the code `E_ROUTE`.
+the refusal. An unavailable physical direction returns `E_CAPABILITY`.
+Physical failures keep their specific codes, including `E_TYPE` for
+malformed data, `E_EXCLUDED` for an excluded feature and `E_LIMIT` for
+an exhausted allowance. Other conversion errors, including unknown
+routes, return `E_ROUTE`.
 
 A reply holds at most 64 MiB. A conversion whose
 [report](../docs/capabilities/README.md#report-size) does not fit replies

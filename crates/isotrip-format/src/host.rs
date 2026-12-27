@@ -54,12 +54,6 @@ impl Directions {
         Ok(Self { reader, writer })
     }
 
-    /// Check the same declaration under this receiver's capabilities.
-    /// # Errors
-    /// Refuse a withdrawn operation or incompatible reader.
-    pub fn reauthorize(&self, registry: &Registry) -> Result<Self, Code> {
-        Self::compile(registry, self.reader.definition())
-    }
     /// The checked reader.
     #[must_use]
     pub const fn reader(&self) -> &Plan {

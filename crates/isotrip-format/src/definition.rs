@@ -613,6 +613,18 @@ pub(crate) fn load<'a, T: isotrip_value::Decode<'a> + isotrip_value::Encode>(
     Ok(value)
 }
 
+pub(crate) fn load_format(
+    pin: &Pin,
+    store: &Store,
+    left: &mut Amounts,
+    stop: &Cancellation,
+) -> Result<FormatSpec, Code> {
+    let spec: FormatSpec = load(pin, store, left, stop)?;
+    left.spend(Quantity::Fields, spec.columns.len())
+        .map_err(|_quantity| Code::Limit)?;
+    Ok(spec)
+}
+
 /// Receiver-supplied set of implemented operations. An empty registry admits none.
 #[derive(Debug, Clone, Default)]
 pub struct Registry {
@@ -834,10 +846,7 @@ impl Registry {
         mut limits: Amounts,
         stop: &Cancellation,
     ) -> Result<(Plan, Amounts), Code> {
-        let spec: FormatSpec = load(pin, store, &mut limits, stop)?;
-        if spec.columns.len() > limits[Quantity::Fields] {
-            return Err(Code::Limit);
-        }
+        let spec = load_format(pin, store, &mut limits, stop)?;
         let plan = self.compile(spec, direction)?;
         if plan.pin() != pin {
             return Err(Code::Bind);
@@ -869,17 +878,18 @@ impl Registry {
         {
             return Err(Code::Bind);
         }
-        if limits[Quantity::Edges] < 2
-            || limits[Quantity::Path] < 1
-            || mapping.fields.len() > limits[Quantity::Fields]
-        {
+        if left[Quantity::Path] == 0 {
             return Err(Code::Limit);
         }
-        let source = Arc::new(load::<FormatSpec>(&mapping.source, store, &mut left, stop)?);
+        left.spend(Quantity::Edges, 2)
+            .map_err(|_quantity| Code::Limit)?;
+        left.spend(Quantity::Fields, mapping.fields.len())
+            .map_err(|_quantity| Code::Limit)?;
+        let source = Arc::new(load_format(&mapping.source, store, &mut left, stop)?);
         let target = if mapping.source == mapping.target {
             Arc::clone(&source)
         } else {
-            Arc::new(load(&mapping.target, store, &mut left, stop)?)
+            Arc::new(load_format(&mapping.target, store, &mut left, stop)?)
         };
         let input = self.compile(source, Read)?;
         let output = self.compile(Arc::clone(&target), Write)?;
@@ -889,11 +899,6 @@ impl Registry {
         }
         if input.terminal == Algorithm::Delimited && input.columns().is_empty() {
             return Err(Code::Capability);
-        }
-        if input.columns().len() > limits[Quantity::Fields]
-            || output.columns().len() > limits[Quantity::Fields]
-        {
-            return Err(Code::Limit);
         }
         mapping.check_fields(&output)?;
         output.check_reopen(&reopen)?;

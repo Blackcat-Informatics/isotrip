@@ -91,6 +91,15 @@ pub fn unpack_with<'a, T: Decode<'a> + Encode>(
     left: &mut Amounts,
     stop: &Cancellation,
 ) -> Result<T, Code> {
+    charge(bytes, left, stop)?;
+    let value = unpack(bytes, bytes.len())?;
+    stop.check().map_err(|_stop| Code::Cancel)?;
+    Ok(value)
+}
+
+// Scan the exact generated report with the same account as its decoder
+// without constructing a second schema or serializing it a second time.
+pub(super) fn charge(bytes: &[u8], left: &mut Amounts, stop: &Cancellation) -> Result<(), Code> {
     stop.check().map_err(|_stop| Code::Cancel)?;
     left.spend(Quantity::Scratch, bytes.len())
         .map_err(|_quantity| Code::Limit)?;
@@ -149,7 +158,5 @@ pub fn unpack_with<'a, T: Decode<'a> + Encode>(
     if !rest.is_empty() {
         return Err(Code::Evidence);
     }
-    let value = unpack(bytes, bytes.len())?;
-    stop.check().map_err(|_stop| Code::Cancel)?;
-    Ok(value)
+    Ok(())
 }

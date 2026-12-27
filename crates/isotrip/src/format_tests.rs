@@ -180,6 +180,74 @@ fn station_records() -> (FormatSpec, FormatSpec) {
 }
 
 #[test]
+fn mapping_charges_distinct_columns_and_every_reference() -> Check {
+    let (from, mut to) = station_records();
+    to.columns.clone_from(&from.columns);
+    let stop = Cancellation::default();
+    let registry = table::registry();
+    for (target, count) in [(&from, 3), (&to, 6)] {
+        let (root, store) = bind(&from, target, &[], Loss::Refuse, Inverse::Intrinsic);
+        let mut limits = Amounts::PORTABLE;
+        limits.set(Quantity::Edges, 2);
+        limits.set(Quantity::Fields, count);
+        let plan = registry.resolve(&root, &store, limits, &stop)?;
+        let (_, _, left) = plan.mapping();
+        assert_eq!((left[Quantity::Fields], left[Quantity::Edges]), (0, 0));
+        limits.set(Quantity::Fields, count - 1);
+        assert_eq!(
+            registry
+                .resolve(&root, &store, limits, &stop)
+                .expect_err("aggregate fields"),
+            Code::Limit
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn structural_commit_admits_verification_and_recovery_at_the_same_byte_limit() -> Check {
+    let (from, to) = station_records();
+    let data = b"station|K|0.01\n";
+    let (root, store) = bind(
+        &from,
+        &to,
+        &[("amount", "value")],
+        Loss::Witness,
+        Inverse::Ordinal,
+    );
+    let mut request = command("convert", &root, &store);
+    source(&mut request, data);
+    let result = run(&request);
+    assert_eq!(result["status"], "committed", "{result}");
+    let total = data.len()
+        + [
+            &result["product"]["primary"],
+            &result["report"],
+            &result["witness"],
+        ]
+        .into_iter()
+        .map(|v| v.as_str().expect("hex extent").len() / 2)
+        .sum::<usize>();
+    for key in ["Input", "Decoded"] {
+        request["limits"] = Object::new().with(key, (total - 1).to_string()).into();
+        assert_eq!(run(&request)["error"]["code"], "E_LIMIT");
+        request["limits"] = Object::new().with(key, total.to_string()).into();
+        let delivery = run(&request);
+        assert_eq!(delivery["status"], "committed", "{delivery}");
+        let mut proof = command("recover", &root, &store);
+        proof["limits"] = request["limits"].clone();
+        for key in ["product", "witness", "commitment", "report"] {
+            proof[key] = delivery[key].clone();
+        }
+        assert_eq!(run(&proof)["status"], "recovered");
+        proof["action"] = "verify".into();
+        source(&mut proof, data);
+        assert_eq!(run(&proof)["status"], "verified");
+    }
+    Ok(())
+}
+
+#[test]
 fn supplied_structure_selects_fields_and_recovers_only_omissions_by_ordinal() -> Check {
     let (from, to) = station_records();
     let data = b"'a;~\nsecond'|K|-0.05\n|m|0.01\n''|s|1.00\n";
@@ -262,6 +330,7 @@ fn supplied_structure_selects_fields_and_recovers_only_omissions_by_ordinal() ->
 #[test]
 fn receiver_choices_apply_to_discovery_and_transcode() -> Check {
     let mut pages = definition(&Alias::lookup("parquet")?).ok_or("missing definition")?;
+    let full = pages.storage.read.clone();
     pages.storage.read.retain(|op| *op != Algorithm::LevelsV2);
     let mut store = Store::new();
     let narrow = add(&pages, &mut store);
@@ -293,6 +362,19 @@ fn receiver_choices_apply_to_discovery_and_transcode() -> Check {
         .into();
     assert_eq!(run(&mismatched)["error"]["code"], "E_BIND");
 
+    pages.storage.read = full;
+    pages.storage.write.clear();
+    let mut store = Store::new();
+    let read = add(&pages, &mut store);
+    let selected = command("describe", &read, &store);
+    request["authority"]["storage"]["parquet"] = selected["root"].clone();
+    request["authority"]["store"] = selected["store"].clone();
+    let converted = run(&request);
+    assert_eq!(converted["status"], "converted", "{converted}");
+    request["source"] = converted["primary"].clone();
+    request["from"] = "arrow".into();
+    request["to"] = "parquet".into();
+    assert_eq!(run(&request)["error"]["code"], "E_CAPABILITY");
     let without = Value::from(Object::new().with("without", Value::array(["Delimited", "Arrays"])));
     let discovery = run(&Object::new()
         .with("op", "discover")
@@ -456,6 +538,27 @@ fn a_local_read_only_carrier_uses_the_hosts_account() -> Result<(), crate::conve
         );
     }
     account.set(Quantity::Edges, 2);
+    let supplied = command("describe", &root, &store);
+    let read_pin = hex::encode(&canonical(&publication.carriers[0].pin)?);
+    let authority = Object::new()
+        .with("catalog", supplied["root"].clone())
+        .with("store", supplied["store"].clone())
+        .with("limits", Object::new().with("Pins", "2").with("Edges", "2"))
+        .with("storage", Object::new().with("measurements", read_pin));
+    let mut cmd = Value::from(
+        Object::new()
+            .with("op", "transcode")
+            .with("from", "samples")
+            .with("to", "arrow")
+            .with("source", hex::encode(DATA))
+            .with("authority", authority),
+    );
+    let converted = run(&cmd);
+    assert_eq!(converted["status"], "converted", "{converted}");
+    cmd["from"] = "arrow".into();
+    cmd["to"] = "samples".into();
+    cmd["source"] = converted["primary"].clone();
+    assert_eq!(run(&cmd)["error"]["code"], "E_CAPABILITY");
     let mut registry = table::registry();
     registry.extend(Library::open(&root, &store, &mut account, &stop)?)?;
     let host = crate::physical(registry, account)?;

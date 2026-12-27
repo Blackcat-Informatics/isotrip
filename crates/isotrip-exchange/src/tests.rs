@@ -308,7 +308,7 @@ fn source_free_recovery_requires_the_same_authorized_physical_pins() {
                 limits: Amounts::PORTABLE,
                 storage: &[(
                     Alias::lookup("parquet").expect("installed carrier"),
-                    plans.clone(),
+                    plans.reader().clone(),
                 )],
             },
             &Cancellation::default(),

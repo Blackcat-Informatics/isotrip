@@ -139,6 +139,35 @@ fn a_profile_alias_requires_the_declared_position_of_both_markers() {
 }
 
 #[test]
+fn caller_supplied_enum_labels_constrain_both_table_directions() {
+    let stop = Cancellation::default();
+    let limits = Amounts::PORTABLE;
+    let mut fields = [Field {
+        name: "state".into(),
+        kind: Kind::Text,
+        nullable: false,
+    }];
+    let rows = [vec![Cell::Text("pending".into())]];
+    for name in ["arrow", "parquet"] {
+        let codec = Alias::lookup(name).expect("installed carrier");
+        let writer = shipped(&codec, Direction::Write).expect("writer");
+        let reader = shipped(&codec, Direction::Read).expect("reader");
+        fields[0].kind = Kind::Enum(vec!["pending".into()]);
+        let bytes =
+            write_table(writer, reader, &fields, &rows, limits, &stop).expect("known label");
+        fields[0].kind = Kind::Enum(vec!["complete".into()]);
+        assert!(matches!(
+            write_table(writer, reader, &fields, &rows, limits, &stop),
+            Err(Error::Invalid(_))
+        ));
+        assert!(matches!(
+            read_table(reader, &fields, &bytes, limits, &stop),
+            Err(Error::Invalid(_))
+        ));
+    }
+}
+
+#[test]
 fn semantic_validation_and_limits_precede_publication() {
     let stop = Cancellation::default();
     for codec in [
@@ -244,7 +273,12 @@ fn parquet_refuses_external_chunks_and_conflicting_legacy_annotations() {
     let len = number(&mut &bytes[end..]).expect("footer length");
     let start = end - len;
     let (footer, _) = FileMetaData::read(&bytes[start..end], 1 << 20).expect("footer");
-    for (kind, code) in [(0, Code::Type), (1, Code::Excluded), (2, Code::Type)] {
+    for (kind, code) in [
+        (0, Code::Type),
+        (1, Code::Excluded),
+        (2, Code::Type),
+        (3, Code::Type),
+    ] {
         let mut changed = footer.clone();
         if kind == 1 {
             changed.row_groups[0].columns[0].file_path = Some("other-file");
@@ -255,6 +289,8 @@ fn parquet_refuses_external_chunks_and_conflicting_legacy_annotations() {
                 .expect("chunk")
                 .encodings
                 .clear();
+        } else if kind == 3 {
+            changed.schema[1].repetition_type = None;
         } else {
             // A conflicting legacy annotation: JSON, which is 19.
             changed.schema[1].converted_type = Some(ConvertedType(19));

@@ -137,7 +137,7 @@ fn reopen(
             plans.reader(),
             profile.binding().columns,
             bytes,
-            host.limits,
+            *profile.limits(),
             stop,
         )
         .map_err(|code| Error::physical(plans, code))?;
@@ -169,7 +169,7 @@ impl Mapping<'_> {
                 plans,
                 profile.binding().columns,
                 view.rows(),
-                self.host.limits,
+                *profile.limits(),
                 stop,
             )
             .map_err(|code| Error::physical(plans, code))?;

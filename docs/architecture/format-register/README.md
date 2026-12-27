@@ -16,10 +16,10 @@ apart from the row of a place that the register missed.
 | direction | 134 | 0 | 8 |
 | limit | 106 | 49 | 0 |
 | route | 41 | 0 | 0 |
-| selector | 192 | 13 | 4 |
-| total | 473 | 62 | 12 |
+| selector | 193 | 13 | 4 |
+| total | 474 | 62 | 12 |
 
-The figure of the register is 473 bypass rows. Name rows are counted
+The figure of the register is 474 bypass rows. Name rows are counted
 apart. Each states how often one source file names one format:
 
 | Name rows | Count |
@@ -125,7 +125,7 @@ and a refusal that an outside package raises.
 
 | Kind | Bypass rows | Annotation rows | Definition rows |
 | --- | ---: | ---: | ---: |
-| `table` | 53 | 0 | 0 |
+| `table` | 54 | 0 | 0 |
 | `dispatch` | 21 | 0 | 0 |
 | `default` | 11 | 0 | 0 |
 | `entry` | 15 | 13 | 0 |

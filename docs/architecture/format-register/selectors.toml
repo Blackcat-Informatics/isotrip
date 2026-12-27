@@ -231,6 +231,15 @@ kind = 'table'
 note = 'The closed enumeration of endpoint formats has one variant for each format that the engine knows.'
 
 [[selector]]
+id = 'selector:isotrip-convert:format-media'
+path = 'crates/isotrip-convert/src/plan.rs'
+anchor = 'Self::Csv => "text/csv",'
+count = 1
+state = 'bypass'
+kind = 'table'
+note = 'A closed match selects media types for the remaining document formats.'
+
+[[selector]]
 id = 'selector:isotrip-convert:format-name'
 path = 'crates/isotrip-convert/src/plan.rs'
 anchor = 'Self::Rdf(s) => s.token(),'

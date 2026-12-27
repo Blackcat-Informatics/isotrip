@@ -72,13 +72,19 @@ impl Selection {
                 map.target_plan.reader(),
                 &self.columns,
                 primary,
-                host.limits,
+                *map.from.limits(),
                 stop,
             )
             .map_err(|code| Error::physical(&map.target_plan, code))?;
         let canonical = host
             .tables
-            .write(&map.target_plan, &self.columns, &rows, host.limits, stop)
+            .write(
+                &map.target_plan,
+                &self.columns,
+                &rows,
+                *map.from.limits(),
+                stop,
+            )
             .map_err(|code| Error::physical(&map.target_plan, code))?;
         ensure(canonical == primary)?;
         Ok(rows)
@@ -156,7 +162,7 @@ pub(super) fn flat(map: &Mapping<'_>, view: &Projection, stop: &Cancellation) ->
             &map.target_plan,
             &bound.columns,
             &rows,
-            map.host.limits,
+            *map.from.limits(),
             stop,
         )
         .map_err(|code| Error::physical(&map.target_plan, code))

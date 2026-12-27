@@ -153,7 +153,9 @@ and recovery reopen the result under the same physical pin.
 To narrow a registered binding, include `authority.storage`, an object
 mapping its short name to an exact format pin. Include the artifact in
 `authority.store`. Keep the edition, part names, literal values, positions
-of the envelope markers and writer traversal of the binding.
+of the envelope markers and terminal read operation. Keep the complete
+writer traversal or omit it to allow reads alone. Reversible exchanges
+require both directions.
 
 In a profile contract, list the profile closures in `context`, then the
 additional catalog pin if its mapping is selected, then each selected

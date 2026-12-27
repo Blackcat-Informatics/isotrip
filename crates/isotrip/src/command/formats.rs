@@ -95,7 +95,7 @@ pub(super) fn local(doc: &mut Value, stop: &crate::Cancellation) -> Result<crate
     let aliases = fields
         .defaulted("storage", |v| members(v, string))
         .ok_or(Code::Schema)?;
-    let mut storage = Vec::new();
+    let mut storage: Vec<(_, isotrip_format::Plan)> = Vec::new();
     let catalog = fields.optional("catalog", string).ok_or(Code::Schema)?;
     if !aliases.is_empty() || catalog.is_some() {
         let files = store(&mut fields, limits)?;
@@ -109,11 +109,17 @@ pub(super) fn local(doc: &mut Value, stop: &crate::Cancellation) -> Result<crate
                 .map(|(a, _)| a.clone())
                 .ok_or(Code::Bind)?;
             let root = pin(&root, limits[Quantity::DeclarationBytes])?;
-            let (plan, left) = registry.open(&root, &files, Direction::Read, limits, stop)?;
-            limits = left;
+            let plan = if let Some((_, reader)) = storage.iter().find(|(_, p)| p.pin() == &root) {
+                reader.clone()
+            } else if let Some(spec) = registry.supplied(&root) {
+                registry.compile(spec, Direction::Read)?
+            } else {
+                let (reader, left) = registry.open(&root, &files, Direction::Read, limits, stop)?;
+                limits = left;
+                reader
+            };
             plan.check_alias(&alias)?;
-            let spec = plan.definition();
-            storage.push((alias, isotrip_format::Directions::compile(&registry, spec)?));
+            storage.push((alias, plan));
         }
     }
     fields.close().ok_or(Code::Schema)?;

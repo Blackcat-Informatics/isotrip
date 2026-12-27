@@ -431,14 +431,19 @@ impl<'a> Columns<'a> {
     }
 }
 
-fn coefficient(cell: &Cell, kind: &Kind, plan: &Plan) -> bool {
+fn domain(cell: &Cell, kind: &Kind, meter: &mut Meter<'_>) -> Result<()> {
     match (cell, kind) {
-        (Cell::Scaled(n), Kind::Scaled { low, high, .. }) => {
+        (Cell::Scaled(n), Kind::Scaled { low, high, .. }) => ensure(
             n >= low
                 && n <= high
-                && n.unsigned_abs() < 10u32.pow(u32::from(plan.binding().precision))
+                && n.unsigned_abs() < 10u32.pow(u32::from(meter.plan.binding().precision)),
+            "decimal coefficient outside declaration",
+        ),
+        (Cell::Text(label), Kind::Enum(labels)) => {
+            meter.charge(Quantity::Work, labels.len())?;
+            ensure(labels.contains(label), "label outside enumeration")
         }
-        _ => true,
+        _ => Ok(()),
     }
 }
 
@@ -457,12 +462,11 @@ fn validate(columns: Columns<'_>, table: &[Row], meter: &mut Meter<'_>) -> Resul
         for (r, row) in table.iter().enumerate() {
             meter.at.row = Some(r);
             meter.stop.check()?;
+            domain(&row[i], column.kind, meter)?;
             match (&row[i], column.kind) {
                 (Cell::Null, _) if column.nullable => (),
                 (Cell::Text(s), Kind::Text | Kind::Enum(_)) => meter.string(s.len())?,
-                (Cell::Utc(_), Kind::Utc) => (),
-                (cell @ Cell::Scaled(_), kind @ Kind::Scaled { .. })
-                    if coefficient(cell, kind, meter.plan) => {}
+                (Cell::Utc(_), Kind::Utc) | (Cell::Scaled(_), Kind::Scaled { .. }) => (),
                 (Cell::List(values), Kind::List) => {
                     meter.cells(values.len())?;
                     for value in values {
@@ -633,10 +637,10 @@ fn decode(
     for (i, row) in rows.iter().enumerate() {
         meter.stop.check()?;
         for (j, (cell, field)) in row.iter().zip(schema).enumerate() {
-            if !coefficient(cell, &field.kind, meter.plan) {
+            if let Err(error) = domain(cell, &field.kind, meter) {
                 meter.at.row = Some(i);
                 meter.at.field = Some(j);
-                return Err(Error::Invalid("decimal coefficient outside declaration"));
+                return Err(error);
             }
         }
     }

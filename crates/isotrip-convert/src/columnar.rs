@@ -407,11 +407,26 @@ impl Engine<'_> {
     }
 
     pub(super) fn typed_format(&self, media: &str) -> Option<Format> {
+        // Recognition of a retained source precedes the availability check.
+        // A missing reader must never turn its records into an assertion export.
         self.physical
             .bindings
             .iter()
             .find(|(a, _)| a.media == media)
-            .map(|(a, _)| Format::Typed(a.clone()))
+            .map(|(a, _)| a.clone())
+            .or_else(|| {
+                self.bindings
+                    .iter()
+                    .map(|p| p.codec())
+                    .find(|a| a.media == media)
+            })
+            .or_else(|| {
+                isotrip_format::catalog()
+                    .carriers()
+                    .find(|(a, _)| a.media == media)
+                    .map(|(a, _)| a.clone())
+            })
+            .map(Format::Typed)
     }
 
     pub(super) fn check_product(&self, bytes: &[u8]) -> Result<()> {

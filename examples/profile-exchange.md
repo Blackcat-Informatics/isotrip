@@ -92,8 +92,8 @@ rejects truncated products and absent witnesses. It also checks the
 
 ```sh
 cargo test --locked --release -p isotrip-exchange
-cargo build --locked --release -p isotrip --example operation
-uv run --no-project --with rdflib==7.2.1 --with-requirements conformance/requirements.txt python -B conformance/profile_exchange.py target/release/examples/operation
+cargo build --locked --release --manifest-path bindings/Cargo.toml -p isotrip-cli
+uv run --no-project --with rdflib==7.2.1 --with-requirements conformance/requirements.txt python -B conformance/profile_exchange.py bindings/target/release/isotrip
 ```
 
 The tests also reject reordered context ordinals and rounded temperatures
