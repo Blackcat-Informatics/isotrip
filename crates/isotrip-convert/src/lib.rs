@@ -17,8 +17,8 @@ mod supplied;
 
 pub use carrier::Carrier;
 pub use columnar::{
-    Codec, Direction, Physical, Pin, Profile, Quantity, Route, Typed, TypedInferer, TypedReader,
-    TypedRefusal, TypedWriter,
+    Alias, Direction, Physical, Pin, Profile, Quantity, Route, StructuralWriter, Typed,
+    TypedInferer, TypedReader, TypedRefusal, TypedWriter,
 };
 pub use execute::{Execution, Origin, Record};
 pub use fields::{
@@ -98,7 +98,7 @@ impl<'a> Engine<'a> {
         Self {
             stop,
             shared: None,
-            physical: Physical::new(),
+            physical: Physical::new(isotrip_format::Amounts::ZERO),
             bindings: Vec::new(),
             prepared: AtomicU64::new(0),
         }
@@ -144,10 +144,12 @@ impl<'a> Engine<'a> {
     /// binding it needs is missing or incompatible.
     pub fn read(&self, format: Format, bytes: &[u8]) -> Result<Unit> {
         self.stop.check()?;
-        check_size(bytes)?;
+        if format.codec().is_none() {
+            check_size(bytes)?;
+        }
         let limits = portable_limits().2;
         match format {
-            Format::Parquet | Format::Arrow => self.admit_file(format, bytes),
+            Format::Typed(alias) => self.admit_file(alias, bytes),
             Format::Itp => Ok(Reader {
                 mode: Mode::from_header(bytes).ok_or("invalid isotrip header")?,
                 expected: None,
@@ -163,14 +165,14 @@ impl<'a> Engine<'a> {
                 base: None,
             })?),
             Format::Bytes => Err("raw bytes require a byte target".into()),
-            _ => self.cover(format, bytes.to_vec()),
+            _ => self.cover(&format, bytes.to_vec()),
         }
     }
 
     /// Attach an admitted record or document source as the unit's only asset.
     /// A document also supplies the unit's verified dataset.
-    fn cover(&self, format: Format, source: Vec<u8>) -> Result<Unit> {
-        let (profile, data) = if format == Format::Csv {
+    fn cover(&self, format: &Format, source: Vec<u8>) -> Result<Unit> {
+        let (profile, data) = if *format == Format::Csv {
             (2, purrdf_core::RdfDatasetBuilder::new().freeze()?)
         } else {
             (0, self.document(format, &source)?)
@@ -253,7 +255,7 @@ impl<'a> Engine<'a> {
         target: &Endpoint,
         preset: Preset,
     ) -> Result<Product> {
-        let mut step = Step::new("unit", target.format.name(), preset);
+        let mut step = Step::for_target(&target.format, preset)?;
         self.write_view(carrier, target, preset, &mut step)
             .map_err(|error| report::refused_by_writer(error, &step))
     }
@@ -275,11 +277,9 @@ impl<'a> Engine<'a> {
             step.permit(&[report::ASSET]);
         }
         let mut exclusions = Vec::new();
-        let primary = match target.format {
+        let primary = match target.format.clone() {
             Format::Itp => self.archive(self.freeze(carrier)?)?,
-            Format::Parquet | Format::Arrow => {
-                self.typed_export(self.freeze(carrier)?, target.format, step)?
-            }
+            Format::Typed(_) => self.typed_export(self.freeze(carrier)?, &target.format, step)?,
             Format::Rdf(syntax) => {
                 if !carrier.assets.is_empty() {
                     step.assets(carrier.assets.len());
@@ -306,7 +306,7 @@ impl<'a> Engine<'a> {
             }
             Format::Bytes => return Err("select a document format for a unit".into()),
             format => {
-                self.document_cover(self.freeze(carrier)?, carrier.selection, format, step)?
+                self.document_cover(self.freeze(carrier)?, carrier.selection, &format, step)?
             }
         };
         match target.format {
@@ -336,14 +336,14 @@ impl<'a> Engine<'a> {
         &self,
         unit: &Unit,
         selection: View,
-        format: Format,
+        format: &Format,
         step: &mut Step,
     ) -> Result<Vec<u8>> {
         if let [asset] = unit.assets()
             && asset.media == format.media()
             && units_equal(
                 unit,
-                &self.read(format, &asset.source)?,
+                &self.read(format.clone(), &asset.source)?,
                 portable_limits().2.comparison,
                 self.stop,
             )?
@@ -385,7 +385,11 @@ impl<'a> Engine<'a> {
         primary: Vec<u8>,
     ) -> Result<Product> {
         let mut ledger = Ledger::default();
-        check_size(&primary)?;
+        if target.format.codec().is_some() {
+            self.check_product(&primary)?;
+        } else {
+            check_size(&primary)?;
+        }
         ledger.check(&step)?;
         let witness = if preset == Preset::Archive || (preset == Preset::Sidecar && step.lossy()) {
             Some(archive()?)
@@ -455,7 +459,7 @@ impl<'a> Engine<'a> {
         prior.continues(bytes)?;
         let mut ledger = prior.clone();
         ledger.begin_operation();
-        self.preflight(source.format, target.format)?;
+        self.preflight(&source.format, &target.format)?;
         let bytes = source.decode(bytes, &mut ledger, self.stop)?;
         if source.format == Format::Bytes && target.format == Format::Bytes {
             let bytes = bytes.into_owned();
@@ -497,9 +501,9 @@ impl<'a> Engine<'a> {
             && target.format.codec().is_some()
             && source.format != target.format
         {
-            return self.transfer(ledger, &bytes, source.format, target, preset);
+            return self.transfer(ledger, &bytes, &source.format, target, preset);
         }
-        let unit = self.read(source.format, &bytes)?;
+        let unit = self.read(source.format.clone(), &bytes)?;
         let name = source.format.name();
         match source.format {
             // The dataset that RDF text or an archive yields is not compared

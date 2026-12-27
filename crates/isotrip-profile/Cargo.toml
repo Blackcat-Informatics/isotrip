@@ -16,6 +16,7 @@ exclude = ["/examples", "/tests"]
 workspace = true
 
 [dependencies]
+isotrip-format.workspace = true
 isotrip-gpd.workspace = true
 isotrip-core.workspace = true
 isotrip-model.workspace = true

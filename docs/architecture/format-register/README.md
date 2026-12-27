@@ -13,21 +13,21 @@ apart from the row of a place that the register missed.
 
 | Kind | Bypass rows | Annotation rows | Definition rows |
 | --- | ---: | ---: | ---: |
-| direction | 142 | 0 | 0 |
-| limit | 123 | 49 | 0 |
-| route | 44 | 0 | 0 |
-| selector | 270 | 13 | 0 |
-| total | 579 | 62 | 0 |
+| direction | 134 | 0 | 8 |
+| limit | 106 | 49 | 0 |
+| route | 41 | 0 | 0 |
+| selector | 192 | 13 | 4 |
+| total | 473 | 62 | 12 |
 
-The figure of the register is 579 bypass rows. Name rows are counted
+The figure of the register is 473 bypass rows. Name rows are counted
 apart. Each states how often one source file names one format:
 
 | Name rows | Count |
 | --- | ---: |
-| rows that hold a bypass | 183 |
+| rows that hold a bypass | 153 |
 | rows that hold none | 7 |
-| occurrences | 1072 |
-| occurrences that are bypasses | 1053 |
+| occurrences | 981 |
+| occurrences that are bypasses | 962 |
 
 ## What the guard does not find
 
@@ -77,10 +77,10 @@ apart. Each states how often one source file names one format:
   change is held to.
 - A row has the state `definition` only where it names a behaviour case in `case` and
   that case has the state `met`. The guard checks that link and prints each row that
-  came to the state. Whether the code runs from a definition is shown by the
-  behaviour cases and not by the guard. The discovery case holds the names of the
-  top-level members of the reply and searches the reply for the name of the supplied
-  definition. A capability that the reply states under another name passes as unmet.
+  came to the state. The page case runs the same input through two publications.
+  Independent readers check the typed transfers. A new catalog supplies a framed
+  stream and a quoted climate projection to one binary. Review checks each link
+  between the operation and the declaration that selects it.
 
 ## Documents that isotrip defines
 
@@ -109,7 +109,7 @@ bounds it.
 
 | Class | Rows | State |
 | --- | ---: | --- |
-| `policy` | 123 | `bypass` |
+| `policy` | 106 | `bypass` |
 | `invariant` | 26 | `annotation` |
 | `accounting` | 23 | `annotation` |
 
@@ -125,12 +125,12 @@ and a refusal that an outside package raises.
 
 | Kind | Bypass rows | Annotation rows | Definition rows |
 | --- | ---: | ---: | ---: |
-| `table` | 66 | 0 | 0 |
-| `dispatch` | 24 | 0 | 0 |
-| `default` | 16 | 0 | 0 |
-| `entry` | 25 | 13 | 0 |
-| `refusal` | 107 | 0 | 0 |
-| `policy` | 32 | 0 | 0 |
+| `table` | 53 | 0 | 0 |
+| `dispatch` | 21 | 0 | 0 |
+| `default` | 11 | 0 | 0 |
+| `entry` | 15 | 13 | 0 |
+| `refusal` | 72 | 0 | 3 |
+| `policy` | 20 | 0 | 1 |
 
 ## Directions
 
@@ -144,12 +144,12 @@ octets and has no row.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `direction:isotrip-columnar:arrow-matrix-read` | `Arrow IPC matrix` | `V5` | `read` | matrix | `crates/isotrip-columnar/src/lib.rs` |  | `bypass` |
 | `direction:isotrip-columnar:arrow-matrix-write` | `Arrow IPC matrix` | `V5` | `write` | matrix | `crates/isotrip-columnar/src/lib.rs` |  | `bypass` |
-| `direction:isotrip-columnar:arrow-read` | `Arrow IPC` | `V5` | `read` | typed records | `crates/isotrip-columnar/src/ipc.rs` |  | `bypass` |
-| `direction:isotrip-columnar:arrow-schema-read` | `Arrow IPC` | `V5` | `read` | typed records | `crates/isotrip-columnar/src/ipc.rs` |  | `bypass` |
-| `direction:isotrip-columnar:arrow-write` | `Arrow IPC` | `V5` | `write` | typed records | `crates/isotrip-columnar/src/ipc/writer.rs` |  | `bypass` |
-| `direction:isotrip-columnar:parquet-infer` | `Parquet` | `2.10.0` | `infer` | typed records | `crates/isotrip-columnar/src/parquet/reader.rs` |  | `bypass` |
-| `direction:isotrip-columnar:parquet-read` | `Parquet` | `2.10.0` | `read` | typed records | `crates/isotrip-columnar/src/parquet/reader.rs` |  | `bypass` |
-| `direction:isotrip-columnar:parquet-write` | `Parquet` | `2.10.0` | `write` | typed records | `crates/isotrip-columnar/src/parquet/writer.rs` |  | `bypass` |
+| `direction:isotrip-columnar:arrow-read` | `Arrow IPC` | `V5` | `read` | typed records | `crates/isotrip-columnar/src/ipc.rs` |  | `definition` |
+| `direction:isotrip-columnar:arrow-schema-read` | `Arrow IPC` | `V5` | `read` | typed records | `crates/isotrip-columnar/src/ipc.rs` |  | `definition` |
+| `direction:isotrip-columnar:arrow-write` | `Arrow IPC` | `V5` | `write` | typed records | `crates/isotrip-columnar/src/ipc/writer.rs` |  | `definition` |
+| `direction:isotrip-columnar:parquet-infer` | `Parquet` | `2.10.0` | `infer` | typed records | `crates/isotrip-columnar/src/parquet/reader.rs` |  | `definition` |
+| `direction:isotrip-columnar:parquet-read` | `Parquet` | `2.10.0` | `read` | typed records | `crates/isotrip-columnar/src/parquet/reader.rs` |  | `definition` |
+| `direction:isotrip-columnar:parquet-write` | `Parquet` | `2.10.0` | `write` | typed records | `crates/isotrip-columnar/src/parquet/writer.rs` |  | `definition` |
 | `direction:isotrip-convert:arrow-cover` | `Arrow IPC` | `V5` | `cover` | source-bearing unit | `crates/isotrip-convert/src/columnar.rs` |  | `bypass` |
 | `direction:isotrip-convert:bytes-copy` | `bytes` | not stated | `copy` | octets | `crates/isotrip-convert/src/lib.rs` |  | `bypass` |
 | `direction:isotrip-convert:bytes-read` | `bytes` | not stated | `read` | octets | `crates/isotrip-convert/src/lib.rs` |  | `bypass` |
@@ -165,8 +165,8 @@ octets and has no row.
 | `direction:isotrip-convert:parquet-cover` | `Parquet` | `2.10.0` | `cover` | source-bearing unit | `crates/isotrip-convert/src/columnar.rs` |  | `bypass` |
 | `direction:isotrip-exchange:climate-context-read` | `climate-context-1` | `1` | `read` | typed records | `crates/isotrip-exchange/src/climate.rs` | `format` | `bypass` |
 | `direction:isotrip-exchange:climate-context-write` | `climate-context-1` | `1` | `write` | typed records | `crates/isotrip-exchange/src/climate.rs` | `format` | `bypass` |
-| `direction:isotrip-exchange:climate-flat-read` | `climate flat CSV` | `climate-flat-1` | `read` | matrix | `crates/isotrip-exchange/src/climate.rs` |  | `bypass` |
-| `direction:isotrip-exchange:climate-flat-write` | `climate flat CSV` | `climate-flat-1` | `write` | matrix | `crates/isotrip-exchange/src/climate.rs` |  | `bypass` |
+| `direction:isotrip-exchange:climate-flat-read` | `climate flat CSV` | `climate-flat-1` | `read` | matrix | `crates/isotrip-exchange/src/climate.rs` |  | `definition` |
+| `direction:isotrip-exchange:climate-flat-write` | `climate flat CSV` | `climate-flat-1` | `write` | matrix | `crates/isotrip-exchange/src/climate.rs` |  | `definition` |
 | `direction:isotrip-exchange:contract-read` | `isotrip-ledger-1 contract` | `1` | `read` | typed records | `crates/isotrip-exchange/src/contract.rs` | `format` | `bypass` |
 | `direction:isotrip-exchange:exchange-command-read` | `profile exchange command` | not stated | `read` | typed records | `crates/isotrip-exchange/src/lib.rs` | `format` | `bypass` |
 | `direction:isotrip-exchange:exchange-reply-write` | `profile exchange reply` | not stated | `write` | typed records | `crates/isotrip-exchange/src/lib.rs` | `format` | `bypass` |

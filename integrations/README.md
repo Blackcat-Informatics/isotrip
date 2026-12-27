@@ -219,7 +219,7 @@ let execution = engine.execute(&plan, &Carrier::unit(&unit, View::Expanded), Pre
 ```
 
 isotrip needs no solver for this path. To write Parquet or Arrow, make the
-engine with `isotrip::shared_engine(&stop)` and declare the binding of the
+engine with `isotrip::shared_engine(&stop, limits)` and declare the binding of the
 target with `Engine::with_binding`. The
 [supplied binding contract](../docs/capabilities/README.md#supplied-bindings)
 lists what preparation and a run refuse.
@@ -227,7 +227,7 @@ lists what preparation and a run refuse.
 JSON, YAML, TOML, Markdown, Org and MIME use checked source covers.
 The `itp` route carries the source and its projection together. Matching
 document exports verify the cover and recover the original bytes.
-`parquet_unit` accepts a pinned profile or infers names and types from
+`isotrip::table::describe` reads column names, types and presence from
 the physical schema. `isotrip::engine` reads and writes Parquet and Arrow
 IPC. `Engine::new` has no physical function. An embedding host passes its
 functions to `with_physical` and declares a binding with `with_binding`.

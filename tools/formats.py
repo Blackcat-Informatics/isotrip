@@ -22,7 +22,7 @@ REGISTER = "docs/architecture/format-register"
 # The generated document of the register.
 DOCUMENT = "docs/architecture/format-register/README.md"
 # The SHA-256 of `baseline.toml`.
-BASELINE_SHA256 = "63acc7c99fc414031d8f5c9185a0e52444d1fe61f7805af31a870112fad1aaf0"
+BASELINE_SHA256 = "9996cc857fc6a3d2f7472553c6d22b8e202f13a4bd6e29f2319a11e113b6f9ce"
 
 # The files of anchored rows: the file name and the name of its table.
 ROW_FILES = {
@@ -904,10 +904,10 @@ def render(register: dict[str, list[dict]]) -> str:
         "  change is held to.",
         "- A row has the state `definition` only where it names a behaviour case in `case` and",
         "  that case has the state `met`. The guard checks that link and prints each row that",
-        "  came to the state. Whether the code runs from a definition is shown by the",
-        "  behaviour cases and not by the guard. The discovery case holds the names of the",
-        "  top-level members of the reply and searches the reply for the name of the supplied",
-        "  definition. A capability that the reply states under another name passes as unmet.",
+        "  came to the state. The page case runs the same input through two publications.",
+        "  Independent readers check the typed transfers. A new catalog supplies a framed",
+        "  stream and a quoted climate projection to one binary. Review checks each link",
+        "  between the operation and the declaration that selects it.",
         "",
         "## Documents that isotrip defines",
         "",

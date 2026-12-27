@@ -4,7 +4,7 @@
 //! Deterministic composition and per-declaration specialization checks.
 
 use super::{
-    Amounts, BTreeMap, Binding, Cancellation, Code, Codec, Digest, Field, Kind, Meter, Phase, Pin,
+    Amounts, BTreeMap, Binding, Cancellation, Code, Digest, Field, Kind, Meter, Phase, Pin,
     Profile, Quantity, Result, Store,
     grammar::{self, text, tuple},
     resolve::{self, Closure},
@@ -27,7 +27,7 @@ impl Profile {
         mut limits: Amounts,
         stop: &Cancellation,
     ) -> Result<Self> {
-        limits[Quantity::Depth] = limits[Quantity::Depth].min(64);
+        limits.set(Quantity::Depth, limits[Quantity::Depth].min(64));
         let mut m = Meter::new(root, Phase::Resolution, limits, stop)?;
         let mut closure = resolve::resolve(root, store, &mut m)?;
         closure.merge(&mut m)?;
@@ -42,11 +42,13 @@ impl Profile {
         specialize(&closure, &mut fields, &mut m)?;
         let (facts, checks, rule) = rule::compile(&closure, &fields, key, &mut m)?;
         m.phase = Phase::Capability;
-        let codec = match text(closure.one("codec", &mut m)?, &m)? {
-            "parquet-1" => Codec::Parquet,
-            "arrow-ipc-1" => Codec::ArrowIpc,
-            _ => return Err(m.error(Code::Capability, "unknown codec")),
-        };
+        let token = text(closure.one("codec", &mut m)?, &m)?;
+        let codec = bindings
+            .iter()
+            .find(|b| b.codec.token == token)
+            .ok_or_else(|| m.error(Code::Capability, "unavailable storage binding"))?
+            .codec
+            .clone();
         let mut directions = Vec::new();
         for binding in bindings {
             m.add(Quantity::Work, 1)?;
@@ -58,7 +60,21 @@ impl Profile {
             return Err(m.error(Code::Capability, "no direction for this codec"));
         }
         m.poll()?;
+        m.reserve(fields.len(), size_of::<isotrip_format::Column>())?;
+        let mut columns = Vec::with_capacity(fields.len());
+        for field in &fields {
+            m.reserve(1, field.name.len())?;
+            columns.push(isotrip_format::Column {
+                name: field.name.clone(),
+                nullable: field.nullable,
+                kind: match field.kind {
+                    Kind::Enum(_) => Kind::Text,
+                    _ => field.kind.clone(),
+                },
+            });
+        }
         Ok(Self {
+            columns,
             closure: closure.nodes.into(),
             contributions: closure.entries.into(),
             vocabulary,

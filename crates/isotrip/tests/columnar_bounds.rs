@@ -11,8 +11,9 @@
     reason = "a helper outside a test function fails its test"
 )]
 
-use isotrip_columnar::{BINDINGS, Error, IpcFault, IpcRefusal, read, read_matrix};
-use isotrip_profile::{Amounts, Cell, Code, Codec, Pin, Profile, Row, Source, Store};
+use isotrip_columnar::{ArrayFault, ArrayRefusal, BINDINGS, Error, read, read_matrix};
+use isotrip_format::Alias;
+use isotrip_profile::{Amounts, Cell, Code, Pin, Profile, Row, Source, Store};
 use thin_rust_alloc_probe::{CountingAllocator, CurrentThreadWindow};
 use thin_rust_sha2::Sha256;
 use {
@@ -83,7 +84,7 @@ fn measure(profile: &Profile, name: &str, bytes: &[u8]) -> (bool, i64) {
     } else {
         match read(
             profile,
-            Source::from_bytes(Codec::ArrowIpc, bytes),
+            Source::from_bytes(Alias::lookup("arrow").expect("installed carrier"), bytes),
             false,
             &stop,
         ) {
@@ -103,8 +104,8 @@ fn rows_that_a_stream_does_not_hold_are_refused_before_they_are_reserved() {
     damaged[8..12].copy_from_slice(&u32::MAX.to_le_bytes());
     assert!(matches!(
         read_matrix(&damaged, Amounts::default(), &Stop::default()),
-        Err(Error::Ipc(IpcRefusal {
-            kind: IpcFault::Bounds,
+        Err(Error::Ipc(ArrayRefusal {
+            kind: ArrayFault::Bounds,
             at: 0
         }))
     ));

@@ -9,12 +9,16 @@ mod chain;
 mod command;
 mod compound;
 pub use command::execute;
-pub use compound::transcode;
-mod parquet;
-pub use parquet::{engine, parquet_unit, shared_engine};
+pub use compound::{transcode, transcode_with};
+mod host;
+pub use host::{engine, physical, shared_engine};
+pub use isotrip_columnar as table;
+pub use isotrip_format as format;
 #[cfg(test)]
 mod columnar_tests;
 mod control;
+#[cfg(test)]
+mod format_tests;
 pub use chain::{Chain, Step};
 mod csv;
 mod ledger;
@@ -41,7 +45,7 @@ pub use transfer::{Artifacts, Exchange, Plan};
 pub struct Failure {
     /// Stable Core or binary refusal code.
     pub code: String,
-    /// Zero-based enclosing record, if known.
+    /// Enclosing record index or the identifier of a definition that excludes the input.
     pub record: Option<String>,
     /// Absolute byte origin when available.
     pub offset: Option<String>,

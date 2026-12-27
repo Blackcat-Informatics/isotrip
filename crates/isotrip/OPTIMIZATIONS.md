@@ -11,13 +11,11 @@ preset selects `useful`. Every successful conversion returns a ledger.
 
 ## Opt-in
 
-Use `engine` for direct access to the conversion intermediate. Declare a
-compiled profile with `Engine::with_binding` to read Arrow IPC, to write
-either typed format or to fix a Parquet schema. `transcode` takes the
-compiled profiles, and its command compiles them from `roots` and `store`
-once for each request. Use `parquet_unit` with a compiled profile when the
-file must contribute a verified semantic dataset as well as its source and
-CSV assets.
+Use `engine` for direct access to the conversion intermediate. Add a
+compiled profile with `Engine::with_binding` when the file must contribute
+a verified semantic dataset. Use `table::describe` to read structural
+columns and values alone. A `transcode` command compiles its optional
+profiles from `roots` and `store` once for each request.
 
 ## Maximum throughput
 

@@ -6,10 +6,10 @@
 //! observer in `conformance/conversion.py`.
 
 use crate::convert::{
-    Cancellation, Carrier, Codec, Column, Direction, Endpoint, Engine, Error, Execution, Field,
-    Flow, Format, Mapping, Mismatch, Operation, Physical, Preset, Product, Profile, QueryLimits,
-    Refusal, Resolution, Schema, Selected, Step, Supplied, SuppliedBinding, Typed, TypedRefusal,
-    Unit, View, loss, loss::conversion as report, portable_limits,
+    Alias, Cancellation, Carrier, Column, Direction, Engine, Error, Execution, Field, Flow, Format,
+    Mapping, Mismatch, Operation, Physical, Preset, Product, Profile, QueryLimits, Refusal,
+    Resolution, Schema, Selected, Step, Supplied, SuppliedBinding, Typed, TypedRefusal, Unit, View,
+    loss, loss::conversion as report, portable_limits,
 };
 use crate::{Context, PriorStore, engine, execute, shared_engine, transcode};
 use isotrip_columnar::{BINDINGS, read, write};
@@ -21,6 +21,10 @@ use thin_rust_hex as hex;
 use thin_rust_sha2::Sha256;
 
 type Outcome<T = ()> = Result<T, Error>;
+
+fn carrier(name: &str) -> Format {
+    Format::Typed(Alias::lookup(name).expect("installed carrier"))
+}
 
 const EVENTS: &str = r#"[
     ["id",["text"],"urn:test:id","Semantic"],
@@ -131,10 +135,6 @@ fn refusal(error: &Error) -> &TypedRefusal {
         .expect("a typed refusal")
 }
 
-fn endpoint(name: &str) -> Endpoint {
-    name.parse().expect("a known endpoint")
-}
-
 /// Parquet becomes `csv.gz` with a sidecar whose archive restores the file
 /// byte for byte, and each null and list occurrence sits at its own cell.
 #[test]
@@ -143,9 +143,14 @@ fn parquet_converts_to_csv_gz_with_a_sidecar_that_restores_the_original() -> Out
         (bound("parquet-1", EVENTS), bound("arrow-ipc-1", EVENTS));
     let (parquet, _) = files(&parquet_binding, &arrow_binding)?;
     let stop = Cancellation::default();
-    let engine = engine(&stop).with_binding(&parquet_binding)?;
-    let target = endpoint("csv.gz");
-    let product = engine.convert(&Format::Parquet.into(), &parquet, &target, Preset::Sidecar)?;
+    let engine = engine(&stop, Amounts::PORTABLE).with_binding(&parquet_binding)?;
+    let target = engine.endpoint("csv.gz")?;
+    let product = engine.convert(
+        &carrier("parquet").into(),
+        &parquet,
+        &target,
+        Preset::Sidecar,
+    )?;
     assert_eq!(&product.primary[..2], [0x1f, 0x8b]);
     let operations: Vec<_> = product.ledger.steps().iter().map(|s| s.operation).collect();
     assert_eq!(
@@ -159,42 +164,34 @@ fn parquet_converts_to_csv_gz_with_a_sidecar_that_restores_the_original() -> Out
     assert!(product.witness.is_some());
 
     let restored = engine.recover(&product, &target)?;
-    let delivered = engine.export(&restored, &Format::Parquet.into(), Preset::Strict)?;
+    let delivered = engine.export(&restored, &carrier("parquet").into(), Preset::Strict)?;
     assert_eq!(delivered.primary, parquet);
     assert_eq!(delivered.ledger.steps()[0].operation, Operation::Original);
     Ok(())
 }
 
-/// An Arrow IPC stream becomes JSON records in row order. Nothing derives the
-/// schema without a declared binding.
+/// An Arrow IPC stream supplies its own structural schema in row order.
 #[test]
-fn arrow_ipc_converts_to_ordered_json_only_under_a_declared_binding() -> Outcome {
+fn arrow_ipc_preserves_the_same_records_with_or_without_a_domain_binding() -> Outcome {
     let (parquet_binding, arrow_binding) =
         (bound("parquet-1", EVENTS), bound("arrow-ipc-1", EVENTS));
     let (_, arrow) = files(&parquet_binding, &arrow_binding)?;
     let stop = Cancellation::default();
-    let unbound = engine(&stop).convert(
-        &Format::Arrow.into(),
+    let unbound = engine(&stop, Amounts::PORTABLE).convert(
+        &carrier("arrow").into(),
         &arrow,
         &Format::Json.into(),
         Preset::Useful,
     );
-    let error = unbound.expect_err("no schema without a binding");
-    assert_eq!(
-        refusal(&error),
-        &TypedRefusal::Unbound {
-            format: Format::Arrow,
-            direction: Direction::Read
-        }
-    );
-
-    let engine = engine(&stop).with_binding(&arrow_binding)?;
+    let structural = unbound?;
+    let engine = engine(&stop, Amounts::PORTABLE).with_binding(&arrow_binding)?;
     let product = engine.convert(
-        &Format::Arrow.into(),
+        &carrier("arrow").into(),
         &arrow,
         &Format::Json.into(),
         Preset::Useful,
     )?;
+    assert_eq!(structural.primary, product.primary);
     let records = json::read(std::str::from_utf8(&product.primary)?)?;
     let records = records.as_array().expect("an array of records");
     let ids: Vec<_> = records.iter().map(|r| r["id"].as_str()).collect();
@@ -253,17 +250,17 @@ fn typed_mapping_writes_both_files_and_reports_losses_at_their_cells() -> Outcom
     let expected = flat_rows();
     let stop = Cancellation::default();
     for (name, codec, token) in [
-        ("parquet", Codec::Parquet, "parquet-1"),
-        ("arrow", Codec::ArrowIpc, "arrow-ipc-1"),
+        ("parquet", Alias::lookup("parquet")?, "parquet-1"),
+        ("arrow", Alias::lookup("arrow")?, "arrow-ipc-1"),
     ] {
         let binding = bound(token, FLAT);
-        let engine = engine(&stop).with_binding(&binding)?;
+        let engine = engine(&stop, Amounts::PORTABLE).with_binding(&binding)?;
         let unit = mapped_unit(&engine, TRIG)?;
         let product = engine.mapped(
             &unit,
             &Resolution::default(),
             &mapping(),
-            &endpoint(name),
+            &engine.endpoint(name)?,
             Preset::Useful,
         )?;
         let reopened = read(
@@ -305,7 +302,7 @@ fn typed_mapping_writes_both_files_and_reports_losses_at_their_cells() -> Outcom
 #[test]
 fn a_typed_mapping_stays_within_the_ceilings_of_its_binding() -> Outcome {
     let stop = Cancellation::default();
-    let host = Physical::new().writing(Codec::Parquet, rows_written);
+    let host = Physical::new(Amounts::PORTABLE).writing(Alias::lookup("parquet")?, rows_written);
     let typed = |error: Error| {
         error
             .downcast::<TypedRefusal>()
@@ -322,7 +319,7 @@ fn a_typed_mapping_stays_within_the_ceilings_of_its_binding() -> Outcome {
         (Quantity::Text, declared + 1),
     ] {
         let ceiling = TypedRefusal::Ceiling {
-            format: Format::Parquet,
+            format: carrier("parquet"),
             quantity,
         };
         for (limit, expected) in [
@@ -330,10 +327,10 @@ fn a_typed_mapping_stays_within_the_ceilings_of_its_binding() -> Outcome {
             (mapped - 1, Err(Some(ceiling))),
         ] {
             let mut ceilings = Amounts::default();
-            ceilings[quantity] = limit;
+            ceilings.set(quantity, limit);
             let binding = compile("parquet-1", FLAT, &BINDINGS, ceilings);
             let engine = Engine::new(&stop)
-                .with_physical(host)
+                .with_physical(host.clone())
                 .with_binding(&binding)?;
             let unit = mapped_unit(&engine, &trig)?;
             let outcome = engine
@@ -341,7 +338,7 @@ fn a_typed_mapping_stays_within_the_ceilings_of_its_binding() -> Outcome {
                     &unit,
                     &Resolution::default(),
                     &mapping(),
-                    &endpoint("parquet"),
+                    &engine.endpoint("parquet")?,
                     Preset::Useful,
                 )
                 .map(|product| product.primary)
@@ -360,11 +357,16 @@ fn a_matching_table_never_claims_the_original_bytes() -> Outcome {
         (bound("parquet-1", EVENTS), bound("arrow-ipc-1", EVENTS));
     let (parquet, arrow) = files(&parquet_binding, &arrow_binding)?;
     let stop = Cancellation::default();
-    let engine = engine(&stop)
+    let engine = engine(&stop, Amounts::PORTABLE)
         .with_binding(&parquet_binding)?
         .with_binding(&arrow_binding)?;
-    let target = endpoint("arrow");
-    let product = engine.convert(&Format::Parquet.into(), &parquet, &target, Preset::Useful)?;
+    let target = engine.endpoint("arrow")?;
+    let product = engine.convert(
+        &carrier("parquet").into(),
+        &parquet,
+        &target,
+        Preset::Useful,
+    )?;
     assert_eq!(product.primary, arrow);
     let operations: Vec<_> = product.ledger.steps().iter().map(|s| s.operation).collect();
     assert_eq!(operations, [Operation::Exact, Operation::Typed]);
@@ -373,7 +375,12 @@ fn a_matching_table_never_claims_the_original_bytes() -> Outcome {
     // The transfer omits the source assets, so a strict request is refused
     // with evidence that counts from the admission step.
     let error = engine
-        .convert(&Format::Parquet.into(), &parquet, &target, Preset::Strict)
+        .convert(
+            &carrier("parquet").into(),
+            &parquet,
+            &target,
+            Preset::Strict,
+        )
         .expect_err("a strict transfer");
     let refused = error
         .downcast_ref::<crate::convert::Refusal>()
@@ -381,8 +388,8 @@ fn a_matching_table_never_claims_the_original_bytes() -> Outcome {
     assert_eq!((refused.code, refused.step), ("E_LOSS", 1));
     assert_eq!(refused.evidence.steps().len(), 2);
 
-    let unit = engine.read(Format::Parquet, &parquet)?;
-    let original = engine.export(&unit, &Format::Parquet.into(), Preset::Strict)?;
+    let unit = engine.read(carrier("parquet"), &parquet)?;
+    let original = engine.export(&unit, &carrier("parquet").into(), Preset::Strict)?;
     assert_eq!(original.primary, parquet);
     assert_eq!(original.ledger.steps()[0].operation, Operation::Original);
     Ok(())
@@ -395,14 +402,19 @@ fn a_typed_transfer_recovers_from_its_sidecar() -> Outcome {
         (bound("parquet-1", EVENTS), bound("arrow-ipc-1", EVENTS));
     let (parquet, _) = files(&parquet_binding, &arrow_binding)?;
     let stop = Cancellation::default();
-    let engine = engine(&stop)
+    let engine = engine(&stop, Amounts::PORTABLE)
         .with_binding(&parquet_binding)?
         .with_binding(&arrow_binding)?;
-    let target = endpoint("arrow");
-    let product = engine.convert(&Format::Parquet.into(), &parquet, &target, Preset::Sidecar)?;
+    let target = engine.endpoint("arrow")?;
+    let product = engine.convert(
+        &carrier("parquet").into(),
+        &parquet,
+        &target,
+        Preset::Sidecar,
+    )?;
     assert!(product.witness.is_some());
     let restored = engine.recover(&product, &target)?;
-    let original = engine.export(&restored, &Format::Parquet.into(), Preset::Strict)?;
+    let original = engine.export(&restored, &carrier("parquet").into(), Preset::Strict)?;
     assert_eq!(original.primary, parquet);
     Ok(())
 }
@@ -425,12 +437,16 @@ fn a_wrong_binding_or_pin_refuses_without_a_product() -> Outcome {
         ["when",["utc"],"urn:test:when","Contextual"],
         ["names",["nullable",["sequence",["nullable",["text"]]]],"urn:test:names","Structural"]]"#;
     for (token, bytes, from) in [
-        ("parquet-1", &parquet, Format::Parquet),
-        ("arrow-ipc-1", &arrow, Format::Arrow),
+        ("parquet-1", &parquet, carrier("parquet")),
+        ("arrow-ipc-1", &arrow, carrier("arrow")),
     ] {
         let wrong = bound(token, other);
-        let error =
-            useful(&engine(&stop).with_binding(&wrong)?, from, bytes).expect_err("another schema");
+        let error = useful(
+            &engine(&stop, Amounts::PORTABLE).with_binding(&wrong)?,
+            from,
+            bytes,
+        )
+        .expect_err("another schema");
         let cause = codec_error(&error);
         assert_eq!(
             (cause.code, cause.location.field),
@@ -464,29 +480,37 @@ fn a_wrong_binding_or_pin_refuses_without_a_product() -> Outcome {
 #[test]
 fn an_incompatible_direction_or_unsupported_value_refuses_without_a_product() -> Outcome {
     let stop = Cancellation::default();
-    let reading = compile("parquet-1", FLAT, &[BINDINGS[2]], Amounts::default());
-    let engine_reading = engine(&stop).with_binding(&reading)?;
+    let reading = compile(
+        "parquet-1",
+        FLAT,
+        &[Binding {
+            codec: Alias::lookup("parquet")?,
+            direction: Direction::Read,
+        }],
+        Amounts::default(),
+    );
+    let engine_reading = engine(&stop, Amounts::PORTABLE).with_binding(&reading)?;
     let unit = mapped_unit(&engine_reading, TRIG)?;
     let error = engine_reading
         .mapped(
             &unit,
             &Resolution::default(),
             &mapping(),
-            &endpoint("parquet"),
+            &engine_reading.endpoint("parquet")?,
             Preset::Useful,
         )
         .expect_err("a read-only binding");
     assert_eq!(
         refusal(&error),
         &TypedRefusal::Incompatible {
-            format: Format::Parquet,
+            format: carrier("parquet"),
             direction: Direction::Write
         }
     );
 
     // A value that the type cannot hold exactly is refused at its record.
     let flat = bound("parquet-1", FLAT);
-    let engine_flat = engine(&stop).with_binding(&flat)?;
+    let engine_flat = engine(&stop, Amounts::PORTABLE).with_binding(&flat)?;
     for (trig, row, column) in [
         (TRIG.replace("\"1.5\"", "\"1.505\""), 0, "value"),
         (
@@ -504,7 +528,7 @@ fn an_incompatible_direction_or_unsupported_value_refuses_without_a_product() ->
                 &unit,
                 &Resolution::default(),
                 &mapping(),
-                &endpoint("parquet"),
+                &engine_flat.endpoint("parquet")?,
                 Preset::Useful,
             )
             .expect_err("an unsupported value");
@@ -537,18 +561,18 @@ fn a_corrupt_late_batch_or_an_exhausted_limit_refuses_without_a_product() -> Out
     let mut late = arrow[..end].to_vec();
     late.extend_from_slice(&arrow[schema..end - 8]);
     late.extend_from_slice(&arrow[end..]);
-    let engine_arrow = engine(&stop).with_binding(&arrow_binding)?;
-    assert!(useful(&engine_arrow, Format::Arrow, &arrow).is_ok());
-    let error = useful(&engine_arrow, Format::Arrow, &late).expect_err("a truncated batch");
+    let engine_arrow = engine(&stop, Amounts::PORTABLE).with_binding(&arrow_binding)?;
+    assert!(useful(&engine_arrow, carrier("arrow"), &arrow).is_ok());
+    let error = useful(&engine_arrow, carrier("arrow"), &late).expect_err("a truncated batch");
     let cause = codec_error(&error);
     // The sixth batch fails after five complete ones.
     assert_eq!((cause.code, cause.location.row), (Code::Type, Some(5)));
 
-    let engine_parquet = engine(&stop).with_binding(&parquet_binding)?;
-    assert!(useful(&engine_parquet, Format::Parquet, ROW_GROUPS).is_ok());
+    let engine_parquet = engine(&stop, Amounts::PORTABLE).with_binding(&parquet_binding)?;
+    assert!(useful(&engine_parquet, carrier("parquet"), ROW_GROUPS).is_ok());
     let mut late = ROW_GROUPS.to_vec();
     late[THIRD_GROUP] = 0;
-    let error = useful(&engine_parquet, Format::Parquet, &late).expect_err("a broken row group");
+    let error = useful(&engine_parquet, carrier("parquet"), &late).expect_err("a broken row group");
     let cause = codec_error(&error);
     // The page header of the first column fails, not the footer.
     let at = (
@@ -564,14 +588,18 @@ fn a_corrupt_late_batch_or_an_exhausted_limit_refuses_without_a_product() -> Out
 
     // An exhausted ceiling of the binding refuses the read.
     let mut small = Amounts::default();
-    small[Quantity::Rows] = 2;
+    small.set(Quantity::Rows, 2);
     for (token, bytes, from) in [
-        ("parquet-1", &parquet, Format::Parquet),
-        ("arrow-ipc-1", &arrow, Format::Arrow),
+        ("parquet-1", &parquet, carrier("parquet")),
+        ("arrow-ipc-1", &arrow, carrier("arrow")),
     ] {
         let limited = compile(token, EVENTS, &BINDINGS, small);
-        let error = useful(&engine(&stop).with_binding(&limited)?, from, bytes)
-            .expect_err("an exhausted ceiling");
+        let error = useful(
+            &engine(&stop, Amounts::PORTABLE).with_binding(&limited)?,
+            from,
+            bytes,
+        )
+        .expect_err("an exhausted ceiling");
         assert_eq!(
             codec_error(&error).location.limit,
             Some(Quantity::Rows),
@@ -581,20 +609,55 @@ fn a_corrupt_late_batch_or_an_exhausted_limit_refuses_without_a_product() -> Out
     Ok(())
 }
 
+/// A declared input can exceed the file command's preset when both the
+/// profile and the receiver grant that extent.
+#[test]
+fn physical_ceilings_are_set_by_the_receiver_and_the_profile() -> Outcome {
+    let stop = Cancellation::default();
+    let mut raised = Amounts::PORTABLE;
+    for quantity in [Quantity::Input, Quantity::Decoded, Quantity::Product] {
+        raised.set(quantity, 2 << 20);
+    }
+    // The writer and the reader that reopens its output both charge
+    // the text of the whole table, including the other cells.
+    raised.set(Quantity::Text, 2 * raised[Quantity::Input]);
+    let bindings = [
+        compile("parquet-1", EVENTS, &BINDINGS, raised),
+        compile("arrow-ipc-1", EVENTS, &BINDINGS, raised),
+    ];
+    let mut rows = events();
+    rows[0][3] = Cell::List(vec![Some("x".repeat(1 << 20))]);
+    let pages = write(&bindings[0], &rows, false, &stop)?;
+    assert!(pages.len() > Amounts::PORTABLE[Quantity::Input]);
+    let converted = transcode("parquet", "arrow", &pages, &bindings, raised, &stop)?;
+    assert_eq!(converted.primary, write(&bindings[1], &rows, false, &stop)?);
+    let mut limited = raised;
+    limited.set(Quantity::Input, pages.len() - 1);
+    let error = transcode("parquet", "arrow", &pages, &bindings, limited, &stop)
+        .expect_err("the receiver limits the physical extent");
+    assert_eq!(
+        error.downcast_ref::<isotrip_format::Code>(),
+        Some(&isotrip_format::Code::Limit)
+    );
+    Ok(())
+}
+
 /// Two typed files of one table under bindings for `fields` and `other`.
 fn disagreeing(fields: &str, other: &str, rows: &[Vec<Cell>]) -> Outcome<Error> {
     let (source, target) = (bound("parquet-1", fields), bound("arrow-ipc-1", other));
     let stop = Cancellation::default();
     let parquet = write(&source, rows, false, &stop)?;
-    let engine = engine(&stop).with_binding(&source)?.with_binding(&target)?;
+    let engine = engine(&stop, Amounts::PORTABLE)
+        .with_binding(&source)?
+        .with_binding(&target)?;
     let converted = engine.convert(
-        &Format::Parquet.into(),
+        &carrier("parquet").into(),
         &parquet,
-        &endpoint("arrow"),
+        &engine.endpoint("arrow")?,
         Preset::Useful,
     );
-    let unit = engine.read(Format::Parquet, &parquet)?;
-    let exported = engine.export(&unit, &Format::Arrow.into(), Preset::Useful);
+    let unit = engine.read(carrier("parquet"), &parquet)?;
+    let exported = engine.export(&unit, &carrier("arrow").into(), Preset::Useful);
     assert_eq!(
         exported.as_ref().map_err(ToString::to_string).err(),
         converted.as_ref().map_err(ToString::to_string).err()
@@ -616,7 +679,7 @@ fn a_typed_transfer_refuses_another_scale_or_column_order() -> Outcome {
     let rows = [vec![Cell::Text("A".into()), Cell::Scaled(150)]];
     let error = disagreeing(&scaled("2"), &scaled("3"), &rows)?;
     assert!(matches!(refusal(&error),
-        TypedRefusal::Schema { format: Format::Arrow, field, .. } if field == "v"));
+        TypedRefusal::Schema { format, field, .. } if *format == carrier("arrow") && field == "v"));
 
     let ordered = |first: &str, second: &str| {
         format!(
@@ -630,7 +693,7 @@ fn a_typed_transfer_refuses_another_scale_or_column_order() -> Outcome {
         .to_vec()];
     let error = disagreeing(&ordered("from", "to"), &ordered("to", "from"), &rows)?;
     assert!(matches!(refusal(&error),
-        TypedRefusal::Schema { format: Format::Arrow, field, .. } if field == "from"));
+        TypedRefusal::Schema { format, field, .. } if *format == carrier("arrow") && field == "from"));
     Ok(())
 }
 
@@ -642,16 +705,16 @@ fn a_typed_export_reports_an_overlay_and_refuses_a_forged_record_asset() -> Outc
         (bound("parquet-1", EVENTS), bound("arrow-ipc-1", EVENTS));
     let (parquet, _) = files(&parquet_binding, &arrow_binding)?;
     let stop = Cancellation::default();
-    let engine = engine(&stop)
+    let engine = engine(&stop, Amounts::PORTABLE)
         .with_binding(&parquet_binding)?
         .with_binding(&arrow_binding)?;
-    let unit = engine.read(Format::Parquet, &parquet)?;
+    let unit = engine.read(carrier("parquet"), &parquet)?;
     let limits = portable_limits().2.unit;
     let note = br#"<urn:x> <urn:note> "kept only in the overlay" ."#;
     let overlay = engine.read(Format::Rdf(isotrip_rdf::Syntax::TriG), note)?;
     let assets = unit.assets().to_vec();
     let overlaid = Unit::attach(overlay.explicit().clone(), assets, limits, &stop)?;
-    let product = engine.export(&overlaid, &Format::Arrow.into(), Preset::Useful)?;
+    let product = engine.export(&overlaid, &carrier("arrow").into(), Preset::Useful)?;
     let typed = &product.ledger.steps()[0];
     assert_eq!(typed.operation, Operation::Typed);
     assert_eq!(origins(typed, report::UNMAPPED), [1]);
@@ -660,7 +723,7 @@ fn a_typed_export_reports_an_overlay_and_refuses_a_forged_record_asset() -> Outc
     assets[1].source = b"id,value,when,names\r\nA,forged,,\r\n".to_vec();
     let forged = Unit::attach(unit.explicit().clone(), assets, limits, &stop)?;
     let error = engine
-        .export(&forged, &Format::Arrow.into(), Preset::Useful)
+        .export(&forged, &carrier("arrow").into(), Preset::Useful)
         .expect_err("a forged record asset");
     assert!(error.to_string().contains("does not match the source file"));
     Ok(())
@@ -672,8 +735,8 @@ fn a_typed_export_reports_an_overlay_and_refuses_a_forged_record_asset() -> Outc
 fn an_archive_restores_its_parquet_file_without_a_binding() -> Outcome {
     let stop = Cancellation::default();
     let data = include_bytes!("../tests/list-v2.parquet");
-    let archive = transcode("parquet", "itp", data, &[], &stop)?.primary;
-    let restored = transcode("itp", "parquet", &archive, &[], &stop)?;
+    let archive = transcode("parquet", "itp", data, &[], Amounts::PORTABLE, &stop)?.primary;
+    let restored = transcode("itp", "parquet", &archive, &[], Amounts::PORTABLE, &stop)?;
     assert_eq!(restored.primary, data);
     let last = restored.ledger.steps().last().map(|step| step.operation);
     assert_eq!(last, Some(Operation::Original));
@@ -681,8 +744,8 @@ fn an_archive_restores_its_parquet_file_without_a_binding() -> Outcome {
 }
 
 /// The `roots` and `store` members of a `transcode` command declare the
-/// bindings, in the shapes of the profile command. Without them Arrow IPC is
-/// refused as unbound. A cancelled compilation of the bindings reports the
+/// bindings, in the shapes of the profile command. Self-describing files
+/// work without them. A cancelled compilation of the bindings reports the
 /// code of the profile command.
 #[test]
 fn the_command_converts_arrow_ipc_and_parquet_under_declared_roots() -> Outcome {
@@ -723,23 +786,15 @@ fn the_command_converts_arrow_ipc_and_parquet_under_declared_roots() -> Outcome 
         Ok(hex::decode_canonical(text).map_err(|_invalid| "hexadecimal primary")?)
     };
 
-    let refused = command("arrow", "json", &arrow, &[])?;
-    assert_eq!(refused["status"], "error");
-    assert_eq!(refused["error"]["code"], "E_ROUTE");
-    let unbound = transcode("arrow", "json", &arrow, &[], &stop).expect_err("no binding");
-    assert_eq!(
-        refusal(&unbound),
-        &TypedRefusal::Unbound {
-            format: Format::Arrow,
-            direction: Direction::Read
-        }
-    );
-
+    let structural = command("arrow", "json", &arrow, &[])?;
+    assert_eq!(structural["status"], "converted");
+    let unbound = transcode("arrow", "json", &arrow, &[], Amounts::PORTABLE, &stop)?;
+    assert_eq!(primary(&structural)?, unbound.primary);
     let cancelled = Cancellation::default();
     cancelled.cancel();
     let roots = json::read(&format!("[{}]", pin(&declared[1])))?;
     let entries = json::read(&format!("[{}]", store.join(",")))?;
-    let refused = isotrip_exchange::bindings(roots, entries, &cancelled)
+    let refused = isotrip_exchange::bindings(roots, entries, Amounts::PORTABLE, &cancelled)
         .expect_err("a cancelled compilation");
     assert_eq!(refused.code, "E_CANCEL");
 
@@ -757,7 +812,7 @@ fn the_command_converts_arrow_ipc_and_parquet_under_declared_roots() -> Outcome 
     let reply = command("parquet", "arrow", &parquet, &[&declared[0], &declared[1]])?;
     assert_eq!(reply["status"], "converted");
     let delivered = primary(&reply)?;
-    let source = Source::from_bytes(Codec::ArrowIpc, &delivered);
+    let source = Source::from_bytes(Alias::lookup("arrow")?, &delivered);
     assert_eq!(read(&arrow_binding, source, false, &stop)?.rows(), events());
     Ok(())
 }
@@ -768,11 +823,13 @@ fn counting_reader(profile: &Profile, bytes: &[u8], stop: &Cancellation) -> Resu
     DECODES.fetch_add(1, Ordering::Relaxed);
     let projection = read(
         profile,
-        Source::from_bytes(Codec::ArrowIpc, bytes),
+        Source::from_bytes(Alias::lookup("arrow")?, bytes),
         false,
         stop,
     )?;
-    let fields = projection.fields().to_vec();
+    let fields = isotrip_format::Interpretation::binding(profile)
+        .columns
+        .to_vec();
     let (rows, dataset) = projection.into_rows_and_dataset();
     Ok(Typed {
         fields,
@@ -789,7 +846,7 @@ fn a_host_without_a_writer_advertises_and_serves_only_what_it_supplies() -> Outc
         (bound("parquet-1", EVENTS), bound("arrow-ipc-1", EVENTS));
     let (_, arrow) = files(&parquet_binding, &arrow_binding)?;
     let stop = Cancellation::default();
-    let host = Physical::new().reading(Codec::ArrowIpc, counting_reader);
+    let host = Physical::new(Amounts::PORTABLE).reading(Alias::lookup("arrow")?, counting_reader);
     let engine = Engine::new(&stop)
         .with_physical(host)
         .with_binding(&arrow_binding)?
@@ -798,11 +855,11 @@ fn a_host_without_a_writer_advertises_and_serves_only_what_it_supplies() -> Outc
     assert_eq!(routes.len(), 1);
     assert_eq!(
         (
-            routes[0].format,
+            routes[0].format.clone(),
             routes[0].direction,
             routes[0].binding_required
         ),
-        (Format::Arrow, Direction::Read, true)
+        (carrier("arrow"), Direction::Read, true)
     );
     let pins: Vec<_> = arrow_binding
         .closure()
@@ -814,16 +871,16 @@ fn a_host_without_a_writer_advertises_and_serves_only_what_it_supplies() -> Outc
     let before = DECODES.load(Ordering::Relaxed);
     let error = engine
         .convert(
-            &Format::Arrow.into(),
+            &carrier("arrow").into(),
             &arrow,
-            &Format::Parquet.into(),
+            &carrier("parquet").into(),
             Preset::Useful,
         )
         .expect_err("no Parquet writer");
     assert_eq!(
         refusal(&error),
         &TypedRefusal::Unsupplied {
-            format: Format::Parquet,
+            format: carrier("parquet"),
             direction: Direction::Write
         }
     );
@@ -839,7 +896,9 @@ fn a_host_without_a_writer_advertises_and_serves_only_what_it_supplies() -> Outc
 )]
 fn cellless(profile: &Profile, _: &[u8], _: &Cancellation) -> Result<Typed, Error> {
     Ok(Typed {
-        fields: profile.fields().to_vec(),
+        fields: isotrip_format::Interpretation::binding(profile)
+            .columns
+            .to_vec(),
         rows: vec![Vec::new()],
         dataset: None,
     })
@@ -860,25 +919,25 @@ fn typed_ends_exchange_rows_without_a_readable_document() -> Outcome {
     let (parquet_binding, arrow_binding) =
         (bound("parquet-1", EVENTS), bound("arrow-ipc-1", EVENTS));
     let stop = Cancellation::default();
-    let host = Physical::new()
-        .reading(Codec::Parquet, cellless)
-        .writing(Codec::ArrowIpc, rows_written);
+    let host = Physical::new(Amounts::PORTABLE)
+        .reading(Alias::lookup("parquet")?, cellless)
+        .writing(Alias::lookup("arrow")?, rows_written);
     let engine = Engine::new(&stop)
         .with_physical(host)
         .with_binding(&parquet_binding)?
         .with_binding(&arrow_binding)?;
     let product = engine.convert(
-        &Format::Parquet.into(),
+        &carrier("parquet").into(),
         b"PAR1",
-        &endpoint("arrow"),
+        &engine.endpoint("arrow")?,
         Preset::Useful,
     )?;
     assert_eq!(product.primary, b"1 rows");
     let readable = engine
         .convert(
-            &Format::Parquet.into(),
+            &carrier("parquet").into(),
             b"PAR1",
-            &endpoint("csv"),
+            &engine.endpoint("csv")?,
             Preset::Useful,
         )
         .expect_err("a row without a readable spelling");
@@ -910,9 +969,9 @@ fn discovery_lists_each_direction_with_its_binding_requirement() -> Outcome {
         listed,
         [
             ("parquet", "read", "optional"),
-            ("parquet", "write", "required"),
-            ("arrow", "read", "required"),
-            ("arrow", "write", "required"),
+            ("parquet", "write", "optional"),
+            ("arrow", "read", "optional"),
+            ("arrow", "write", "optional"),
         ]
     );
     Ok(())
@@ -959,7 +1018,11 @@ fn run_supplied(
     preset: Preset,
     bytes: usize,
 ) -> Outcome<Execution> {
-    let (bindings, schema, target) = (flat_binding(source), flat_schema(), endpoint("parquet"));
+    let (bindings, schema, target) = (
+        flat_binding(source),
+        flat_schema(),
+        engine.endpoint("parquet")?,
+    );
     let mut limits = portable_limits().0;
     limits.bytes = bytes;
     let plan = engine.prepare_supplied(&Supplied {
@@ -988,7 +1051,7 @@ fn run_direct(
     columns: &[Column],
     bytes: usize,
 ) -> Outcome<Execution> {
-    let (schema, target) = (flat_schema(), endpoint("parquet"));
+    let (schema, target) = (flat_schema(), engine.endpoint("parquet")?);
     let mut limits = portable_limits().0;
     limits.bytes = bytes;
     let plan = engine.prepare(&Mapping {
@@ -1019,7 +1082,7 @@ fn flat_columns() -> Vec<Column> {
 fn a_supplied_plan_writes_typed_rows_through_the_shared_engine() -> Outcome {
     let stop = Arc::new(Cancellation::default());
     let binding = bound("parquet-1", FLAT);
-    let engine = shared_engine(&stop).with_binding(&binding)?;
+    let engine = shared_engine(&stop, Amounts::PORTABLE).with_binding(&binding)?;
     let unit = mapped_unit(&engine, TRIG)?;
     let execution = run_supplied(
         &engine,
@@ -1030,7 +1093,7 @@ fn a_supplied_plan_writes_typed_rows_through_the_shared_engine() -> Outcome {
     )?;
     let reopened = read(
         &binding,
-        Source::from_bytes(Codec::Parquet, &execution.product.primary),
+        Source::from_bytes(Alias::lookup("parquet")?, &execution.product.primary),
         false,
         &stop,
     )?;
@@ -1049,7 +1112,7 @@ fn a_supplied_plan_writes_typed_rows_through_the_shared_engine() -> Outcome {
 fn every_assertion_is_charged_when_no_solution_reaches_a_typed_target() -> Outcome {
     let stop = Arc::new(Cancellation::default());
     let binding = bound("parquet-1", FLAT);
-    let engine = shared_engine(&stop).with_binding(&binding)?;
+    let engine = shared_engine(&stop, Amounts::PORTABLE).with_binding(&binding)?;
     let unit = mapped_unit(&engine, TRIG)?;
     let none = SELECT_FLAT.replace("<urn:test:id>", "<urn:test:absent>");
     let bytes = portable_limits().0.bytes;
@@ -1077,7 +1140,7 @@ fn every_assertion_is_charged_when_no_solution_reaches_a_typed_target() -> Outco
 fn a_byte_limit_below_the_file_size_refuses_the_typed_file() -> Outcome {
     let stop = Arc::new(Cancellation::default());
     let binding = bound("parquet-1", FLAT);
-    let engine = shared_engine(&stop).with_binding(&binding)?;
+    let engine = shared_engine(&stop, Amounts::PORTABLE).with_binding(&binding)?;
     let unit = mapped_unit(&engine, TRIG)?;
     let columns = flat_columns();
     let bytes = portable_limits().0.bytes;
@@ -1118,9 +1181,9 @@ fn a_byte_limit_below_the_file_size_refuses_the_typed_file() -> Outcome {
 fn a_plan_refuses_another_binding_or_columns_the_binding_does_not_hold() -> Outcome {
     let stop = Arc::new(Cancellation::default());
     let binding = bound("parquet-1", FLAT);
-    let engine = shared_engine(&stop).with_binding(&binding)?;
+    let engine = shared_engine(&stop, Amounts::PORTABLE).with_binding(&binding)?;
     let unit = mapped_unit(&engine, TRIG)?;
-    let (schema, target) = (flat_schema(), endpoint("parquet"));
+    let (schema, target) = (flat_schema(), engine.endpoint("parquet")?);
     let columns = flat_columns();
     let plan = engine.prepare(&Mapping {
         columns: &columns,
@@ -1137,14 +1200,14 @@ fn a_plan_refuses_another_binding_or_columns_the_binding_does_not_hold() -> Outc
         "parquet-1",
         &FLAT.replace(r#""scaled","2""#, r#""scaled","3""#),
     );
-    let elsewhere = shared_engine(&stop).with_binding(&other)?;
+    let elsewhere = shared_engine(&stop, Amounts::PORTABLE).with_binding(&other)?;
     let error = elsewhere
         .execute(&plan, &Carrier::unit(&unit, View::Expanded), Preset::Useful)
         .expect_err("another binding");
     assert_eq!(
         error.downcast_ref::<Mismatch>(),
         Some(&Mismatch::Binding {
-            format: Format::Parquet
+            format: carrier("parquet")
         })
     );
 
@@ -1167,7 +1230,7 @@ fn a_plan_refuses_another_binding_or_columns_the_binding_does_not_hold() -> Outc
         assert_eq!(
             refusal(&error),
             &TypedRefusal::Fields {
-                format: Format::Parquet,
+                format: carrier("parquet"),
                 reason
             }
         );
@@ -1185,7 +1248,7 @@ fn a_plan_refuses_another_binding_or_columns_the_binding_does_not_hold() -> Outc
     ];
     let written = run_direct(&engine, &unit, &respelled, portable_limits().0.bytes)?;
     let read = engine.convert(
-        &Format::Parquet.into(),
+        &carrier("parquet").into(),
         &written.product.primary,
         &Format::Json.into(),
         Preset::Useful,

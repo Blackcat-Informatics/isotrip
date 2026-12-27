@@ -387,22 +387,22 @@ fn losses_are_partitioned_by_cause_once_per_occurrence() -> Result<()> {
 
 #[test]
 fn irreversible_losses_survive_gzip_and_a_later_repack() -> Result<()> {
+    fn pairs(ledger: &Ledger) -> Vec<(&str, &str)> {
+        ledger
+            .steps()
+            .iter()
+            .map(|step| (step.from.as_str(), step.to.as_str()))
+            .collect()
+    }
     let stop = Cancellation::default();
     let engine = Engine::new(&stop);
-    let packed: Endpoint = "json.gz".parse()?;
+    let packed: Endpoint = engine.endpoint("json.gz")?;
     let first = engine.convert(
         &trig_source(),
         PARTITION.as_bytes(),
         &packed,
         Preset::Useful,
     )?;
-    let pairs = |ledger: &Ledger| {
-        ledger
-            .steps()
-            .iter()
-            .map(|step| (step.from, step.to))
-            .collect::<Vec<_>>()
-    };
     assert_eq!(
         pairs(&first.ledger),
         [("trig12", "unit"), ("unit", "json"), ("bytes", "gzip")]
@@ -474,7 +474,7 @@ fn irreversible_losses_survive_gzip_and_a_later_repack() -> Result<()> {
 fn a_repack_names_the_archive_of_the_earlier_operation() -> Result<()> {
     let stop = Cancellation::default();
     let engine = Engine::new(&stop);
-    let packed: Endpoint = "json.gz".parse()?;
+    let packed: Endpoint = engine.endpoint("json.gz")?;
     let sidecar = engine.convert(
         &trig_source(),
         PARTITION.as_bytes(),
@@ -524,7 +524,7 @@ fn a_repack_names_the_archive_of_the_earlier_operation() -> Result<()> {
 fn every_later_operation_states_the_losses_of_the_first() -> Result<()> {
     let stop = Cancellation::default();
     let engine = Engine::new(&stop);
-    let packed: Endpoint = "json.gz".parse()?;
+    let packed: Endpoint = engine.endpoint("json.gz")?;
     let sidecar = engine.convert(
         &trig_source(),
         PARTITION.as_bytes(),
@@ -599,7 +599,10 @@ fn a_target_that_carries_less_than_predicted_is_refused_with_its_evidence() -> R
     let [admitted, written] = refused.evidence.steps() else {
         return Err("expected the admission and the refused step".into());
     };
-    assert_eq!((admitted.from, admitted.to), ("csv", "unit"));
+    assert_eq!(
+        (admitted.from.as_str(), admitted.to.as_str()),
+        ("csv", "unit")
+    );
     assert!(observed(admitted)?.is_empty());
     assert_eq!(written.contract.entries().len(), 1);
     let predicted = written.projected.as_deref().ok_or("no prediction")?;
@@ -693,7 +696,10 @@ fn a_writer_refusal_keeps_the_admission_the_contract_and_the_prediction() -> Res
         let [admitted, written] = refused.evidence.steps() else {
             return Err("expected the admission and the refused step".into());
         };
-        assert_eq!((admitted.from, written.to), ("trig12", syntax.token()));
+        assert_eq!(
+            (admitted.from.as_str(), written.to.as_str()),
+            ("trig12", syntax.token())
+        );
         assert_eq!(admitted.primary.len(), 64);
         assert_eq!(written.contract.entries().len(), 1);
         assert!(
@@ -757,7 +763,7 @@ fn exact_routes_keep_the_full_report_and_refusals_deliver_nothing() -> Result<()
             .convert(
                 &trig_source(),
                 PARTITION.as_bytes(),
-                &"json.gz".parse()?,
+                &engine.endpoint("json.gz")?,
                 Preset::Strict,
             )
             .expect_err("a strict lossy projection"),
@@ -770,7 +776,10 @@ fn exact_routes_keep_the_full_report_and_refusals_deliver_nothing() -> Result<()
     let [admitted, projection] = refused.evidence.steps() else {
         return Err("expected the admission and the refused step".into());
     };
-    assert_eq!((admitted.from, projection.to), ("trig12", "json"));
+    assert_eq!(
+        (admitted.from.as_str(), projection.to.as_str()),
+        ("trig12", "json")
+    );
     assert!(!observed(projection)?.is_empty());
     assert!(projection.returned.is_none() && projection.primary.is_empty());
     let json = scalars(&refused.json()?)?;

@@ -234,11 +234,14 @@ digest that the second command prints. The hosted `plan` job runs
 pull request, or the head that `main` had before a push.
 
 `make test` also runs `python3 -B tools/behaviour.py` on the built command.
-It runs the behaviour cases of the register. The one case is not met, and
-the run fails on a missing command, on a crash and on any outcome other
-than the three that show the case as not met. The
-[architecture](docs/architecture/README.md#a-format-is-a-definition) states
-the rule and both tests.
+It supplies two definitions for the same Parquet file. The wide definition
+must produce the expected delimited bytes and verify the inverse. The
+narrow definition must refuse the version 2 page and identify the
+definition. PyArrow and the standard library check both typed directions
+and the delimited projections. A fresh catalog registers an independently
+framed stream and changes the climate projection on the same binary.
+The climate case checks the ledger and both recovery methods. The [public example](examples/format-exchange.md) shows how
+to publish and supply the definitions.
 
 ### Duplicate code
 

@@ -11,7 +11,7 @@ evaluates the target contract before release.
 
 ## Opt-in
 
-Use `read_parquet` for the supported self-describing physical types. Use
+Use `describe` with a compiled reader for structural types and values. Use
 `read_matrix` and `write_matrix` for the separate uncompressed Arrow text
 matrix route. The matrix rejects nulls.
 

@@ -1,5 +1,5 @@
 VERSION "1.2"
-BASE <https://blackcatinformatics.ca/.well-known/genid/raf-report/c0b55bb6a80af7a8f91aec54d00aee436cc4026e550e86f85796da159fde0cdb>
+BASE <https://blackcatinformatics.ca/.well-known/genid/raf-report/c9ee5de58af4f4ee7b89f498f6555f1b554c918b924eac715fdafcc0b6a3b1c6>
 <> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://blackcatinformatics.ca/raf/report/1#DebtRecord> .
 <> <https://blackcatinformatics.ca/raf/report/1#excludeDir> "bindings" .
 <> <https://blackcatinformatics.ca/raf/report/1#normalForm> "1"^^<http://www.w3.org/2001/XMLSchema#integer> .
@@ -102,9 +102,6 @@ BASE <https://blackcatinformatics.ca/.well-known/genid/raf-report/c0b55bb6a80af7
 <#debt/body/isotrip_org::Document::nodes,isotrip_toml::model::Document::nodes> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://blackcatinformatics.ca/raf/report/1#BodyDebt> .
 <#debt/body/isotrip_org::Document::nodes,isotrip_toml::model::Document::nodes> <https://blackcatinformatics.ca/raf/report/1#memberSymbol> "isotrip_org::Document::nodes" .
 <#debt/body/isotrip_org::Document::nodes,isotrip_toml::model::Document::nodes> <https://blackcatinformatics.ca/raf/report/1#memberSymbol> "isotrip_toml::model::Document::nodes" .
-<#debt/body/isotrip_profile::Error::source,isotrip_wire::Error::source> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://blackcatinformatics.ca/raf/report/1#BodyDebt> .
-<#debt/body/isotrip_profile::Error::source,isotrip_wire::Error::source> <https://blackcatinformatics.ca/raf/report/1#memberSymbol> "isotrip_profile::Error::source" .
-<#debt/body/isotrip_profile::Error::source,isotrip_wire::Error::source> <https://blackcatinformatics.ca/raf/report/1#memberSymbol> "isotrip_wire::Error::source" .
 <#debt/body/isotrip_profile::Profile::charges,isotrip_profile::execute::Projection::charges> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://blackcatinformatics.ca/raf/report/1#BodyDebt> .
 <#debt/body/isotrip_profile::Profile::charges,isotrip_profile::execute::Projection::charges> <https://blackcatinformatics.ca/raf/report/1#memberSymbol> "isotrip_profile::Profile::charges" .
 <#debt/body/isotrip_profile::Profile::charges,isotrip_profile::execute::Projection::charges> <https://blackcatinformatics.ca/raf/report/1#memberSymbol> "isotrip_profile::execute::Projection::charges" .
@@ -114,9 +111,6 @@ BASE <https://blackcatinformatics.ca/.well-known/genid/raf-report/c0b55bb6a80af7
 <#debt/body/isotrip_profile::Profile::fields,isotrip_profile::execute::Projection::fields> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://blackcatinformatics.ca/raf/report/1#BodyDebt> .
 <#debt/body/isotrip_profile::Profile::fields,isotrip_profile::execute::Projection::fields> <https://blackcatinformatics.ca/raf/report/1#memberSymbol> "isotrip_profile::Profile::fields" .
 <#debt/body/isotrip_profile::Profile::fields,isotrip_profile::execute::Projection::fields> <https://blackcatinformatics.ca/raf/report/1#memberSymbol> "isotrip_profile::execute::Projection::fields" .
-<#debt/body/isotrip_profile::limits::Amounts::index,isotrip_profile::limits::Amounts::index_mut> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://blackcatinformatics.ca/raf/report/1#BodyDebt> .
-<#debt/body/isotrip_profile::limits::Amounts::index,isotrip_profile::limits::Amounts::index_mut> <https://blackcatinformatics.ca/raf/report/1#memberSymbol> "isotrip_profile::limits::Amounts::index" .
-<#debt/body/isotrip_profile::limits::Amounts::index,isotrip_profile::limits::Amounts::index_mut> <https://blackcatinformatics.ca/raf/report/1#memberSymbol> "isotrip_profile::limits::Amounts::index_mut" .
 <#debt/body/isotrip_toml::profile::Vocabulary::base,isotrip_value::layout::Pin::as_bytes> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://blackcatinformatics.ca/raf/report/1#BodyDebt> .
 <#debt/body/isotrip_toml::profile::Vocabulary::base,isotrip_value::layout::Pin::as_bytes> <https://blackcatinformatics.ca/raf/report/1#memberSymbol> "isotrip_toml::profile::Vocabulary::base" .
 <#debt/body/isotrip_toml::profile::Vocabulary::base,isotrip_value::layout::Pin::as_bytes> <https://blackcatinformatics.ca/raf/report/1#memberSymbol> "isotrip_value::layout::Pin::as_bytes" .

@@ -13,10 +13,7 @@ fn token() -> Arc<Cancellation> {
 }
 
 fn read(engine: &Engine<'_>, format: &str, text: &str) -> Result<Unit, Error> {
-    engine.read(
-        format.parse::<isotrip_convert::Endpoint>()?.format,
-        text.as_bytes(),
-    )
+    engine.read(engine.endpoint(format)?.format, text.as_bytes())
 }
 
 fn semantics<'a>(operation: &'a Rdfs, schema: &'a RdfDataset) -> Resolution<'a> {

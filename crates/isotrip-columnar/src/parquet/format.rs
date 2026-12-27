@@ -56,14 +56,19 @@ pub(crate) trait Standalone<'a>: Sized {
     /// octets of storage together, by the [`Charge`] of their elements, and
     /// no length or count that it declares exceeds `allowance`; a larger
     /// value is refused before the storage of the list that exceeds it is
-    /// reserved. A page header holds no list, so it reserves nothing.
+    /// reserved. Skipped containers use the same allowance for deep nesting.
     ///
     /// # Errors
     /// Refuses what [`Self::decode`] refuses. The offset lies in `bytes`.
-    fn read(bytes: &'a [u8], allowance: usize) -> Result<(Self, usize)> {
-        let mut r = Reader::new(bytes, allowance);
+    fn bounded(bytes: &'a [u8], allowance: usize, depth: usize) -> Result<(Self, usize)> {
+        let mut r = Reader::bounded(bytes, allowance, depth);
         let value = Self::decode(&mut r)?;
         Ok((value, r.position()))
+    }
+
+    #[cfg(test)]
+    fn read(bytes: &'a [u8], allowance: usize) -> Result<(Self, usize)> {
+        Self::bounded(bytes, allowance, 64)
     }
 }
 
@@ -76,8 +81,14 @@ impl Type {
     pub(crate) const INT32: Self = Self(1);
     /// `INT64`.
     pub(crate) const INT64: Self = Self(2);
+    /// `FLOAT`.
+    pub(crate) const FLOAT: Self = Self(4);
+    /// `DOUBLE`.
+    pub(crate) const DOUBLE: Self = Self(5);
     /// `BYTE_ARRAY`.
     pub(crate) const BYTE_ARRAY: Self = Self(6);
+    /// `FIXED_LEN_BYTE_ARRAY`.
+    pub(crate) const FIXED_LEN_BYTE_ARRAY: Self = Self(7);
 }
 
 /// The repetition of a schema element, `FieldRepetitionType` in the
@@ -102,12 +113,16 @@ pub(crate) struct ConvertedType(pub(crate) i32);
 impl ConvertedType {
     /// `UTF8`.
     pub(crate) const UTF8: Self = Self(0);
+    /// `MAP`.
+    pub(crate) const MAP: Self = Self(1);
     /// `LIST`.
     pub(crate) const LIST: Self = Self(3);
     /// `DECIMAL`.
     pub(crate) const DECIMAL: Self = Self(5);
     /// `TIMESTAMP_MILLIS`.
     pub(crate) const TIMESTAMP_MILLIS: Self = Self(9);
+    /// `TIMESTAMP_MICROS`.
+    pub(crate) const TIMESTAMP_MICROS: Self = Self(10);
 }
 
 /// A value or level encoding, `Encoding` in the definition.
@@ -119,6 +134,28 @@ impl Encoding {
     pub(crate) const PLAIN: Self = Self(0);
     /// `RLE`, the hybrid of run-length and bit-packed runs.
     pub(crate) const RLE: Self = Self(3);
+    /// The earlier packed level encoding.
+    pub(crate) const BIT_PACKED: Self = Self(4);
+
+    /// A level encoding or a tag from a later edition.
+    pub(crate) fn level(self) -> bool {
+        !matches!(self.0, 0 | 2 | 5..=9)
+    }
+
+    /// Check known value encodings against the primitive types of this traversal.
+    /// The packed and hybrid level tags in a chunk can describe its levels.
+    pub(crate) fn value(self, leaf: Type) -> bool {
+        match self.0 {
+            3 | 4 => false,
+            5 => matches!(leaf, Type::INT32 | Type::INT64),
+            6 | 7 => leaf == Type::BYTE_ARRAY,
+            9 => matches!(
+                leaf,
+                Type::FLOAT | Type::DOUBLE | Type::INT32 | Type::INT64 | Type::FIXED_LEN_BYTE_ARRAY
+            ),
+            _ => true,
+        }
+    }
 }
 
 charge!(Encoding, 4);
@@ -139,6 +176,10 @@ pub(crate) struct PageType(pub(crate) i32);
 impl PageType {
     /// `DATA_PAGE`.
     pub(crate) const DATA_PAGE: Self = Self(0);
+    /// `INDEX_PAGE`.
+    pub(crate) const INDEX_PAGE: Self = Self(1);
+    /// `DICTIONARY_PAGE`.
+    pub(crate) const DICTIONARY_PAGE: Self = Self(2);
     /// `DATA_PAGE_V2`.
     pub(crate) const DATA_PAGE_V2: Self = Self(3);
 }
@@ -235,7 +276,9 @@ pub enum Union {
 pub(crate) enum TimeUnit {
     /// `MILLIS`.
     Millis,
-    /// `MICROS` or `NANOS`.
+    /// `MICROS`.
+    Micros,
+    /// `NANOS`.
     Other,
     /// A field that the definition does not name, by its identifier.
     Unknown(i16),
@@ -251,7 +294,14 @@ impl TimeUnit {
                     f.expect(Wire::Struct)?;
                     Self::Millis
                 }
-                2 | 3 => Self::Other,
+                2 => {
+                    f.expect(Wire::Struct)?;
+                    Self::Micros
+                }
+                3 => {
+                    f.expect(Wire::Struct)?;
+                    Self::Other
+                }
                 id => Self::Unknown(id),
             };
             r.skip(f)?;
@@ -263,12 +313,14 @@ impl TimeUnit {
     }
 
     fn write(self, w: &mut Writer<'_>, id: i16) -> Result<()> {
-        if self != Self::Millis {
-            return Err(w.unwritable());
-        }
+        let tag = match self {
+            Self::Millis => 1,
+            Self::Micros => 2,
+            Self::Other | Self::Unknown(_) => return Err(w.unwritable()),
+        };
         w.struct_field(id);
         let outer = w.begin();
-        w.empty_struct(1);
+        w.empty_struct(tag);
         w.end(outer);
         Ok(())
     }
@@ -280,6 +332,8 @@ impl TimeUnit {
 pub(crate) enum LogicalType {
     /// `STRING`.
     String,
+    /// A group annotated as a map.
+    Map,
     /// `LIST`.
     List,
     /// `DECIMAL` with its scale and precision.
@@ -329,17 +383,16 @@ impl LogicalType {
                 }
                 8 => {
                     f.expect(Wire::Struct)?;
-                    match Self::decode_time(r)? {
-                        (_, TimeUnit::Unknown(id)) => Self::Unknown(Union::TimeUnit, id),
-                        (adjusted_to_utc, unit) => Self::Timestamp {
-                            adjusted_to_utc,
-                            unit,
-                        },
+                    let (adjusted_to_utc, unit) = Self::decode_time(r)?;
+                    Self::Timestamp {
+                        adjusted_to_utc,
+                        unit,
                     }
                 }
                 2 | 4 | 6 | 10..=15 => {
+                    f.expect(Wire::Struct)?;
                     r.skip(f)?;
-                    Self::Other
+                    if f.id == 2 { Self::Map } else { Self::Other }
                 }
                 id => {
                     r.skip(f)?;
@@ -410,7 +463,7 @@ impl LogicalType {
                 unit.write(w, 2)?;
                 w.end(inner);
             }
-            Self::Other | Self::Unknown(..) => return Err(w.unwritable()),
+            Self::Map | Self::Other | Self::Unknown(..) => return Err(w.unwritable()),
         }
         w.end(outer);
         Ok(())
@@ -425,7 +478,7 @@ charge!(SchemaElement<'_>, 104);
 pub(crate) struct SchemaElement<'a> {
     /// The physical type; absent on a group.
     pub(crate) type_: Option<Type>,
-    /// The byte length of a fixed-length type.
+    /// Byte length of a fixed byte array or optional maximum bit length of another leaf.
     pub(crate) type_length: Option<i32>,
     /// The repetition; absent on the root.
     pub(crate) repetition_type: Option<Repetition>,
@@ -620,7 +673,7 @@ impl<'a> ColumnMetaData<'a> {
                 6 => once(&mut uncompressed, f, r.i64(f)?)?,
                 7 => once(&mut compressed, f, r.i64(f)?)?,
                 8 => {
-                    if r.skip_list(f)? != 0 {
+                    if r.skip_list(f, Wire::Struct)? != 0 {
                         noted.note(Noted::KEY_VALUE_METADATA, f)?;
                     }
                 }
@@ -1398,7 +1451,7 @@ mod tests {
             |ids: &[i16]| TimeUnit::decode(&mut Reader::new(&logical(ids), 0)).map_err(|r| r.kind);
         for (id, unit) in [
             (1, TimeUnit::Millis),
-            (2, TimeUnit::Other),
+            (2, TimeUnit::Micros),
             (3, TimeUnit::Other),
             (4, TimeUnit::Unknown(4)),
         ] {

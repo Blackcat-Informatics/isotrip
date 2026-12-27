@@ -10,7 +10,7 @@
 //! them its list column from 106, and a footer of 274 octets from 158. The
 //! offsets hold for that file alone.
 
-use isotrip_columnar::{Error, read_parquet};
+use isotrip_columnar::{Error, describe};
 use isotrip_profile::Amounts;
 use thin_rust_alloc_probe::{CountingAllocator, CurrentThreadWindow};
 use {
@@ -92,7 +92,17 @@ fn a_refused_file_takes_storage_by_its_octets_and_not_by_what_it_declares() {
     };
     // The header of a list of 1,000 structs.
     let thousand = [0xfc, 0xe8, 0x07];
-    read_parquet(FILE, limits, &stop).expect("stored file");
+    describe(
+        isotrip_columnar::shipped(
+            &isotrip_format::Alias::lookup("parquet").expect("installed carrier"),
+            isotrip_format::Direction::Read,
+        )
+        .expect("shipped reader"),
+        FILE,
+        limits,
+        &stop,
+    )
+    .expect("stored file");
     // The reason of an `Error::Invalid` refusal, or `None` for a refusal of
     // the Thrift decoder.
     for (name, bytes, reason) in [
@@ -112,9 +122,9 @@ fn a_refused_file_takes_storage_by_its_octets_and_not_by_what_it_declares() {
             Some("excess Parquet rows"),
         ),
         (
-            "100,000 rows",
+            "a group of 100,000 rows in a file of three",
             edit(424, 1, &[0xc0, 0x9a, 0x0c]),
-            Some("truncated column"),
+            Some("excess group rows"),
         ),
         ("1,000 column chunks", edit(292, 1, &thousand), None),
         ("1,000 row groups", edit(290, 1, &thousand), None),
@@ -126,7 +136,16 @@ fn a_refused_file_takes_storage_by_its_octets_and_not_by_what_it_declares() {
         ),
     ] {
         let window = CurrentThreadWindow::open();
-        let result = read_parquet(&bytes, limits, &stop);
+        let result = describe(
+            isotrip_columnar::shipped(
+                &isotrip_format::Alias::lookup("parquet").expect("installed carrier"),
+                isotrip_format::Direction::Read,
+            )
+            .expect("shipped reader"),
+            &bytes,
+            limits,
+            &stop,
+        );
         let cost = window.close();
         match (result, reason) {
             (Err(Error::Parquet(_)), None) => (),

@@ -137,6 +137,19 @@ def check_model_stands_alone(tree: str) -> None:
         )
 
 
+def check_structural(package: str, tree: str) -> None:
+    """Keep the format compiler and table operations independent of semantic interpretations."""
+    names = {line.split()[0] for line in tree.splitlines() if line.strip()}
+    if package not in names:
+        raise SystemExit(f"the dependency listing of {package} does not name it")
+    forbidden = {"isotrip-model", "isotrip-profile", "isotrip-rdf", "isotrip-exchange"}
+    found = sorted(name for name in names if name in forbidden or (
+        (name == "purrdf" or name.startswith("purrdf-")) and name not in MODEL_PURRDF_PACKAGES
+    ))
+    if found:
+        raise SystemExit(f"{package} must stand without RDF but resolves {', '.join(found)}")
+
+
 def check_codec_free(package: str, tree: str) -> None:
     """Refuse a physical columnar codec among the packages of one `cargo tree --prefix none` listing."""
     names = {line.split()[0] for line in tree.splitlines() if line.strip()}
@@ -160,6 +173,9 @@ def workspace() -> None:
         "--target", "all", "--prefix", "none",
     ], text=True))
     for package, checks in (
+        ("isotrip-format", (check_reasoner_free, check_structural, check_codec_free)),
+        ("isotrip-columnar", (check_reasoner_free, check_structural)),
+        ("isotrip-exchange", (check_reasoner_free, check_codec_free)),
         ("isotrip-convert", (check_reasoner_free, check_codec_free)),
         ("isotrip", (check_reasoner_free,)),
     ):

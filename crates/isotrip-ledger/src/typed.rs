@@ -23,12 +23,27 @@ pub const TYPED_FILE: &[(&str, &str)] = &[
     ASSET, TERM, DATATYPE, LANGUAGE, DIRECTION, EMPTY, TRIPLE, UNMAPPED, IDENTITY, SCALE,
 ];
 
-/// The typed file targets of a unit.
-const TARGETS: [&str; 2] = ["parquet", "arrow"];
+use isotrip_format::{Alias, catalog};
 
-/// The isotrip loss profile: [`LossProfile::builtin`] extended with the pairs
-/// `unit` to `parquet` and `unit` to `arrow`, each with [`TYPED_FILE`]. It is
-/// built once and shared.
+fn losses(codec: &Alias) -> impl Iterator<Item = LossDefinition> + '_ {
+    TYPED_FILE
+        .iter()
+        .map(move |&(code, description)| LossDefinition {
+            from: Cow::Borrowed("unit"),
+            to: Cow::Owned(codec.name.clone()),
+            code: Cow::Borrowed(code),
+            description: Cow::Borrowed(description),
+        })
+}
+
+/// Register the loss codes of a validated physical target.
+/// # Errors
+/// Reject any conflict with the builtin loss vocabulary.
+pub fn typed_profile(codec: &Alias) -> Result<LossProfile, crate::LossProfileError> {
+    LossProfile::builtin().extend(losses(codec))
+}
+
+/// The builtin loss profile extended with [`TYPED_FILE`] for each installed carrier.
 ///
 /// Predict, check and render every ledger that can hold a typed file step in
 /// this profile, through the `_in` forms such as
@@ -47,16 +62,7 @@ const TARGETS: [&str; 2] = ["parquet", "arrow"];
 pub fn isotrip_profile() -> &'static LossProfile {
     static PROFILE: OnceLock<LossProfile> = OnceLock::new();
     PROFILE.get_or_init(|| {
-        let definitions = TARGETS.into_iter().flat_map(|to| {
-            TYPED_FILE
-                .iter()
-                .map(move |&(code, description)| LossDefinition {
-                    from: Cow::Borrowed("unit"),
-                    to: Cow::Borrowed(to),
-                    code: Cow::Borrowed(code),
-                    description: Cow::Borrowed(description),
-                })
-        });
+        let definitions = catalog().carriers().flat_map(|(codec, _)| losses(codec));
         LossProfile::builtin()
             .extend(definitions)
             .unwrap_or_else(|conflict| panic!("isotrip loss profile: {conflict}"))
@@ -65,7 +71,7 @@ pub fn isotrip_profile() -> &'static LossProfile {
 
 #[cfg(test)]
 mod tests {
-    use super::{SCALE, TARGETS, TYPED_FILE, isotrip_profile};
+    use super::{SCALE, TYPED_FILE, catalog, isotrip_profile};
     use crate::{
         LossEntry, LossLedger, LossProfile, LossSite, LossSubject, check_ledger_sound,
         check_ledger_sound_in,
@@ -84,7 +90,7 @@ mod tests {
         assert_eq!(added, [("unit", "arrow"), ("unit", "parquet")]);
         let mut expected: Vec<&str> = TYPED_FILE.iter().map(|&(code, _)| code).collect();
         expected.sort_unstable();
-        for to in TARGETS {
+        for to in catalog().carriers().map(|(c, _)| c.name.as_str()) {
             let codes: Vec<&str> = profile.codes_for("unit", to).collect();
             assert_eq!(codes, expected, "{to}");
         }

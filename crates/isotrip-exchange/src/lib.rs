@@ -13,6 +13,51 @@ mod logical;
 mod tests;
 
 use document::Refusal;
+use isotrip_format::{Alias, Code, Directions, Registry, Tables};
+
+/// Physical permissions of a semantic exchange. Only the receiving host sets them.
+pub struct Receiver<'a> {
+    /// Locally installed algorithms.
+    pub tables: &'a dyn Tables,
+    /// Capabilities authorized for this invocation.
+    pub registry: &'a Registry,
+    /// Resource ceilings for each physical and logical operation.
+    pub limits: Amounts,
+    /// Optional, independently authorized replacements for local storage aliases.
+    pub storage: &'a [(Alias, Directions)],
+}
+
+impl std::fmt::Debug for Receiver<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Receiver")
+            .field("registry", self.registry)
+            .field("limits", &self.limits)
+            .field("storage", &self.storage)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Receiver<'_> {
+    fn directions(&self, alias: &Alias) -> Result<Directions> {
+        let mut found = self.storage.iter().filter(|(key, _)| key == alias);
+        if let Some((_, pair)) = found.next() {
+            if found.next().is_some() {
+                return Err(Error::Bind);
+            }
+            pair.reader().check_alias(alias)?;
+            return Ok(pair.reauthorize(self.registry)?);
+        }
+        Ok(Directions::compile(
+            self.registry,
+            self.registry
+                .carriers()
+                .find(|(a, _)| *a == alias)
+                .map(|(_, spec)| spec.clone())
+                .ok_or(Error::Bind)?,
+        )?)
+    }
+}
+
 use isotrip_core::{Cancellation, Interrupt, Limits};
 use isotrip_model::{ComparisonError, ComparisonLimits};
 use isotrip_profile::{Amounts, Digest, Pin, Profile, Projection, Quantity, Source};
@@ -21,10 +66,9 @@ use purrdf_lex::json::{self, Object, Value};
 use thin_rust_hex as hex;
 use thin_rust_sha2::Sha256;
 
-const FILE: usize = 1 << 20;
 const COMMAND: usize = 16 << 20;
 const MODEL: Limits = Limits {
-    items: FILE,
+    items: 1 << 20,
     bytes: COMMAND,
 };
 const COMPARE: ComparisonLimits = ComparisonLimits {
@@ -32,14 +76,16 @@ const COMPARE: ComparisonLimits = ComparisonLimits {
     label_bytes: 16 << 20,
     credit: 16 << 20,
 };
-const RDF: RdfLimits = RdfLimits {
-    input: FILE,
-    output: FILE,
-    parser_memory: 64 << 20,
-    parser_work: 16 << 20,
-    model: MODEL,
-    comparison: COMPARE,
-};
+const fn rdf(limit: usize) -> RdfLimits {
+    RdfLimits {
+        input: limit,
+        output: limit,
+        parser_memory: 64 << 20,
+        parser_work: 16 << 20,
+        model: MODEL,
+        comparison: COMPARE,
+    }
+}
 
 #[derive(Debug)]
 enum Error {
@@ -55,7 +101,9 @@ enum Error {
 
     Profile(Box<isotrip_profile::Error>),
 
-    Columnar(isotrip_columnar::Error),
+    Columnar(Code),
+
+    Excluded(Box<Pin>),
 
     Comparison(ComparisonError),
 
@@ -72,6 +120,7 @@ impl std::fmt::Display for Error {
             Self::Interrupted(e) => std::fmt::Display::fmt(e, f),
             Self::Profile(e) => std::fmt::Display::fmt(e, f),
             Self::Columnar(e) => std::fmt::Display::fmt(e, f),
+            Self::Excluded(pin) => write!(f, "E_EXCLUDED by {} revision {}", pin.id, pin.revision),
             Self::Comparison(e) => std::fmt::Display::fmt(e, f),
             Self::Rdf(e) => std::fmt::Display::fmt(e, f),
         }
@@ -100,8 +149,8 @@ impl From<Box<isotrip_profile::Error>> for Error {
         Self::Profile(value)
     }
 }
-impl From<isotrip_columnar::Error> for Error {
-    fn from(value: isotrip_columnar::Error) -> Self {
+impl From<Code> for Error {
+    fn from(value: Code) -> Self {
         Self::Columnar(value)
     }
 }
@@ -125,19 +174,26 @@ impl From<isotrip_profile::Error> for Error {
 type Result<T> = std::result::Result<T, Error>;
 
 impl Error {
+    fn physical(plans: &Directions, code: Code) -> Self {
+        if code == Code::Excluded {
+            Self::Excluded(Box::new(plans.reader().pin().clone()))
+        } else {
+            Self::Columnar(code)
+        }
+    }
+
     fn code(&self) -> String {
-        use isotrip_columnar::Error as Physical;
         use isotrip_rdf::Error as Native;
         match self {
             Self::Interrupted(Interrupt::Cancelled)
-            | Self::Columnar(Physical::Cancelled(Interrupt::Cancelled))
             | Self::Rdf(Native::Interrupted(Interrupt::Cancelled))
             | Self::Comparison(ComparisonError::Interrupted(Interrupt::Cancelled)) => {
                 "E_CANCEL".into()
             }
-            Self::Profile(e) | Self::Columnar(Physical::Profile(e)) => e.code.to_string(),
-            Self::Columnar(Physical::Limit(_) | Physical::Cancelled(_))
-            | Self::Comparison(_)
+            Self::Profile(e) => e.code.to_string(),
+            Self::Columnar(code) => code.to_string(),
+            Self::Excluded(_) => Code::Excluded.to_string(),
+            Self::Comparison(_)
             | Self::Interrupted(_)
             | Self::Rdf(
                 Native::Interrupted(_)
@@ -146,7 +202,7 @@ impl Error {
                 | Native::Comparison(_),
             ) => "E_LIMIT".into(),
             Self::Rdf(Native::Read { .. }) => "E_IO".into(),
-            Self::Columnar(_) | Self::Rdf(_) => "E_EVIDENCE".into(),
+            Self::Rdf(_) => "E_EVIDENCE".into(),
             _ => self.to_string(),
         }
     }
@@ -181,8 +237,8 @@ fn digest(bytes: &[u8]) -> String {
     hex::encode(&Sha256::digest(bytes))
 }
 
-fn decode(text: &str) -> Result<Vec<u8>> {
-    if text.len() > FILE * 2 {
+fn decode(text: &str, limit: usize) -> Result<Vec<u8>> {
+    if text.len() > limit.saturating_mul(2) {
         return Err(Error::Limit);
     }
     hex::decode_canonical(text).map_err(|_bad| Error::Evidence)
@@ -268,17 +324,22 @@ fn parse(bytes: &[u8], stop: &Cancellation) -> Result<Value> {
     })
 }
 
-/// Supported directions, return methods and inclusive per-operation limits.
-/// Every object lists its members in name order.
-#[must_use]
-pub fn discover() -> Value {
+impl Receiver<'_> {
+    /// List the directions executable under the selected physical permissions.
+    #[must_use]
+    pub fn discover(&self) -> Value {
+        discovery(self)
+    }
+}
+
+fn discovery(host: &Receiver<'_>) -> Value {
     use Quantity::{
         Additions, Assertions, Cells, Checks, DeclarationBytes, Decoded, Depth, Digits, Edges,
         Evaluations, Facts, Fields, Input, Lookups, Path, Pins, Product, Quads, Rows, Scratch,
         Text, Values, Work,
     };
+    let limits = host.limits;
     let mut amounts = Object::new();
-    let limits = Amounts::default();
     for key in [
         DeclarationBytes,
         Pins,
@@ -306,12 +367,29 @@ pub fn discover() -> Value {
     ] {
         amounts.insert(format!("{key:?}"), limits[key]);
     }
-    let directions = Object::new()
-        .with("arrow-parquet-1", Value::array(["intrinsic"]))
-        .with("parquet-arrow-1", Value::array(["intrinsic"]))
-        .with("climate-flat-1", Value::array(["residual", "archival"]));
+    let mut directions = Object::new();
+    for (import, _) in host.registry.imports() {
+        let available = if let Some(spec) = &import.projection {
+            host.registry
+                .projection(&spec.target)
+                .is_some_and(|layout| Directions::compile(host.registry, layout).is_ok())
+        } else {
+            import.roots.iter().all(|name| {
+                host.registry
+                    .carriers()
+                    .find(|(a, _)| a.name == *name)
+                    .is_some_and(|(alias, _)| host.directions(alias).is_ok())
+            })
+        };
+        if available {
+            directions.insert(
+                import.name.as_str(),
+                Value::array(import.methods.iter().copied().map(contract::name)),
+            );
+        }
+    }
     let bounds = Object::new()
-        .with("file", FILE)
+        .with("file", limits[Input])
         .with("command", COMMAND)
         .with("profile", amounts)
         .with("jsonDepth", 32)
@@ -320,8 +398,8 @@ pub fn discover() -> Value {
         .with("modelItems", MODEL.items)
         .with("labelBytes", COMPARE.label_bytes)
         .with("credit", COMPARE.credit)
-        .with("parserMemory", RDF.parser_memory)
-        .with("parserWork", RDF.parser_work);
+        .with("parserMemory", rdf(limits[Product]).parser_memory)
+        .with("parserWork", rdf(limits[Product]).parser_work);
     let mut reply = Value::from(
         Object::new()
             .with("op", "profile")
@@ -341,7 +419,7 @@ pub fn discover() -> Value {
 /// `[id, revision, digest]` pins and `store` an array of
 /// `[[id, revision, digest], declaration]` entries with each declaration in
 /// lowercase hexadecimal. Each root compiles with every registered binding
-/// direction and the default limits, and the profiles follow root order.
+/// direction and the supplied limits, and the profiles follow root order.
 ///
 /// # Errors
 /// Returns a [`BindingRefusal`] with the code of the profile command for a
@@ -351,26 +429,46 @@ pub fn discover() -> Value {
 pub fn bindings(
     roots: Value,
     store: Value,
+    limits: Amounts,
     stop: &Cancellation,
 ) -> std::result::Result<Vec<Profile>, BindingRefusal> {
-    declared(roots, store, stop).map_err(|error| BindingRefusal {
+    bindings_in(roots, store, &Registry::default(), limits, stop)
+}
+
+/// Compile declarations using the physical names registered by the receiver.
+/// # Errors
+/// Reject an unknown name or any binding failure reported by [`bindings`].
+pub fn bindings_in(
+    roots: Value,
+    store: Value,
+    registry: &Registry,
+    limits: Amounts,
+    stop: &Cancellation,
+) -> std::result::Result<Vec<Profile>, BindingRefusal> {
+    declared(roots, store, registry, limits, stop).map_err(|error| BindingRefusal {
         code: error.reported(stop),
         detail: error.to_string(),
     })
 }
 
-fn declared(roots: Value, store: Value, stop: &Cancellation) -> Result<Vec<Profile>> {
+fn declared(
+    roots: Value,
+    store: Value,
+    registry: &Registry,
+    limits: Amounts,
+    stop: &Cancellation,
+) -> Result<Vec<Profile>> {
     let roots = document::items(roots, contract::triple).ok_or(Error::Schema)?;
     let store = document::items(store, exchange::entry).ok_or(Error::Schema)?;
-    contract::compile(roots, store, stop)
+    contract::compile(roots, store, &registry.bindings(), limits, stop)
 }
 
 /// Evaluate one portable profile command. Supply receiver-selected roots,
 /// trusted declarations and method permissions independently of the ledger.
 /// An error returns only a diagnostic. A refused plan has no delivered files.
 #[must_use]
-pub fn execute(command: &[u8], stop: &Cancellation) -> Vec<u8> {
-    let response = exchange::run(command, stop).and_then(|reply| {
+pub fn execute(command: &[u8], receiver: &Receiver<'_>, stop: &Cancellation) -> Vec<u8> {
+    let response = exchange::run(command, receiver, stop).and_then(|reply| {
         let bytes = encode(reply, COMMAND)?;
         stop.check()?;
         Ok(bytes)
@@ -378,9 +476,12 @@ pub fn execute(command: &[u8], stop: &Cancellation) -> Vec<u8> {
     match response {
         Ok(bytes) => bytes,
         Err(e) => {
-            let error = Object::new()
+            let mut error = Object::new()
                 .with("code", e.reported(stop))
                 .with("detail", e.to_string());
+            if let Error::Excluded(pin) = &e {
+                error.insert("record", pin.id.as_str());
+            }
             let reply = Object::new().with("error", error).with("status", "error");
             json::write_compact(&reply.into()).into_bytes()
         }

@@ -29,16 +29,22 @@ pub(super) const V5: i16 = 4;
 pub(super) const LITTLE: i16 = 0;
 /// `TimeUnit.MILLISECOND`.
 pub(super) const MILLISECOND: i16 = 1;
+/// `TimeUnit.MICROSECOND`.
+pub(super) const MICROSECOND: i16 = 2;
 
-/// The members of the `MessageHeader` union.
-const HEADERS: u8 = 5;
+/// The last valid discriminant of each schema union in release 20.0.0.
+/// These bounds belong to the versioned table layout. A storage declaration
+/// can restrict a valid member but cannot assign another union tag.
+#[repr(u8)]
+enum UnionBound {
+    MessageHeader = 5,
+    FieldType = 26,
+}
 const SCHEMA: u8 = 1;
 const RECORD_BATCH: u8 = 3;
 /// The members of `Endianness` and of `TimeUnit`.
 const ENDIANNESS: i16 = 2;
 const TIME_UNITS: i16 = 4;
-/// The members of the `Type` union.
-const TYPES: u8 = 26;
 const UTF8: u8 = 5;
 const DECIMAL: u8 = 7;
 const TIMESTAMP: u8 = 10;
@@ -159,6 +165,11 @@ pub(super) enum Header<'a> {
 
 impl<'a> Message<'a> {
     #[inline(always)]
+    pub(super) fn bounded(metadata: &'a [u8], depth: usize) -> Result<Self> {
+        Table::bounded(metadata, depth).map(Self)
+    }
+
+    #[cfg(test)]
     pub(super) fn read(metadata: &'a [u8]) -> Result<Self> {
         Table::root(metadata).map(Self)
     }
@@ -170,11 +181,14 @@ impl<'a> Message<'a> {
 
     #[inline(always)]
     pub(super) fn header(&self) -> Result<Option<Header<'a>>> {
-        Ok(self.0.union(1, HEADERS)?.map(|(tag, table)| match tag {
-            SCHEMA => Header::Schema(Schema(table)),
-            RECORD_BATCH => Header::RecordBatch(RecordBatch(table)),
-            _ => Header::Other,
-        }))
+        Ok(self
+            .0
+            .union(1, UnionBound::MessageHeader as u8)?
+            .map(|(tag, table)| match tag {
+                SCHEMA => Header::Schema(Schema(table)),
+                RECORD_BATCH => Header::RecordBatch(RecordBatch(table)),
+                _ => Header::Other,
+            }))
     }
 
     #[inline(always)]
@@ -232,7 +246,7 @@ impl<'a> Field<'a> {
     }
 
     pub(super) fn physical(&self) -> Result<Option<Type<'a>>> {
-        let Some((tag, table)) = self.0.union(2, TYPES)? else {
+        let Some((tag, table)) = self.0.union(2, UnionBound::FieldType as u8)? else {
             return Ok(None);
         };
         Ok(Some(match tag {
@@ -291,7 +305,12 @@ impl<'a> RecordBatch<'a> {
 
     #[inline(always)]
     pub(super) fn has_compression(&self) -> Result<bool> {
-        Ok(self.0.table(3)?.is_some())
+        let Some(compression) = self.0.table(3)? else {
+            return Ok(false);
+        };
+        compression.byte_member(0, 2)?;
+        compression.byte_member(1, 1)?;
+        Ok(true)
     }
 
     /// The `variadicBufferCounts` vector of `long` values.

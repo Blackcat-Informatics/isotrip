@@ -142,17 +142,75 @@ versions, and the binary reads the file. One admits version 1 only, and
 the same binary refuses the same file with a refusal that names the
 definition.
 
-## 8. Present state
+## 8. Structural language 1
 
-The grammar of the bootstrap is not assigned, and no code reads a
-definition in it. The implementation does not meet the rule, and the
-register under `docs/architecture/format-register/` lists each place that
-breaks it. The first behaviour case is not met.
+The [typed declarations](../../crates/isotrip-format/src/definition.rs)
+give the grammar of this edition. The [publisher](../../crates/isotrip-format/examples/publish.rs)
+constructs the examples. The [command contract](../../examples/format-exchange.md)
+gives the local authority envelope and complete requests.
 
-The implementation compiles two declaration languages.
-[Computable semantic profiles, language 1](../profiles/README.md) declares
-a flat table over two storage bindings that it fixes by name. The type
-declaration `gpd-2007-v1` of the
-[fidelity contract](../fidelity/isotrip-fidelity-0.3.md), Profile U §U.6,
-gives types to a JSON or a CSV source. Neither declares an envelope, an
-encoding or a refusal. The fidelity contract defines its routes in prose.
+Encode each `FormatSpec` and `MappingSpec` separately with the deterministic
+typed CBOR codec. Use the same codec for the `Pin` that holds the absolute
+identifier, positive decimal revision and SHA-256 of the exact bytes.
+The digest covers the declaration alone. Require a byte-for-byte match
+after decoding and encoding. Resolve references only in the authorized
+store. Reject any change of identity, revision or digest. A mapping
+commits to both endpoint pins. The target must offer a reader that admits
+the output of its writer.
+
+A catalog binds carrier names, alternate spellings, interpretation tokens
+and media types to exact storage pins. The [catalog grammar](../../crates/isotrip-format/src/catalog.rs)
+also defines imports by name, endpoint roles and permitted methods.
+A projection binds a separate storage pin and selects columns by name,
+predicate, type and presence. A specialized coefficient interval fits
+the declared interval at the same scale. The context predicate and unit
+must match exactly. The catalog assigns the languages of both witnesses.
+The [distribution publisher](../../crates/isotrip-format/examples/distribute.rs)
+uses the same typed encoding and pin checks as a supplied publication.
+The host admits one additional catalog with distinct names, media types
+and tokens. A local name binds its exact pin. The host may also supply
+a restricted storage definition for any registered alias. It must preserve
+the edition, named parts, envelope literals and positions, terminal read
+operation and complete writer traversal.
+
+Each storage binding gives the outer-to-inner operation order. Check the
+input and output ports and the local availability of every operation.
+Each scalar in the type set requires a locally available cell operation.
+Withdrawing an operation prevents every plan that requires it. A prefix
+or suffix consumes one literal in declaration order. For a page
+reader the two level decoders are alternatives selected by the page
+header. The writer uses one level representation. Array and record
+traversals use their own operands. The [columnar contract](../../adapters/columnar.md)
+states the physical preconditions, admitted values and generation rules.
+An empty direction is unavailable.
+
+An optional operation names its parent operation and the feature that
+selects it. The compiler records the receiver's available extensions
+for each read traversal. At the point where a feature occurs, reject an
+explicit exclusion first. Otherwise run the registered extension or
+report a missing capability. Withdrawing an extension leaves inputs
+that lack the feature readable.
+
+The current operations consume one named primary part and the ordered
+row model. Other sets of parts or model identities require operations
+that understand them. A self-describing input supplies its own names,
+types, order and nullability. A declared schema constrains that input.
+A record source requires a schema. No physical direction supplies
+predicates, keys or facts.
+
+An empty field selection preserves all columns. Otherwise select by
+unique source name, in mapping order, and use the declared target names.
+Compare every type, presence and value after reopening the primary.
+Refuse omissions unless the mapping selects a witness and the inverse
+joins by ordinal. Retain omitted cells in source column order for every
+row. Check the primary before consulting the witness. Bind the report
+to the mapping pin, input digest, source schema, row count, omissions,
+row digest, primary digest and optional witness digest. Recovery requires
+the independent commitment to that report. It returns structural rows.
+Exact input bytes require separate evidence.
+
+The [format register](../../docs/architecture/format-register/README.md)
+tracks the directions that still need definitions. The optional
+[semantic profile language](../profiles/README.md) and the type declaration
+`gpd-2007-v1` of the [fidelity contract](../fidelity/isotrip-fidelity-0.3.md)
+supply interpretations with separate authority.

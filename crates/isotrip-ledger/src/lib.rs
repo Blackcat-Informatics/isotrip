@@ -19,7 +19,7 @@ pub use occurrence::{
     LossValue,
 };
 pub use profile::{LossDefinition, LossProfile, LossProfileError, LossSoundnessError};
-pub use typed::{SCALE, TYPED_FILE, isotrip_profile};
+pub use typed::{SCALE, TYPED_FILE, isotrip_profile, typed_profile};
 
 /// In-band machine code: a `CONSTRUCT` whose `WHERE` bound an RDF-1.2 reifier (via
 /// an `rdf:reifies` triple pattern) but whose template drops that reifier — the

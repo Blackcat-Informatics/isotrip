@@ -7,7 +7,7 @@ use super::format::{
     ColumnChunk, ColumnMetaData, CompressionCodec, DataPageHeader, Encoding, FileMetaData, Noted,
     PageHeader, PageType, RowGroup,
 };
-use super::{leaf, levels, maximum, path, schema};
+use super::{coefficient_width, leaf, levels, maximum, path, schema};
 use crate::{Cell, Column, Columns, Error, Kind, Meter, Quantity, Result, Row, short};
 
 fn string(values: &mut Vec<u8>, text: &str) -> Result<()> {
@@ -62,13 +62,14 @@ fn page(col: &Column<'_>, i: usize, rows: &[Row], meter: &mut Meter<'_>) -> Resu
             }
             Cell::Scaled(v) => {
                 definitions.push(max);
-                meter.charge(Quantity::Product, size_of_val(v))?;
-                body.extend(v.to_le_bytes());
+                let width = usize::from(coefficient_width(meter.pages()?)?.bytes());
+                meter.charge(Quantity::Product, width)?;
+                body.extend_from_slice(&i64::from(*v).to_le_bytes()[..width]);
             }
             Cell::Utc(ms) => {
                 definitions.push(max);
                 meter.charge(Quantity::Product, size_of_val(ms))?;
-                body.extend(ms.to_le_bytes());
+                body.extend(meter.plan.binding().epoch.write(*ms)?.to_le_bytes());
             }
         }
     }
@@ -84,12 +85,13 @@ fn page(col: &Column<'_>, i: usize, rows: &[Row], meter: &mut Meter<'_>) -> Resu
     Ok((short(definitions.len())?, body))
 }
 
-fn group<'a>(
+fn group<'a, 'p: 'a>(
     out: &mut Vec<u8>,
     columns: Columns<'a>,
     rows: &[Row],
-    meter: &mut Meter<'_>,
+    meter: &mut Meter<'p>,
 ) -> Result<RowGroup<'a>> {
+    let first = out.len();
     let mut chunks = Vec::new();
     for (i, col) in columns.iter().enumerate() {
         meter.at.field = Some(i);
@@ -114,14 +116,18 @@ fn group<'a>(
         out.extend_from_slice(&body);
         let n = i64::from(short(out.len() - start)?);
         let meta = ColumnMetaData {
-            type_: leaf(col.kind),
+            type_: leaf(col.kind, meter.pages()?),
             encodings: vec![Encoding::PLAIN, Encoding::RLE],
-            path_in_schema: path(&col),
+            path_in_schema: path(&col, meter)?,
             codec: CompressionCodec::UNCOMPRESSED,
             num_values: i64::from(count),
             total_uncompressed_size: n,
             total_compressed_size: n,
-            data_page_offset: i64::from(short(start)?),
+            data_page_offset: i64::from(short(
+                start
+                    .checked_add(meter.origin)
+                    .ok_or(Error::Limit(Quantity::Product))?,
+            )?),
             encoding_stats: None,
             noted: Noted::default(),
         };
@@ -132,27 +138,41 @@ fn group<'a>(
             noted: Noted::default(),
         });
     }
-    let n = i64::from(short(out.len() - 4)?);
+    let n = i64::from(short(out.len() - first)?);
     Ok(RowGroup {
         columns: chunks,
         total_byte_size: n,
         num_rows: i64::from(short(rows.len())?),
-        file_offset: Some(4),
+        file_offset: Some(i64::from(short(
+            first
+                .checked_add(meter.origin)
+                .ok_or(Error::Limit(Quantity::Product))?,
+        )?)),
         total_compressed_size: Some(n),
     })
 }
 
 pub(crate) fn write(columns: Columns<'_>, rows: &[Row], meter: &mut Meter<'_>) -> Result<Vec<u8>> {
-    meter.charge(Quantity::Product, 12)?;
-    let mut out = b"PAR1".to_vec();
-    let groups = if rows.is_empty() {
-        Vec::new()
-    } else {
-        vec![group(&mut out, columns, rows, meter)?]
-    };
+    meter.charge(Quantity::Product, 4)?;
+    let mut out = Vec::new();
+    let mut groups = Vec::new();
+    for chunk in rows.chunks(meter.plan.chunk_size(rows.len())) {
+        meter.charge(Quantity::Work, 1)?;
+        meter.reserve(columns.len(), size_of::<ColumnChunk<'_>>())?;
+        groups.push(group(&mut out, columns, chunk, meter)?);
+    }
+    let pages = meter.pages()?;
+    let mut schema = schema(columns, meter)?;
+    if !pages.annotate {
+        for entry in &mut schema {
+            entry.converted_type = None;
+            entry.scale = None;
+            entry.precision = None;
+        }
+    }
     let metadata = FileMetaData {
-        version: 2,
-        schema: schema(columns)?,
+        version: i32::from(pages.version),
+        schema,
         num_rows: i64::from(short(rows.len())?),
         row_groups: groups,
         key_value_metadata: Vec::new(),
@@ -166,6 +186,5 @@ pub(crate) fn write(columns: Columns<'_>, rows: &[Row], meter: &mut Meter<'_>) -
     metadata.write(&mut out)?;
     let length = u32::try_from(footer).map_err(|_range| Error::Limit(Quantity::Scratch))?;
     out.extend(length.to_le_bytes());
-    out.extend(b"PAR1");
     Ok(out)
 }

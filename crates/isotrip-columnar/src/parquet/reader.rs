@@ -4,14 +4,16 @@
 //! Decode column chunks in file order. A page never owns a new row group.
 
 use super::format::{
-    ColumnChunk, CompressionCodec, DataPageHeaderV2, Encoding, FileMetaData, KeyValue, LogicalType,
-    Noted, PageHeader, PageType, Repetition, SchemaElement, Standalone, Union,
+    ColumnChunk, CompressionCodec, ConvertedType, DataPageHeaderV2, Encoding, FileMetaData,
+    KeyValue, LogicalType, Noted, PageEncodingStats, PageHeader, PageType, Repetition,
+    SchemaElement, Standalone, TimeUnit, Type, Union,
 };
-use super::{Annotation, leaf, levels, maximum, path, schema};
+use super::{Annotation, coefficient_width, leaf, levels, maximum, path, schema};
 use crate::{
     Cell, Column, Columns, Error, Field, Kind, Meter, Quantity, Result, Table, ensure, ipc, number,
     size, take, word,
 };
+use isotrip_format::{Algorithm, Disposition, Epoch, Feature};
 
 /// The share of the remaining scratch that a footer may reserve for its
 /// lists, and the most that a length or count in it may declare: one 8th.
@@ -19,48 +21,52 @@ use crate::{
 pub(crate) const FOOTER_SHARE: usize = 8;
 
 /// The share of the remaining scratch that bounds a length or count in a
-/// page header, which reserves nothing: one 128th.
+/// page header, including the stack of skipped containers: one 128th.
 const PAGE_SHARE: usize = 128;
 
-/// Fields of a footer that a profile file never carries.
-const REFUSED_FOOTER: [Noted; 2] = [
-    Noted::ENCRYPTION_ALGORITHM,
-    Noted::FOOTER_SIGNING_KEY_METADATA,
-];
-
-/// Fields of a column chunk that point outside the file or into an index or
-/// an encrypted part.
-const REFUSED_CHUNK: [Noted; 6] = [
-    Noted::OFFSET_INDEX_OFFSET,
-    Noted::OFFSET_INDEX_LENGTH,
-    Noted::COLUMN_INDEX_OFFSET,
-    Noted::COLUMN_INDEX_LENGTH,
-    Noted::CRYPTO_METADATA,
-    Noted::ENCRYPTED_COLUMN_METADATA,
-];
-
-/// Fields of the column metadata that name an index page, a dictionary page
-/// or a Bloom filter.
-const REFUSED_METADATA: [Noted; 3] = [
-    Noted::INDEX_PAGE_OFFSET,
-    Noted::DICTIONARY_PAGE_OFFSET,
-    Noted::BLOOM_FILTER_OFFSET,
-];
-
-/// Fields of a page header that a plain data page never carries.
-const REFUSED_PAGE: [Noted; 3] = [
-    Noted::CHECKSUM,
-    Noted::INDEX_PAGE_HEADER,
-    Noted::DICTIONARY_PAGE_HEADER,
-];
+/// Translate the wire presence flags into the features of the traversal.
+/// A sender cannot enable an operation by deleting a refusal.
+fn features(noted: Noted, meter: &Meter<'_>) -> Result<()> {
+    use Feature::{Checksum, ColumnMetadata, Dictionary, Index, Protected};
+    for (flag, feature) in [
+        (Noted::ENCRYPTION_ALGORITHM, Protected),
+        (Noted::FOOTER_SIGNING_KEY_METADATA, Protected),
+        (Noted::OFFSET_INDEX_OFFSET, Index),
+        (Noted::OFFSET_INDEX_LENGTH, Index),
+        (Noted::COLUMN_INDEX_OFFSET, Index),
+        (Noted::COLUMN_INDEX_LENGTH, Index),
+        (Noted::CRYPTO_METADATA, Protected),
+        (Noted::ENCRYPTED_COLUMN_METADATA, Protected),
+        (Noted::INDEX_PAGE_OFFSET, Index),
+        (Noted::DICTIONARY_PAGE_OFFSET, Dictionary),
+        (Noted::BLOOM_FILTER_OFFSET, Index),
+        (Noted::CHECKSUM, Checksum),
+        (Noted::INDEX_PAGE_HEADER, Index),
+        (Noted::DICTIONARY_PAGE_HEADER, Dictionary),
+        (Noted::KEY_VALUE_METADATA, ColumnMetadata),
+    ] {
+        if noted.any(&[flag]) {
+            return Err(meter.unavailable(feature, "unsupported optional member"));
+        }
+    }
+    Ok(())
+}
 
 fn metadata(values: &[KeyValue<'_>], columns: Columns<'_>, meter: &mut Meter<'_>) -> Result<()> {
     let mut seen = false;
     for entry in values {
         if entry.key.starts_with("ARROW:extension:") {
-            return Err(Error::Unsupported("Parquet extension metadata"));
+            return Err(meter.unavailable(Feature::Extension, "Parquet extension metadata"));
+        }
+        if entry.key != "ARROW:schema" && meter.plan.binding().metadata == Disposition::Refuse {
+            return Err(meter.excluded("undeclared metadata"));
         }
         if entry.key == "ARROW:schema" {
+            match meter.plan.binding().embedded {
+                Disposition::Refuse => return Err(meter.excluded("embedded schema excluded")),
+                Disposition::Skip => return Err(Error::Contract(isotrip_format::Code::Schema)),
+                Disposition::Read => (),
+            }
             ensure(!seen, "duplicate embedded Arrow schema")?;
             seen = true;
             let encoded = entry
@@ -79,10 +85,7 @@ fn metadata_and_pages<'a>(
     bytes: &'a [u8],
     meter: &mut Meter<'_>,
 ) -> Result<(FileMetaData<'a>, &'a [u8])> {
-    let inner = bytes
-        .strip_prefix(b"PAR1")
-        .and_then(|v| v.strip_suffix(b"PAR1"))
-        .ok_or(Error::Invalid("Parquet magic"))?;
+    let inner = bytes;
     let (len, data) = inner
         .last_chunk::<4>()
         .map(|b| (u32::from_le_bytes(*b) as usize, &inner[..inner.len() - 4]))
@@ -95,14 +98,23 @@ fn metadata_and_pages<'a>(
     if len > meter.left[Quantity::Scratch] {
         return Err(Error::Limit(Quantity::Scratch));
     }
-    let (meta, used) = FileMetaData::read(input, meter.left[Quantity::Scratch] / FOOTER_SHARE)?;
-    ensure(
-        used == input.len() && matches!(meta.version, 1 | 2),
-        "Parquet footer",
+    let (meta, used) = FileMetaData::bounded(
+        input,
+        meter.left[Quantity::Scratch] / FOOTER_SHARE,
+        meter.left[Quantity::Depth],
     )?;
-    if meta.noted.any(&REFUSED_FOOTER) {
-        return Err(Error::Unsupported("encrypted or signed footer"));
+    let surplus = input.len() - used;
+    ensure(
+        surplus == 0 || (surplus == 28 && meta.noted.any(&[Noted::ENCRYPTION_ALGORITHM])),
+        "surplus footer data",
+    )?;
+    size(meta.num_rows)?;
+    let version = u8::try_from(meta.version).map_err(|_range| Error::Invalid("invalid version"))?;
+    ensure(version != 0, "invalid metadata version")?;
+    if !meter.pages()?.versions.contains(&version) {
+        return Err(meter.excluded("file metadata version"));
     }
+    features(meta.noted, meter)?;
     meter.charge(Quantity::Scratch, len)?;
     Ok((meta, pages))
 }
@@ -111,8 +123,69 @@ fn metadata_and_pages<'a>(
 /// before anything compares the schema. The location names the column where
 /// it is one of the `declared` fields of a profile.
 fn known(schema: &[SchemaElement<'_>], declared: usize, meter: &mut Meter<'_>) -> Result<()> {
+    let mut open = 1_usize;
     for (at, element) in schema.iter().enumerate() {
-        if let Some(LogicalType::Unknown(union, field)) = element.logical_type {
+        meter.stop.check()?;
+        ensure(open > 0, "surplus schema element")?;
+        if at == 0 {
+            // A root has no parent. Its repetition never sets a level.
+            ensure(
+                element.type_.is_none()
+                    && matches!(
+                        element.repetition_type,
+                        None | Some(
+                            Repetition::REQUIRED | Repetition::OPTIONAL | Repetition::REPEATED
+                        )
+                    ),
+                "invalid root",
+            )?;
+        } else {
+            ensure(
+                matches!(
+                    element.repetition_type,
+                    Some(Repetition::REQUIRED | Repetition::OPTIONAL | Repetition::REPEATED)
+                ),
+                "missing or invalid field repetition",
+            )?;
+        }
+        let children = match (element.type_, element.num_children) {
+            (Some(Type::FIXED_LEN_BYTE_ARRAY), None | Some(0)) => {
+                ensure(
+                    element.type_length.is_some_and(|length| length > 0),
+                    "fixed byte width",
+                )?;
+                0
+            }
+            (Some(_), None | Some(0)) => 0,
+            (None, Some(count)) => size(count)?,
+            _ => return Err(Error::Invalid("invalid schema element shape")),
+        };
+        open = (open - 1).saturating_add(children);
+        ensure(open < schema.len() - at, "incomplete schema")?;
+        // The only child of a LIST immediately follows its parent in the
+        // flattened schema. A two-level list can itself be that child.
+        let nested_list = at > 0
+            && is_list(&schema[at - 1])
+            && schema
+                .get(at + 1)
+                .is_some_and(|child| child.repetition_type == Some(Repetition::REPEATED));
+        if let Err(error) = check_leaf(element, nested_list) {
+            meter.at.field = column(schema, at).map(|(i, _)| i).filter(|&i| i < declared);
+            return Err(error);
+        }
+        let unknown_member = match element.logical_type {
+            Some(LogicalType::Timestamp {
+                unit: TimeUnit::Unknown(id),
+                ..
+            }) => Some((Union::TimeUnit, id)),
+            Some(LogicalType::Unknown(union, field)) => Some((union, field)),
+            _ => None,
+        };
+        if let Some((union, field)) = unknown_member {
+            let cause = meter.unavailable(Feature::Annotation, "unrecognized schema annotation");
+            if !matches!(cause, Error::Unsupported(_)) {
+                return Err(cause);
+            }
             let column = column(schema, at);
             meter.at.field = column.map(|(i, _)| i).filter(|&i| i < declared);
             return Err(unknown(union, field, column.map(|(_, name)| name)));
@@ -152,15 +225,9 @@ fn column<'s>(schema: &'s [SchemaElement<'_>], at: usize) -> Option<(usize, &'s 
     }
 }
 
-fn footer<'a>(
-    bytes: &'a [u8],
-    columns: Columns<'_>,
-    meter: &mut Meter<'_>,
-) -> Result<(FileMetaData<'a>, &'a [u8])> {
-    let (meta, pages) = metadata_and_pages(bytes, meter)?;
-    known(&meta.schema, columns.len(), meter)?;
+fn footer(meta: &FileMetaData<'_>, columns: Columns<'_>, meter: &mut Meter<'_>) -> Result<()> {
     metadata(&meta.key_value_metadata, columns, meter)?;
-    let expected = schema(columns)?;
+    let expected = schema(columns, meter)?;
     ensure(expected.len() == meta.schema.len(), "Parquet schema arity")?;
     let mut owners = columns.iter().enumerate().flat_map(|(index, col)| {
         std::iter::repeat_n(index, if matches!(col.kind, Kind::List) { 3 } else { 1 })
@@ -169,24 +236,37 @@ fn footer<'a>(
         target.field_id = actual.field_id;
         if i == 0 {
             target.name.clone_from(&actual.name);
-            if actual.repetition_type.is_none() {
-                target.repetition_type = None;
-            } else {
-                ensure(
-                    actual.repetition_type == Some(Repetition::REQUIRED),
-                    "root repetition",
-                )?;
-            }
+            target.repetition_type = actual.repetition_type;
         } else {
             meter.at.field = owners.next();
         }
-        if actual.converted_type.is_none() {
-            target.converted_type = None;
+        if actual.type_.is_some() {
+            target.num_children = actual.num_children;
+            if actual.type_ != Some(Type::FIXED_LEN_BYTE_ARRAY) {
+                target.type_length = actual.type_length;
+            }
         }
+        // Each deprecated member is optional. Compare the ones present
+        // before applying the reader's policy on their presence.
+        let missing = (target.converted_type.is_some() && actual.converted_type.is_none())
+            || (target.scale.is_some() && actual.scale.is_none())
+            || (target.precision.is_some() && actual.precision.is_none());
+        target.converted_type = actual.converted_type.and(target.converted_type);
+        target.scale = actual.scale.and(target.scale);
+        target.precision = actual.precision.and(target.precision);
         ensure(*actual == target, "Parquet schema or annotation mismatch")?;
+        let legacy =
+            actual.converted_type.is_some() || actual.scale.is_some() || actual.precision.is_some();
+        match meter.pages()?.legacy {
+            Disposition::Refuse if legacy => return Err(meter.excluded("legacy annotation")),
+            Disposition::Read if missing => {
+                return Err(meter.excluded("required legacy annotation"));
+            }
+            _ => (),
+        }
     }
     meter.at.field = None;
-    Ok((meta, pages))
+    Ok(())
 }
 
 fn text(bytes: &mut &[u8], meter: &mut Meter<'_>) -> Result<String> {
@@ -198,10 +278,68 @@ fn text(bytes: &mut &[u8], meter: &mut Meter<'_>) -> Result<String> {
 fn scalar(bytes: &mut &[u8], kind: &Kind, meter: &mut Meter<'_>) -> Result<Cell> {
     Ok(match kind {
         Kind::Text | Kind::Enum(_) => Cell::Text(text(bytes, meter)?),
+        Kind::Scaled { .. } if meter.pages()?.decimal == isotrip_format::Leaf::I64 => Cell::Scaled(
+            i32::try_from(i64::from_le_bytes(word(bytes)?))
+                .map_err(|_range| Error::Invalid("coefficient overflow"))?,
+        ),
         Kind::Scaled { .. } => Cell::Scaled(i32::from_le_bytes(word(bytes)?)),
-        Kind::Utc => Cell::Utc(i64::from_le_bytes(word(bytes)?)),
+        Kind::Utc => meter.instant(word(bytes)?)?,
         Kind::List => return Err(Error::Invalid("list in scalar position")),
     })
+}
+
+/// Check the decoded header and its extents before selecting page operations.
+fn page_layout(
+    header: &PageHeader,
+    length: usize,
+    physical: Type,
+    meter: &Meter<'_>,
+) -> Result<usize> {
+    let v1 = header.data_page_header;
+    let v2 = header.data_page_header_v2;
+    ensure(
+        header.noted.any(&[Noted::INDEX_PAGE_HEADER]) == (header.type_ == PageType::INDEX_PAGE)
+            && header.noted.any(&[Noted::DICTIONARY_PAGE_HEADER])
+                == (header.type_ == PageType::DICTIONARY_PAGE)
+            && v1.is_some() == (header.type_ == PageType::DATA_PAGE)
+            && v2.is_some() == (header.type_ == PageType::DATA_PAGE_V2),
+        "inconsistent page header",
+    )?;
+    let (n, encoding) = if let Some(data) = v1 {
+        let n = size(data.num_values)?;
+        let levels = [
+            data.definition_level_encoding,
+            data.repetition_level_encoding,
+        ];
+        ensure(levels.iter().all(|e| e.level()), "invalid level encoding")?;
+        ensure(data.encoding.value(physical), "invalid value encoding")?;
+        if levels != [Encoding::RLE; 2] {
+            return Err(meter.unavailable(Feature::LevelEncoding, "Parquet level encoding"));
+        }
+        (n, data.encoding)
+    } else if let Some(data) = v2 {
+        let n = size(data.num_values)?;
+        ensure(
+            size(data.num_rows)? <= n && size(data.num_nulls)? <= n,
+            "invalid page counts",
+        )?;
+        let definitions = size(data.definition_levels_byte_length)?;
+        let repetitions = size(data.repetition_levels_byte_length)?;
+        ensure(
+            definitions.saturating_add(repetitions) <= length,
+            "levels outside page",
+        )?;
+        ensure(data.encoding.value(physical), "invalid value encoding")?;
+        (n, data.encoding)
+    } else {
+        features(header.noted, meter)?;
+        return Err(meter.unavailable(Feature::PageKind, "page kind"));
+    };
+    features(header.noted, meter)?;
+    if encoding != Encoding::PLAIN {
+        return Err(meter.unavailable(Feature::ValueEncoding, "Parquet value encoding"));
+    }
+    Ok(n)
 }
 
 /// One column of one row group, filling the rows of the table. The first
@@ -349,35 +487,33 @@ impl Sink<'_> {
         Ok(())
     }
 
-    fn page(&mut self, bytes: &mut &[u8], meter: &mut Meter<'_>) -> Result<usize> {
+    fn page(&mut self, bytes: &mut &[u8], meter: &mut Meter<'_>) -> Result<(usize, bool)> {
         meter.charge(Quantity::Work, 1)?;
-        let (header, used) = PageHeader::read(bytes, meter.left[Quantity::Scratch] / PAGE_SHARE)?;
+        let (header, used) = PageHeader::bounded(
+            bytes,
+            meter.left[Quantity::Scratch] / PAGE_SHARE,
+            meter.left[Quantity::Depth],
+        )?;
         take(bytes, used)?;
-        if header.noted.any(&REFUSED_PAGE) {
-            return Err(Error::Unsupported(
-                "expected a data page without a checksum",
-            ));
-        }
         ensure(
             header.compressed_page_size == header.uncompressed_page_size,
             "uncompressed page size",
         )?;
         let mut body = take(bytes, size(header.compressed_page_size)?)?;
         let v2 = header.data_page_header_v2;
-        let (n, encoding) = match (header.type_, header.data_page_header, v2) {
-            (PageType::DATA_PAGE, Some(data), None) => {
-                if data.definition_level_encoding != Encoding::RLE
-                    || data.repetition_level_encoding != Encoding::RLE
-                {
-                    return Err(Error::Unsupported("Parquet level encoding"));
-                }
-                (size(data.num_values)?, data.encoding)
-            }
-            (PageType::DATA_PAGE_V2, None, Some(data)) => (size(data.num_values)?, data.encoding),
-            _ => return Err(Error::Invalid("inconsistent data page header")),
+        let n = page_layout(
+            &header,
+            body.len(),
+            leaf(self.col.kind, meter.pages()?),
+            meter,
+        )?;
+        let levels = if v2.is_some() {
+            Algorithm::LevelsV2
+        } else {
+            Algorithm::LevelsV1
         };
-        if encoding != Encoding::PLAIN {
-            return Err(Error::Unsupported("Parquet value encoding"));
+        if !meter.plan.binding().read.contains(&levels) {
+            return Err(meter.excluded("data page version excluded by definition"));
         }
         if n > meter.left[Quantity::Cells].saturating_add(self.count - self.next) {
             return Err(Error::Limit(Quantity::Cells));
@@ -409,9 +545,12 @@ impl Sink<'_> {
             ensure(self.next - start == size(data.num_rows)?, "V2 row count")?;
             ensure(nulls == size(data.num_nulls)?, "V2 null count")?;
         }
-        meter.left[Quantity::Scratch] += levels_size;
+        meter.left.set(
+            Quantity::Scratch,
+            meter.left[Quantity::Scratch] + levels_size,
+        );
         ensure(body.is_empty(), "trailing Parquet page bytes")?;
-        Ok(n)
+        Ok((n, v2.is_some()))
     }
 
     fn chunk(
@@ -421,95 +560,254 @@ impl Sink<'_> {
         input: &mut &[u8],
         meter: &mut Meter<'_>,
     ) -> Result<()> {
-        if chunk.file_path.is_some() || chunk.noted.any(&REFUSED_CHUNK) {
-            return Err(Error::Unsupported("external, encrypted or indexed chunk"));
-        }
         let meta = chunk
             .meta_data
             .as_ref()
             .ok_or(Error::Invalid("missing chunk metadata"))?;
-        if meta.codec != CompressionCodec::UNCOMPRESSED
-            || meta.noted.any(&REFUSED_METADATA)
-            || meta
-                .encodings
-                .iter()
-                .any(|e| !matches!(*e, Encoding::PLAIN | Encoding::RLE))
+        features(chunk.noted, meter)?;
+        features(meta.noted, meter)?;
+        if meta.codec != CompressionCodec::UNCOMPRESSED {
+            return Err(meter.unavailable(Feature::Compression, "compressed chunk"));
+        }
+        if meta
+            .encodings
+            .iter()
+            .any(|e| !matches!(*e, Encoding::PLAIN | Encoding::RLE))
         {
-            return Err(Error::Unsupported("Parquet chunk encoding or index"));
+            return Err(meter.unavailable(Feature::ValueEncoding, "chunk encoding"));
         }
-        if meta.noted.any(&[Noted::KEY_VALUE_METADATA]) {
-            return Err(Error::Unsupported("column-specific metadata"));
-        }
-        ensure(
-            meta.type_ == leaf(self.col.kind) && meta.path_in_schema == path(self.col),
-            "chunk schema path",
-        )?;
-        ensure(
-            meta.total_compressed_size == meta.total_uncompressed_size,
-            "chunk size mismatch",
-        )?;
         let n = size(meta.total_compressed_size)?;
-        ensure(
-            size(meta.data_page_offset)? == offset || (n == 0 && meta.data_page_offset == 0),
-            "chunk offset",
-        )?;
+        let start = size(meta.data_page_offset)?;
+        if start != offset && (n != 0 || start != 0) {
+            // check_chunks has already bounded the stored range in the file.
+            ensure(start > offset, "overlapping chunks")?;
+            return Err(meter.unavailable(Feature::ChunkGap, "unreferenced bytes before a chunk"));
+        }
         if n != 0 {
+            // Some writers list only the value encoding here. V1 pages
+            // declare their level encodings and V2 fixes the hybrid codec.
             ensure(
-                meta.encodings.contains(&Encoding::PLAIN)
-                    && (maximum(self.col) == 0 || meta.encodings.contains(&Encoding::RLE)),
+                meta.encodings.contains(&Encoding::PLAIN),
                 "missing column encoding",
             )?;
         }
         let mut page_count = 0_usize;
+        let mut v2_count = 0_usize;
         let mut pages = take(input, n)?;
         let mut values = size(meta.num_values)?;
         while !pages.is_empty() {
             page_count += 1;
-            let used = self.page(&mut pages, meter)?;
+            let (used, v2) = self.page(&mut pages, meter)?;
+            v2_count += usize::from(v2);
             values = values
                 .checked_sub(used)
                 .ok_or(Error::Invalid("excess values"))?;
         }
         if let Some(stats) = &meta.encoding_stats {
-            let mut left = page_count;
-            for stat in stats {
-                ensure(
-                    stat.page_type == PageType::DATA_PAGE && stat.encoding == Encoding::PLAIN,
-                    "contradictory page encoding",
-                )?;
-                left = left
-                    .checked_sub(size(stat.count)?)
-                    .ok_or(Error::Invalid("page count"))?;
-            }
-            ensure(left == 0, "missing page statistics")?;
+            page_statistics(stats, page_count, v2_count, meter)?;
         }
         ensure(values == 0 && self.next == self.count, "truncated column")
     }
 }
 
-pub(crate) fn read(bytes: &[u8], fields: &[Field], meter: &mut Meter<'_>) -> Result<Table> {
+fn page_statistics(
+    stats: &[PageEncodingStats],
+    mut left: usize,
+    mut v2_count: usize,
+    meter: &mut Meter<'_>,
+) -> Result<()> {
+    for stat in stats {
+        meter.charge(Quantity::Work, 1)?;
+        let count = size(stat.count)?;
+        // This operation has already observed every page as plain data.
+        if count == 0 {
+            continue;
+        }
+        ensure(
+            stat.encoding == Encoding::PLAIN,
+            "contradictory page statistics encoding",
+        )?;
+        // A generic tag covers both layouts. A specific claim needs as many V2 headers.
+        match stat.page_type {
+            PageType::DATA_PAGE => (),
+            PageType::DATA_PAGE_V2 => {
+                v2_count = v2_count
+                    .checked_sub(count)
+                    .ok_or(Error::Invalid("version 2 page count"))?;
+            }
+            _ => return Err(Error::Invalid("contradictory page statistics kind")),
+        }
+        left = left
+            .checked_sub(count)
+            .ok_or(Error::Invalid("page count"))?;
+    }
+    ensure(left == 0, "missing page statistics")
+}
+
+/// Charge each group once and compare its row count with the file total
+/// before a feature of any individual chunk can interrupt the traversal.
+fn check_groups(file: &FileMetaData<'_>, width: usize, meter: &mut Meter<'_>) -> Result<()> {
+    let mut remaining = size(file.num_rows)?;
+    for group in &file.row_groups {
+        meter.charge(Quantity::Work, 1)?;
+        ensure(group.columns.len() == width, "row group column count")?;
+        let rows = size(group.num_rows)?;
+        meter.rows(rows, width)?;
+        remaining = remaining
+            .checked_sub(rows)
+            .ok_or(Error::Invalid("excess group rows"))?;
+    }
+    ensure(remaining == 0, "missing group rows")
+}
+
+/// Validate the metadata shared by stored, compressed and external chunks.
+/// The group size counts uncompressed bytes and cannot bound a stored range.
+fn check_chunks(
+    file: &FileMetaData<'_>,
+    columns: Columns<'_>,
+    bytes: usize,
+    meter: &mut Meter<'_>,
+) -> Result<()> {
+    for group in &file.row_groups {
+        let rows = size(group.num_rows)?;
+        size(group.total_byte_size)?;
+        group.total_compressed_size.map(size).transpose()?;
+        for (i, (col, chunk)) in columns.iter().zip(&group.columns).enumerate() {
+            meter.stop.check()?;
+            meter.at.field = Some(i);
+            if let Some(meta) = &chunk.meta_data {
+                ensure(
+                    meta.type_ == leaf(col.kind, meter.pages()?)
+                        && meta.path_in_schema == path(&col, meter)?,
+                    "chunk schema path",
+                )?;
+                let values = size(meta.num_values)?;
+                ensure(
+                    values == rows || (matches!(col.kind, Kind::List) && rows > 0 && values > rows),
+                    "column value count",
+                )?;
+                let stored = size(meta.total_compressed_size)?;
+                let plain = size(meta.total_uncompressed_size)?;
+                let offset = size(meta.data_page_offset)?;
+                ensure(
+                    meta.codec != CompressionCodec::UNCOMPRESSED || stored == plain,
+                    "chunk size mismatch",
+                )?;
+                ensure(
+                    meta.encodings.iter().all(|e| {
+                        matches!(*e, Encoding::RLE | Encoding::BIT_PACKED) || e.value(meta.type_)
+                    }),
+                    "invalid column encoding",
+                )?;
+                if chunk.file_path.is_none() && (offset != 0 || stored != 0) {
+                    ensure(stored <= bytes, "chunk outside pages")?;
+                    // An index or dictionary precedes the data offset. If
+                    // there are no values, that offset can be unused and zero.
+                    if meta
+                        .noted
+                        .any(&[Noted::DICTIONARY_PAGE_OFFSET, Noted::INDEX_PAGE_OFFSET])
+                    {
+                        ensure(
+                            (values == 0 && offset == 0)
+                                || offset.checked_sub(meter.origin).is_some_and(|n| n <= bytes),
+                            "data offset outside pages",
+                        )?;
+                        features(meta.noted, meter)?;
+                    }
+                    let start = offset
+                        .checked_sub(meter.origin)
+                        .ok_or(Error::Invalid("chunk before pages"))?;
+                    ensure(start <= bytes - stored, "chunk outside pages")?;
+                }
+            } else {
+                features(chunk.noted, meter)?;
+                ensure(chunk.file_path.is_some(), "missing chunk metadata")?;
+            }
+            if chunk.file_path.is_some() {
+                return Err(meter.unavailable(Feature::External, "external chunk"));
+            }
+        }
+    }
+    meter.at.field = None;
+    Ok(())
+}
+
+/// A backward offset can indicate either an alternative physical order or
+/// overlapping extents. Only the former is a feature. The ordinary ordered
+/// traversal needs no temporary index.
+fn check_order(meta: &FileMetaData<'_>, meter: &mut Meter<'_>) -> Result<()> {
+    let chunks = meta
+        .row_groups
+        .iter()
+        .flat_map(|g| &g.columns)
+        .filter(|c| c.file_path.is_none())
+        .filter_map(|c| c.meta_data.as_ref())
+        .filter(|c| c.total_compressed_size != 0);
+    let mut end = 0;
+    let mut ordered = true;
+    for col in chunks.clone() {
+        let start = size(col.data_page_offset)?;
+        if start < end {
+            ordered = false;
+            break;
+        }
+        end = start
+            .checked_add(size(col.total_compressed_size)?)
+            .ok_or(Error::Invalid("chunk end"))?;
+    }
+    if ordered {
+        return Ok(());
+    }
+    let count = chunks.clone().count();
+    meter.reserve(count, size_of::<(usize, usize)>())?;
+    let steps = count.checked_ilog2().unwrap_or(0) as usize + 1;
+    meter.charge(Quantity::Work, count.saturating_mul(steps))?;
+    let mut ranges = Vec::with_capacity(count);
+    for col in chunks {
+        meter.stop.check()?;
+        let start = size(col.data_page_offset)?;
+        let end = start
+            .checked_add(size(col.total_compressed_size)?)
+            .ok_or(Error::Invalid("chunk end"))?;
+        ranges.push((start, end));
+    }
+    ranges.sort_unstable();
+    ensure(
+        ranges.windows(2).all(|pair| pair[0].1 <= pair[1].0),
+        "overlapping chunks",
+    )?;
+    Err(meter.unavailable(Feature::ChunkOrder, "physical column order"))
+}
+
+pub(crate) fn read(
+    bytes: &[u8],
+    declared: Option<&[Field]>,
+    meter: &mut Meter<'_>,
+) -> Result<(Vec<Field>, Table)> {
+    let (meta, mut input) = metadata_and_pages(bytes, meter)?;
+    let inferred = infer(&meta, declared.map(<[Field]>::len), meter)?;
+    let fields = declared.unwrap_or(&inferred);
     meter.columns(fields.len())?;
+    meter.admit(fields)?;
     let columns = Columns::Profile(fields);
-    let (meta, mut input) = footer(bytes, columns, meter)?;
+    footer(&meta, columns, meter)?;
     let page_bytes = input.len();
+    check_groups(&meta, fields.len(), meter)?;
+    check_chunks(&meta, columns, page_bytes, meter)?;
+    check_order(&meta, meter)?;
     let mut table = Vec::new();
     for group in meta.row_groups {
-        meter.charge(Quantity::Work, 1)?;
         let count = size(group.num_rows)?;
-        meter.rows(count, fields.len())?;
-        ensure(
-            group.columns.len() == fields.len(),
-            "row group column count",
-        )?;
         let first = table.len();
         // The first column adds the rows; ahead of it, the table reserves no
         // more rows than the pages that remain hold octets, and grows by
         // amortized steps across the row groups.
         table.reserve(count.min(input.len()));
         let start = input.len();
+        let declared_size = size(group.total_byte_size)?;
         for (i, (col, chunk)) in columns.iter().zip(group.columns).enumerate() {
             meter.at.field = Some(i);
-            let offset = 4 + page_bytes - input.len();
+            let offset = meter.origin + page_bytes - input.len();
             Sink {
                 col: &col,
                 table: &mut table,
@@ -523,23 +821,26 @@ pub(crate) fn read(bytes: &[u8], fields: &[Field], meter: &mut Meter<'_>) -> Res
             meter.at.row = None;
         }
         ensure(
-            size(group.total_byte_size)? == start - input.len()
+            declared_size == start - input.len()
                 && group
                     .total_compressed_size
                     .is_none_or(|n| n == group.total_byte_size),
             "row group size",
         )?;
     }
-    ensure(
-        input.is_empty() && table.len() == size(meta.num_rows)?,
-        "file row count or trailing pages",
-    )?;
-    Ok(table)
+    ensure(table.len() == size(meta.num_rows)?, "file row count")?;
+    if !input.is_empty() {
+        return Err(meter.unavailable(Feature::PagePadding, "unreferenced bytes after chunks"));
+    }
+    Ok((inferred, table))
 }
 
-pub(crate) fn infer(bytes: &[u8], meter: &mut Meter<'_>) -> Result<Vec<Field>> {
-    let (meta, _) = metadata_and_pages(bytes, meter)?;
-    known(&meta.schema, 0, meter)?;
+fn infer(
+    meta: &FileMetaData<'_>,
+    declared: Option<usize>,
+    meter: &mut Meter<'_>,
+) -> Result<Vec<Field>> {
+    known(&meta.schema, declared.unwrap_or(0), meter)?;
     let (root, mut remaining) = meta
         .schema
         .split_first()
@@ -548,43 +849,253 @@ pub(crate) fn infer(bytes: &[u8], meter: &mut Meter<'_>) -> Result<Vec<Field>> {
         root.num_children
             .ok_or(Error::Invalid("missing children"))?,
     )?;
-    ensure(
-        width > 0 && width <= remaining.len(),
-        "invalid Parquet width",
-    )?;
+    ensure(width <= remaining.len(), "invalid Parquet width")?;
+    if width == 0 {
+        ensure(
+            remaining.is_empty() && meta.row_groups.iter().all(|g| g.columns.is_empty()),
+            "unexpected columns",
+        )?;
+        return Err(meter.unavailable(Feature::EmptyPageSchema, "empty page schema"));
+    }
+    if width > meter.left[Quantity::Fields] {
+        return Err(Error::Limit(Quantity::Fields));
+    }
     let mut fields = Vec::new();
+    let mut index = 0;
     let mut names = std::collections::BTreeSet::new();
     while let Some((element, rest)) = remaining.split_first() {
         meter.stop.check()?;
-        ensure(
-            !element.name.is_empty() && names.insert(&element.name),
-            "invalid field name",
-        )?;
-        remaining = rest;
-        let kind = match element.logical_type {
-            Some(LogicalType::String) => Kind::Text,
-            Some(LogicalType::Decimal { scale, .. }) if (0..=8).contains(&scale) => Kind::Scaled {
-                scale: u8::try_from(scale).map_err(|_overflow| Error::Invalid("scale"))?,
-                low: -99_999_999,
-                high: 99_999_999,
-            },
-            Some(LogicalType::Timestamp { .. }) => Kind::Utc,
-            Some(LogicalType::List) => {
-                remaining = rest
-                    .get(2..)
-                    .ok_or(Error::Invalid("incomplete list schema"))?;
-                Kind::List
+        ensure(index < width, "Parquet width mismatch")?;
+        meter.at.field = declared.filter(|&count| index < count).map(|_| index);
+        if declared.is_none() {
+            meter.string(element.name.len())?;
+            if element.name.is_empty() || !names.insert(&element.name) {
+                return Err(
+                    meter.unavailable(Feature::FieldIdentity, "missing or ambiguous column name")
+                );
             }
-            _ => return Err(Error::Unsupported("Parquet field type")),
-        };
-        fields.push(Field {
-            name: element.name.to_string(),
-            predicate: format!("urn:isotrip:field:{}", fields.len()),
-            distinction: "Datatype".into(),
-            nullable: element.repetition_type == Some(Repetition::OPTIONAL),
-            kind,
-        });
+        }
+        let (kind, consumed) = physical_kind(element, rest, meter)?;
+        remaining = &rest[consumed..];
+        if declared.is_none() {
+            fields.push(Field {
+                name: element.name.to_string(),
+                nullable: element.repetition_type == Some(Repetition::OPTIONAL),
+                kind,
+            });
+        }
+        index += 1;
     }
-    ensure(fields.len() == width, "Parquet width mismatch")?;
+    meter.at.field = None;
+    ensure(index == width, "Parquet width mismatch")?;
     Ok(fields)
+}
+
+fn is_list(element: &SchemaElement<'_>) -> bool {
+    element.logical_type == Some(LogicalType::List)
+        || element.converted_type == Some(ConvertedType::LIST)
+}
+
+/// Check physical constraints before reporting an unsupported layout.
+fn check_leaf(element: &SchemaElement<'_>, in_list: bool) -> Result<()> {
+    ensure(
+        element.type_length.is_none_or(|length| length >= 0),
+        "negative type length",
+    )?;
+    if is_list(element)
+        || element.logical_type == Some(LogicalType::Map)
+        || element.converted_type == Some(ConvertedType::MAP)
+    {
+        ensure(
+            element.type_.is_none()
+                && element.num_children == Some(1)
+                && (in_list
+                    || matches!(
+                        element.repetition_type,
+                        Some(Repetition::REQUIRED | Repetition::OPTIONAL)
+                    )),
+            "invalid list or map group",
+        )?;
+    }
+    if let Some(legacy) = element.converted_type {
+        let agrees = match element.logical_type {
+            Some(LogicalType::String) => legacy == ConvertedType::UTF8,
+            Some(LogicalType::List) => legacy == ConvertedType::LIST,
+            Some(LogicalType::Map) => legacy == ConvertedType::MAP,
+            Some(LogicalType::Decimal { .. }) => legacy == ConvertedType::DECIMAL,
+            Some(LogicalType::Timestamp { unit, .. }) => matches!(
+                (unit, legacy),
+                (TimeUnit::Millis, ConvertedType::TIMESTAMP_MILLIS)
+                    | (TimeUnit::Micros, ConvertedType::TIMESTAMP_MICROS)
+                    | (
+                        TimeUnit::Unknown(_),
+                        ConvertedType::TIMESTAMP_MILLIS | ConvertedType::TIMESTAMP_MICROS
+                    )
+            ),
+            _ => true,
+        };
+        ensure(agrees, "contradictory legacy annotation")?;
+    }
+    if element.logical_type == Some(LogicalType::String)
+        || element.converted_type == Some(ConvertedType::UTF8)
+    {
+        ensure(
+            element.type_ == Some(Type::BYTE_ARRAY),
+            "string physical type",
+        )?;
+    }
+    if matches!(element.logical_type, Some(LogicalType::Timestamp { .. }))
+        || matches!(
+            element.converted_type,
+            Some(ConvertedType::TIMESTAMP_MILLIS | ConvertedType::TIMESTAMP_MICROS)
+        )
+    {
+        ensure(
+            element.type_ == Some(Type::INT64),
+            "timestamp physical type",
+        )?;
+    }
+    check_decimal(element)
+}
+
+/// Validate the declared scale and precision against the coefficient width.
+fn check_decimal(element: &SchemaElement<'_>) -> Result<()> {
+    let (precision, scale) = match element.logical_type {
+        Some(LogicalType::Decimal { precision, scale }) => {
+            ensure(
+                element.precision.is_none_or(|p| p == precision)
+                    && element.scale.is_none_or(|s| s == scale),
+                "contradictory decimal annotation",
+            )?;
+            (precision, scale)
+        }
+        _ if element.converted_type == Some(ConvertedType::DECIMAL) => (
+            element
+                .precision
+                .ok_or(Error::Invalid("missing decimal precision"))?,
+            element.scale.unwrap_or(0),
+        ),
+        _ => return Ok(()),
+    };
+    ensure(
+        precision > 0 && (0..=precision).contains(&scale),
+        "invalid page decimal precision or scale",
+    )?;
+    let bytes = match element.type_ {
+        Some(Type::BYTE_ARRAY) => return Ok(()),
+        Some(Type::INT32) => 4,
+        Some(Type::INT64) => 8,
+        Some(Type::FIXED_LEN_BYTE_ARRAY) => element
+            .type_length
+            .filter(|n| *n > 0)
+            .ok_or(Error::Invalid("missing or invalid decimal width"))?,
+        _ => return Err(Error::Invalid("decimal physical type")),
+    };
+    // The precision divided by the number of magnitude bits must be less
+    // than the base ten logarithm of two. The fraction below and
+    // 579001193 / 1923400330 bracket that logarithm.
+    // Their cross products differ by one, so any fraction strictly between
+    // them has denominator at least their denominator sum, above 8 * i32::MAX.
+    let bits = i128::from(bytes) * 8 - 1;
+    ensure(
+        i128::from(precision) * 82_361_153_417 <= bits * 24_793_177_656,
+        "decimal precision exceeds its width",
+    )
+}
+
+fn physical_kind(
+    element: &SchemaElement<'_>,
+    rest: &[SchemaElement<'_>],
+    meter: &Meter<'_>,
+) -> Result<(Kind, usize)> {
+    if element.repetition_type == Some(Repetition::REPEATED) {
+        if element.type_.is_none() {
+            return Err(meter.unavailable(Feature::FieldType, "repeated group"));
+        }
+        return Err(meter.unavailable(Feature::Repeated, "unannotated repeated column"));
+    }
+    let kind = match element.logical_type {
+        Some(LogicalType::String) => meter.scalar(isotrip_format::Scalar::Text, Kind::Text)?,
+        Some(LogicalType::Decimal { precision, scale }) => {
+            decimal_kind(element.type_, precision, scale, meter)?
+        }
+        Some(LogicalType::Timestamp {
+            adjusted_to_utc,
+            unit,
+        }) if adjusted_to_utc == meter.pages()?.adjusted_to_utc => meter.timestamp(match unit {
+            TimeUnit::Millis => Epoch::Milliseconds,
+            TimeUnit::Micros => Epoch::Microseconds,
+            _ => {
+                return Err(meter.unavailable(Feature::TimeResolution, "timestamp resolution"));
+            }
+        })?,
+        Some(LogicalType::Timestamp { .. }) => {
+            return Err(meter.unavailable(Feature::TimeZone, "non-UTC timestamp"));
+        }
+        Some(LogicalType::List) => return list_kind(element, rest, meter),
+        _ => return Err(meter.unavailable(Feature::FieldType, "Parquet field type")),
+    };
+    Ok((kind, 0))
+}
+
+fn list_kind(
+    element: &SchemaElement<'_>,
+    rest: &[SchemaElement<'_>],
+    meter: &Meter<'_>,
+) -> Result<(Kind, usize)> {
+    let Some((repeated, inner)) = rest.split_first() else {
+        return Err(Error::Invalid("incomplete list schema"));
+    };
+    ensure(
+        repeated.repetition_type == Some(Repetition::REPEATED),
+        "list repetition",
+    )?;
+    // A repeated primitive is the element itself. A following
+    // schema entry would belong to a different column.
+    if repeated.type_.is_some() {
+        return Err(meter.unavailable(Feature::ListChild, "required list element"));
+    }
+    let count = size(
+        repeated
+            .num_children
+            .ok_or(Error::Invalid("missing list arity"))?,
+    )?;
+    ensure(count > 0 && count <= inner.len(), "invalid list arity")?;
+    if count != 1 || super::tuple_group(&element.name, &repeated.name) {
+        return Err(meter.unavailable(Feature::ListChild, "group list element"));
+    }
+    let (child, tail) = inner
+        .split_first()
+        .ok_or(Error::Invalid("missing list element"))?;
+    // A repeated child identifies a two-level list whose required
+    // element is the group itself. It needs a nested element operation.
+    if child.logical_type != Some(LogicalType::String)
+        || child.repetition_type != Some(Repetition::OPTIONAL)
+    {
+        return Err(meter.unavailable(Feature::ListChild, "list element type"));
+    }
+    if repeated.name != meter.pages()?.repeated || child.name != meter.plan.binding().element {
+        return Err(meter.excluded("list layout differs from the binding"));
+    }
+    let kind = meter.scalar(isotrip_format::Scalar::TextList, Kind::List)?;
+    Ok((kind, rest.len() - tail.len()))
+}
+
+fn decimal_kind(
+    physical: Option<Type>,
+    precision: i32,
+    scale: i32,
+    meter: &Meter<'_>,
+) -> Result<Kind> {
+    let bits = match physical {
+        Some(Type::INT32) => 32,
+        Some(Type::INT64) => 64,
+        _ => {
+            return Err(meter.unavailable(
+                Feature::DecimalStorage,
+                "decimal coefficient representation",
+            ));
+        }
+    };
+    meter.decimal(precision, scale, bits, coefficient_width(meter.pages()?)?)
 }

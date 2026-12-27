@@ -10,8 +10,9 @@ use purrdf_lex::json::{Object, Value};
 
 /// Each physical direction that a `transcode` request can execute, and
 /// whether the request must declare a binding in `roots` and `store`.
-fn columnar(stop: &Cancellation) -> Vec<Value> {
-    crate::engine(stop)
+fn columnar(stop: &Cancellation, local: &crate::host::Local) -> Result<Vec<Value>> {
+    Ok(crate::convert::Engine::new(stop)
+        .with_physical(local.physical()?)
         .routes()
         .into_iter()
         .map(|route| {
@@ -31,7 +32,7 @@ fn columnar(stop: &Cancellation) -> Vec<Value> {
                     .with("binding", binding),
             )
         })
-        .collect()
+        .collect())
 }
 
 impl<'a> Context<'a> {
@@ -57,6 +58,7 @@ impl<'a> Context<'a> {
     }
 
     /// Describe the current build, directed formats and receiver budget.
+    /// The installed physical directions use the default [`isotrip_format::Amounts`].
     /// The `columnar` member lists each physical direction that a
     /// `transcode` request can execute, and whether the request must declare
     /// a binding in its `roots` and `store` members.
@@ -65,6 +67,12 @@ impl<'a> Context<'a> {
     /// # Errors
     /// Returns cancellation or a result exceeding the configured byte budget.
     pub fn discover(&self) -> Result<Vec<u8>> {
+        self.discover_with(&crate::host::Local::installed(
+            isotrip_format::Amounts::default(),
+        ))
+    }
+
+    pub(crate) fn discover_with(&self, local: &crate::host::Local) -> Result<Vec<u8>> {
         let mut routes = Vec::new();
         let mut add =
             |route: &str, from: &str, to: &str| routes.push(Value::array([route, from, to]));
@@ -114,8 +122,8 @@ impl<'a> Context<'a> {
             .with("revision", "0.3")
             .with("roles", Value::array(roles))
             .with("routes", routes)
-            .with("columnar", Value::array(columnar(self.stop)))
-            .with("profile", isotrip_exchange::discover())
+            .with("columnar", Value::array(columnar(self.stop, local)?))
+            .with("profile", local.receiver().discover())
             .with(
                 "methods",
                 Value::array(self.methods.iter().map(|m| m.name())),

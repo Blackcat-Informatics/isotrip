@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
 //! Stable byte-oriented boundary shared by file and foreign hosts.
+mod formats;
 use super::control::methods;
 use super::{
     Artifacts, Cancellation, Code, Context, Exchange, Failure, Field, Method, ORDER, PriorStore,
@@ -344,26 +345,52 @@ impl Context<'_> {
         &self,
         (from, to, source): (&str, &str, &str),
         declared: (Option<Value>, Option<Value>),
+        local: &crate::host::Local,
     ) -> Result<Vec<u8>> {
+        if source.len() / 2 > local.limits[isotrip_format::Quantity::Input] {
+            return Err(Code::Limit.into());
+        }
         let bindings = match declared {
             (None, None) => Vec::new(),
-            (Some(roots), Some(store)) => isotrip_exchange::bindings(roots, store, self.stop)
-                .map_err(|refused| Failure {
-                    code: refused.code,
-                    record: None,
-                    offset: None,
-                })?,
+            (Some(roots), Some(store)) => isotrip_exchange::bindings_in(
+                roots,
+                store,
+                &local.registry,
+                local.limits,
+                self.stop,
+            )
+            .map_err(|refused| Failure {
+                code: refused.code,
+                record: None,
+                offset: None,
+            })?,
             _ => return Err(Code::Bind.into()),
         };
-        let converted = match crate::transcode(from, to, &decode(source)?, &bindings, self.stop) {
-            Ok(converted) => converted,
-            Err(error) => {
-                let refusal = error
-                    .downcast::<crate::convert::Refusal>()
-                    .map_err(|_failure| Code::Route)?;
-                return self.refusal(&refusal);
-            }
-        };
+        let engine = crate::convert::Engine::new(self.stop).with_physical(local.physical()?);
+        let converted =
+            match crate::compound::transcode_with(engine, from, to, &decode(source)?, &bindings) {
+                Ok(converted) => converted,
+                Err(error) => {
+                    let error = match error.downcast::<isotrip_columnar::Error>() {
+                        Ok(physical) => return Err((*physical).into()),
+                        Err(other) => other,
+                    };
+                    let error = match error.downcast::<isotrip_format::Code>() {
+                        Ok(code) => return Err((*code).into()),
+                        Err(other) => other,
+                    };
+                    if matches!(
+                        error.downcast_ref::<crate::convert::TypedRefusal>(),
+                        Some(crate::convert::TypedRefusal::Unsupplied { .. })
+                    ) {
+                        return Err(isotrip_format::Code::Capability.into());
+                    }
+                    let refusal = error
+                        .downcast::<crate::convert::Refusal>()
+                        .map_err(|_failure| Code::Route)?;
+                    return self.refusal(&refusal);
+                }
+            };
         let ledger = self.ledger_value(converted.ledger.json())?;
         self.reply(&[
             ("ledger", Field::Value(&ledger)),
@@ -373,16 +400,16 @@ impl Context<'_> {
         ])
     }
 
-    fn dispatch(&self, command: Command) -> Result<Vec<u8>> {
+    fn dispatch(&self, command: Command, local: &crate::host::Local) -> Result<Vec<u8>> {
         match command {
-            Command::Discover => self.discover(),
+            Command::Discover => self.discover_with(local),
             Command::Transcode {
                 from,
                 to,
                 source,
                 roots,
                 store,
-            } => self.transcode_reply((&from, &to, &source), (roots, store)),
+            } => self.transcode_reply((&from, &to, &source), (roots, store), local),
             Command::Inspect { control, source } => {
                 self.inspect(&decode(&control)?, &decode(&source)?)
             }
@@ -491,8 +518,23 @@ fn run(command: &[u8], stop: &Cancellation) -> Result<Vec<u8>> {
     {
         return Err(Code::Route.into());
     }
+    if doc["op"] == "format" {
+        return parser.formats(doc);
+    }
+    let local = if matches!(
+        doc["op"].as_str(),
+        Some("profile" | "discover" | "transcode")
+    ) {
+        formats::local(&mut doc, stop)?
+    } else {
+        crate::host::Local::installed(isotrip_format::Amounts::default())
+    };
     if doc["op"] == "profile" {
-        return Ok(isotrip_exchange::execute(command, stop));
+        return Ok(isotrip_exchange::execute(
+            &parser.written(&doc, false)?,
+            &local.receiver(),
+            stop,
+        ));
     }
     let (methods, waivers): (Vec<Method>, Vec<String>) =
         if doc["op"] == "discover" || doc["op"] == "transcode" {
@@ -515,7 +557,7 @@ fn run(command: &[u8], stop: &Cancellation) -> Result<Vec<u8>> {
     let waivers = waivers.iter().map(String::as_str).collect::<Vec<_>>();
     let context = Context::portable(stop, &store, &methods, &waivers);
     let command = Command::read(doc).ok_or(Code::Route)?;
-    context.dispatch(command)
+    context.dispatch(command, &local)
 }
 
 /// Process one bounded JSON host command. Exact documents use lowercase
@@ -548,10 +590,17 @@ mod tests {
         let context = Context::portable(&stop, &store, &[], &[]);
         // A strict conversion refuses the datatype of one typed row.
         let typed = b"<urn:a> <urn:p> \"1\"^^<urn:t> .\n";
-        let refusal = crate::transcode("nt", "json+strict", typed, &[], &stop)
-            .expect_err("a strict conversion that loses a datatype")
-            .downcast::<crate::convert::Refusal>()
-            .map_err(|_other| "expected a refusal")?;
+        let refusal = crate::transcode(
+            "nt",
+            "json+strict",
+            typed,
+            &[],
+            isotrip_format::Amounts::default(),
+            &stop,
+        )
+        .expect_err("a strict conversion that loses a datatype")
+        .downcast::<crate::convert::Refusal>()
+        .map_err(|_other| "expected a refusal")?;
         let whole = json::read_slice(&context.refusal(&refusal)?, json::Limits::DEFAULT)?;
         assert_eq!(whole["status"], "refused");
         assert_eq!(whole["ledger"]["steps"].as_array().map(Vec::len), Some(2));

@@ -76,23 +76,42 @@ fn main() -> Result<(), Error> {
     let trig = fs::read(directory.join("events.trig"))?;
     let parquet_binding = compile("parquet-1", EVENTS, &stop)?;
     let arrow_binding = compile("arrow-ipc-1", EVENTS, &stop)?;
-    let engine = isotrip::engine(&stop)
+    let engine = isotrip::engine(&stop, Amounts::PORTABLE)
         .with_binding(&parquet_binding)?
         .with_binding(&arrow_binding)?;
 
-    let csv = "csv.gz".parse()?;
-    let product = engine.convert(&Format::Parquet.into(), &parquet, &csv, Preset::Sidecar)?;
+    let csv = engine.endpoint("csv.gz")?;
+    let product = engine.convert(
+        &Format::Typed(isotrip_format::Alias::lookup("parquet")?).into(),
+        &parquet,
+        &csv,
+        Preset::Sidecar,
+    )?;
     save(directory, "events.csv.gz", &product)?;
     let restored = engine.recover(&product, &csv)?;
-    let original = engine.export(&restored, &Format::Parquet.into(), Preset::Strict)?;
+    let original = engine.export(
+        &restored,
+        &Format::Typed(isotrip_format::Alias::lookup("parquet")?).into(),
+        Preset::Strict,
+    )?;
     save(directory, "restored.parquet", &original)?;
 
     let json = Format::Json.into();
-    let product = engine.convert(&Format::Arrow.into(), &arrow, &json, Preset::Useful)?;
+    let product = engine.convert(
+        &Format::Typed(isotrip_format::Alias::lookup("arrow")?).into(),
+        &arrow,
+        &json,
+        Preset::Useful,
+    )?;
     save(directory, "events.json", &product)?;
 
-    let target = Format::Arrow.into();
-    let product = engine.convert(&Format::Parquet.into(), &parquet, &target, Preset::Useful)?;
+    let target = Format::Typed(isotrip_format::Alias::lookup("arrow")?).into();
+    let product = engine.convert(
+        &Format::Typed(isotrip_format::Alias::lookup("parquet")?).into(),
+        &parquet,
+        &target,
+        Preset::Useful,
+    )?;
     save(directory, "transfer.arrow", &product)?;
 
     let fields: Vec<Field> = ["id", "value", "when"]
@@ -102,17 +121,23 @@ fn main() -> Result<(), Error> {
         })
         .to_vec();
     for (token, format) in [
-        ("parquet-1", Format::Parquet),
-        ("arrow-ipc-1", Format::Arrow),
+        (
+            "parquet-1",
+            Format::Typed(isotrip_format::Alias::lookup("parquet")?),
+        ),
+        (
+            "arrow-ipc-1",
+            Format::Typed(isotrip_format::Alias::lookup("arrow")?),
+        ),
     ] {
         let binding = compile(token, FLAT, &stop)?;
-        let engine = isotrip::engine(&stop).with_binding(&binding)?;
+        let engine = isotrip::engine(&stop, Amounts::PORTABLE).with_binding(&binding)?;
         let unit = engine.read(Format::Rdf(isotrip_rdf::Syntax::TriG), &trig)?;
         let product = engine.mapped(
             &unit,
             &Resolution::default(),
             &fields,
-            &format.into(),
+            &format.clone().into(),
             Preset::Useful,
         )?;
         save(directory, &format!("mapped.{}", format.name()), &product)?;

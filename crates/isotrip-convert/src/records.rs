@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
-use super::columnar::typed_format;
 use super::report::{Definition, Occurrence};
 use super::{
     Cancellation, Engine, Error, Format, Result, Step, Unit, View, portable_limits, report,
@@ -233,8 +232,8 @@ fn check_json(
 
 /// Write a header and its rows as CSV, or as JSON records for any other format,
 /// within `limit` output bytes.
-fn tabular(rows: &[Vec<impl AsRef<str>>], format: Format, limit: usize) -> Result<Written> {
-    if format == Format::Csv {
+fn tabular(rows: &[Vec<impl AsRef<str>>], format: &Format, limit: usize) -> Result<Written> {
+    if *format == Format::Csv {
         csv_within(rows, limit)
     } else {
         json(rows, limit)
@@ -411,7 +410,7 @@ impl Charges {
         self,
         step: &mut Step,
         rows: &[Vec<impl AsRef<str>>],
-        format: Format,
+        format: &Format,
         limit: usize,
     ) -> Result<Vec<u8>> {
         self.predict(step);
@@ -551,11 +550,11 @@ impl Engine<'_> {
         &self,
         unit: &Unit,
         selection: View,
-        format: Format,
+        format: &Format,
         step: &mut Step,
     ) -> Result<Vec<u8>> {
         let mut charges = Charges::default();
-        if format == Format::Csv
+        if *format == Format::Csv
             && let [document] = unit.assets()
             && document.media == Format::Json.media()
             && isotrip_model::units_equal(
@@ -573,7 +572,7 @@ impl Engine<'_> {
         }
         if let [original, records] = unit.assets()
             && original.profile == 0
-            && typed_format(&original.media).is_some()
+            && self.typed_format(&original.media).is_some()
             && records.profile == 2
         {
             step.permit(&[
@@ -591,7 +590,7 @@ impl Engine<'_> {
                 return Err("typed record projection does not match the source file".into());
             }
             charges.assets(unit.assets().len());
-            if format != Format::Csv {
+            if *format != Format::Csv {
                 drop(verified);
                 return charges.write(step, &checked, format, portable_limits().0.bytes);
             }
@@ -632,7 +631,7 @@ impl Engine<'_> {
 /// Write mapped records as readable text. An absent value is an empty string
 /// and a loss at its one-based cell number.
 pub(super) fn mapped_text(
-    format: Format,
+    format: &Format,
     names: &[&str],
     cells: Vec<Vec<Option<&str>>>,
     mut charges: Charges,

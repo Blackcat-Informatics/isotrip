@@ -7,11 +7,13 @@
 
 use isotrip_columnar::{BINDINGS, Error, read, read_matrix, write, write_matrix};
 use isotrip_core::Cancellation;
-use isotrip_profile::{Amounts, Cell, Codec, Pin, Profile, Source, Store};
+use isotrip_format::Alias;
+use isotrip_profile::{Amounts, Cell, Pin, Profile, Source, Store};
+use purrdf_xsd as _;
 use std::{env, fs, path::Path};
 use thin_rust_sha2::Sha256;
 
-fn exchange(directory: &Path, name: &str, codec: Codec) -> Result<(), Box<dyn std::error::Error>> {
+fn exchange(directory: &Path, name: &str, codec: Alias) -> Result<(), Box<dyn std::error::Error>> {
     let stop = Cancellation::default();
     let mut store = Store::new();
     for part in [
@@ -35,23 +37,28 @@ fn exchange(directory: &Path, name: &str, codec: Codec) -> Result<(), Box<dyn st
     let profile = Profile::compile(root, &store, &BINDINGS, None, Amounts::default(), &stop)?;
     let rows = include_bytes!("../../../profiles/climate/rows.json");
     let expected = profile
-        .open(Source::from_bytes(codec, rows), &stop)?
+        .open(Source::from_bytes(codec.clone(), rows), &stop)?
         .project_json(true)?;
     let mut flagged = expected.rows().to_vec();
     flagged[1][14] = Cell::List(vec![None, Some("fog".into()), Some("fog".into())]);
     for (stem, rows) in [("native", expected.rows()), ("flagged", flagged.as_slice())] {
         let input = fs::read(directory.join(format!("{stem}.{name}")))?;
-        let data = read(&profile, Source::from_bytes(codec, &input), true, &stop)?;
+        let data = read(
+            &profile,
+            Source::from_bytes(codec.clone(), &input),
+            true,
+            &stop,
+        )?;
         if data.rows() != rows {
             return Err("climate values changed".into());
         }
         let output = write(&profile, rows, true, &stop)?;
         fs::write(directory.join(format!("rust-{stem}.{name}")), output)?;
     }
-    let malformed = fs::read(directory.join(format!("wrong.{name}")))?;
-    match read(&profile, Source::from_bytes(codec, &malformed), true, &stop) {
+    let wider = fs::read(directory.join(format!("wrong.{name}")))?;
+    match read(&profile, Source::from_bytes(codec, &wider), true, &stop) {
         Err(Error::Profile(e))
-            if e.code == isotrip_profile::Code::Type && e.location.field == Some(4) => {}
+            if e.code == isotrip_profile::Code::Excluded && e.location.field == Some(4) => {}
         Err(e) => return Err(e.into()),
         Ok(_) => return Err("accepted incompatible schema".into()),
     }
@@ -78,6 +85,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .nth(1)
         .ok_or("expected an exchange directory")?;
     matrices(Path::new(&directory))?;
-    exchange(Path::new(&directory), "arrow", Codec::ArrowIpc)?;
-    exchange(Path::new(&directory), "parquet", Codec::Parquet)
+    exchange(Path::new(&directory), "arrow", Alias::lookup("arrow")?)?;
+    exchange(Path::new(&directory), "parquet", Alias::lookup("parquet")?)
 }

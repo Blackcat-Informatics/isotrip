@@ -16,8 +16,8 @@ exclude = ["/examples", "/tests"]
 workspace = true
 
 [dependencies]
+isotrip-format.workspace = true
 isotrip-core.workspace = true
-isotrip-columnar.workspace = true
 isotrip-model.workspace = true
 isotrip-profile.workspace = true
 isotrip-rdf.workspace = true
@@ -25,3 +25,6 @@ purrdf-lex.workspace = true
 purrdf-xsd.workspace = true
 thin-rust-hex.workspace = true
 thin-rust-sha2.workspace = true
+
+[dev-dependencies]
+isotrip-columnar.workspace = true

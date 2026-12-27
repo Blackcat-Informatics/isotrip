@@ -78,11 +78,10 @@ const CASES: [Case; 10] = [
 const TARGETS: [&str; 5] = ["trig", "ttl", "nq", "nt", "trig.gz"];
 
 /// The targets that can carry the whole of a case.
-fn targets(case: &Case) -> impl Iterator<Item = Endpoint> {
+fn targets(case: &Case) -> impl Iterator<Item = &'static str> {
     TARGETS
         .into_iter()
         .filter(|name| !case.2 || matches!(*name, "trig" | "nq" | "trig.gz"))
-        .map(|name| name.parse().expect("a known target"))
 }
 
 /// The dataset of RDF text, after the gzip layer of its endpoint.
@@ -139,8 +138,9 @@ fn labelled_blank_nodes_recover_through_convert_and_export() -> Result<()> {
     let engine = Engine::new(&stop);
     for case in &CASES {
         let from: Endpoint = Format::Rdf(Syntax::TriG).into();
-        let unit = engine.read(from.format, case.1.as_bytes())?;
-        for target in targets(case) {
+        let unit = engine.read(from.format.clone(), case.1.as_bytes())?;
+        for name in targets(case) {
+            let target = engine.endpoint(name)?;
             let converted = engine.convert(&from, case.1.as_bytes(), &target, Preset::Archive)?;
             let exported = engine.export(&unit, &target, Preset::Archive)?;
             assert_eq!(converted.primary, exported.primary, "{} {target:?}", case.0);
@@ -161,7 +161,7 @@ fn each_source_recovers_through_an_archive() -> Result<()> {
     let stop = Cancellation::default();
     let engine = Engine::new(&stop);
     let from: Endpoint = Format::Rdf(Syntax::TriG).into();
-    let target: Endpoint = "itp".parse()?;
+    let target: Endpoint = engine.endpoint("itp")?;
     for case in &CASES {
         let product = engine.convert(&from, case.1.as_bytes(), &target, Preset::Archive)?;
         recovers(&engine, &target, &product)
@@ -185,7 +185,7 @@ fn a_lossy_sidecar_recovers_blank_nodes() -> Result<()> {
         &stop,
     )?;
     for (selection, to) in [(View::Explicit, "trig"), (View::Expanded, "trig.gz")] {
-        let target = to.parse()?;
+        let target = engine.endpoint(to)?;
         let carrier = Carrier::unit(&unit, selection);
         let product = engine.export_view(&carrier, &target, Preset::Sidecar)?;
         assert!(product.witness.is_some());
@@ -208,7 +208,7 @@ fn a_lossy_sidecar_recovers_blank_nodes() -> Result<()> {
 fn views_with_blank_nodes_recover_their_witnessed_products() -> Result<()> {
     let stop = Cancellation::default();
     let engine = Engine::new(&stop);
-    let target: Endpoint = "trig".parse()?;
+    let target: Endpoint = engine.endpoint("trig")?;
     let first = parsed(&engine, &target, CASES[4].1.as_bytes())?;
     let mut control = CanonicalizationControl::new(SearchPolicy::Finite(10_000), None);
     let packed = PackBuilder::build_bytes(&first, &mut control)?;
@@ -257,7 +257,7 @@ fn recover_each<V: FallibleDatasetView>(
     let fields = [field("f", "urn:p")];
     let resolution = Resolution::default();
     for to in targets {
-        let target: Endpoint = to.parse()?;
+        let target: Endpoint = engine.endpoint(to)?;
         for preset in [Preset::Sidecar, Preset::Archive] {
             let at = format!("{name} to {to} under {preset:?}");
             let product = engine.export_view(carrier, &target, preset)?;
@@ -354,7 +354,7 @@ fn a_unit_with_an_asset_read_from_an_archive_keeps_its_text() -> Result<()> {
             "ee2dbd1fa5ad2423eeebc51e75fbd475689bc2381b92a6b49282dab086607602",
         ),
     ] {
-        let target: Endpoint = to.parse()?;
+        let target: Endpoint = engine.endpoint(to)?;
         let product = engine.export(&unit, &target, Preset::Archive)?;
         let mut hash = Sha256::new();
         hash.update(&product.primary);
@@ -376,7 +376,7 @@ fn labelled_blank_subjects_recover_a_mapped_export() -> Result<()> {
     )?;
     let fields = [field("title", "urn:title")];
     for to in ["csv", "json"] {
-        let target = to.parse()?;
+        let target = engine.endpoint(to)?;
         let product = engine.mapped(
             &unit,
             &Resolution::default(),
@@ -415,7 +415,7 @@ fn reifier_rows_recover_mapped_and_assertion_exports() -> Result<()> {
             (&held, "csv"),
             (&held, "json"),
         ] {
-            let target: Endpoint = to.parse()?;
+            let target: Endpoint = engine.endpoint(to)?;
             for preset in [Preset::Archive, Preset::Sidecar] {
                 let assets = unit.assets().len();
                 let at = format!("{} with {assets} assets to {to} under {preset:?}", case.0);
@@ -441,7 +441,7 @@ fn reifier_rows_recover_mapped_and_assertion_exports() -> Result<()> {
 fn a_unit_read_from_an_archive_writes_its_own_labels() -> Result<()> {
     let stop = Cancellation::default();
     let engine = Engine::new(&stop);
-    let target: Endpoint = "nq".parse()?;
+    let target: Endpoint = engine.endpoint("nq")?;
     let from: Endpoint = Format::Rdf(Syntax::TriG).into();
     let product = engine.convert(&from, CASES[1].1.as_bytes(), &target, Preset::Archive)?;
     let unit = engine.recover(&product, &target)?;
@@ -474,7 +474,7 @@ fn an_archive_with_other_numbers_writes_ranks() -> Result<()> {
         Format::Itp,
         include_bytes!("../../../../reference/isotrip-0.3/wire-00-02/vectors/a-rdf12.itp"),
     )?;
-    let target: Endpoint = "trig".parse()?;
+    let target: Endpoint = engine.endpoint("trig")?;
     let product = engine.export(&unit, &target, Preset::Archive)?;
     let text = std::str::from_utf8(&product.primary)?;
     assert!(text.contains("_:1 ") && !text.contains("_:7"), "{text}");
@@ -488,7 +488,7 @@ fn an_archive_with_other_numbers_writes_ranks() -> Result<()> {
 fn a_changed_blank_label_is_refused() -> Result<()> {
     let stop = Cancellation::default();
     let engine = Engine::new(&stop);
-    let target: Endpoint = "nq".parse()?;
+    let target: Endpoint = engine.endpoint("nq")?;
     let from: Endpoint = Format::Rdf(Syntax::TriG).into();
     let product = engine.convert(&from, CASES[2].1.as_bytes(), &target, Preset::Archive)?;
     assert!(engine.recover(&product, &target).is_ok());

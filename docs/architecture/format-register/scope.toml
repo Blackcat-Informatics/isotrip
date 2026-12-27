@@ -144,3 +144,8 @@ note = 'It is the YAML operation of the typed model.'
 prefix = 'crates/isotrip-value/src/yaml/'
 names = ['yaml', 'yml']
 note = 'It is the YAML operation of the typed model.'
+
+[[package]]
+prefix = 'crates/isotrip-format/src/portable.rs'
+names = ['cbor']
+note = 'The bootstrap reads and writes the deterministic typed encoding of a declaration.'

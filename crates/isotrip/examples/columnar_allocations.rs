@@ -14,11 +14,11 @@
 //!
 //! `read` and `write` go through the profile, so they include the source
 //! digest, the profile checks and the projection; `write` also reopens its
-//! output. `physical` is `read_parquet`, and the matrix lines are
+//! output. `physical` is `describe`, and the matrix lines are
 //! `read_matrix` and `write_matrix`, which decode and encode without a profile.
 
-use isotrip_columnar::{BINDINGS, read, read_matrix, read_parquet, write, write_matrix};
-use isotrip_profile::{Amounts, Cell, Codec, Pin, Profile, Source, Store, Table};
+use isotrip_columnar::{BINDINGS, describe, read, read_matrix, write, write_matrix};
+use isotrip_profile::{Alias, Amounts, Cell, Pin, Profile, Source, Store, Table};
 use std::hint::black_box;
 use std::io::Write as _;
 use std::time::Instant;
@@ -64,11 +64,8 @@ macro_rules! file {
     };
 }
 
-fn profile(fields: &str, codec: Codec) -> Result<Profile, Failure> {
-    let token = match codec {
-        Codec::ArrowIpc => "arrow-ipc-1",
-        Codec::Parquet => "parquet-1",
-    };
+fn profile(fields: &str, codec: &Alias) -> Result<Profile, Failure> {
+    let token = &codec.token;
     let bytes = format!(
         r#"{{"language":"isotrip-profile-1","id":"urn:test:cost","revision":"1",
         "imports":[],"base":"https://example.org/cost/","key":"id","codec":"{token}",
@@ -163,16 +160,20 @@ fn table(
     out: &mut std::fs::File,
     case: &str,
     fields: &str,
-    codec: Codec,
+    codec: &Alias,
     bytes: &[u8],
 ) -> Result<(), Failure> {
     let stop = Stop::default();
     let profile = profile(fields, codec)?;
-    let carrier = match codec {
-        Codec::ArrowIpc => "arrow",
-        Codec::Parquet => "parquet",
+    let carrier = &codec.name;
+    let open = || {
+        read(
+            &profile,
+            Source::from_bytes(codec.clone(), bytes),
+            false,
+            &stop,
+        )
     };
-    let open = || read(&profile, Source::from_bytes(codec, bytes), false, &stop);
     let rows = open()?.rows().to_vec();
     measure(
         out,
@@ -188,13 +189,23 @@ fn table(
         Vec::len,
         || Ok(write(&profile, &rows, false, &stop)?),
     )?;
-    if codec == Codec::Parquet {
+    if *codec == Alias::lookup("parquet")? {
         measure(
             out,
             &format!("{case} {carrier} physical"),
             bytes.len(),
             |_| value_octets(&rows),
-            || Ok(read_parquet(bytes, Amounts::default(), &stop)?),
+            || {
+                Ok(describe(
+                    isotrip_columnar::shipped(
+                        &isotrip_format::Alias::lookup("parquet")?,
+                        isotrip_format::Direction::Read,
+                    )?,
+                    bytes,
+                    Amounts::default(),
+                    &stop,
+                )?)
+            },
         )?;
     }
     Ok(())
@@ -247,14 +258,14 @@ fn main() -> Result<(), Failure> {
             file!("bounds.parquet"),
         ),
     ] {
-        table(&mut out, case, fields, Codec::ArrowIpc, arrow)?;
-        table(&mut out, case, fields, Codec::Parquet, parquet)?;
+        table(&mut out, case, fields, &Alias::lookup("arrow")?, arrow)?;
+        table(&mut out, case, fields, &Alias::lookup("parquet")?, parquet)?;
     }
     matrix(&mut out, "matrix", file!("matrix.arrow"))?;
     let rows = generated();
-    for codec in [Codec::ArrowIpc, Codec::Parquet] {
-        let bytes = write(&profile(NULLABLE, codec)?, &rows, false, &Stop::default())?;
-        table(&mut out, "table-4096", NULLABLE, codec, &bytes)?;
+    for codec in [Alias::lookup("arrow")?, Alias::lookup("parquet")?] {
+        let bytes = write(&profile(NULLABLE, &codec)?, &rows, false, &Stop::default())?;
+        table(&mut out, "table-4096", NULLABLE, &codec, &bytes)?;
     }
     let strings = (0..ROWS)
         .map(|i| (0..4).map(|k| format!("cell {i}.{k} é")).collect())

@@ -8,10 +8,12 @@ supplies the interpretation. Advertise each direction against an exact
 edition, admitted shape and resource budget. Installing two codecs does
 not define a conversion between their models.
 
-Under the [format rule](../spec/formats/README.md) a format is a definition
-and code names no format. The adapters of this repository do not meet that
-rule: each is code that names its format and decides alone what it admits.
-The register under `docs/architecture/format-register/` lists each of them.
+The [format rule](../spec/formats/README.md) gives each choice of
+representation to a definition. The [columnar directions](columnar.md)
+and the [delimited projection](../examples/format-exchange.md) compile
+these choices before reading the source. The
+[register](../docs/architecture/format-register/README.md) lists the
+remaining decisions in code.
 
 ## Boundary checks
 

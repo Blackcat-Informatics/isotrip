@@ -12,7 +12,7 @@ fn losses_survive_stack_and_recovery() -> Result<()> {
     let stop = Cancellation::default();
     let engine = Engine::new(&stop);
     let from = Format::Rdf(Syntax::TriG).into();
-    let to = "csv.gz.gz".parse()?;
+    let to = engine.endpoint("csv.gz.gz")?;
     let bytes = br#"<urn:empty> {} <urn:g> { _:a <urn:p> "one, two"@en . _:a <urn:q> 1 . }"#;
     let mut result = engine.convert(&from, bytes, &to, Preset::Sidecar)?;
     let projection = &result.ledger.steps[1];
@@ -102,11 +102,14 @@ fn csv_overlay_preserves_reifier_evidence_and_replays_the_assertion_union() -> R
     clippy::unnecessary_wraps,
     reason = "the signature is that of a `TypedInferer`"
 )]
-fn one_row(_: &[u8], _: &Cancellation) -> std::result::Result<Typed, Error> {
-    let column = |name: &str| isotrip_profile::Field {
+fn one_row(
+    _: Alias,
+    _: &[u8],
+    _: isotrip_format::Amounts,
+    _: &Cancellation,
+) -> std::result::Result<Typed, Error> {
+    let column = |name: &str| isotrip_format::Column {
         name: name.into(),
-        predicate: format!("urn:{name}"),
-        distinction: "Semantic".into(),
         nullable: false,
         kind: isotrip_profile::Kind::Text,
     };
@@ -132,9 +135,10 @@ fn bound_read(_: &Profile, _: &[u8], _: &Cancellation) -> std::result::Result<Ty
 #[test]
 fn a_parquet_overlay_numbers_its_losses_in_the_order_of_an_archive() -> Result<()> {
     let stop = Cancellation::default();
-    let host = Physical::new()
-        .reading(Codec::Parquet, bound_read)
-        .inferring(Codec::Parquet, one_row);
+    let carrier = Alias::lookup("parquet")?;
+    let host = Physical::new(isotrip_format::Amounts::PORTABLE)
+        .reading(carrier.clone(), bound_read)
+        .inferring(carrier.clone(), one_row);
     let engine = Engine::new(&stop).with_physical(host);
     let mut builder = RdfDatasetBuilder::new();
     let reifier = builder.intern_iri("urn:reifier")?;
@@ -148,7 +152,7 @@ fn a_parquet_overlay_numbers_its_losses_in_the_order_of_an_archive() -> Result<(
     let assets = vec![
         Asset {
             profile: 0,
-            media: Format::Parquet.media().into(),
+            media: carrier.media.clone(),
             source: b"PAR1".to_vec(),
         },
         Asset {
@@ -183,7 +187,7 @@ fn documents_reopen_after_wire_transfer() -> Result<()> {
         (Format::Mime, "Subject: test\r\n\r\nHello\r\n"),
         (Format::Csv, "a,b\r\n1,2\r\n"),
     ] {
-        let bytes = engine.archive(&engine.read(format, source.as_bytes())?)?;
+        let bytes = engine.archive(&engine.read(format.clone(), source.as_bytes())?)?;
         let output = engine.convert(&Format::Itp.into(), &bytes, &format.into(), Preset::Strict)?;
         assert_eq!(output.primary, source.as_bytes());
         assert_eq!(output.ledger.count(), 0);
@@ -196,7 +200,7 @@ fn documents_reopen_after_wire_transfer() -> Result<()> {
     assert_eq!(output.ledger.steps[0].operation, Operation::Exact);
     for format in [Format::Json, Format::Toml, Format::Yaml] {
         let unit = engine.value(
-            format,
+            &format,
             &Item {
                 title: "Title".to_owned(),
             },
@@ -411,7 +415,7 @@ fn rust_values_retain_fields_through_json_and_itp() -> Result<()> {
     let stop = Cancellation::default();
     let engine = Engine::new(&stop);
     let unit = engine.value(
-        Format::Json,
+        &Format::Json,
         &vec![Item {
             title: "a,b".to_owned(),
         }],

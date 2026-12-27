@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
-//! One schema, at most one batch, explicit end marker.
+//! One schema, bounded batches and an explicit end marker.
 
 use super::{
     CONTINUE,
@@ -10,25 +10,23 @@ use super::{
 };
 use crate::{Cancellation, Cell, Columns, Error, Kind, Meter, Quantity, Result, Row, short};
 
-/// The child of a list column.
-const ELEMENT: FieldSpec<'static> = FieldSpec {
-    name: "element",
-    nullable: true,
-    physical: Type::Utf8,
-    child: None,
-};
-
-fn field<'a>(name: &'a str, kind: &Kind, nullable: bool) -> FieldSpec<'a> {
+fn field<'a>(
+    name: &'a str,
+    kind: &Kind,
+    nullable: bool,
+    binding: &isotrip_format::StorageBinding,
+    child: &'a FieldSpec<'a>,
+) -> FieldSpec<'a> {
     let physical = match kind {
         Kind::Text | Kind::Enum(_) => Type::Utf8,
         Kind::Scaled { scale, .. } => Type::Decimal {
-            precision: 8,
+            precision: i32::from(binding.precision),
             scale: i32::from(*scale),
-            bit_width: 128,
+            bit_width: 8 * i32::from(binding.array_decimal.bytes()),
         },
         Kind::Utc => Type::Timestamp {
-            unit: format::MILLISECOND,
-            timezone: Some("UTC"),
+            unit: super::time_unit(binding.epoch),
+            timezone: Some(binding.zone.name()),
         },
         Kind::List => Type::List,
     };
@@ -36,7 +34,7 @@ fn field<'a>(name: &'a str, kind: &Kind, nullable: bool) -> FieldSpec<'a> {
         name,
         nullable,
         physical,
-        child: matches!(kind, Kind::List).then_some(&ELEMENT),
+        child: matches!(kind, Kind::List).then_some(child),
     }
 }
 
@@ -130,7 +128,14 @@ impl Batch {
         self.seal(start)
     }
 
-    fn column(&mut self, i: usize, kind: &Kind, rows: &[Row], stop: &Cancellation) -> Result<()> {
+    fn column(
+        &mut self,
+        i: usize,
+        kind: &Kind,
+        rows: &[Row],
+        binding: &isotrip_format::StorageBinding,
+        stop: &Cancellation,
+    ) -> Result<()> {
         if matches!(kind, Kind::Text | Kind::Enum(_)) {
             let strings = rows.iter().map(|row| match &row[i] {
                 Cell::Text(s) => Some(s.as_str()),
@@ -159,15 +164,27 @@ impl Batch {
             return self.strings(count, lists.flatten().map(Option::as_deref), stop);
         }
         let start = self.bytes.len();
-        let width = if matches!(kind, Kind::Utc) { 8 } else { 16 };
-        self.bytes.reserve(rows.len() * width);
+        let width = if matches!(kind, Kind::Utc) {
+            size_of::<i64>()
+        } else {
+            usize::from(binding.array_decimal.bytes())
+        };
+        let extent = rows
+            .len()
+            .checked_mul(width)
+            .ok_or(Error::Limit(Quantity::Product))?;
+        if extent > self.limit.saturating_sub(start) {
+            return Err(Error::Limit(Quantity::Product));
+        }
+        self.bytes.reserve(extent);
         for row in rows {
             stop.check()?;
             match row[i] {
-                Cell::Scaled(v) => self.bytes.extend(i128::from(v).to_le_bytes()),
-                Cell::Utc(v) => self.bytes.extend(v.to_le_bytes()),
-                Cell::Null if matches!(kind, Kind::Utc) => self.bytes.extend([0; 8]),
-                Cell::Null => self.bytes.extend([0; 16]),
+                Cell::Scaled(v) => self
+                    .bytes
+                    .extend_from_slice(&i128::from(v).to_le_bytes()[..width]),
+                Cell::Utc(v) => self.bytes.extend(binding.epoch.write(v)?.to_le_bytes()),
+                Cell::Null => self.bytes.extend_from_slice(&[0; 16][..width]),
                 _ => return Err(Error::Invalid("numeric IPC value")),
             }
         }
@@ -176,8 +193,9 @@ impl Batch {
 }
 
 pub(crate) fn write(columns: Columns<'_>, rows: &[Row], meter: &mut Meter<'_>) -> Result<Vec<u8>> {
-    write_batch(columns, rows.len(), meter, |batch, i, kind, stop| {
-        batch.column(i, kind, rows, stop)
+    let binding = meter.plan.binding();
+    write_batch(columns, rows, meter, |batch, i, kind, rows, stop| {
+        batch.column(i, kind, rows, binding, stop)
     })
 }
 
@@ -188,36 +206,50 @@ pub(crate) fn write_matrix(
 ) -> Result<Vec<u8>> {
     write_batch(
         Columns::Matrix(width),
-        rows.len(),
+        rows,
         meter,
-        |batch, i, _, stop| {
+        |batch, i, _, rows, stop| {
             let strings = rows.iter().map(|row| Some(row[i].as_str()));
             batch.strings(rows.len(), strings, stop)
         },
     )
 }
 
-fn write_batch(
+fn write_batch<T>(
     columns: Columns<'_>,
-    count: usize,
+    rows: &[T],
     meter: &mut Meter<'_>,
-    write_column: impl Fn(&mut Batch, usize, &Kind, &Cancellation) -> Result<()>,
+    write_column: impl Fn(&mut Batch, usize, &Kind, &[T], &Cancellation) -> Result<()>,
 ) -> Result<Vec<u8>> {
     meter.charge(Quantity::Product, 8)?;
+    let element = FieldSpec {
+        name: &meter.plan.binding().element,
+        nullable: true,
+        physical: Type::Utf8,
+        child: None,
+    };
     let mut schema = SchemaWriter::new(columns.len());
     for col in columns.iter() {
-        schema.field(&field(&col.name, col.kind, col.nullable));
+        schema.field(&field(
+            &col.name,
+            col.kind,
+            col.nullable,
+            meter.plan.binding(),
+            &element,
+        ));
     }
     let mut out = Vec::new();
     frame(meter, &mut out, &schema.finish(), &[])?;
-    if count > 0 {
+    for chunk in rows.chunks(meter.plan.chunk_size(rows.len())) {
+        meter.charge(Quantity::Work, 1)?;
+        let count = chunk.len();
         let mut batch = Batch {
             limit: meter.left[Quantity::Product],
             ..Batch::default()
         };
         for i in 0..columns.len() {
             meter.at.field = Some(i);
-            write_column(&mut batch, i, shape(columns, i).0, meter.stop)?;
+            write_column(&mut batch, i, shape(columns, i).0, chunk, meter.stop)?;
         }
         let length = i64::from(short(count)?);
         let body_length = i64::from(short(batch.bytes.len())?);
