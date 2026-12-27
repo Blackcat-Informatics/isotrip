@@ -152,9 +152,12 @@ the step and the occurrence. The reason, the loss and the occurrence each
 show at most 160 characters, with control characters written as escapes
 and an ellipsis in place of the rest, so a long or odd column name cannot
 lengthen or break the line. The ledger keeps the exact text. When the
-ledger cannot be written, that line also names the reason. A conversion
-that fails for any other reason replies with the status `error` and the
-code `E_ROUTE`.
+ledger cannot be written, that line also names the reason. A request
+whose `roots` and `store` are refused before the conversion replies with
+the status `error` and the code that the
+[typed file contract](../docs/capabilities/README.md#typed-files) gives
+the refusal. A conversion that fails for any other reason replies with
+the status `error` and the code `E_ROUTE`.
 
 A reply holds at most 64 MiB. A conversion whose
 [report](../docs/capabilities/README.md#report-size) does not fit replies
