@@ -87,6 +87,8 @@ dependencies = [
  "isotrip-wire",
  "isotrip-yaml",
  "purrdf-core",
+ "purrdf-sparql-algebra",
+ "purrdf-sparql-eval",
  "thin-rust-deflate",
  "thin-rust-sha2",
 ]

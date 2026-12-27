@@ -438,4 +438,6 @@ fn rust_values_retain_fields_through_json_and_itp() -> Result<()> {
 
 mod blanks;
 mod losses;
+mod prepared;
+mod supplied;
 mod views;

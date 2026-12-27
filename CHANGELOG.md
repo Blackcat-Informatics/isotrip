@@ -325,6 +325,39 @@
   `decimal-spelling-normalized` and the losses of a typed file beside the
   builtin registry. `ParquetReader`, `ParquetCell`, `with_parquet_reader`
   and `parquet_records` are removed.
+- [Prepared mappings](docs/capabilities/README.md#prepared-mappings):
+  `Engine::prepare` prepares a declared mapping once into an immutable
+  `Prepared` plan, and `Engine::execute` runs it over each input after
+  `Prepared::check` compares the schema, scope, dependencies and
+  authorization of the input with the plan. A column reads a property
+  forward or reversed, or holds a fixed value, and may declare an exact
+  conversion. For a readable target, a fixed value that the conversion
+  refuses is a `MapRefusal::Declaration` at preparation.
+  `Execution::records` names the assertion or solution behind each cell
+  that one fills, and overlaps are reported. `Engine::mapped` and
+  `Engine::recover_mapped` run through the same plan. A repeated value is
+  `MapRefusal::Multiple`, which names the field, the record and both
+  sources. `Engine::prepare_supplied` prepares the
+  [selected bindings](docs/capabilities/README.md#supplied-bindings) that a
+  host supplies, runs them through the `PurRDF` evaluator under
+  `QueryLimits` and cancellation, and validates the whole final match
+  before it writes any record. A source selection that calls `NOW`,
+  `RAND`, `UUID` or `STRUUID` is refused at preparation, because recovery
+  replays a plan and compares the bytes. The answer of a selection must
+  not depend on the label of a blank node: preparation does not detect
+  that, and recovery refuses such a product. A selected variable that
+  the selection does not project is `MapRefusal::Unprojected` at
+  preparation, and an engine
+  without a shared cancellation token, or whose `stop` holds another token
+  at a run, is `MapRefusal::Unshared`. A supplied run holds once the cells
+  of each answer that a selected template reads and releases the others when
+  their binding is evaluated. The item limit of the plan bounds its matches,
+  one for each solution that a selected template reads.
+  `isotrip::shared_engine` writes Parquet and Arrow from a supplied plan.
+  A supplied plan charges every assertion of its dataset as
+  `unmapped-assertion`, an upper bound, and `Execution::notes` returns the
+  `Notes` of each binding under its identity. A plan refuses a typed file
+  longer than its byte limit. A reverse flow is refused.
 
 ## Edition 0.3 working draft
 
