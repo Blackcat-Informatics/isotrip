@@ -254,7 +254,8 @@ impl Field {
 /// `None` when the spelling is not a plain signed decimal, has more
 /// fractional digits than the canonical spelling of [`push_decimal`], or
 /// exceeds 32 bits. The canonical spelling keeps one fractional digit at
-/// scale 0, which is a zero.
+/// scale 0, which is a zero. The digits are read in place, and the
+/// spelling is not copied.
 fn decimal_coefficient(text: &str, scale: u8) -> Option<i32> {
     let body = text.strip_prefix('-').unwrap_or(text);
     let (whole, fraction) = body.split_once('.').unwrap_or((body, ""));
@@ -271,11 +272,15 @@ fn decimal_coefficient(text: &str, scale: u8) -> Option<i32> {
         return None;
     }
     let padding = usize::from(scale) - fraction.len();
-    let mut magnitude = String::with_capacity(whole.len() + usize::from(scale));
-    magnitude.push_str(whole);
-    magnitude.push_str(fraction);
-    magnitude.extend(std::iter::repeat_n('0', padding));
-    let magnitude = magnitude.parse::<i64>().ok()?;
+    let mut magnitude = 0_i64;
+    for digit in whole
+        .bytes()
+        .chain(fraction.bytes())
+        .map(|b| b - b'0')
+        .chain(std::iter::repeat_n(0, padding))
+    {
+        magnitude = magnitude.checked_mul(10)?.checked_add(digit.into())?;
+    }
     i32::try_from(if text.starts_with('-') {
         -magnitude
     } else {

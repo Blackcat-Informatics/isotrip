@@ -538,10 +538,20 @@ fn parse_cell_keeps_decimals_exact_and_refuses_inexact_spellings() {
         low: -999,
         high: 999,
     });
-    for (text, cell) in [("1.5", 150), ("-1.50", -150), ("7", 700), ("0.05", 5)] {
+    for (text, cell) in [
+        ("1.5", 150),
+        ("-1.50", -150),
+        ("7", 700),
+        ("0.05", 5),
+        ("007", 700),
+    ] {
         assert_eq!(scaled.parse_cell(text), Ok(Cell::Scaled(cell)));
     }
-    for text in ["1.505", "1e2", "+1", "", ".5", "1.", "10", "-10.00"] {
+    // The last spelling exceeds 64 bits before the declared interval is read.
+    let beyond = "9".repeat(20);
+    for text in [
+        "1.505", "1e2", "+1", "", ".5", "1.", "10", "-10.00", &beyond,
+    ] {
         assert!(scaled.parse_cell(text).is_err(), "{text:?} is not exact");
     }
     // A whole number reads its own canonical spelling, which keeps one zero.
