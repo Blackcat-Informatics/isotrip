@@ -139,3 +139,11 @@ container ownership. The decoder bounds cover bytes by declared source length
 and metadata collection by the profile model bound. Physical RDF allocation
 refusals preserve their native typed cause. Application schemas are independent
 of TOML grammar and are never embedded into this profile.
+
+## Verification
+
+[`tests/roundtrip.rs`](tests/roundtrip.rs) checks this profile against the
+TOML 1.1 selection of toml-test that [`tests/PROVENANCE.md`](tests/PROVENANCE.md)
+describes and against authored cover, identity and refusal cases.
+[`tests/typed.rs`](tests/typed.rs) checks the typed TOML reader and writer
+through derived configuration types. `cargo test -p isotrip-toml` runs both.

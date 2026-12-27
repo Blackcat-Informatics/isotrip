@@ -719,9 +719,13 @@ declares them in two optional members in the shapes of the profile
 command: `roots` lists the pins to compile, and `store` maps each pin to
 its declaration in lowercase hexadecimal. Give both or neither. A pin
 that does not match its declaration, an unknown pin or a second binding
-for one codec refuses the request. The `columnar` member of discovery
-lists each direction of the build and whether it needs a binding, which
-a command supplies through these members.
+for one codec refuses the request. One member without the other answers
+`E_BIND`. A declaration that does not compile answers the code that the
+profile command gives it. A second binding for one codec answers
+`E_ROUTE`, as does every other failure of the conversion that carries no
+report. None of these returns a product. The `columnar` member of
+discovery lists each direction of the build and whether it needs a
+binding, which a command supplies through these members.
 
 | Request | Ledger operation | Result |
 | --- | --- | --- |
@@ -735,6 +739,11 @@ and its readable records as asset losses, each assertion of the unit's
 dataset as `unmapped-assertion` and each empty graph, as a readable
 projection does. The sidecar and archive presets carry the source file,
 so recovery returns it byte for byte.
+
+Recovery of a product that holds a new typed file writes the file again
+and compares the bytes. A writer therefore returns the same bytes for the
+same binding and rows. `Engine::recover` and `Engine::recover_mapped`
+refuse the product of a writer that does not.
 
 Between two typed formats `convert` decodes the input once and writes the
 target from its rows. No CSV or JSON document stands between the two
@@ -776,9 +785,14 @@ to the ceilings of the target binding as it builds the rows. A mapping
 beyond a ceiling returns `TypedRefusal::Ceiling` with the quantity. No value
 beyond the ceiling is copied, and the writer does not run. One value mapped
 to many columns is therefore never copied beyond the text ceiling of the
-binding. The writer then applies the same ceilings to its own work and
-refuses with its own error. The writer of isotrip counts the rows, the cells
-and the text bytes once when it writes and once when it reads its file back,
+binding. A decimal is read from its spelling in place and is not copied.
+Before it builds the rows, the engine reads the assertions of the unit and
+groups them, as it does for a CSV or JSON target. The item limit of the
+plan bounds the groups for every target, and the ceilings of the binding do
+not apply to that work. The writer then applies the same ceilings to its own
+work and refuses with its own error. The writer of isotrip counts the rows,
+the cells and the text bytes once when it writes and once when it reads its
+file back,
 and it counts the names of the columns as text. A write therefore needs
 ceilings of at least twice its amounts.
 

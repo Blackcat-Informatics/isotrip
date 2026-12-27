@@ -21,8 +21,12 @@
 The [identity comparison](identity/tests/identity.rs) sends the same inputs
 through each document crate and through the published PurRDF crate it
 replaces. Profile and document identities, projections, attachments, claims
-and layout pins must be equal. `make test` runs it. To run it alone, use
-this command.
+and layout pins must be equal. The package also runs the tests of the typed
+model against `isotrip-value`:
+[`formats`](identity/tests/formats.rs), [`layout`](identity/tests/layout.rs),
+[`stream`](identity/tests/stream.rs), [`typed_xml`](identity/tests/typed_xml.rs)
+and [`typed_yaml`](identity/tests/typed_yaml.rs). `make test` runs them all.
+To run them alone, use this command.
 
 ```sh
 cargo test --locked --release --manifest-path conformance/identity/Cargo.toml --target-dir target/identity
@@ -35,8 +39,10 @@ crates would compare isotrip with itself.
 
 The package is never published. It is a separate workspace with its own
 lockfile, so the libraries never depend on the PurRDF document crates.
-The lockfile records the version of each isotrip document crate. Refresh it
-when the release version changes.
+The lockfile records the version of each isotrip document crate. It also
+holds `purrdf-testkit`, which the tests of the typed model use, and
+`wasm-bindgen`, which `purrdf-testkit` brings. Refresh it when the release
+version changes.
 
 ## Observe typed file conversion
 

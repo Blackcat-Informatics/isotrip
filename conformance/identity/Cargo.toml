@@ -3,12 +3,14 @@
 
 # A workspace of its own keeps the PurRDF document crates out of the library
 # lockfile. Census compares the libraries with every provider in that lockfile.
+# The package also runs the tests of the typed model against `isotrip-value`,
+# which takes no PurRDF package, not even as a development dependency.
 [workspace]
 resolver = "3"
 
 [package]
 name = "isotrip-identity"
-description = "Compare the identities the document crates and their PurRDF namesakes mint"
+description = "Compare the identities the document crates and their PurRDF namesakes mint, and run the tests of the typed model"
 version = "0.0.0"
 edition = "2024"
 rust-version = "1.101.0"
@@ -19,6 +21,26 @@ autotests = false
 [[test]]
 name = "identity"
 path = "tests/identity.rs"
+
+[[test]]
+name = "formats"
+path = "tests/formats.rs"
+
+[[test]]
+name = "layout"
+path = "tests/layout.rs"
+
+[[test]]
+name = "stream"
+path = "tests/stream.rs"
+
+[[test]]
+name = "typed_xml"
+path = "tests/typed_xml.rs"
+
+[[test]]
+name = "typed_yaml"
+path = "tests/typed_yaml.rs"
 
 [lints.rust]
 unsafe_code = "forbid"
@@ -36,7 +58,11 @@ isotrip-toml = { path = "../../crates/isotrip-toml" }
 isotrip-value = { path = "../../crates/isotrip-value" }
 isotrip-yaml = { path = "../../crates/isotrip-yaml" }
 purrdf-core = "5.1.3"
+purrdf-hash = "5.1.3"
+purrdf-lex = "5.1.3"
 purrdf-rdf = "5.1.3"
+purrdf-testkit = "5.1.3"
+thin-rust-alloc-probe = "0.1.0"
 # The reference side is PurRDF 5.1.3 from the registry and never moves. A
 # PurRDF release whose document crates build on the isotrip crates would turn
 # this into a comparison of isotrip with itself.

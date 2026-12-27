@@ -46,7 +46,8 @@ pub type TypedInferer = fn(&[u8], &Cancellation) -> std::result::Result<Typed, E
 ///
 /// A writer checks every row against the binding, reopens its output and
 /// compares every cell before it returns the bytes. It returns an error and
-/// no bytes otherwise.
+/// no bytes otherwise. It returns the same bytes for the same binding and
+/// rows: [`Engine::recover`] writes the file again and compares the bytes.
 pub type TypedWriter = fn(&Profile, &[Row], &Cancellation) -> std::result::Result<Vec<u8>, Error>;
 
 /// The physical functions of a host. Each function serves one codec in one

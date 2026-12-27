@@ -93,8 +93,8 @@ sources and Census with production Clippy. `make check` adds all-target Clippy a
 compile check. That check, `make wasm`, covers the root workspace for
 `wasm32-unknown-unknown`: every package but `isotrip-derive`, whose
 procedural macros Cargo compiles for the host. Formatting and all-target Clippy cover the root workspace and the
-`bindings` workspace. Hosted CI runs the portable checks and the tests with
-`make portable test`.
+`bindings` workspace. Hosted CI runs the portable checks, the tests and the
+three limits with `make portable test limits`.
 Its `minimum` job builds every package with the minimum supported Rust
 version, which the three workspace manifests declare as `rust-version`.
 Its `plan` job reads the paths that a pull request changes with
@@ -110,7 +110,9 @@ For the Rust observer without the Python dependency, run
 `make allocations` compares the allocation probe with the
 [stated figures](benchmarks/README.md#conversion-allocations). It is a
 measurement: no hook, gate or hosted job runs it, and a release runs it
-first.
+first. `make limits` runs the three [probes](benchmarks/README.md#limits-of-the-taken-suites)
+that hold limits of the suites taken from PurRDF. The hosted `check` job runs it
+after the tests, and the commit hook does not.
 
 ### Outside packages
 
@@ -187,11 +189,26 @@ true again.
 
 ### Duplicate code
 
+The census compares what each package ships. `make census` reads copies of
+the workspace in which each package holds what its manifest puts in its
+package: an entry that `exclude` names is absent. The `tests` and `examples`
+directories of the root packages are therefore outside the census. The
+comparison of local function bodies reads test code inside `src`, and the
+comparison with PurRDF reads no unit test. A target that a manifest declares
+in a directory that it leaves out is an empty file in the copy, so each
+manifest keeps its bytes. A manifest with `include` fails the check, because
+Cargo then ignores `exclude`. `conformance/identity` holds tests only and is
+in no copy.
+
 `make census` runs RAF's detector tests, captures production Clippy evidence
-and checks the root workspace against the [helper ledger](helpers-ledger.ttl).
-The minimum is one token. Each module path must stay inside its package.
-The [local record](census-debt.ttl) tracks duplicate function bodies and
-forwarding wrappers. The separate host bindings are outside this check.
+in the workspace and checks a copy of the root workspace and of `bindings`
+against the [helper ledger](helpers-ledger.ttl). RAF accepts the evidence
+for the copy while the manifests, the lockfile, the configuration and every
+production source keep their bytes. The minimum is one token. Each module
+path must stay inside its package. The [local record](census-debt.ttl)
+tracks duplicate function bodies and forwarding wrappers. The ledger leaves
+the library and binary code of the separate host bindings out of these
+groups.
 
 The gate also checks for fragments copied into larger functions within
 and between the shipped `isotrip-core` and `isotrip-radio` libraries.

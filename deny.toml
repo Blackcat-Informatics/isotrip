@@ -92,8 +92,9 @@ features = [
     { crate = "portable-atomic", reason = "approved: brought by pyo3" },
     { crate = "target-lexicon", reason = "approved: brought by pyo3-build-config" },
     # isotrip-wasm depends on wasm-bindgen, so `bindings/Cargo.lock` holds it.
-    # purrdf-testkit depends on it too, so `Cargo.lock` holds it for the tests.
-    # Its packages follow it into both.
+    # purrdf-testkit depends on it too, so `Cargo.lock` and `conformance/identity/Cargo.lock`
+    # hold it for the tests.
+    # Its packages follow it into each of them.
     { crate = "wasm-bindgen", reason = "approved: chosen by isotrip-wasm; through purrdf-testkit" },
     { crate = "wasm-bindgen-macro", reason = "approved: brought by wasm-bindgen; through purrdf-testkit" },
     { crate = "wasm-bindgen-macro-support", reason = "approved: brought by wasm-bindgen-macro; through purrdf-testkit" },
