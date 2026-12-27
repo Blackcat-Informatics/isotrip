@@ -10,3 +10,14 @@ profiles/climate/*.json -text
 
 # Cross-reader fixtures preserve exact document bytes.
 vectors/rdf/** -text
+
+# The TOML conformance selection is frozen upstream data: exact CRLF, invalid
+# bytes and whitespace stay as they are.
+crates/isotrip-toml/tests/suite/** -text -diff
+
+# Public mail retains upstream trailing empty lines and its original line ends.
+crates/isotrip-mime/tests/corpus/cpython/msg_*.txt -text whitespace=-blank-at-eof
+
+# A golden holds the exact bytes of the text it records.
+crates/isotrip-mime/tests/golden/** -text -diff whitespace=cr-at-eol
+conformance/identity/tests/golden/** -text -diff whitespace=cr-at-eol

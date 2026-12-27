@@ -187,11 +187,26 @@ true again.
 
 ### Duplicate code
 
+The census compares what each package ships. `make census` reads copies of
+the workspace in which each package holds what its manifest puts in its
+package: an entry that `exclude` names is absent. The `tests` and `examples`
+directories of the root packages are therefore outside the census. The
+comparison of local function bodies reads test code inside `src`, and the
+comparison with PurRDF reads no unit test. A target that a manifest declares
+in a directory that it leaves out is an empty file in the copy, so each
+manifest keeps its bytes. A manifest with `include` fails the check, because
+Cargo then ignores `exclude`. `conformance/identity` holds tests only and is
+in no copy.
+
 `make census` runs RAF's detector tests, captures production Clippy evidence
-and checks the root workspace against the [helper ledger](helpers-ledger.ttl).
-The minimum is one token. Each module path must stay inside its package.
-The [local record](census-debt.ttl) tracks duplicate function bodies and
-forwarding wrappers. The separate host bindings are outside this check.
+in the workspace and checks a copy of the root workspace and of `bindings`
+against the [helper ledger](helpers-ledger.ttl). RAF accepts the evidence
+for the copy while the manifests, the lockfile, the configuration and every
+production source keep their bytes. The minimum is one token. Each module
+path must stay inside its package. The [local record](census-debt.ttl)
+tracks duplicate function bodies and forwarding wrappers. The ledger leaves
+the library and binary code of the separate host bindings out of these
+groups.
 
 The gate also checks for fragments copied into larger functions within
 and between the shipped `isotrip-core` and `isotrip-radio` libraries.
