@@ -53,10 +53,24 @@ jobs:
             # everything.
             python3 -B tools/plan.py all | tee -a "$GITHUB_OUTPUT"
           fi
-      # The first parent is the base of a pull request and the earlier head of `main`. This job
-      # runs for every change, so a change of documents alone is held to the baseline too.
-      - name: Hold the format register to the baseline of the first parent
-        run: python3 -B tools/formats.py since 'HEAD^1'
+      # A pull request is held to its base, and a push to the head that `main` had before it,
+      # so that a push of several commits is held as one change. This job runs for every
+      # change, so a change of documents alone is held to the baseline too.
+      - name: Hold the format register to the baseline of the earlier revision
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "$EVENT" = pull_request ] || [ "$BEFORE" = 0000000000000000000000000000000000000000 ]; then
+            # The first parent of the merge is the base. A new branch has no earlier head, and
+            # its first parent stands in for one.
+            revision='HEAD^1'
+          else
+            # The checkout holds two commits, and the earlier head can lie deeper.
+            git fetch --no-tags --depth=1 origin "$BEFORE"
+            revision=$BEFORE
+          fi
+          python3 -B tools/formats.py since "$revision"
 
   check:
     needs: plan

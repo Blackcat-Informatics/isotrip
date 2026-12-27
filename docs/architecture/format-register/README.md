@@ -35,6 +35,10 @@ apart. Each states how often one source file names one format:
   `scope.toml` leaves out, pass unseen.
 - In a Rust file the scan leaves out the body of each inline module under
   `#[cfg(test)]` and reads all other code.
+- In a JavaScript or TypeScript file a slash opens a regular expression literal only
+  after punctuation that cannot end a value, with or without white space between them.
+  After a comment the scan reads a slash as a division, and two slashes in such a
+  literal then open a comment.
 - The scan leaves out the scheme and the host of a URL. A name in the path of a URL or
   in a `urn:` counts.
 - A name row counts the occurrences of one name in one file. A change that removes one
@@ -58,8 +62,9 @@ apart. Each states how often one source file names one format:
 - The guard refuses every new row, and so it refuses the row of a place that the
   register missed.
 - A refusal that an outside package raises and the code passes on has no row.
-- The hosted check of a push compares the register with the parent of the pushed
-  commit. It holds a merge and a squash, and not a push of several commits.
+- The hosted check holds a pull request to its base and a push to the head that the
+  branch had before it. It reports after the push, and the commit hook refuses before
+  it.
 - Whether a direction with the state `definition` runs from a definition is shown by
   the behaviour cases and not by the guard. The discovery case holds the names of the
   top-level members of the reply and searches the reply for the name of the supplied

@@ -220,8 +220,8 @@ a change of rows, run `python3 -B tools/formats.py names`,
 `python3 -B tools/formats.py baseline --replace` and
 `python3 -B tools/formats.py document`, and set `BASELINE_SHA256` to the
 digest that the second command prints. The hosted `plan` job runs
-`python3 -B tools/formats.py since 'HEAD^1'`, which holds every change to
-the baseline of its base.
+`python3 -B tools/formats.py since REVISION`. The revision is the base of a
+pull request, or the head that `main` had before a push.
 
 `make test` also runs `python3 -B tools/behaviour.py` on the built command.
 It runs the behaviour cases of the register. The one case is not met, and

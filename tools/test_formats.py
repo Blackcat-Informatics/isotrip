@@ -109,16 +109,31 @@ class NameTest(Tree):
             "#[cfg(test)]\npub(crate) mod more {\n"
             "    const OPEN: char = '{';\n    const TEXT: &str = \"}} csv\";\n"
             '    const RAW: &str = r#"{ "json" "#;\n    fn case<\'a>(text: &\'a str) { org() }\n}\n'
+            "mod outer {\n    #[cfg(test)]\n    mod nested {\n        fn case() { csv() }\n    }\n"
+            "    fn kept() { trig() }\n}\n"
         )
         self.put(ENGINE, engine)
         self.put("crates/engine/src/tests.rs", "fn case() { csv() }\n")
         self.put("bindings/host/index.py", '# csv\nNAME = "#"  # yaml\n')
+        # A slash in a class does not end the literal, and the slashes in it open no comment.
+        # White space of any length may stand before the literal, and a name after it counts.
+        self.put(
+            "bindings/host/index.js",
+            "const cut = /[/]\\/\\/ yaml/; // csv\n"
+            'const two =  /a\\/\\//; const b = "json";\n'
+            'const tab =\t/a\\/\\//; const c = "json";\n'
+            'const line =\n    /a\\/\\//; const d = "json";\n'
+            'function f() { return  /a\\/\\//; } const e = "json";\n',
+        )
         self.assertEqual(
             formats.scan_names(self.root),
             {
+                ("bindings/host/index.js", "json"): 4,
+                ("bindings/host/index.js", "yaml"): 1,
                 (ENGINE, "json"): 1,
                 (ENGINE, "nquads"): 1,
                 (ENGINE, "ntriples"): 1,
+                (ENGINE, "trig"): 1,
                 (ENGINE, "yaml"): 2,
             },
         )
