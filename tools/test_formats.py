@@ -117,18 +117,20 @@ class NameTest(Tree):
         self.put("bindings/host/index.py", '# csv\nNAME = "#"  # yaml\n')
         # A slash in a class does not end the literal, and the slashes in it open no comment.
         # White space of any length may stand before the literal, and a name after it counts.
+        # A property named `return` is no start of a literal: the slash after it divides.
         self.put(
             "bindings/host/index.js",
             "const cut = /[/]\\/\\/ yaml/; // csv\n"
             'const two =  /a\\/\\//; const b = "json";\n'
             'const tab =\t/a\\/\\//; const c = "json";\n'
             'const line =\n    /a\\/\\//; const d = "json";\n'
-            'function f() { return  /a\\/\\//; } const e = "json";\n',
+            'function f() { return  /a\\/\\//; } const e = "json";\n'
+            'const g = it.return  / "a/b//c" + "json";\n',
         )
         self.assertEqual(
             formats.scan_names(self.root),
             {
-                ("bindings/host/index.js", "json"): 4,
+                ("bindings/host/index.js", "json"): 5,
                 ("bindings/host/index.js", "yaml"): 1,
                 (ENGINE, "json"): 1,
                 (ENGINE, "nquads"): 1,
@@ -213,21 +215,25 @@ class RowTest(Tree):
         self.assert_fails("selector:engine:two")
 
     def test_a_later_baseline_only_shrinks(self):
-        """A row leaves or a direction is defined. Nothing is added and no bypass is relabelled."""
+        """A row leaves or comes to run from a definition. No bypass is relabelled."""
         name = {"id": f"name:{ENGINE}:csv", "count": 2, "bypass": 1}
         one = {"id": "direction:engine:one", "state": "bypass"}
         two = {"id": "selector:engine:two", "state": "bypass"}
         kept = {"id": "limit:engine:width", "state": "annotation"}
         old = {"row": [one, two, kept], "name": [name]}
-        defined = {"row": [{**one, "state": "definition"}, kept], "name": [{**name, "count": 1}]}
+        defined = {
+            "row": [{**one, "state": "definition"}, {**two, "state": "definition"}, kept],
+            "name": [{**name, "count": 1}],
+        }
         self.assertEqual(formats.grown(old, defined), [])
+        self.assertEqual(formats.defined(old, defined), [one["id"], two["id"]])
         self.assertEqual(formats.grown(old, {}), [])
         grown = {
             "a new bypass": {"row": [one, {"id": "selector:engine:three", "state": "bypass"}]},
             "a new annotation": {"row": [one, {"id": "limit:engine:depth", "state": "annotation"}]},
             "a bypass kept as an annotation": {"row": [one, {**two, "state": "annotation"}]},
             "an annotation that became a bypass": {"row": [{**kept, "state": "bypass"}]},
-            "a selector marked as defined": {"row": [{**two, "state": "definition"}]},
+            "an annotation marked as defined": {"row": [{**kept, "state": "definition"}]},
             "a new name row": {"name": [name, {**name, "id": f"name:{ENGINE}:json"}]},
             "a higher count": {"name": [{**name, "count": 3}]},
             "more bypasses of a name": {"name": [{**name, "bypass": 2}]},
@@ -297,6 +303,82 @@ class RowTest(Tree):
             formats.fallen_names(names, fewer), [(name, {**name, "bypass": 1}), (gone, None)]
         )
         self.assertEqual(formats.fallen_names(names, names), [])
+
+    def test_a_missed_place_enters_only_where_its_file_did_not_change(self):
+        """A new row, a bypass that was an annotation and a higher count need an unchanged file."""
+        other = "crates/other/src/lib.rs"
+        same = lambda path: path == ENGINE
+        name = {"id": f"name:{ENGINE}:csv", "count": 2, "bypass": 1}
+        there = {"id": f"name:{other}:csv", "count": 1, "bypass": 0}
+        one = {"id": "selector:engine:one", "state": "bypass", "path": ENGINE, "count": 1}
+        kept = {"id": "limit:engine:width", "state": "annotation", "path": ENGINE, "count": 1}
+        far = {"id": "limit:other:width", "state": "annotation", "path": other, "count": 1}
+        old = {"row": [one, kept, far], "name": [name, there]}
+
+        def later(row: dict) -> dict:
+            table = "name" if row["id"].startswith("name:") else "row"
+            rest = [held for held in old[table] if held["id"] != row["id"]]
+            return {**old, table: [*rest, row]}
+
+        cases = {
+            "a new bypass": (
+                {"id": "selector:engine:two", "state": "bypass", "path": ENGINE},
+                {"id": "selector:other:two", "state": "bypass", "path": other},
+            ),
+            "a new annotation": (
+                {"id": "limit:engine:depth", "state": "annotation", "path": ENGINE},
+                {"id": "limit:other:depth", "state": "annotation", "path": other},
+            ),
+            "an annotation that became a bypass": (
+                {**kept, "state": "bypass"}, {**far, "state": "bypass"},
+            ),
+            "a higher count": ({**kept, "count": 2}, {**far, "count": 2}),
+            "a new name row": (
+                {"id": f"name:{ENGINE}:json", "count": 1, "bypass": 1},
+                {"id": f"name:{other}:json", "count": 1, "bypass": 1},
+            ),
+            "more occurrences and bypasses of a name": (
+                {**name, "count": 3, "bypass": 2}, {**there, "count": 2, "bypass": 1},
+            ),
+        }
+        for case, (here, away) in cases.items():
+            with self.subTest(case):
+                self.assertEqual(formats.grown(old, later(here), same=same), [])
+                self.assertEqual(
+                    [found[0] for found in formats.added(old, later(here))], [here["id"]]
+                )
+                self.assertEqual(len(formats.grown(old, later(away), same=same)), 1)
+        with self.subTest("a bypass kept as an annotation"):
+            relabelled = later({**one, "state": "annotation"})
+            self.assertEqual(len(formats.grown(old, relabelled, same=same)), 1)
+
+    def test_a_defined_row_names_a_met_case(self):
+        """A row has the state `definition` exactly where it names a case that is met."""
+        self.settle("fn one() {}\n", "one")
+        case = {"id": "case:engine:one", "state": "met", "fixture": ENGINE, "note": "It runs."}
+        row = {
+            "id": "selector:engine:one", "path": ENGINE, "anchor": "fn one", "count": 1,
+            "state": "definition", "note": "It selects.", "kind": "dispatch",
+            "case": "case:engine:one",
+        }
+
+        def register(row: dict, case: dict) -> list[str]:
+            for name, table, held in (("selectors", "selector", row), ("cases", "case", case)):
+                document = formats.toml_document([], [(table, [held])])
+                self.put(f"{formats.REGISTER}/{name}.toml", document)
+            self.digest = formats.write_baseline(self.root, replace=True)
+            return self.failures()
+
+        self.assertEqual(register(row, case), [])
+        self.assertEqual(len(register(row, {**case, "state": "unmet"})), 1)
+        self.assertEqual(len(register({**row, "case": "case:engine:two"}, case)), 1)
+        bare = {field: value for field, value in row.items() if field != "case"}
+        link = "selector:engine:one: holds `case` exactly when its `state` is `definition`"
+        for held in (bare, {**row, "state": "bypass"}, {**row, "state": "annotation"}):
+            with self.subTest(held["state"], case=held.get("case")):
+                document = formats.toml_document([], [("selector", [held])])
+                self.put(f"{formats.REGISTER}/selectors.toml", document)
+                self.assertIn(link, formats.check(self.root, self.digest))
 
     def test_a_later_scope_reads_no_less(self):
         """Nothing leaves the scan, nothing more is left out, and no old file loses a name."""

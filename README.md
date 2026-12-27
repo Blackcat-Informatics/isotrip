@@ -208,14 +208,24 @@ The guard needs no network and no build. It fails on:
   of the register with their states, paths, anchors and counts, or whose
   SHA-256 differs from `BASELINE_SHA256` in `tools/formats.py`;
 - a baseline that holds a row, a name row or a count that the baseline of
-  `HEAD` does not hold, and a row whose state changed, unless a direction
-  came to run from a definition;
+  `HEAD` does not hold, or a bypass that was an annotation there, unless
+  the file of that place is byte for byte as `HEAD` holds it;
+- a row whose state changed in another way, unless a bypass came to run
+  from a definition;
+- a row with the state `definition` that names no behaviour case with the
+  state `met`, and a row in another state that names a case;
 - a row that left the register, or that names another place, while the
   text of its earlier anchor stands in the file that it named;
 - a `scope.toml` that reads less than the one of `HEAD`;
 - a generated `README.md` of the register that differs from its rows.
 
-A change removes the rows of the path that it replaces and adds none. After
+A change removes the rows of the path that it replaces and adds none for
+code that it adds or alters. A place that the register missed gets its row
+in a change that leaves the file of the place untouched. A row on an
+operation that a declaration now selects takes the state `definition` and
+names its behaviour case in `case`.
+`python3 -B tools/formats.py since REVISION` prints each such row, and the
+pull request lists it. After
 a change of rows, run `python3 -B tools/formats.py names`,
 `python3 -B tools/formats.py baseline --replace` and
 `python3 -B tools/formats.py document`, and set `BASELINE_SHA256` to the

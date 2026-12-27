@@ -11,7 +11,8 @@
   [format register](docs/architecture/format-register/README.md) lists
   the places of the code and the documents that break the rule and states
   what its search does not find. `python3 -B tools/check.py formats`,
-  which `make policy` runs, lets the set of those places only shrink. `make test` runs
+  which `make policy` runs, lets the set of those places only shrink, apart from a
+  place that the register missed and whose file the change leaves untouched. `make test` runs
   `python3 -B tools/behaviour.py`, which holds the first behaviour case as
   not met. No package changes.
 - The Parquet reader of `isotrip-columnar` refuses a member of

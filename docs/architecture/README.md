@@ -278,11 +278,14 @@ break the rule: each direction that does not run from a definition, each
 limit that is hidden policy, each table that names formats, each refusal
 that an adapter decides alone and each route that a document defines in
 prose. Its document states what the search does not find. A row is held
-by its identity, its place and its count. The count of rows can only
-fall, and the guard lets a row leave only when the text of its anchor is
-gone from its file. A change removes the rows of the path that it
-replaces and adds none. The first behaviour case stands in the register
-as not met.
+by its identity, its place and its count. The guard lets a row leave only
+when the text of its anchor is gone from its file. A change removes the
+rows of the path that it replaces and adds none for code that it adds or
+alters. The count of rows rises only by a place that the register missed,
+in a change that leaves the file of the place byte for byte as it was. A
+row on an operation that a declaration selects takes the state
+`definition` and names the behaviour case that shows it. The first
+behaviour case stands in the register as not met.
 
 The [programme check](format-programme.md) tests the boundaries of the
 rule on paper against the 48 formats of the planned programme.

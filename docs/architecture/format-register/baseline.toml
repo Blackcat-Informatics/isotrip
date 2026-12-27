@@ -1,10 +1,11 @@
 # SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
 # SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 #
-# Every row and every name row of the register. A later baseline holds no other row and
-# no higher count, and a state changes only where a direction comes to run from a
-# definition. A row leaves, or names another place, only where the text of its earlier
-# anchor is gone from its file.
+# Every row and every name row of the register. A later baseline holds another row, a
+# higher count or a bypass that was an annotation only for a file that the change leaves
+# byte for byte as it was. Another state changes only where a bypass comes to run from a
+# definition under a behaviour case that is met. A row leaves, or names another place,
+# only where the text of its earlier anchor is gone from its file.
 
 [[row]]
 id = 'direction:isotrip-columnar:arrow-matrix-read'

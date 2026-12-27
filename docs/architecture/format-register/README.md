@@ -5,7 +5,8 @@
 
 A format is a definition, and code names no format. This directory records each place
 that breaks the rule as a bypass, and each invariant or reusable operation as an
-annotation. `python3 -B tools/check.py formats` lets the set of bypasses only shrink.
+annotation. `python3 -B tools/check.py formats` lets the set of bypasses only shrink,
+apart from the row of a place that the register missed.
 `python3 -B tools/formats.py document` writes this document.
 
 ## Figures
@@ -34,11 +35,14 @@ apart. Each states how often one source file names one format:
   format, a file outside the scanned trees, and a file or a directory with a name that
   `scope.toml` leaves out, pass unseen.
 - In a Rust file the scan leaves out the body of each inline module under
-  `#[cfg(test)]` and reads all other code.
+  `#[cfg(test)]` and reads all other code. It leaves such a module out inside a macro
+  call too, where the macro can drop the attribute.
 - In a JavaScript or TypeScript file a slash opens a regular expression literal only
-  after punctuation that cannot end a value, with or without white space between them.
-  After a comment the scan reads a slash as a division, and two slashes in such a
-  literal then open a comment.
+  after the word `return` or one of the characters `( , = : [ ! & | ? { } ;`, with or
+  without white space between them. After anything else, such as an arrow, a closing
+  parenthesis, another word or a comment, the scan reads the slash as a division, and
+  two slashes in such a literal then open a comment. A closing brace can end a value,
+  and the scan reads a division after one as the start of a literal.
 - The scan leaves out the scheme and the host of a URL. A name in the path of a URL or
   in a `urn:` counts.
 - A name row counts the occurrences of one name in one file. A change that removes one
@@ -59,16 +63,22 @@ apart. Each states how often one source file names one format:
   rows. `python3 -B tools/formats.py since REVISION` prints each row that left or moved
   and each count that fell, name rows included. Review checks that the change removed
   the place or names the same one, and that it did not spell a name another way.
-- The guard refuses every new row, and so it refuses the row of a place that the
-  register missed.
+- A place that the register missed gets its row only in a change that leaves the file
+  of the place byte for byte as the earlier revision holds it. There a new row, an
+  annotation that becomes a bypass and a higher count pass.
+  `python3 -B tools/formats.py since REVISION` prints each such row, and the pull
+  request lists it. The guard cannot tell a place that the register missed from one
+  that an earlier change added without a row.
 - A refusal that an outside package raises and the code passes on has no row.
 - The hosted check holds a pull request to its base and a push to the head that the
   branch had before it. It reports after the push, and the commit hook refuses before
   it. The guard holds each change to the revision before it and keeps no record of its
   own: a change that lands although its check failed is the revision that the next
   change is held to.
-- Whether a direction with the state `definition` runs from a definition is shown by
-  the behaviour cases and not by the guard. The discovery case holds the names of the
+- A row has the state `definition` only where it names a behaviour case in `case` and
+  that case has the state `met`. The guard checks that link and prints each row that
+  came to the state. Whether the code runs from a definition is shown by the
+  behaviour cases and not by the guard. The discovery case holds the names of the
   top-level members of the reply and searches the reply for the name of the supplied
   definition. A capability that the reply states under another name passes as unmet.
 
@@ -113,14 +123,14 @@ refusal of a value for which no spelling reads back and no loss code is register
 such as a member that occurs twice; the refusal of a query whose replay can differ;
 and a refusal that an outside package raises.
 
-| Kind | Bypass rows | Annotation rows |
-| --- | ---: | ---: |
-| `table` | 66 | 0 |
-| `dispatch` | 24 | 0 |
-| `default` | 16 | 0 |
-| `entry` | 25 | 13 |
-| `refusal` | 107 | 0 |
-| `policy` | 32 | 0 |
+| Kind | Bypass rows | Annotation rows | Definition rows |
+| --- | ---: | ---: | ---: |
+| `table` | 66 | 0 | 0 |
+| `dispatch` | 24 | 0 | 0 |
+| `default` | 16 | 0 | 0 |
+| `entry` | 25 | 13 | 0 |
+| `refusal` | 107 | 0 | 0 |
+| `policy` | 32 | 0 | 0 |
 
 ## Directions
 
