@@ -224,12 +224,16 @@ A test here asserts no count of allocations and no bytes of memory, because
 such a count is a measurement. Two cases do not make the assertion of their
 donor cases that the table names, and make every other. Their test files
 install no counting allocator and the cases open no measuring window; in the
-donor files these serve that assertion alone.
+donor files these serve that assertion alone. A probe holds each limit that
+such a case does not assert. It is an example of the package that runs the
+case, and `make limits` runs it. The
+[benchmark document](benchmarks/README.md#limits-of-the-taken-suites) states
+its question, its cost and the exception that lets it hold a memory figure.
 
 | Case | Difference |
 | --- | --- |
-| `long_headings_do_not_amplify_authoring_peak_storage` of the Markdown `authoring` test | The peak of working memory is not compared with its allowance. A comment on the case states what it checks. |
-| `numeric_refusals_keep_operands_paths_and_native_causes` of the typed model `formats` test | Reading the structured record of a refusal is not checked to make no allocation. |
+| `long_headings_do_not_amplify_authoring_peak_storage` of the Markdown `authoring` test | The peak of working memory is not compared with its allowance. A comment on the case states what it checks. The probe [`authoring_peak`](crates/isotrip-markdown/examples/authoring_peak.rs) holds the limit with the donor's documents and allowance. |
+| `numeric_refusals_keep_operands_paths_and_native_causes` of the typed model `formats` test | Reading the structured record of a refusal is not checked to make no allocation. The probe [`refusal_allocations`](conformance/identity/examples/refusal_allocations.rs) holds the limit with the donor's input and buffer. |
 
 One case expects the same refusal in another form.
 
@@ -238,9 +242,10 @@ One case expects the same refusal in another form.
 | `depth_nodes_and_model_bounds_refuse_without_native_recursion` of the TOML `roundtrip` test | `isotrip-toml` reports the limit as `TomlError::Parse(Error::Limit { .. })`, where the donor crate reports `TomlError::Limit { .. }`. |
 
 One case exceeds the same three limits with smaller data, because the data
-that one test holds stays within 16 MiB. The
-[MIME specification](crates/isotrip-mime/SPEC.md) states which sizes no case
-observes.
+that one test holds stays within 16 MiB. The probe
+[`caller_limits`](crates/isotrip-mime/examples/caller_limits.rs) holds the
+limits at the donor's sizes, and the
+[MIME specification](crates/isotrip-mime/SPEC.md) states what it observes.
 
 | Case | Difference |
 | --- | --- |

@@ -23,6 +23,7 @@ purrdf-lex.workspace = true
 [dev-dependencies]
 purrdf-rdf.workspace = true
 purrdf-testkit.workspace = true
+thin-rust-alloc-probe.workspace = true
 
 [[test]]
 name = "structured_errors"

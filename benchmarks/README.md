@@ -101,3 +101,74 @@ elapsed time or throughput on larger Parquet files.
 
 The export from the view reaches its peak while it reads the staged output
 back. No phase holds a dataset built from the view.
+
+## Limits of the taken suites
+
+Three cases of the suites taken from PurRDF assert less here than in their
+donor files, as [Provenance](../PROVENANCE.md#conformance-suites) states. A
+probe holds each limit that its case does not assert. A probe is an example
+of the package that runs the case. It makes the donor's check with the
+donor's inputs, bounds and expected refusals, prints one line with what it
+measured, and ends with a failure status when the limit does not hold.
+`authoring_peak` and `refusal_allocations` count with the allocator of
+`thin-rust-alloc-probe`. `caller_limits` counts no memory: it checks sizes
+and refusals. A probe is no test: it has no `#[test]` and no test target.
+
+```sh
+make limits
+```
+
+Run it from the repository root. The command builds the three probes in the
+release profile with `-D warnings`, runs them in the order of the table and
+stops at the first failure. Each probe also runs alone:
+
+```sh
+cargo run --locked --release -p isotrip-markdown --example authoring_peak
+cargo run --locked --release -p isotrip-mime --example caller_limits
+cargo run --locked --release --manifest-path conformance/identity/Cargo.toml \
+    --target-dir target/identity --example refusal_allocations
+```
+
+| Probe | Question | Wall time | Peak resident memory |
+| --- | --- | ---: | ---: |
+| [`authoring_peak`](../crates/isotrip-markdown/examples/authoring_peak.rs) | For each of two body units, does the peak of working bytes of `authoring` for a document of 1,048,564 bytes with a heading of 60 KiB stay within the peak for a document of 987,125 bytes with a heading of 1 byte, plus four times the long heading, plus 64 KiB? | 0.77 s | 47.6 MiB |
+| [`caller_limits`](../crates/isotrip-mime/examples/caller_limits.rs) | Does `analyze` admit a source of 2^24 + 129 bytes and 65,537 headers under absent maxima, and refuse them under maxima of 16,777,344 source bytes, 16,777,215 line bytes and 65,536 headers? Then the reader has no limit of its own at 2^24 bytes or at 2^16 headers. | 0.09 s | 48.2 MiB |
+| [`refusal_allocations`](../conformance/identity/examples/refusal_allocations.rs) | Does reading the structured record of the refusal of an integer beyond `u8` through a reused buffer of 16 events make no allocation? | 0.003 s | 2.6 MiB |
+
+Each figure is one run of the built release probe on an x86-64 Linux host
+that other builds shared, so the time is an order of magnitude and not a
+rate. The wall time is that of the whole program, and the peak resident
+memory is the largest resident set of the process, read by a small parent
+process under which `/bin/true` reads 1.6 MiB. Linux carries the resident
+peak of the parent into the figure of its child, so a larger parent hides a
+smaller program. `authoring_peak` reports counted peaks of 31,457,808 and
+54,395,136 working bytes for its two units, which are the figures that it
+compares with the allowance. A counted peak can exceed the resident peak:
+the count holds every requested byte, and the resident set holds only the
+pages that the program touched.
+`caller_limits` holds a source of 16 MiB and the model of its analysis.
+`refusal_allocations` reports zero allocations and zero requested bytes in
+its window.
+
+### Where it runs
+
+The hosted `check` job runs `make limits` after the tests: its `make` line is
+`make portable test limits`, so a change that breaks one of the three limits
+fails its pull request. The commit hook runs `make precommit`, which does not
+run it, and `make check` and `make test` do not run it. The statement above
+that no hosted job runs `make allocations` holds for that command alone.
+
+The testing rules of this repository bar a test that asserts a memory figure
+and limit the data of one test to 16 MiB. `authoring_peak` and
+`refusal_allocations` assert a memory figure, and `caller_limits` holds more
+than 16 MiB, which no test of this repository does. These three probes are
+the named exception, for these reasons:
+
+- Each holds a limit that a suite taken from PurRDF asserted there.
+- No result depends on the load of the host. The allocator of the two
+  counting probes counts by thread, and `caller_limits` compares sizes and
+  refusals.
+- The hosted runner carries the cost.
+
+The manifests of `isotrip-markdown` and `isotrip-mime` leave `/examples` out
+of their packages, and `conformance/identity` is not published.

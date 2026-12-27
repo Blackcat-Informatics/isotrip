@@ -93,8 +93,8 @@ sources and Census with production Clippy. `make check` adds all-target Clippy a
 compile check. That check, `make wasm`, covers the root workspace for
 `wasm32-unknown-unknown`: every package but `isotrip-derive`, whose
 procedural macros Cargo compiles for the host. Formatting and all-target Clippy cover the root workspace and the
-`bindings` workspace. Hosted CI runs the portable checks and the tests with
-`make portable test`.
+`bindings` workspace. Hosted CI runs the portable checks, the tests and the
+three limits with `make portable test limits`.
 Its `minimum` job builds every package with the minimum supported Rust
 version, which the three workspace manifests declare as `rust-version`.
 Its `plan` job reads the paths that a pull request changes with
@@ -110,7 +110,9 @@ For the Rust observer without the Python dependency, run
 `make allocations` compares the allocation probe with the
 [stated figures](benchmarks/README.md#conversion-allocations). It is a
 measurement: no hook, gate or hosted job runs it, and a release runs it
-first.
+first. `make limits` runs the three [probes](benchmarks/README.md#limits-of-the-taken-suites)
+that hold limits of the suites taken from PurRDF. The hosted `check` job runs it
+after the tests, and the commit hook does not.
 
 ### Outside packages
 
