@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc. <paudley@blackcatinformatics.ca>
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
-//! `purrdf-model` — a standalone typed model and codec contract.
+//! `isotrip-value` — a standalone typed model and codec contract.
 //!
+//! The crate builds for `wasm32-unknown-unknown`.
 //!
 //! Application types implement [`Encode`], [`Decode`] and [`Describe`]
 //! independently of the byte format or RDF mapping. Adapters use [`Event`] to

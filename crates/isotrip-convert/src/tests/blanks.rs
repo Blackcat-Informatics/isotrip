@@ -90,7 +90,7 @@ fn parsed(engine: &Engine<'_>, target: &Endpoint, bytes: &[u8]) -> Result<Arc<Rd
     let text = if target.encodings.is_empty() {
         bytes.to_vec()
     } else {
-        purrdf_deflate::gzip::decompress_with_limit(bytes, portable_limits().0.bytes as u64)?
+        thin_rust_deflate::gzip::decompress_with_limit(bytes, portable_limits().0.bytes as u64)?
     };
     let Format::Rdf(syntax) = target.format else {
         return Err("an RDF target".into());

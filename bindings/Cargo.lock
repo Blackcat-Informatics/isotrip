@@ -86,7 +86,7 @@ dependencies = [
  "isotrip-wire",
  "isotrip-yaml",
  "purrdf-core",
- "purrdf-deflate",
+ "thin-rust-deflate",
  "thin-rust-sha2",
 ]
 
@@ -665,6 +665,22 @@ name = "target-lexicon"
 version = "0.13.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "adb6935a6f5c20170eeceb1a3835a49e12e19d792f6dd344ccc76a985ca5a6ca"
+
+[[package]]
+name = "thin-rust-crc32"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3f9c4b665704c042d4b043e753ed72f0cbd33889707230c3ebd0285e35f3d460"
+
+[[package]]
+name = "thin-rust-deflate"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a1c9b9452a9f6a4885d46c7f67f108ecb24e077cadad14efadd8c2f4336ed937"
+dependencies = [
+ "thin-rust-crc32",
+ "thin-rust-error",
+]
 
 [[package]]
 name = "thin-rust-error"

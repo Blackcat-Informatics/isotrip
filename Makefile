@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
 # SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
-.PHONY: build precommit check test conformance clippy clippy-all wasm policy portable documents census census-shrink
+.PHONY: build precommit check test conformance clippy clippy-all wasm policy portable documents census census-shrink allocations allocations-refresh limits
 
 build:
 	cargo build --locked --release -p isotrip -p isotrip-model -p isotrip-wire -p isotrip-radio -p isotrip-rdf -p isotrip-rdfs -p isotrip-profile -p isotrip-columnar
@@ -36,7 +36,7 @@ clippy-all:
 	cargo clippy --locked --workspace --all-targets --manifest-path bindings/Cargo.toml -- -D warnings
 
 wasm:
-	cargo check --locked --release -p isotrip -p isotrip-model -p isotrip-wire -p isotrip-radio -p isotrip-rdf -p isotrip-rdfs -p isotrip-profile -p isotrip-columnar --target wasm32-unknown-unknown
+	cargo check --locked --release --workspace --target wasm32-unknown-unknown
 
 portable: policy census clippy-all wasm
 
@@ -52,3 +52,18 @@ conformance:
 	@python3 -B -m unittest discover -s conformance
 	@python3 -B conformance/run.py
 	@python3 -B conformance/columnar.py
+
+# A measurement, run by name. No hook, gate or hosted job depends on these two targets.
+allocations:
+	python3 -B tools/allocations.py
+
+allocations-refresh:
+	python3 -B tools/allocations.py --refresh
+
+# Three limits that suites taken from PurRDF assert there, held by probes. The hosted `check` job
+# runs this target after the tests. The commit hook does not. It stops at the first failure.
+limits: export RUSTFLAGS = -D warnings
+limits:
+	cargo run --locked --release -p isotrip-markdown --example authoring_peak
+	cargo run --locked --release -p isotrip-mime --example caller_limits
+	cargo run --locked --release --manifest-path conformance/identity/Cargo.toml --target-dir target/identity --example refusal_allocations

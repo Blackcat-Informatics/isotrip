@@ -9,6 +9,9 @@
 //! substituted for source bytes. Flat parts and iterative parsing impose no
 //! compiled depth/count/size ceiling. Every resource maximum is caller policy.
 //!
+//! [`SPEC.md`](https://github.com/Blackcat-Informatics/isotrip/blob/main/crates/isotrip-mime/SPEC.md)
+//! is the contract of this crate. The crate builds for `wasm32-unknown-unknown`.
+//!
 
 mod decode;
 mod error;

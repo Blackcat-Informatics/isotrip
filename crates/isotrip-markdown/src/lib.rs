@@ -1,13 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc. <paudley@blackcatinformatics.ca>
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
-//! `purrdf-markdown` — a Markdown document becomes an RDF 1.2 graph along
+//! `isotrip-markdown` — a Markdown document becomes an RDF 1.2 graph along
 //! its own structure.
 //!
 //! The whole law this crate applies is written out, clause by clause, in
 //! the specification that ships beside it:
-//! [`crates/markdown/SPEC.md`](https://github.com/Blackcat-Informatics/purrdf/blob/main/crates/markdown/SPEC.md).
-//! What follows is that law in summary.
+//! [`SPEC.md`](https://github.com/Blackcat-Informatics/isotrip/blob/main/crates/isotrip-markdown/SPEC.md).
+//! What follows is that law in summary. The crate builds for `wasm32-unknown-unknown`.
 //!
 //! # Stand-off first, claims second
 //!

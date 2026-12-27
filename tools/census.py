@@ -19,6 +19,12 @@ CENSUS = "cargo-raf-census"
 VERSION = "0.10.1"
 PREFIX = "PREFIX r: <https://blackcatinformatics.ca/raf/report/1#> "
 DEBT = Path("purrdf-copies.tsv")
+LOCAL = Path("census-debt.ttl")
+# RAF's Clippy receipt holds the digest of each of these files that exists.
+CONFIGURATION = ("clippy.toml", ".clippy.toml", "rust-toolchain", "rust-toolchain.toml",
+                 ".cargo/config", ".cargo/config.toml")
+# The manifest table of each kind of target that can lie outside `src`, and its directory.
+TARGETS = (("test", "tests"), ("bench", "benches"), ("example", "examples"))
 EMBEDDED = ("crates/isotrip-core", "crates/isotrip-radio")
 REGION_DEBT = Path("tools/census-embedded-debt.ttl")
 THIN_RUST = Path("tools/census-thin-rust.ttl")
@@ -34,6 +40,70 @@ BATCHES = (
     {"purrdf-datalog", "purrdf-regex"},
     {"purrdf-geo-kernel", "purrdf-xsd"},
 )
+
+
+def left_out(manifest, package):
+    """Name the top-level entries that a manifest leaves out of its package."""
+    if "include" in package:
+        raise SystemExit(f"{manifest}: Cargo ignores exclude beside include. Remove include")
+    entries = package.get("exclude", [])
+    for entry in entries:
+        if not re.fullmatch(r"/(?!\.{1,2}$)[\w.-]+", entry):
+            raise SystemExit(f"{manifest}: give each exclude entry as /name. Check {entry!r}")
+    return {entry[1:] for entry in entries}
+
+
+def shipped(source, dest):
+    """Copy one package as its manifest packages it.
+
+    An entry that `exclude` names is absent, and test code inside `src` stays.
+    A target that the manifest declares under such an entry is an empty file,
+    so the manifest keeps its bytes.
+    """
+    manifest = tomllib.loads((source / "Cargo.toml").read_text(encoding="utf-8"))
+    names = left_out(source / "Cargo.toml", manifest["package"])
+    top = str(source)
+    shutil.copytree(source, dest, ignore=lambda directory, entries: (
+        names.intersection(entries) if directory == top else ()))
+    for table, directory in TARGETS:
+        for target in manifest.get(table, []):
+            file = Path(target.get("path", f"{directory}/{target['name']}.rs"))
+            if file.parts[0] in names:
+                (dest / file).parent.mkdir(parents=True, exist_ok=True)
+                (dest / file).touch()
+
+
+def shipping(source, dest):
+    """Copy a workspace with each member as its manifest packages it."""
+    dest.mkdir(parents=True)
+    for file in ("Cargo.toml", "Cargo.lock"):
+        shutil.copyfile(source / file, dest / file)
+    manifest = tomllib.loads((source / "Cargo.toml").read_text(encoding="utf-8"))
+    for member in manifest["workspace"]["members"]:
+        shipped(source / member, dest / member)
+
+
+def local(dest, evidence, shrink):
+    """Check what the packages ship against the helper ledger and the local record.
+
+    The copy holds the two workspaces that ship code. RAF accepts the Clippy
+    receipt of the workspace for the copy only while the manifests, the
+    lockfile, the configuration and every production source keep their bytes.
+    """
+    shipping(Path(), dest)
+    shipping(Path("bindings"), dest / "bindings")
+    for file in ("helpers-ledger.ttl", LOCAL, *CONFIGURATION):
+        if Path(file).is_file():
+            (dest / file).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(file, dest / file)
+    strict = "--require-module-paths-in-package"
+    if shrink:
+        if not LOCAL.is_file():
+            raise SystemExit(f"Restore {LOCAL} before shrinking")
+        subprocess.run([CENSUS, "--workspace", dest, "debt", "--write", strict], check=True)
+        shutil.copyfile(dest / LOCAL, LOCAL)
+    subprocess.run(
+        [CENSUS, "--workspace", dest, "check", strict, "--lint-evidence", evidence], check=True)
 
 
 def embedded_workspace(dest):
@@ -86,11 +156,13 @@ def production(metadata, prefix):
 
 
 def snapshot(dest, providers, prefix):
-    """Give RAF direct audit edges to every locked library, including transitive ones."""
-    dest.mkdir()
-    for file in ("Cargo.toml", "helpers-ledger.ttl"):
-        shutil.copyfile(file, dest / file)
-    shutil.copytree("crates", dest / "crates")
+    """Give RAF direct audit edges to every locked library, including transitive ones.
+
+    Each edge requests exactly the features that Cargo resolves for the library.
+    The snapshot holds each member as its manifest packages it.
+    """
+    shipping(Path(), dest)
+    shutil.copyfile("helpers-ledger.ttl", dest / "helpers-ledger.ttl")
     # RAF seals production edges only. The audit package owns all development
     # edges in this static copy. Cargo never builds the copy.
     for manifest in (dest / "crates").glob("*/Cargo.toml"):
@@ -107,7 +179,9 @@ def snapshot(dest, providers, prefix):
     (audit / "src/lib.rs").touch()
     owner = 'name = "census-audit"\nversion = "0.0.0"\n'
     (audit / "Cargo.toml").write_text("[package]\n" + owner + "[dependencies]\n" + "".join(
-        f'{name} = "={version}"\n' for name, (version, _) in sorted(locked.items())
+        f'{name} = {{ version = "={version}", default-features = false,'
+        f" features = {json.dumps(providers[name])} }}\n"
+        for name, (version, _) in sorted(locked.items())
     ))
     (dest / "Cargo.lock").write_text(
         lock + "\n[[package]]\n" + owner + f"dependencies = {json.dumps(sorted(locked))}\n"
@@ -290,12 +364,7 @@ def main():
         dest = Path(directory)
         evidence = dest / "production.ttl"
         subprocess.run([CENSUS, "lint-capture", "--trust-lints", "--out", evidence], check=True)
-        strict = "--require-module-paths-in-package"
-        if args.shrink:
-            if not Path("census-debt.ttl").is_file():
-                raise SystemExit("Restore census-debt.ttl before shrinking")
-            subprocess.run([CENSUS, "debt", "--write", strict], check=True)
-        subprocess.run([CENSUS, "check", strict, "--lint-evidence", evidence], check=True)
+        local(dest / "local", evidence, args.shrink)
         embedded = dest / "embedded"
         embedded_workspace(embedded)
         shutil.copyfile(REGION_DEBT, embedded / REGION_DEBT.name)

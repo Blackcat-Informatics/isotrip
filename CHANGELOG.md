@@ -17,6 +17,48 @@
   refused. The reader decodes a `TIME` as it does a `TIMESTAMP`, so one
   that lacks a required field, or whose unit is a union without a field or
   with two, is refused as `Code::Type`.
+- The specifications of the JSON, TOML, Org, Markdown and MIME formats and
+  the guide to the XML mapping of `isotrip-value` are in this repository,
+  each beside its crate and in its package. The
+  [specification index](spec/README.md#document-formats) lists them, and
+  [Provenance](PROVENANCE.md#document-specifications) names their source
+  revision in PurRDF. The documentation of each document crate links its
+  specification. No codec changes.
+- `make wasm` checks the root workspace for `wasm32-unknown-unknown`,
+  where it checked eight named packages. Cargo compiles the procedural
+  macros of `isotrip-derive` for the host. The
+  documentation of the six document crates and of `isotrip-value` states
+  that target.
+- `make test` runs the conformance suites of the JSON, TOML, Org, Markdown
+  and MIME crates and the tests of the typed model, taken from PurRDF. Each
+  suite runs against the crate that took the place of its PurRDF crate, with
+  the same cases and expected results, and the tests of `isotrip-value` run
+  from `conformance/identity`.
+  [Provenance](PROVENANCE.md#conformance-suites) names the donor files and
+  their revision, and states each case that differs. No codec changes.
+- `make limits` runs three probes that hold limits which suites taken from
+  PurRDF assert there: the peak of working bytes of `isotrip-markdown` for a
+  long heading, no allocation in reading the structured record of a refusal
+  of `isotrip-value` through a reused buffer, and no limit of `isotrip-mime`
+  of its own at 2^24 bytes of source or 2^16 headers. The hosted `check` job
+  runs it after the tests, and the commit hook does not. A probe is an
+  example of the package that runs the case. The
+  [benchmark document](benchmarks/README.md#limits-of-the-taken-suites) states
+  the question, the cost and the exception to the testing rules for each. No
+  codec changes.
+- The gzip layer of a conversion endpoint in `isotrip-convert` comes from
+  `thin-rust-deflate`. No public type of isotrip names a type of either
+  deflate package, and no byte that isotrip writes changes, nor which input
+  it accepts or refuses. The boxed error of a refused gzip layer holds
+  `thin_rust_deflate::Error` in place of `purrdf_deflate::Error`, so a
+  caller that downcasts it names the other type, and it implements
+  `thin_rust_error::StructuredError` and not the PurRDF trait. The text of
+  each such refusal ends in ` at input byte N`, the offset of the fault.
+  Bytes after the last member that begin no other member read `bytes after
+  the last gzip member do not begin another member at input byte N`. A
+  stream that ends inside a dynamic block can read `unassigned code-length
+  code in data`, `unassigned literal/length code in data` or `unassigned
+  distance code in data` where it read `input ended inside the stream`.
 - `isotrip-columnar` reads and writes the Arrow IPC messages with its own
   FlatBuffers codec. The bytes of every written Arrow IPC stream change, with
   the same schema and values and an equal or smaller size. `Error::Ipc` carries
@@ -125,9 +167,10 @@
   `Read` for a failed view. A direct export builds no dataset of the input,
   and its peak is still above that of a freeze: the serializer's model, the
   output read back and the labelling state of each side of the comparison
-  each hold the text for a time. For a pack view of 1,024 rows with
-  1,048,576 bytes of literal text, a direct `TriG` export peaks at 8,274,589
-  bytes and a freeze of the same view at 1,234,585 bytes.
+  each hold the text for a time. The
+  [allocation probe](benchmarks/README.md#conversion-allocations) states
+  both peaks for a pack view of 1,024 rows with 1,048,576 bytes of literal
+  text.
 - [Blank node labels](docs/capabilities/README.md#blank-node-labels-in-rdf-text)
   in RDF text change. `Adapter::write`, and so `Adapter::export`,
   `Adapter::transcode` and every `Engine` export to Turtle, `TriG`,

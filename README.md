@@ -90,17 +90,29 @@ make test
 `make build` builds the release libraries. The hook runs `make precommit`
 for staged prose, workspace policy, outside packages, formatting, dependency
 sources and Census with production Clippy. `make check` adds all-target Clippy and a WebAssembly
-compile check. Formatting and all-target Clippy cover the root workspace and the
-`bindings` workspace. Hosted CI runs the portable checks and the tests with
-`make portable test`.
+compile check. That check, `make wasm`, covers the root workspace for
+`wasm32-unknown-unknown`: every package but `isotrip-derive`, whose
+procedural macros Cargo compiles for the host. Formatting and all-target Clippy cover the root workspace and the
+`bindings` workspace. Hosted CI runs the portable checks, the tests and the
+three limits with `make portable test limits`.
 Its `minimum` job builds every package with the minimum supported Rust
 version, which the three workspace manifests declare as `rust-version`.
+Its `plan` job reads the paths that a pull request changes with
+`python3 -B tools/plan.py`. A pull request that changes only Markdown that
+no job reads builds nothing, and the `result` job reports the outcome of
+every run. A push to `main` runs every job.
 `make test` runs release tests, including the [dataset, datatype and wire cases](vectors/README.md)
 and, through `sh bindings/test.sh`, the Rust tests of the C interface and the command.
 Use `make conformance` for the dataset observers, wire fixture checks and
 columnar cross-read.
 For the Rust observer without the Python dependency, run
 `python3 -B conformance/run.py --observer rust`.
+`make allocations` compares the allocation probe with the
+[stated figures](benchmarks/README.md#conversion-allocations). It is a
+measurement: no hook, gate or hosted job runs it, and a release runs it
+first. `make limits` runs the three [probes](benchmarks/README.md#limits-of-the-taken-suites)
+that hold limits of the suites taken from PurRDF. The hosted `check` job runs it
+after the tests, and the commit hook does not.
 
 ### Outside packages
 
@@ -177,11 +189,26 @@ true again.
 
 ### Duplicate code
 
+The census compares what each package ships. `make census` reads copies of
+the workspace in which each package holds what its manifest puts in its
+package: an entry that `exclude` names is absent. The `tests` and `examples`
+directories of the root packages are therefore outside the census. The
+comparison of local function bodies reads test code inside `src`, and the
+comparison with PurRDF reads no unit test. A target that a manifest declares
+in a directory that it leaves out is an empty file in the copy, so each
+manifest keeps its bytes. A manifest with `include` fails the check, because
+Cargo then ignores `exclude`. `conformance/identity` holds tests only and is
+in no copy.
+
 `make census` runs RAF's detector tests, captures production Clippy evidence
-and checks the root workspace against the [helper ledger](helpers-ledger.ttl).
-The minimum is one token. Each module path must stay inside its package.
-The [local record](census-debt.ttl) tracks duplicate function bodies and
-forwarding wrappers. The separate host bindings are outside this check.
+in the workspace and checks a copy of the root workspace and of `bindings`
+against the [helper ledger](helpers-ledger.ttl). RAF accepts the evidence
+for the copy while the manifests, the lockfile, the configuration and every
+production source keep their bytes. The minimum is one token. Each module
+path must stay inside its package. The [local record](census-debt.ttl)
+tracks duplicate function bodies and forwarding wrappers. The ledger leaves
+the library and binary code of the separate host bindings out of these
+groups.
 
 The gate also checks for fragments copied into larger functions within
 and between the shipped `isotrip-core` and `isotrip-radio` libraries.
@@ -194,7 +221,8 @@ forwarding wrappers and shared constants stay in scope.
 The gate also compares every shipping package with every direct, development
 and transitive `purrdf-*` library in the root lockfile. Cargo resolves the
 features. A temporary manifest gives RAF direct access to each locked archive
-for checksum verification. Batches keep the index under RAF's memory limit.
+for checksum verification and requests each library with exactly those
+features. Batches keep the index under RAF's memory limit.
 No audit dependency enters a shipped package.
 
 The [reference record](purrdf-copies.tsv) identifies each matching source
@@ -213,7 +241,8 @@ missing providers fail the check.
 `isotrip-ledger` reports and inspects its errors through `thin-rust-error`,
 and no other package uses it directly. The SHA-2 digests that isotrip
 computes itself come from `thin-rust-sha2`, and the hexadecimal text that
-it renders and reads itself comes from `thin-rust-hex`. The content digest
+it renders and reads itself comes from `thin-rust-hex`. The gzip layer of
+a conversion endpoint comes from `thin-rust-deflate`. The content digest
 of the RDF model is `purrdf_core::ContentDigest`, and PurRDF computes it
 and its hexadecimal text. One decode in `isotrip-mime` uses
 `purrdf_hash::hex`, because `TransferFailure` holds its error as a cause.
@@ -223,23 +252,25 @@ The ban covers the root workspace and `bindings`; `conformance/identity`
 is outside it.
 
 `make census` also compares the root workspace with every `thin-rust-*`
-library in the root lockfile, including the development-only
-`thin-rust-alloc-probe`. RAF seals the whole family, so the audit manifest
-gives it each locked archive. Cargo resolves the features. A body of seven
-tokens or more that equals a `thin-rust-*` body fails the check, and no
-record holds it. So does a forwarding wrapper whose wrapper print equals
-that of a `thin-rust-*` wrapper. RAF gives a wrapper print only to a body
-that is one call without `self` and has 6 to 29 tokens. Other shorter
-bodies, such as a one-line field accessor or one call on `self`, pass,
-because no shared function can replace them. A shared large integer fails
-at any size. The PurRDF comparison and the local record keep the one-token
-minimum.
+library in the root lockfile. That includes `thin-rust-alloc-probe`, which
+only tests and examples use, and `thin-rust-crc32`, which enters only
+through `thin-rust-deflate`. RAF seals the whole family, so the audit
+manifest gives it each locked archive. Cargo resolves the features, and the
+audit manifest requests exactly those. A body of seven tokens or more that
+equals a `thin-rust-*` body fails the check, and no record holds it. So
+does a forwarding wrapper whose wrapper print equals that of a
+`thin-rust-*` wrapper. RAF gives a wrapper print only to a body that is one
+call without `self` and has 6 to 29 tokens. Other shorter bodies, such as a
+one-line field accessor or one call on `self`, pass, because no shared
+function can replace them. A shared large integer fails at any size. The
+PurRDF comparison and the local record keep the one-token minimum.
 
 The [thin-rust rules](tools/census-thin-rust.ttl) give each `thin-rust-*`
 library that member code uses one enforced job. The check fails when the jobs
-and those libraries differ. The `thin-rust-hex` and `thin-rust-sha2` jobs
-hold no forbidding pattern. The `thin-rust-error` job forbids paths into the
-banned packages. It also forbids a second inspection trait, recognized as a
+and those libraries differ. The `thin-rust-deflate`, `thin-rust-hex` and
+`thin-rust-sha2` jobs hold no forbidding pattern. The `thin-rust-error` job
+forbids paths into the banned packages. It also forbids a second inspection
+trait, recognized as a
 trait method without a body whose parameters are `&self` or `&'a self` and
 one `&mut dyn` visitor whose one generic argument is a lifetime. The visitor
 is named by one, two or three path segments with no leading `::`, the

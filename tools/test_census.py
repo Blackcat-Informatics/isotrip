@@ -71,6 +71,58 @@ INDEX = "".join(line + "\n" for line in (
 ))
 
 
+MANIFEST = """[package]
+name = "sample"
+exclude = ["/examples", "/tests"]
+
+[[test]]
+name = "suite"
+harness = false
+
+[[test]]
+name = "named"
+path = "tests/named/main.rs"
+"""
+
+
+class ShippedPackages(unittest.TestCase):
+    def test_a_copy_holds_what_the_manifest_packages(self):
+        files = {
+            "Cargo.toml": MANIFEST,
+            "src/lib.rs": "mod tests;\n",
+            "src/tests/unit.rs": "fn in_the_package() {}\n",
+            "tests/suite.rs": "fn left_out() {}\n",
+            "tests/named/main.rs": "fn left_out() {}\n",
+            "tests/data/case.txt": "left out\n",
+            "examples/tour.rs": "fn main() {}\n",
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            source, dest = Path(directory) / "source", Path(directory) / "copy" / "sample"
+            for name, content in files.items():
+                (source / name).parent.mkdir(parents=True, exist_ok=True)
+                (source / name).write_text(content, encoding="utf-8")
+            census.shipped(source, dest)
+            found = {file.relative_to(dest).as_posix(): file.read_text(encoding="utf-8")
+                     for file in dest.rglob("*") if file.is_file()}
+        self.assertEqual(found, {
+            "Cargo.toml": MANIFEST,
+            "src/lib.rs": "mod tests;\n",
+            "src/tests/unit.rs": "fn in_the_package() {}\n",
+            "tests/suite.rs": "",
+            "tests/named/main.rs": "",
+        })
+
+    def test_an_exclusion_is_one_top_level_name(self):
+        manifest = Path("crates/sample/Cargo.toml")
+        self.assertEqual(census.left_out(manifest, {"exclude": ["/tests"]}), {"tests"})
+        self.assertEqual(census.left_out(manifest, {}), set())
+        for entry in ("tests", "/tests/data", "/*.md", "/..", "!/tests"):
+            with self.assertRaisesRegex(SystemExit, "crates/sample/Cargo.toml: give each"):
+                census.left_out(manifest, {"exclude": [entry]})
+        with self.assertRaisesRegex(SystemExit, "crates/sample/Cargo.toml: Cargo ignores"):
+            census.left_out(manifest, {"include": ["/src", "/tests"], "exclude": ["/tests"]})
+
+
 class ReferenceCopies(unittest.TestCase):
     def test_shrinking_rejects_substitution_and_preserves_multiplicity(self):
         with tempfile.TemporaryDirectory() as directory:
