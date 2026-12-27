@@ -19,10 +19,16 @@ header, part and depth counts are `usize` values compared as `u64`, and no
 constant caps them, so one comparison decides at every size. The case
 `large_original_source_and_header_multiset_have_only_caller_limits` of
 [`tests/lossless.rs`](tests/lossless.rs) exceeds the source, line and header
-maxima with a source of 385 bytes and five headers. No case analyzes a source of
-more than 16 MiB or more than 65,536 headers. That analysis admits such a source
-and such a header count under absent maxima follows from the comparison and the
-counts above; no case observes it, or the time and memory it takes.
+maxima with a source of 385 bytes and five headers. The probe
+[`examples/caller_limits.rs`](examples/caller_limits.rs) makes the same check
+with a source of 2^24 + 129 bytes and 65,537 headers, which no case holds,
+because the data of one test stays within 16 MiB. Under absent maxima it
+analyzes both, and the cover of the source reconstructs its bytes. It refuses
+the source under a source maximum of 16,777,344 and under a line maximum of
+16,777,215, and the headers under a maximum of 65,536. Each refusal names its
+resource, its maximum and its count. So the reader has no limit of its own at
+2^24 bytes or at 2^16 headers. The probe states no bound on the time or memory
+of an analysis of that size.
 Parsing, ownership and destruction use flat part indices and an iterative queue.
 The offered standard namespace is available only by explicit selection.
 
@@ -121,4 +127,4 @@ the two public messages that
 [`tests/corpus/cpython/PROVENANCE.md`](tests/corpus/cpython/PROVENANCE.md)
 describes. [`tests/structured_errors.rs`](tests/structured_errors.rs) checks the
 part and absolute offset that a refused attachment reports.
-`cargo test -p isotrip-mime` runs both.
+`cargo test -p isotrip-mime` runs both, and `make limits` runs the probe.

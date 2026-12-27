@@ -118,8 +118,8 @@ jobs:
           key: rust-build-check-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.compiler }}-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: |
             rust-build-check-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.compiler }}-
-      - name: Check production, tests and WebAssembly
-        run: make portable test
+      - name: Check production, tests, WebAssembly and the three limits
+        run: make portable test limits
       - name: Save the Rust build cache from a push to main
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.build.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

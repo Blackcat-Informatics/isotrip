@@ -24,6 +24,16 @@
   from `conformance/identity`.
   [Provenance](PROVENANCE.md#conformance-suites) names the donor files and
   their revision, and states each case that differs. No codec changes.
+- `make limits` runs three probes that hold limits which suites taken from
+  PurRDF assert there: the peak of working bytes of `isotrip-markdown` for a
+  long heading, no allocation in reading the structured record of a refusal
+  of `isotrip-value` through a reused buffer, and no limit of `isotrip-mime`
+  of its own at 2^24 bytes of source or 2^16 headers. The hosted `check` job
+  runs it after the tests, and the commit hook does not. A probe is an
+  example of the package that runs the case. The
+  [benchmark document](benchmarks/README.md#limits-of-the-taken-suites) states
+  the question, the cost and the exception to the testing rules for each. No
+  codec changes.
 - The gzip layer of a conversion endpoint in `isotrip-convert` comes from
   `thin-rust-deflate`. No public type of isotrip names a type of either
   deflate package, and no byte that isotrip writes changes, nor which input
