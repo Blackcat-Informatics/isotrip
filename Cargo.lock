@@ -145,6 +145,7 @@ dependencies = [
  "purrdf-lex",
  "purrdf-rdf",
  "purrdf-testkit",
+ "thin-rust-alloc-probe",
 ]
 
 [[package]]

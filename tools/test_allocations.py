@@ -120,7 +120,9 @@ class AllocationsTest(unittest.TestCase):
         named = [
             line
             for line in (root / "Makefile").read_text().splitlines()
-            if "allocations" in line and not line.startswith(".PHONY:")
+            if "allocations" in line
+            and not line.startswith(".PHONY:")
+            and "--example refusal_allocations" not in line
         ]
         self.assertEqual(
             named,
