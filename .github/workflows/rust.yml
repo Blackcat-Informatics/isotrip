@@ -53,6 +53,10 @@ jobs:
             # everything.
             python3 -B tools/plan.py all | tee -a "$GITHUB_OUTPUT"
           fi
+      # The first parent is the base of a pull request and the earlier head of `main`. This job
+      # runs for every change, so a change of documents alone is held to the baseline too.
+      - name: Hold the format register to the baseline of the first parent
+        run: python3 -B tools/formats.py since 'HEAD^1'
 
   check:
     needs: plan

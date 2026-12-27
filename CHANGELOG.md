@@ -5,6 +5,15 @@
 
 ## Unreleased packages
 
+- A fourth foundation states that a format is a definition and that code
+  names no format. The companion [Format definitions](spec/formats/README.md)
+  states what a definition declares. The
+  [format register](docs/architecture/format-register/README.md) lists
+  the places of the code and the documents that break the rule and states
+  what its search does not find. `python3 -B tools/check.py formats`,
+  which `make policy` runs, lets the set of those places only shrink. `make test` runs
+  `python3 -B tools/behaviour.py`, which holds the first behaviour case as
+  not met. No package changes.
 - The Parquet reader of `isotrip-columnar` refuses a member of
   `LogicalType` or of `TimeUnit` that release 2.10.0 of the format does
   not name as `Code::Capability` instead of `Code::Type`, in both readers.

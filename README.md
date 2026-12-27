@@ -187,6 +187,49 @@ removes it from the last lockfile, and a name leaves a clause in the change
 that removes the dependency or the package: the gate fails until the entry is
 true again.
 
+### Format register
+
+A format is a definition, and code names no format. The
+[format register](docs/architecture/format-register/README.md) lists the
+places that break the rule and states what its search does not find. Its
+first lines give the count. `make policy` runs the guard, and this command
+runs it alone:
+
+```sh
+python3 -B tools/check.py formats
+```
+
+The guard needs no network and no build. It fails on:
+
+- a format name in scanned code that no name row counts, a name row whose
+  count differs from the code, and a count above the baseline;
+- a row whose anchor does not occur in its file as often as the row states;
+- a `baseline.toml` that does not hold exactly the rows and the name rows
+  of the register with their states, paths, anchors and counts, or whose
+  SHA-256 differs from `BASELINE_SHA256` in `tools/formats.py`;
+- a baseline that holds a row, a name row or a count that the baseline of
+  `HEAD` does not hold, and a row whose state changed, unless a direction
+  came to run from a definition;
+- a row that left the register, or that names another place, while the
+  text of its earlier anchor stands in the file that it named;
+- a `scope.toml` that reads less than the one of `HEAD`;
+- a generated `README.md` of the register that differs from its rows.
+
+A change removes the rows of the path that it replaces and adds none. After
+a change of rows, run `python3 -B tools/formats.py names`,
+`python3 -B tools/formats.py baseline --replace` and
+`python3 -B tools/formats.py document`, and set `BASELINE_SHA256` to the
+digest that the second command prints. The hosted `plan` job runs
+`python3 -B tools/formats.py since 'HEAD^1'`, which holds every change to
+the baseline of its base.
+
+`make test` also runs `python3 -B tools/behaviour.py` on the built command.
+It runs the behaviour cases of the register. The one case is not met, and
+the run fails on a missing command, on a crash and on any outcome other
+than the three that show the case as not met. The
+[architecture](docs/architecture/README.md#a-format-is-a-definition) states
+the rule and both tests.
+
 ### Duplicate code
 
 The census compares what each package ships. `make census` reads copies of

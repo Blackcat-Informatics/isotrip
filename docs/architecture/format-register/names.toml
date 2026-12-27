@@ -1,0 +1,1155 @@
+# SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
+# SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
+#
+# Each row states how often one source file names one format, and how many of those
+# occurrences select, default, sign or tabulate by the format.
+# `python3 -B tools/formats.py names` rewrites the counts.
+
+[[name]]
+path = 'bindings/cli/src/main.rs'
+token = 'itp'
+count = 1
+bypass = 1
+
+[[name]]
+path = 'bindings/cli/src/main.rs'
+token = 'json'
+count = 9
+bypass = 9
+
+[[name]]
+path = 'bindings/cli/src/main.rs'
+token = 'trig'
+count = 7
+bypass = 7
+
+[[name]]
+path = 'crates/isotrip-convert/src/columnar.rs'
+token = 'arrow'
+count = 6
+bypass = 6
+
+[[name]]
+path = 'crates/isotrip-convert/src/columnar.rs'
+token = 'csv'
+count = 3
+bypass = 3
+
+[[name]]
+path = 'crates/isotrip-convert/src/columnar.rs'
+token = 'ipc'
+count = 3
+bypass = 3
+
+[[name]]
+path = 'crates/isotrip-convert/src/columnar.rs'
+token = 'parquet'
+count = 7
+bypass = 7
+
+[[name]]
+path = 'crates/isotrip-convert/src/documents.rs'
+token = 'json'
+count = 8
+bypass = 8
+
+[[name]]
+path = 'crates/isotrip-convert/src/documents.rs'
+token = 'markdown'
+count = 5
+bypass = 5
+
+[[name]]
+path = 'crates/isotrip-convert/src/documents.rs'
+token = 'md'
+count = 6
+bypass = 6
+
+[[name]]
+path = 'crates/isotrip-convert/src/documents.rs'
+token = 'mime'
+count = 2
+bypass = 2
+
+[[name]]
+path = 'crates/isotrip-convert/src/documents.rs'
+token = 'ntriples'
+count = 1
+bypass = 1
+
+[[name]]
+path = 'crates/isotrip-convert/src/documents.rs'
+token = 'org'
+count = 3
+bypass = 3
+
+[[name]]
+path = 'crates/isotrip-convert/src/documents.rs'
+token = 'toml'
+count = 8
+bypass = 8
+
+[[name]]
+path = 'crates/isotrip-convert/src/documents.rs'
+token = 'turtle'
+count = 1
+bypass = 1
+
+[[name]]
+path = 'crates/isotrip-convert/src/documents.rs'
+token = 'yaml'
+count = 8
+bypass = 8
+
+[[name]]
+path = 'crates/isotrip-convert/src/execute.rs'
+token = 'arrow'
+count = 1
+bypass = 1
+
+[[name]]
+path = 'crates/isotrip-convert/src/execute.rs'
+token = 'csv'
+count = 2
+bypass = 2
+
+[[name]]
+path = 'crates/isotrip-convert/src/execute.rs'
+token = 'json'
+count = 2
+bypass = 2
+
+[[name]]
+path = 'crates/isotrip-convert/src/execute.rs'
+token = 'parquet'
+count = 1
+bypass = 1
+
+[[name]]
+path = 'crates/isotrip-convert/src/lib.rs'
+token = 'arrow'
+count = 2
+bypass = 2
+
+[[name]]
+path = 'crates/isotrip-convert/src/lib.rs'
+token = 'csv'
+count = 2
+bypass = 2
+
+[[name]]
+path = 'crates/isotrip-convert/src/lib.rs'
+token = 'itp'
+count = 5
+bypass = 5
+
+[[name]]
+path = 'crates/isotrip-convert/src/lib.rs'
+token = 'json'
+count = 1
+bypass = 1
+
+[[name]]
+path = 'crates/isotrip-convert/src/lib.rs'
+token = 'parquet'
+count = 2
+bypass = 2
+
+[[name]]
+path = 'crates/isotrip-convert/src/plan.rs'
+token = 'arrow'
+count = 8
+bypass = 8
+
+[[name]]
+path = 'crates/isotrip-convert/src/plan.rs'
+token = 'csv'
+count = 7
+bypass = 7
+
+[[name]]
+path = 'crates/isotrip-convert/src/plan.rs'
+token = 'eml'
+count = 1
+bypass = 1
+
+[[name]]
+path = 'crates/isotrip-convert/src/plan.rs'
+token = 'gz'
+count = 1
+bypass = 1
+
+[[name]]
+path = 'crates/isotrip-convert/src/plan.rs'
+token = 'gzip'
+count = 10
+bypass = 10
+
+[[name]]
+path = 'crates/isotrip-convert/src/plan.rs'
+token = 'ipc'
+count = 1
+bypass = 1
+
+[[name]]
+path = 'crates/isotrip-convert/src/plan.rs'
+token = 'itp'
+count = 5
+bypass = 5
+
+[[name]]
+path = 'crates/isotrip-convert/src/plan.rs'
+token = 'json'
+count = 7
+bypass = 7
+
+[[name]]
+path = 'crates/isotrip-convert/src/plan.rs'
+token = 'markdown'
+count = 7
+bypass = 7
+
+[[name]]
+path = 'crates/isotrip-convert/src/plan.rs'
+token = 'md'
+count = 1
+bypass = 1
+
+[[name]]
+path = 'crates/isotrip-convert/src/plan.rs'
+token = 'mime'
+count = 6
+bypass = 6
+
+[[name]]
+path = 'crates/isotrip-convert/src/plan.rs'
+token = 'nq'
+count = 1
+bypass = 1
+
+[[name]]
+path = 'crates/isotrip-convert/src/plan.rs'
+token = 'nquads'
+count = 2
+bypass = 2
+
+[[name]]
+path = 'crates/isotrip-convert/src/plan.rs'
+token = 'nt'
+count = 1
+bypass = 1
+
+[[name]]
+path = 'crates/isotrip-convert/src/plan.rs'
+token = 'ntriples'
+count = 2
+bypass = 2
+
+[[name]]
+path = 'crates/isotrip-convert/src/plan.rs'
+token = 'org'
+count = 7
+bypass = 7
+
+[[name]]
+path = 'crates/isotrip-convert/src/plan.rs'
+token = 'parquet'
+count = 7
+bypass = 7
+
+[[name]]
+path = 'crates/isotrip-convert/src/plan.rs'
+token = 'toml'
+count = 7
+bypass = 7
+
+[[name]]
+path = 'crates/isotrip-convert/src/plan.rs'
+token = 'trig'
+count = 3
+bypass = 3
+
+[[name]]
+path = 'crates/isotrip-convert/src/plan.rs'
+token = 'ttl'
+count = 1
+bypass = 1
+
+[[name]]
+path = 'crates/isotrip-convert/src/plan.rs'
+token = 'turtle'
+count = 2
+bypass = 2
+
+[[name]]
+path = 'crates/isotrip-convert/src/plan.rs'
+token = 'yaml'
+count = 7
+bypass = 7
+
+[[name]]
+path = 'crates/isotrip-convert/src/plan.rs'
+token = 'yml'
+count = 1
+bypass = 1
+
+[[name]]
+path = 'crates/isotrip-convert/src/prepared.rs'
+token = 'gzip'
+count = 1
+bypass = 1
+
+[[name]]
+path = 'crates/isotrip-convert/src/rdf_report.rs'
+token = 'itp'
+count = 1
+bypass = 1
+
+[[name]]
+path = 'crates/isotrip-convert/src/rdf_report.rs'
+token = 'trig'
+count = 2
+bypass = 2
+
+[[name]]
+path = 'crates/isotrip-convert/src/rdf_report.rs'
+token = 'xml'
+count = 1
+bypass = 0
+note = 'The name occurs in the namespace of the XML Schema datatypes, which selects no format.'
+
+[[name]]
+path = 'crates/isotrip-convert/src/records.rs'
+token = 'csv'
+count = 16
+bypass = 16
+
+[[name]]
+path = 'crates/isotrip-convert/src/records.rs'
+token = 'json'
+count = 17
+bypass = 17
+
+[[name]]
+path = 'crates/isotrip-convert/src/report.rs'
+token = 'json'
+count = 12
+bypass = 12
+
+[[name]]
+path = 'crates/isotrip-convert/src/report.rs'
+token = 'trig'
+count = 4
+bypass = 4
+
+[[name]]
+path = 'crates/isotrip-convert/src/supplied.rs'
+token = 'arrow'
+count = 1
+bypass = 1
+
+[[name]]
+path = 'crates/isotrip-convert/src/supplied.rs'
+token = 'csv'
+count = 2
+bypass = 2
+
+[[name]]
+path = 'crates/isotrip-convert/src/supplied.rs'
+token = 'json'
+count = 2
+bypass = 2
+
+[[name]]
+path = 'crates/isotrip-convert/src/supplied.rs'
+token = 'parquet'
+count = 1
+bypass = 1
+
+[[name]]
+path = 'crates/isotrip-exchange/src/climate.rs'
+token = 'csv'
+count = 6
+bypass = 6
+
+[[name]]
+path = 'crates/isotrip-exchange/src/climate.rs'
+token = 'json'
+count = 8
+bypass = 8
+
+[[name]]
+path = 'crates/isotrip-exchange/src/contract.rs'
+token = 'arrow'
+count = 4
+bypass = 4
+
+[[name]]
+path = 'crates/isotrip-exchange/src/contract.rs'
+token = 'ipc'
+count = 2
+bypass = 2
+
+[[name]]
+path = 'crates/isotrip-exchange/src/contract.rs'
+token = 'json'
+count = 10
+bypass = 10
+
+[[name]]
+path = 'crates/isotrip-exchange/src/contract.rs'
+token = 'parquet'
+count = 5
+bypass = 5
+
+[[name]]
+path = 'crates/isotrip-exchange/src/document.rs'
+token = 'json'
+count = 11
+bypass = 11
+
+[[name]]
+path = 'crates/isotrip-exchange/src/exchange.rs'
+token = 'json'
+count = 2
+bypass = 2
+
+[[name]]
+path = 'crates/isotrip-exchange/src/exchange.rs'
+token = 'trig'
+count = 4
+bypass = 4
+
+[[name]]
+path = 'crates/isotrip-exchange/src/lib.rs'
+token = 'arrow'
+count = 2
+bypass = 2
+
+[[name]]
+path = 'crates/isotrip-exchange/src/lib.rs'
+token = 'json'
+count = 8
+bypass = 8
+
+[[name]]
+path = 'crates/isotrip-exchange/src/lib.rs'
+token = 'parquet'
+count = 2
+bypass = 2
+
+[[name]]
+path = 'crates/isotrip-exchange/src/logical.rs'
+token = 'json'
+count = 5
+bypass = 5
+
+[[name]]
+path = 'crates/isotrip-gpd/src/atom.rs'
+token = 'json'
+count = 12
+bypass = 12
+
+[[name]]
+path = 'crates/isotrip-gpd/src/binding.rs'
+token = 'csv'
+count = 1
+bypass = 1
+
+[[name]]
+path = 'crates/isotrip-gpd/src/binding.rs'
+token = 'json'
+count = 11
+bypass = 11
+
+[[name]]
+path = 'crates/isotrip-gpd/src/domain.rs'
+token = 'json'
+count = 12
+bypass = 12
+
+[[name]]
+path = 'crates/isotrip-gpd/src/lib.rs'
+token = 'json'
+count = 30
+bypass = 30
+
+[[name]]
+path = 'crates/isotrip-gpd/src/value.rs'
+token = 'csv'
+count = 4
+bypass = 4
+
+[[name]]
+path = 'crates/isotrip-gpd/src/value.rs'
+token = 'json'
+count = 33
+bypass = 33
+
+[[name]]
+path = 'crates/isotrip-ledger/src/lib.rs'
+token = 'csv'
+count = 1
+bypass = 1
+
+[[name]]
+path = 'crates/isotrip-ledger/src/lib.rs'
+token = 'gts'
+count = 21
+bypass = 21
+
+[[name]]
+path = 'crates/isotrip-ledger/src/lib.rs'
+token = 'itp'
+count = 3
+bypass = 3
+
+[[name]]
+path = 'crates/isotrip-ledger/src/lib.rs'
+token = 'json'
+count = 146
+bypass = 146
+
+[[name]]
+path = 'crates/isotrip-ledger/src/lib.rs'
+token = 'jsonld'
+count = 9
+bypass = 9
+
+[[name]]
+path = 'crates/isotrip-ledger/src/lib.rs'
+token = 'markdown'
+count = 4
+bypass = 4
+
+[[name]]
+path = 'crates/isotrip-ledger/src/lib.rs'
+token = 'md'
+count = 1
+bypass = 1
+
+[[name]]
+path = 'crates/isotrip-ledger/src/lib.rs'
+token = 'n3'
+count = 4
+bypass = 4
+
+[[name]]
+path = 'crates/isotrip-ledger/src/lib.rs'
+token = 'notation3'
+count = 1
+bypass = 1
+
+[[name]]
+path = 'crates/isotrip-ledger/src/lib.rs'
+token = 'nquads'
+count = 3
+bypass = 3
+
+[[name]]
+path = 'crates/isotrip-ledger/src/lib.rs'
+token = 'ntriples'
+count = 3
+bypass = 3
+
+[[name]]
+path = 'crates/isotrip-ledger/src/lib.rs'
+token = 'rdfxml'
+count = 3
+bypass = 3
+
+[[name]]
+path = 'crates/isotrip-ledger/src/lib.rs'
+token = 'trig'
+count = 4
+bypass = 4
+
+[[name]]
+path = 'crates/isotrip-ledger/src/lib.rs'
+token = 'turtle'
+count = 3
+bypass = 3
+
+[[name]]
+path = 'crates/isotrip-ledger/src/lib.rs'
+token = 'xml'
+count = 3
+bypass = 3
+
+[[name]]
+path = 'crates/isotrip-ledger/src/lib.rs'
+token = 'yaml'
+count = 4
+bypass = 4
+
+[[name]]
+path = 'crates/isotrip-ledger/src/occurrence.rs'
+token = 'gts'
+count = 7
+bypass = 7
+
+[[name]]
+path = 'crates/isotrip-ledger/src/occurrence.rs'
+token = 'json'
+count = 7
+bypass = 3
+note = 'The writer renders the fixed JSON encoding of the ledger, and the other occurrences address sites with the JSON Pointer syntax.'
+
+[[name]]
+path = 'crates/isotrip-ledger/src/typed.rs'
+token = 'arrow'
+count = 1
+bypass = 1
+
+[[name]]
+path = 'crates/isotrip-ledger/src/typed.rs'
+token = 'parquet'
+count = 1
+bypass = 1
+
+[[name]]
+path = 'crates/isotrip-markdown/src/claims.rs'
+token = 'turtle'
+count = 4
+bypass = 4
+
+[[name]]
+path = 'crates/isotrip-markdown/src/claims.rs'
+token = 'xml'
+count = 2
+bypass = 2
+
+[[name]]
+path = 'crates/isotrip-markdown/src/lib.rs'
+token = 'turtle'
+count = 1
+bypass = 1
+
+[[name]]
+path = 'crates/isotrip-markdown/src/profile.rs'
+token = 'ntriples'
+count = 1
+bypass = 1
+
+[[name]]
+path = 'crates/isotrip-model/src/lib.rs'
+token = 'csv'
+count = 1
+bypass = 1
+
+[[name]]
+path = 'crates/isotrip-model/src/lib.rs'
+token = 'gpd'
+count = 2
+bypass = 2
+
+[[name]]
+path = 'crates/isotrip-model/src/profiles.rs'
+token = 'csv'
+count = 8
+bypass = 8
+
+[[name]]
+path = 'crates/isotrip-model/src/profiles.rs'
+token = 'gpd'
+count = 5
+bypass = 5
+
+[[name]]
+path = 'crates/isotrip-model/src/profiles.rs'
+token = 'json'
+count = 13
+bypass = 13
+
+[[name]]
+path = 'crates/isotrip-model/src/profiles.rs'
+token = 'markdown'
+count = 1
+bypass = 1
+
+[[name]]
+path = 'crates/isotrip-model/src/unit.rs'
+token = 'csv'
+count = 6
+bypass = 6
+
+[[name]]
+path = 'crates/isotrip-model/src/unit.rs'
+token = 'gpd'
+count = 5
+bypass = 5
+
+[[name]]
+path = 'crates/isotrip-model/src/unit.rs'
+token = 'json'
+count = 9
+bypass = 9
+
+[[name]]
+path = 'crates/isotrip-profile/src/compile.rs'
+token = 'arrow'
+count = 2
+bypass = 2
+
+[[name]]
+path = 'crates/isotrip-profile/src/compile.rs'
+token = 'ipc'
+count = 2
+bypass = 2
+
+[[name]]
+path = 'crates/isotrip-profile/src/compile.rs'
+token = 'parquet'
+count = 2
+bypass = 2
+
+[[name]]
+path = 'crates/isotrip-profile/src/execute.rs'
+token = 'json'
+count = 6
+bypass = 6
+
+[[name]]
+path = 'crates/isotrip-profile/src/grammar.rs'
+token = 'json'
+count = 18
+bypass = 18
+
+[[name]]
+path = 'crates/isotrip-profile/src/lib.rs'
+token = 'arrow'
+count = 1
+bypass = 1
+
+[[name]]
+path = 'crates/isotrip-profile/src/lib.rs'
+token = 'ipc'
+count = 1
+bypass = 1
+
+[[name]]
+path = 'crates/isotrip-profile/src/lib.rs'
+token = 'json'
+count = 3
+bypass = 3
+
+[[name]]
+path = 'crates/isotrip-profile/src/lib.rs'
+token = 'parquet'
+count = 1
+bypass = 1
+
+[[name]]
+path = 'crates/isotrip-profile/src/limits.rs'
+token = 'json'
+count = 25
+bypass = 25
+
+[[name]]
+path = 'crates/isotrip-profile/src/resolve.rs'
+token = 'json'
+count = 13
+bypass = 13
+
+[[name]]
+path = 'crates/isotrip-profile/src/rule.rs'
+token = 'json'
+count = 8
+bypass = 8
+
+[[name]]
+path = 'crates/isotrip-profile/src/value.rs'
+token = 'gpd'
+count = 5
+bypass = 5
+
+[[name]]
+path = 'crates/isotrip-profile/src/value.rs'
+token = 'json'
+count = 11
+bypass = 11
+
+[[name]]
+path = 'crates/isotrip-rdf/src/resource/layout.rs'
+token = 'xml'
+count = 2
+bypass = 0
+note = 'It tests the XSD string character rule and reads or writes no XML.'
+
+[[name]]
+path = 'crates/isotrip-rdf/src/resource/literal.rs'
+token = 'xml'
+count = 1
+bypass = 0
+note = 'It tests the XSD string character rule and reads or writes no XML.'
+
+[[name]]
+path = 'crates/isotrip-rdf/src/write.rs'
+token = 'jsonld'
+count = 1
+bypass = 1
+
+[[name]]
+path = 'crates/isotrip-value/src/cbor.rs'
+token = 'json'
+count = 1
+bypass = 0
+note = 'It reuses the member name set of a shared package and selects no format.'
+
+[[name]]
+path = 'crates/isotrip-value/src/edit.rs'
+token = 'json'
+count = 13
+bypass = 8
+note = 'The edit path fixes JSON as the spelling of scalars, and its escaping and pointer helpers select no format.'
+
+[[name]]
+path = 'crates/isotrip-value/src/json.rs'
+token = 'yaml'
+count = 1
+bypass = 1
+
+[[name]]
+path = 'crates/isotrip-value/src/lib.rs'
+token = 'cbor'
+count = 1
+bypass = 1
+
+[[name]]
+path = 'crates/isotrip-value/src/lib.rs'
+token = 'json'
+count = 1
+bypass = 1
+
+[[name]]
+path = 'crates/isotrip-value/src/lib.rs'
+token = 'toml'
+count = 1
+bypass = 1
+
+[[name]]
+path = 'crates/isotrip-value/src/lib.rs'
+token = 'xml'
+count = 1
+bypass = 1
+
+[[name]]
+path = 'crates/isotrip-value/src/lib.rs'
+token = 'yaml'
+count = 1
+bypass = 1
+
+[[name]]
+path = 'crates/isotrip-value/src/toml/parse.rs'
+token = 'gts'
+count = 1
+bypass = 0
+note = 'It is the name of a date and time separator rule and selects no format.'
+
+[[name]]
+path = 'crates/isotrip-value/src/toml/parse.rs'
+token = 'json'
+count = 1
+bypass = 0
+note = 'It builds a diagnostic path with the JSON Pointer syntax.'
+
+[[name]]
+path = 'crates/isotrip-value/src/toml/write/emit.rs'
+token = 'json'
+count = 3
+bypass = 0
+note = 'It reuses a shared string escaper and selects no format.'
+
+[[name]]
+path = 'crates/isotrip-value/src/yaml/reader.rs'
+token = 'json'
+count = 1
+bypass = 1
+
+[[name]]
+path = 'crates/isotrip-value/src/yaml/writer.rs'
+token = 'json'
+count = 2
+bypass = 2
+
+[[name]]
+path = 'crates/isotrip-wire/src/assets.rs'
+token = 'csv'
+count = 10
+bypass = 10
+
+[[name]]
+path = 'crates/isotrip-wire/src/assets/map.rs'
+token = 'csv'
+count = 9
+bypass = 9
+
+[[name]]
+path = 'crates/isotrip-wire/src/assets/table.rs'
+token = 'csv'
+count = 1
+bypass = 1
+
+[[name]]
+path = 'crates/isotrip-wire/src/file.rs'
+token = 'csv'
+count = 2
+bypass = 2
+
+[[name]]
+path = 'crates/isotrip-wire/src/file.rs'
+token = 'gpd'
+count = 1
+bypass = 1
+
+[[name]]
+path = 'crates/isotrip-wire/src/file.rs'
+token = 'json'
+count = 2
+bypass = 2
+
+[[name]]
+path = 'crates/isotrip/src/chain.rs'
+token = 'csv'
+count = 4
+bypass = 4
+
+[[name]]
+path = 'crates/isotrip/src/chain.rs'
+token = 'itp'
+count = 3
+bypass = 3
+
+[[name]]
+path = 'crates/isotrip/src/chain.rs'
+token = 'json'
+count = 2
+bypass = 2
+
+[[name]]
+path = 'crates/isotrip/src/command.rs'
+token = 'json'
+count = 5
+bypass = 5
+
+[[name]]
+path = 'crates/isotrip/src/control.rs'
+token = 'json'
+count = 1
+bypass = 1
+
+[[name]]
+path = 'crates/isotrip/src/csv.rs'
+token = 'csv'
+count = 20
+bypass = 20
+
+[[name]]
+path = 'crates/isotrip/src/csv.rs'
+token = 'json'
+count = 1
+bypass = 1
+
+[[name]]
+path = 'crates/isotrip/src/ledger.rs'
+token = 'csv'
+count = 1
+bypass = 1
+
+[[name]]
+path = 'crates/isotrip/src/ledger.rs'
+token = 'json'
+count = 2
+bypass = 2
+
+[[name]]
+path = 'crates/isotrip/src/lib.rs'
+token = 'csv'
+count = 1
+bypass = 1
+
+[[name]]
+path = 'crates/isotrip/src/lib.rs'
+token = 'json'
+count = 19
+bypass = 19
+
+[[name]]
+path = 'crates/isotrip/src/lib.rs'
+token = 'parquet'
+count = 3
+bypass = 3
+
+[[name]]
+path = 'crates/isotrip/src/operations.rs'
+token = 'arrow'
+count = 4
+bypass = 4
+
+[[name]]
+path = 'crates/isotrip/src/operations.rs'
+token = 'csv'
+count = 4
+bypass = 4
+
+[[name]]
+path = 'crates/isotrip/src/operations.rs'
+token = 'gpd'
+count = 4
+bypass = 4
+
+[[name]]
+path = 'crates/isotrip/src/operations.rs'
+token = 'itp'
+count = 5
+bypass = 5
+
+[[name]]
+path = 'crates/isotrip/src/operations.rs'
+token = 'json'
+count = 7
+bypass = 7
+
+[[name]]
+path = 'crates/isotrip/src/parquet.rs'
+token = 'arrow'
+count = 2
+bypass = 2
+
+[[name]]
+path = 'crates/isotrip/src/parquet.rs'
+token = 'ipc'
+count = 2
+bypass = 2
+
+[[name]]
+path = 'crates/isotrip/src/parquet.rs'
+token = 'parquet'
+count = 11
+bypass = 11
+
+[[name]]
+path = 'crates/isotrip/src/routes.rs'
+token = 'arrow'
+count = 7
+bypass = 7
+
+[[name]]
+path = 'crates/isotrip/src/routes.rs'
+token = 'csv'
+count = 22
+bypass = 22
+
+[[name]]
+path = 'crates/isotrip/src/routes.rs'
+token = 'gpd'
+count = 6
+bypass = 6
+
+[[name]]
+path = 'crates/isotrip/src/routes.rs'
+token = 'itp'
+count = 14
+bypass = 14
+
+[[name]]
+path = 'crates/isotrip/src/routes.rs'
+token = 'json'
+count = 5
+bypass = 5
+
+[[name]]
+path = 'crates/isotrip/src/routes.rs'
+token = 'nquads'
+count = 1
+bypass = 1
+
+[[name]]
+path = 'crates/isotrip/src/routes.rs'
+token = 'ntriples'
+count = 1
+bypass = 1
+
+[[name]]
+path = 'crates/isotrip/src/routes.rs'
+token = 'trig'
+count = 1
+bypass = 1
+
+[[name]]
+path = 'crates/isotrip/src/routes.rs'
+token = 'turtle'
+count = 1
+bypass = 1
+
+[[name]]
+path = 'crates/isotrip/src/routes/files.rs'
+token = 'gpd'
+count = 14
+bypass = 14
+
+[[name]]
+path = 'crates/isotrip/src/routes/files.rs'
+token = 'itp'
+count = 12
+bypass = 12
+
+[[name]]
+path = 'crates/isotrip/src/routes/files.rs'
+token = 'json'
+count = 1
+bypass = 1
+
+[[name]]
+path = 'crates/isotrip/src/routes/matrix.rs'
+token = 'arrow'
+count = 2
+bypass = 2
+
+[[name]]
+path = 'crates/isotrip/src/routes/matrix.rs'
+token = 'csv'
+count = 1
+bypass = 1
+
+[[name]]
+path = 'crates/isotrip/src/routes/matrix.rs'
+token = 'ipc'
+count = 1
+bypass = 1
+
+[[name]]
+path = 'crates/isotrip/src/routes/matrix.rs'
+token = 'json'
+count = 2
+bypass = 2
+
+[[name]]
+path = 'crates/isotrip/src/routes/matrix.rs'
+token = 'parquet'
+count = 1
+bypass = 1
+
+[[name]]
+path = 'crates/isotrip/src/routes/native.rs'
+token = 'json'
+count = 1
+bypass = 1
+
+[[name]]
+path = 'crates/isotrip/src/transfer.rs'
+token = 'csv'
+count = 8
+bypass = 8
+
+[[name]]
+path = 'crates/isotrip/src/transfer.rs'
+token = 'itp'
+count = 4
+bypass = 4
+
+[[name]]
+path = 'crates/isotrip/src/transfer.rs'
+token = 'json'
+count = 1
+bypass = 1

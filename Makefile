@@ -17,6 +17,7 @@ policy:
 	python3 -B -m unittest discover -s tools
 	python3 -B tools/check.py workspace
 	python3 -B tools/check.py outside
+	python3 -B tools/check.py formats
 	cargo fmt --all --check
 	cargo fmt --all --check --manifest-path bindings/Cargo.toml
 	cargo deny --locked check bans sources
@@ -47,6 +48,7 @@ test: conformance
 	cargo test --locked --workspace --release
 	cargo test --locked --release --manifest-path conformance/identity/Cargo.toml --target-dir target/identity
 	sh bindings/test.sh
+	python3 -B tools/behaviour.py
 
 conformance:
 	@python3 -B -m unittest discover -s conformance

@@ -1,0 +1,146 @@
+# SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
+# SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
+
+# The reach of the name scan of `tools/formats.py`, and the packages of operations.
+
+# A name matches one word of the code, or two words that nothing, `_` or `-` separates. The list
+# holds the formats that the code reads or writes, their other spellings, and the formats of
+# the adapter programme whose names are no common word. `x12` is left out, because the two words
+# `x` and `12` also end a hexadecimal number such as `0x12`.
+tokens = [
+    'arrow', 'asn1', 'avro', 'bson', 'capnp', 'capnproto', 'cbor', 'csv', 'dbase', 'dbf',
+    'dicom', 'edifact', 'eml', 'flatbuffers', 'geojson', 'geoparquet', 'gexf', 'gpd', 'graphml',
+    'gts', 'gz', 'gzip', 'hdf5', 'hdt', 'hl7', 'html', 'icalendar', 'ipc', 'ipld', 'itp', 'jelly',
+    'json', 'jsonl', 'jsonld',
+    'marc', 'markdown', 'md', 'messagepack', 'mime', 'msgpack', 'n3', 'ndjson', 'netcdf',
+    'notation3', 'npy', 'nq', 'nquads', 'nt', 'ntriples', 'numpy', 'ods', 'opendocument', 'orc',
+    'org', 'parquet', 'protobuf', 'radio', 'rdfxml', 'shapefile', 'sqlite', 'thrift', 'tiff',
+    'toml', 'trig', 'tsv', 'ttl', 'turtle', 'vcard', 'xlsx', 'xml', 'yaml', 'yml', 'zstandard',
+    'zstd',
+]
+
+[scan]
+# Rust sources. The host bindings are the Rust packages `bindings/c`, `bindings/cli`,
+# `bindings/js` and `bindings/python`, each with its sources under `src`.
+source_trees = ['crates/*/src', 'bindings/*/src']
+# Sources of the host bindings in other languages: the header of `bindings/c`, the JavaScript and
+# TypeScript files of `bindings/js` and the Python package under `bindings/python/python`.
+host_trees = ['bindings']
+host_suffixes = ['.c', '.h', '.js', '.mjs', '.mts', '.py', '.pyi', '.ts']
+# Tests, benchmarks, examples, build products and installed packages.
+left_out_directories = [
+    '__pycache__', 'benches', 'examples', 'generated', 'node_modules', 'target', 'tests',
+]
+# In a Rust file the body of each `mod` block under a `#[cfg(test)]` line is left out as well,
+# and the code after it is read.
+left_out_files = ['tests.rs', '*_tests.rs']
+left_out_prefixes = ['conformance/', 'examples/', 'reference/', 'tools/', 'vectors/']
+# Programs that verify the built bindings.
+left_out_paths = [
+    'bindings/c/abi.py',
+    'bindings/c/consumer.c',
+    'bindings/js/consumer.mts',
+    'bindings/parity.py',
+]
+
+# Each package of operations may use the names of its own formats.
+
+[[package]]
+prefix = 'crates/isotrip-columnar/'
+names = ['arrow', 'flatbuffers', 'ipc', 'parquet', 'thrift']
+note = 'It holds the Arrow IPC and Parquet readers and writers and their two encodings.'
+
+[[package]]
+prefix = 'crates/isotrip-gpd/'
+names = ['gpd']
+note = 'It holds the typed domain of the declaration `gpd-2007-v1`.'
+
+[[package]]
+prefix = 'crates/isotrip-json/'
+names = ['json']
+note = 'It holds the ordered JSON model, parser, projection and edit path.'
+
+[[package]]
+prefix = 'crates/isotrip-markdown/'
+names = ['html', 'markdown', 'md']
+note = 'It holds the Markdown slicer and its authoring path. The Markdown grammar includes HTML blocks.'
+
+[[package]]
+prefix = 'crates/isotrip-mime/'
+names = ['mime']
+note = 'It holds the MIME parser, projection and reconstruction.'
+
+[[package]]
+prefix = 'crates/isotrip-org/'
+names = ['org']
+note = 'It holds the Org cover, projection and authoring path.'
+
+[[package]]
+prefix = 'crates/isotrip-radio/'
+names = ['radio']
+note = 'It holds the radio field encoder and decoder.'
+
+[[package]]
+prefix = 'crates/isotrip-rdf/'
+names = ['nq', 'nquads', 'nt', 'ntriples', 'trig', 'ttl', 'turtle']
+note = 'It holds the readers and writers of the native RDF syntaxes.'
+
+[[package]]
+prefix = 'crates/isotrip-toml/'
+names = ['toml']
+note = 'It holds the TOML source model, its projection and its edit path.'
+
+[[package]]
+prefix = 'crates/isotrip-wire/'
+names = ['itp', 'zstandard', 'zstd']
+note = 'It holds the binary Archive, Stream and Compact readers and writers and their decompression.'
+
+[[package]]
+prefix = 'crates/isotrip-yaml/'
+names = ['yaml', 'yml']
+note = 'It holds the source-preserving YAML streams.'
+
+[[package]]
+prefix = 'crates/isotrip-value/src/cbor.rs'
+names = ['cbor']
+note = 'It is the CBOR operation of the typed model.'
+
+[[package]]
+prefix = 'crates/isotrip-value/src/json.rs'
+names = ['json']
+note = 'It is the JSON operation of the typed model.'
+
+[[package]]
+prefix = 'crates/isotrip-value/src/json/'
+names = ['json']
+note = 'It is the JSON operation of the typed model.'
+
+[[package]]
+prefix = 'crates/isotrip-value/src/toml.rs'
+names = ['toml']
+note = 'It is the TOML operation of the typed model.'
+
+[[package]]
+prefix = 'crates/isotrip-value/src/toml/'
+names = ['toml']
+note = 'It is the TOML operation of the typed model.'
+
+[[package]]
+prefix = 'crates/isotrip-value/src/xml.rs'
+names = ['xml']
+note = 'It is the XML operation of the typed model.'
+
+[[package]]
+prefix = 'crates/isotrip-value/src/xml/'
+names = ['xml']
+note = 'It is the XML operation of the typed model.'
+
+[[package]]
+prefix = 'crates/isotrip-value/src/yaml.rs'
+names = ['yaml', 'yml']
+note = 'It is the YAML operation of the typed model.'
+
+[[package]]
+prefix = 'crates/isotrip-value/src/yaml/'
+names = ['yaml', 'yml']
+note = 'It is the YAML operation of the typed model.'
