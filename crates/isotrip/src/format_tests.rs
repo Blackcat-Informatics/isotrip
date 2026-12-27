@@ -205,7 +205,7 @@ fn mapping_charges_distinct_columns_and_every_reference() -> Check {
 }
 
 #[test]
-fn structural_commit_admits_verification_and_recovery_at_the_same_byte_limit() -> Check {
+fn structural_commit_admits_verification_and_recovery_at_the_same_byte_limit() {
     let (from, to) = station_records();
     let data = b"station|K|0.01\n";
     let (root, store) = bind(
@@ -244,7 +244,6 @@ fn structural_commit_admits_verification_and_recovery_at_the_same_byte_limit() -
         source(&mut proof, data);
         assert_eq!(run(&proof)["status"], "verified");
     }
-    Ok(())
 }
 
 #[test]
@@ -498,6 +497,31 @@ fn planning_checks_portable_cost_and_known_output_names_before_reading() -> Chec
     Ok(())
 }
 
+fn check_read_only_selection(root: &Pin, store: &Store, reader: &Pin) -> Result<(), Code> {
+    let supplied = command("describe", root, store);
+    let read_pin = hex::encode(&canonical(reader)?);
+    let authority = Object::new()
+        .with("catalog", supplied["root"].clone())
+        .with("store", supplied["store"].clone())
+        .with("limits", Object::new().with("Pins", "2").with("Edges", "2"))
+        .with("storage", Object::new().with("measurements", read_pin));
+    let mut cmd = Value::from(
+        Object::new()
+            .with("op", "transcode")
+            .with("from", "samples")
+            .with("to", "arrow")
+            .with("source", hex::encode(DATA))
+            .with("authority", authority),
+    );
+    let converted = run(&cmd);
+    assert_eq!(converted["status"], "converted", "{converted}");
+    cmd["from"] = "arrow".into();
+    cmd["to"] = "samples".into();
+    cmd["source"] = converted["primary"].clone();
+    assert_eq!(run(&cmd)["error"]["code"], "E_CAPABILITY");
+    Ok(())
+}
+
 #[test]
 fn a_local_read_only_carrier_uses_the_hosts_account() -> Result<(), crate::convert::Error> {
     let stop = std::sync::Arc::new(Cancellation::default());
@@ -538,27 +562,7 @@ fn a_local_read_only_carrier_uses_the_hosts_account() -> Result<(), crate::conve
         );
     }
     account.set(Quantity::Edges, 2);
-    let supplied = command("describe", &root, &store);
-    let read_pin = hex::encode(&canonical(&publication.carriers[0].pin)?);
-    let authority = Object::new()
-        .with("catalog", supplied["root"].clone())
-        .with("store", supplied["store"].clone())
-        .with("limits", Object::new().with("Pins", "2").with("Edges", "2"))
-        .with("storage", Object::new().with("measurements", read_pin));
-    let mut cmd = Value::from(
-        Object::new()
-            .with("op", "transcode")
-            .with("from", "samples")
-            .with("to", "arrow")
-            .with("source", hex::encode(DATA))
-            .with("authority", authority),
-    );
-    let converted = run(&cmd);
-    assert_eq!(converted["status"], "converted", "{converted}");
-    cmd["from"] = "arrow".into();
-    cmd["to"] = "samples".into();
-    cmd["source"] = converted["primary"].clone();
-    assert_eq!(run(&cmd)["error"]["code"], "E_CAPABILITY");
+    check_read_only_selection(&root, &store, &publication.carriers[0].pin)?;
     let mut registry = table::registry();
     registry.extend(Library::open(&root, &store, &mut account, &stop)?)?;
     let host = crate::physical(registry, account)?;
