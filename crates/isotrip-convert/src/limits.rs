@@ -33,7 +33,9 @@ pub fn portable_limits() -> (Limits, RdfLimits, FileLimits<'static>) {
     let rdf = RdfLimits {
         input: limits.bytes,
         output: limits.bytes,
-        parser_memory: rules.parser_memory as usize,
+        parser_memory: rules
+            .parser_memory
+            .expect("the exchange grammar has a controlled parser") as usize,
         parser_work: u64::from(rules.work),
         model,
         comparison,

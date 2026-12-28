@@ -430,9 +430,12 @@ in the storage selection and store. Convert a dataset with a directional
 literal inside a triple term. Repeat with `trig12-narrow.cbor` and its
 pin to refuse the same input. The examples use the same grammar.
 
-Intersect document bytes, graph count, parser storage and work with the
-receiver ceilings. Line readers charge input bytes against work. Controlled
-readers charge parser progress. Check each staged product under the output
+Intersect document bytes, graph count and work with the receiver ceilings.
+Controlled readers also enforce `parser_memory` and charge parser progress.
+Line readers charge input bytes against work. Their parser has no storage
+admission callback. The receiver refuses a line grammar that sets
+`parser_memory` and a controlled grammar that omits it. The input and
+resident model limits still apply. Check each staged product under the output
 allowance and compare the complete dataset under one blank node bijection.
 The [fidelity contract](../fidelity/isotrip-fidelity-0.3.md#n3-native-rdf-bindings)
 defines the view and exclusions. Set `Engine.rdf` for native documents and

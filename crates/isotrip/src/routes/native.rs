@@ -132,6 +132,16 @@ impl Context<'_> {
     }
 
     /// The dataset of `primary` in the target format, opened once for `side`.
+    fn same_import(&self, c: &Control, required: &Unit, actual: &Unit) -> Result<()> {
+        let mut limits = self.syntax(&c.from)?.restrict(self.rdf)?.comparison;
+        let file = self.file.comparison;
+        limits.credit = limits.credit.min(file.credit);
+        limits.label_bytes = limits.label_bytes.min(file.label_bytes);
+        limits.input.items = limits.input.items.min(file.input.items);
+        limits.input.bytes = limits.input.bytes.min(file.input.bytes);
+        self.compare_units(required, actual, limits)
+    }
+
     fn target(&self, c: &Control, primary: &[u8], side: &mut Side) -> Result<Arc<RdfDataset>> {
         if FILES.contains(&c.to.as_str()) {
             let unit = once(&mut side.unit, || self.generated(c, &c.to, primary))?;
@@ -141,7 +151,7 @@ impl Context<'_> {
                     .rdf
                     .adapter(self.stop)
                     .import(c.source(self, &captured.source)?, Some(media))?;
-                self.same_units(&required.value, unit)?;
+                self.same_import(c, &required.value, unit)?;
             } else if !unit.assets().is_empty() {
                 return Err(Code::Evidence.into());
             }
@@ -196,7 +206,7 @@ impl Context<'_> {
         if !returned && FILES.contains(&c.to.as_str()) {
             let target = once(&mut compared.unit, || self.generated(c, &c.to, other))?;
             let required = adapter.import(c.source(self, source)?, c.capture())?;
-            return self.same_units(&required.value, target);
+            return self.same_import(c, &required.value, target);
         }
         let expected = if from_file {
             c.selected(&self.reopen(c, &c.from, source)?)

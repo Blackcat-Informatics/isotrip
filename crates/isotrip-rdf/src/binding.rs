@@ -54,7 +54,7 @@ pub fn grammar(rules: &DatasetBinding) -> Result<NativeRdfFormat, Code> {
     };
     if rules.relative != format.admits_relative_iri()
         || rules.graphs != graphs
-        || format.is_line_oriented() == rules.relative
+        || format.is_line_oriented() == rules.parser_memory.is_some()
     {
         return Err(Code::Bind);
     }
@@ -194,9 +194,9 @@ impl Binding {
         let cap = |q, declared: u32| self.limits[q].min(declared as usize);
         limits.input = limits.input.min(cap(Quantity::Input, rules.bytes));
         limits.output = limits.output.min(cap(Quantity::Product, rules.bytes));
-        limits.parser_memory = limits
-            .parser_memory
-            .min(cap(Quantity::Scratch, rules.parser_memory));
+        if let Some(memory) = rules.parser_memory {
+            limits.parser_memory = limits.parser_memory.min(cap(Quantity::Scratch, memory));
+        }
         let work = cap(Quantity::Work, rules.work) as u64;
         limits.parser_work = limits.parser_work.min(work);
         limits.comparison.credit = limits.comparison.credit.min(work);

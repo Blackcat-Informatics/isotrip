@@ -440,8 +440,17 @@ impl Context<'_> {
         equal(inverse.unit.typed(1) == Some(value))
     }
 
-    pub(super) fn same_units(&self, left: &Unit, right: &Unit) -> Result<()> {
-        let same = units_equal(left, right, self.file.comparison, self.stop);
+    fn same_units(&self, left: &Unit, right: &Unit) -> Result<()> {
+        self.compare_units(left, right, self.file.comparison)
+    }
+
+    pub(super) fn compare_units(
+        &self,
+        left: &Unit,
+        right: &Unit,
+        limits: isotrip_model::ComparisonLimits,
+    ) -> Result<()> {
+        let same = units_equal(left, right, limits, self.stop);
         self.check()?;
         equal(same.map_err(|_inconclusive| Code::Limit)?)
     }

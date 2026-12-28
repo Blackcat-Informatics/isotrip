@@ -595,7 +595,7 @@ fn dataset(
             relative,
             graphs,
             bytes: 16 << 20,
-            parser_memory: 64 << 20,
+            parser_memory: relative.then_some(64 << 20),
             work: 50_000_000,
             graphs_limit: 10_000,
             read: vec![A::DatasetText],

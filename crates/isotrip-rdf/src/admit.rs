@@ -4,7 +4,7 @@
 //! Admission of any dataset view under the interchange grammar and the model limits.
 
 use isotrip_model::{Budget, ComparisonError, Side};
-use purrdf_core::{DatasetView, FastMap, QuadIds, TermGuard, TermRef, langtag};
+use purrdf_core::{DatasetView, FastMap, FastSet, QuadIds, TermGuard, TermRef, langtag};
 use purrdf_lex::allocation::StorageError;
 
 use super::{Adapter, Binding, Cancellation, Error, Interrupt};
@@ -15,7 +15,7 @@ use isotrip_format::Feature;
 struct Walk<'a, V: DatasetView> {
     data: &'a V,
     binding: Option<&'a Binding>,
-    rows: usize,
+    quads: Option<(usize, FastSet<QuadIds<V::Id>>)>,
     budget: Budget<'a>,
     stop: &'a Cancellation,
     /// Every term reached so far. The flag marks a triple term.
@@ -30,7 +30,16 @@ struct Walk<'a, V: DatasetView> {
 impl<V: DatasetView> Walk<'_, V> {
     fn row(&mut self, row: QuadIds<V::Id>) -> Result<(), Error> {
         self.stop.check()?;
-        self.rows = self.rows.checked_sub(1).ok_or(Interrupt::Items)?;
+        if let Some((limit, seen)) = &mut self.quads
+            && !seen.contains(&row)
+        {
+            if seen.len() >= *limit {
+                return Err(Interrupt::Items.into());
+            }
+            seen.try_reserve(1)
+                .map_err(|_refused| StorageError::AllocationFailed)?;
+            seen.insert(row);
+        }
         self.budget.charge(1, 0)?;
         if self.term(row.s)? {
             return Err(Error::Term("subject is a triple term"));
@@ -147,7 +156,12 @@ impl Adapter<'_> {
         let mut walk = Walk {
             data,
             binding,
-            rows: binding.map_or(usize::MAX, Binding::rows),
+            // Every occurrence costs a model item. Track distinct quads only
+            // when the receiver sets a tighter limit on the assertion union.
+            quads: binding
+                .map(Binding::rows)
+                .filter(|n| *n < self.limits.model.items)
+                .map(|n| (n, FastSet::default())),
             budget: self.limits.model.start(self.stop),
             stop: self.stop,
             seen: FastMap::default(),

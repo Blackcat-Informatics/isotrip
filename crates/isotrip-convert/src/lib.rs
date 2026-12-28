@@ -334,7 +334,10 @@ impl<'a> Engine<'a> {
                     self.freeze(carrier)?;
                 }
                 let syntax = self.grammar(&syntax)?;
-                step.dataset = Some(Arc::new(syntax.plan(Direction::Write)?.pin().clone()));
+                step.dataset = Some((
+                    Direction::Write,
+                    Arc::new(syntax.plan(Direction::Write)?.pin().clone()),
+                ));
                 let adapter = self.rdf.adapter(self.stop);
                 let selection = carrier.selection;
                 let native = match carrier.frozen() {
@@ -572,7 +575,7 @@ impl<'a> Engine<'a> {
                     .steps
                     .last_mut()
                     .ok_or(isotrip_format::Code::Evidence)?
-                    .dataset = Some(Arc::new(pin.clone()));
+                    .dataset = Some((Direction::Read, Arc::new(pin.clone())));
             }
             Format::Itp => ledger.unobserved(name, "unit", &bytes),
             // A document is exact when the unit carries it as an asset.
@@ -655,11 +658,16 @@ impl<'a> Engine<'a> {
             unit = unit.with_document_source(Arc::clone(source))?;
         }
         for step in &product.admission {
-            if let Some(pin) = &step.dataset {
-                let Format::Rdf(alias) = self.endpoint(&step.from)?.format else {
+            if let Some((direction, pin)) = &step.dataset {
+                let endpoint = match direction {
+                    Direction::Read => &step.from,
+                    Direction::Write => &step.to,
+                    Direction::Edit => return Err(isotrip_format::Code::Bind.into()),
+                };
+                let Format::Rdf(alias) = self.endpoint(endpoint)?.format else {
                     return Err(isotrip_format::Code::Bind.into());
                 };
-                if self.grammar(&alias)?.plan(Direction::Read)?.pin() != pin.as_ref() {
+                if self.grammar(&alias)?.plan(*direction)?.pin() != pin.as_ref() {
                     return Err(isotrip_format::Code::Bind.into());
                 }
             }

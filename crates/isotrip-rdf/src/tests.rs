@@ -258,6 +258,38 @@ fn opaque_capture_preserves_exact_source_and_view_exclusions() {
 }
 
 #[test]
+fn shared_assertions_spend_one_quad_across_statement_layers() {
+    use isotrip_format::{Amounts, Quantity};
+    let stop = Cancellation::default();
+    let adapter = LIMITS.adapter(&stop);
+    let mut b = RdfDatasetBuilder::new();
+    let s = b.intern_iri("urn:s").expect("subject");
+    let p = b.intern_iri("urn:p").expect("predicate");
+    let reifies = b
+        .intern_iri(purrdf_iri::vocab::rdf::REIFIES)
+        .expect("reifies");
+    let triple = b.intern_triple(s, p, s).expect("triple");
+    b.push_quad(s, reifies, triple, None).expect("ordinary");
+    b.push_reifier_in_graph(s, triple, None).expect("reifier");
+    b.push_quad(s, p, s, None).expect("ordinary");
+    b.push_annotation_in_graph(s, p, s, None)
+        .expect("annotation");
+    let data = b.freeze().expect("overlap");
+    let mut bindings = [grammar("trig").clone()];
+    for n in [2, 1] {
+        let mut limits = Amounts::PORTABLE;
+        limits.set(Quantity::Quads, n);
+        Binding::constrain(&mut bindings, limits);
+        let result = adapter.admit(data.as_ref(), Some(&bindings[0]));
+        if n == 2 {
+            result.expect("two distinct assertions");
+        } else {
+            assert!(matches!(result, Err(Error::Interrupted(Interrupt::Items))));
+        }
+    }
+}
+
+#[test]
 fn dataset_permissions_apply_to_bases_capture_graph_declarations_and_reopening() {
     use isotrip_format::{Algorithm, Amounts, Quantity};
     let stop = Cancellation::default();

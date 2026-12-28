@@ -157,7 +157,7 @@ pub struct Step {
     pub to: String,
     local: Option<Arc<isotrip_ledger::LossProfile>>,
     /// Exact reader or writer definition for a native dataset step.
-    pub dataset: Option<Arc<super::Pin>>,
+    pub dataset: Option<(super::Direction, Arc<super::Pin>)>,
     /// Explicit permission policy. Each realized entry names it.
     pub preset: Preset,
     /// What this step delivers.

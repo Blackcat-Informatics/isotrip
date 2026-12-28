@@ -404,6 +404,27 @@ fn native_dataset_endpoints_and_empty_graph_refusal() -> Check {
             }
         }
     }
+    let control = ctx.json(request(
+        "rdf-dataset-1",
+        "ntriples12",
+        "itp-a",
+        "explicit",
+        "dataset",
+    ))?;
+    let archive = committed(&ctx, &control, source)?
+        .primary
+        .ok_or("archive")?;
+    let mut restricted = context(&stop, &store);
+    restricted.rdf.comparison.input.items = 0;
+    let failure = restricted
+        .forward(
+            &ctx.control(&control)?,
+            source,
+            &archive,
+            &mut routes::Side::default(),
+        )
+        .expect_err("native comparison must fit");
+    assert_eq!(failure.code, "E_LIMIT");
     let control = request("rdf-dataset-1", "trig12", "nquads12", "explicit", "dataset");
     let denied = ctx.convert(&ctx.json(control)?, b"<https://g> {}")?;
     assert_eq!(denied.plan.error.ok_or("graph loss")?.code, "E_LOSS");

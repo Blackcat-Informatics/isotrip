@@ -58,8 +58,9 @@ pub struct DatasetBinding {
     pub graphs: Graphs,
     /// Source and product ceiling in bytes per traversal.
     pub bytes: u32,
-    /// Storage ceiling for the controlled document parser.
-    pub parser_memory: u32,
+    /// Required for controlled parsers. A line grammar cannot enforce a
+    /// storage ceiling and must leave this absent.
+    pub parser_memory: Option<u32>,
     /// Progress units for the parser and credit for each comparison.
     pub work: u32,
     /// Maximum named graph declarations, including empty ones.
@@ -77,7 +78,8 @@ impl DatasetBinding {
         if self.route.is_empty()
             || self.route.chars().any(char::is_control)
             || !self.grammar.contains('/')
-            || [self.bytes, self.parser_memory, self.work].contains(&0)
+            || [self.bytes, self.work].contains(&0)
+            || self.parser_memory == Some(0)
             || self.exclusions.iter().any(|f| {
                 !matches!(
                     f,

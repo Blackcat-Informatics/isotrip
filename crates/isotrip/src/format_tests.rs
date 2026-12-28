@@ -814,6 +814,12 @@ fn supplied_dataset_targets_require_a_qualified_grammar_and_a_distinct_name() ->
     };
     rules.relative = false;
     assert_eq!(convert("graph-doc", &spec)?["error"]["code"], "E_BIND");
+    let mut line = definition(&Alias::lookup("nt")?).ok_or("line definition")?;
+    let Storage::Dataset(rules) = &mut line.storage else {
+        return Err("line grammar".into());
+    };
+    rules.parser_memory = Some(1);
+    assert_eq!(convert("graph-doc", &line)?["error"]["code"], "E_BIND");
     Ok(())
 }
 

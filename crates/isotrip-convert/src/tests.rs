@@ -315,6 +315,15 @@ fn a_dataset_witness_requires_the_same_writer_even_for_identical_bytes() -> Resu
     let unit = engine.read(engine.endpoint("nt")?.format, b"<urn:s> <urn:p> <urn:o> .")?;
     let product = engine.export(&unit, &target, Preset::Archive)?;
     engine.recover(&product, &target)?;
+    let next = engine.endpoint("nq")?;
+    let chained = engine.convert_after(
+        &product.ledger,
+        &target,
+        &product.primary,
+        &next,
+        Preset::Archive,
+    )?;
+    engine.recover(&chained, &next)?;
     let registry = isotrip_rdf::registry();
     let alias = Alias::lookup("trig")?;
     let mut spec = isotrip_format::definition(&alias).ok_or("grammar")?;
@@ -328,6 +337,7 @@ fn a_dataset_witness_requires_the_same_writer_even_for_identical_bytes() -> Resu
         product.primary
     );
     assert!(changed.recover(&product, &target).is_err());
+    assert!(changed.recover(&chained, &next).is_err());
     Ok(())
 }
 
