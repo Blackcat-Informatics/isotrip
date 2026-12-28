@@ -61,7 +61,6 @@ impl From<op::Feature> for Feature {
             op::Feature::ExcessScale => Self::ExcessScale,
             op::Feature::FieldIdentity => Self::FieldIdentity,
             op::Feature::EmptyPageSchema => Self::EmptyPageSchema,
-            op::Feature::FinalRecord => Self::FinalRecord,
         }
     }
 }

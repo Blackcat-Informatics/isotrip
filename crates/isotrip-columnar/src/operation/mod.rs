@@ -115,7 +115,6 @@ pub(crate) enum Feature {
     ExcessScale,
     FieldIdentity,
     EmptyPageSchema,
-    FinalRecord,
 }
 
 #[derive(Debug)]

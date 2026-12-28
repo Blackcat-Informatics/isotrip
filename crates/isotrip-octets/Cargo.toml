@@ -19,3 +19,4 @@ workspace = true
 isotrip-format.workspace = true
 isotrip-core.workspace = true
 thin-rust-deflate.workspace = true
+thin-rust-delimited.workspace = true

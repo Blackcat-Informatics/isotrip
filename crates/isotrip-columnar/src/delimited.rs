@@ -4,25 +4,18 @@
 //! Typed records with a declared bare null, numeric spelling and UTC representation.
 //! Quoting always distinguishes present text from the null spelling.
 use crate::operation::{Budget, records};
-use crate::{Cell, Error, Field, Kind, Meter, Result, Row, Table};
+use crate::{Cell, Error, Field, Kind, Meter, Quantity, Result, Row, Table};
+use frame::{End, Endings, Limits, Mark, Null, Quote, Reader, Width, Writer};
 use isotrip_format::{Code, DecimalSpelling, Dialect};
 use purrdf_xsd::rfc3339;
 use std::borrow::Cow;
+use thin_rust_delimited as frame;
 
 fn controls(meter: &Meter<'_>) -> Result<Dialect> {
     meter
         .binding
         .dialect
         .ok_or(Error::Invalid("missing record controls"))
-}
-
-fn grammar(d: Dialect) -> records::Dialect {
-    records::Dialect {
-        delimiter: d.delimiter,
-        quote: d.quote,
-        crlf: d.crlf,
-        null: d.null,
-    }
 }
 
 fn spelling<'a>(cell: &'a Cell, kind: &Kind, d: Dialect) -> Result<Cow<'a, str>> {
@@ -49,26 +42,62 @@ fn spelling<'a>(cell: &'a Cell, kind: &Kind, d: Dialect) -> Result<Cow<'a, str>>
     })
 }
 
+fn grammar(d: Dialect) -> frame::Dialect {
+    frame::Dialect {
+        delimiter: d.delimiter,
+        quote: d.quote,
+        endings: if d.crlf { Endings::CrLf } else { Endings::Lf },
+        mark: Mark::Keep,
+        null: d.null.map_or(Null::Empty, Null::Marker),
+    }
+}
+
+fn failure(e: frame::Error) -> Error {
+    match e.kind {
+        frame::Kind::Cancelled => Error::Cancelled(isotrip_core::Interrupt::Cancelled),
+        frame::Kind::Records => Error::Limit(Quantity::Rows),
+        frame::Kind::Fields => Error::Limit(Quantity::Fields),
+        frame::Kind::Ending | frame::Kind::Width => Error::Invalid("record separator or width"),
+        frame::Kind::Quote => Error::Invalid("invalid quoted field"),
+        frame::Kind::Dialect => Error::Invalid("invalid record controls"),
+        _ => Error::Invalid("invalid delimited text"),
+    }
+}
+
 pub(super) fn write(fields: &[Field], rows: &[Row], meter: &mut Meter<'_>) -> Result<Vec<u8>> {
     let d = controls(meter)?;
-    let grammar = grammar(d);
+    let mut writer = Writer::new(grammar(d)).map_err(failure)?;
     let mut out = Vec::new();
     for row in rows {
-        records::begin(row.len(), grammar, meter).map_err(|e| meter.refusal(e))?;
         for (i, (field, cell)) in fields.iter().zip(row).enumerate() {
-            let text = if *cell == Cell::Null {
+            let value = if *cell == Cell::Null {
                 None
             } else {
                 Some(spelling(cell, &field.kind, d)?)
             };
-            records::write(&mut out, text.as_deref(), i, row.len(), grammar, meter)
-                .map_err(|e| meter.refusal(e))?;
+            let end = if i + 1 < row.len() {
+                End::Delimiter
+            } else if d.crlf {
+                End::CrLf
+            } else {
+                End::Lf
+            };
+            let prepared = writer
+                .prepare(value.as_deref(), Quote::Minimal, end, || {
+                    meter.stop.requested()
+                })
+                .map_err(failure)?;
+            let needed = prepared.needed();
+            meter.charge(Quantity::Product, needed)?;
+            out.try_reserve(needed)
+                .map_err(|_allocation| Error::Limit(Quantity::Product))?;
+            prepared.emit(|part| out.extend_from_slice(part));
         }
     }
     Ok(out)
 }
 
-fn parse(field: &Field, value: Option<String>, d: Dialect) -> Result<Cell> {
+fn parse(field: &Field, value: Option<&str>, d: Dialect) -> Result<Cell> {
     let Some(text) = value else {
         if !field.nullable {
             return Err(Error::Invalid("null in required field"));
@@ -76,12 +105,12 @@ fn parse(field: &Field, value: Option<String>, d: Dialect) -> Result<Cell> {
         return Ok(Cell::Null);
     };
     if matches!(field.kind, Kind::Text | Kind::Enum(_)) {
-        return Ok(Cell::Text(text));
+        return Ok(Cell::Text(text.to_owned()));
     }
     let text = if d.allow_plus && !(d.utc_seconds && field.kind == Kind::Utc) {
-        records::unsigned(&text)
+        records::unsigned(text)
     } else {
-        &text
+        text
     };
     let cell = match field.kind {
         Kind::Utc if d.utc_seconds => {
@@ -101,9 +130,16 @@ fn parse(field: &Field, value: Option<String>, d: Dialect) -> Result<Cell> {
             text.parse()
                 .map_err(|_invalid| Error::Invalid("invalid milliseconds"))?,
         ),
-        Kind::Scaled { .. } => Cell::Scaled(
-            records::coefficient(text).map_err(|_invalid| Error::Invalid("invalid coefficient"))?,
-        ),
+        Kind::Scaled { scale, .. } => {
+            let places = if d.decimal == DecimalSpelling::Coefficient {
+                0
+            } else {
+                scale
+            };
+            return records::coefficient(text, places)
+                .map(Cell::Scaled)
+                .ok_or(Error::Invalid("noncanonical scalar or wrong scale"));
+        }
         Kind::Text | Kind::Enum(_) | Kind::List => return Err(Error::Contract(Code::Schema)),
     };
     if spelling(&cell, &field.kind, d)? != text {
@@ -112,22 +148,54 @@ fn parse(field: &Field, value: Option<String>, d: Dialect) -> Result<Cell> {
     Ok(cell)
 }
 
-pub(super) fn read(mut input: &[u8], fields: &[Field], meter: &mut Meter<'_>) -> Result<Table> {
+pub(super) fn read(input: &[u8], fields: &[Field], meter: &mut Meter<'_>) -> Result<Table> {
     let d = controls(meter)?;
     if fields.is_empty() {
         return Err(Error::Invalid("missing column bindings"));
     }
     meter.columns(fields.len())?;
+    let limits = Limits {
+        records: meter.left[Quantity::Rows],
+        fields: meter.left[Quantity::Fields],
+        ..Limits::UNBOUNDED
+    };
+    let mut reader =
+        Reader::new(input, grammar(d), limits, Width::Fixed(fields.len())).map_err(failure)?;
     let mut rows = Vec::new();
-    while !input.is_empty() {
+    let mut scratch = Vec::new();
+    while reader.summary().is_none() {
         meter.rows(1, fields.len())?;
         let mut row = Vec::with_capacity(fields.len());
-        for (i, field) in fields.iter().enumerate() {
-            let text =
-                records::token(&mut input, grammar(d), meter).map_err(|e| meter.refusal(e))?;
-            row.push(parse(field, text, d)?);
-            records::separator(&mut input, grammar(d), i + 1 == fields.len())
-                .map_err(|e| meter.refusal(e))?;
+        for field in fields {
+            let token = reader
+                .next_with(|| meter.stop.requested())
+                .map_err(|e| {
+                    // Reconstruct the standard error against the complete
+                    // record stream so valid_up_to retains the source offset.
+                    if e.kind == frame::Kind::Utf8
+                        && let Err(source) = std::str::from_utf8(input)
+                    {
+                        return Error::Utf8(source);
+                    }
+                    failure(e)
+                })?
+                .ok_or(Error::Invalid("missing field"))?;
+            meter.string(token.len())?;
+            let required = token.scratch_len();
+            if required > scratch.len() {
+                scratch
+                    .try_reserve(required - scratch.len())
+                    .map_err(|_allocation| Error::Limit(Quantity::Scratch))?;
+                scratch.resize(required, 0);
+            }
+            let value = token.decode(&mut scratch).map_err(failure)?;
+            row.push(parse(field, value, d)?);
+            if token.end() == End::Eof {
+                return Err(meter.unavailable(
+                    isotrip_format::Feature::FinalRecord,
+                    "missing final line ending",
+                ));
+            }
         }
         rows.push(row);
     }

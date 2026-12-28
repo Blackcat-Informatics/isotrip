@@ -1,16 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
-//! Framing of records and canonical spelling of scaled coefficients.
-use super::{Budget, Error, Feature, Quantity, Result};
-
-#[derive(Clone, Copy)]
-pub(crate) struct Dialect {
-    pub(crate) delimiter: u8,
-    pub(crate) quote: u8,
-    pub(crate) crlf: bool,
-    pub(crate) null: Option<u8>,
-}
+//! Canonical spelling of scaled coefficients.
+use super::{Error, Result};
 
 pub(crate) fn decimal(value: i32, scale: u8) -> Result<String> {
     if scale == 0 {
@@ -29,10 +21,41 @@ pub(crate) fn decimal(value: i32, scale: u8) -> Result<String> {
     ))
 }
 
-pub(crate) fn coefficient(text: &str) -> Result<i32> {
-    text.replace('.', "")
-        .parse()
-        .map_err(|_invalid| Error::Invalid("invalid coefficient"))
+// The scale fixes the number of fractional digits. Check the spelling on
+// the borrowed text so a numeric field never needs an owned string.
+pub(crate) fn coefficient(text: &str, scale: u8) -> Option<i32> {
+    let sign = text.starts_with('-');
+    let unsigned = text.strip_prefix('-').unwrap_or(text);
+    let (whole, fraction) = if scale == 0 {
+        (unsigned, "")
+    } else {
+        unsigned.split_once('.')?
+    };
+    if whole.is_empty()
+        || (whole.starts_with('0') && whole.len() > 1)
+        || fraction.len() != usize::from(scale)
+        || scale > 9
+    {
+        return None;
+    }
+    let mut value = 0_i32;
+    for digit in whole.bytes().chain(fraction.bytes()) {
+        if !digit.is_ascii_digit() {
+            return None;
+        }
+        let n = i32::from(digit - b'0');
+        value = value.checked_mul(10).and_then(|v| {
+            if sign {
+                v.checked_sub(n)
+            } else {
+                v.checked_add(n)
+            }
+        })?;
+    }
+    if sign && value == 0 {
+        return None;
+    }
+    Some(value)
 }
 
 pub(crate) fn unsigned(text: &str) -> &str {
@@ -41,123 +64,4 @@ pub(crate) fn unsigned(text: &str) -> &str {
     } else {
         text
     }
-}
-
-fn append(out: &mut Vec<u8>, text: &[u8], d: Dialect, meter: &mut impl Budget) -> Result<()> {
-    let mut quoted = text == d.null.as_slice();
-    let mut doubles = 0;
-    for &b in text {
-        if b == d.quote {
-            quoted = true;
-            doubles += 1;
-        } else if b == d.delimiter || matches!(b, b'\r' | b'\n') {
-            quoted = true;
-        }
-    }
-    let extra = if quoted { 2 + doubles } else { 0 };
-    meter.spend(Quantity::Product, text.len() + extra)?;
-    if quoted {
-        out.push(d.quote);
-        for &b in text {
-            if b == d.quote {
-                out.push(b);
-            }
-            out.push(b);
-        }
-        out.push(d.quote);
-    } else {
-        out.extend_from_slice(text);
-    }
-    Ok(())
-}
-
-fn ending(d: Dialect) -> &'static [u8] {
-    if d.crlf { b"\r\n" } else { b"\n" }
-}
-
-pub(crate) fn begin(width: usize, d: Dialect, meter: &mut impl Budget) -> Result<()> {
-    meter.spend(Quantity::Product, width.saturating_sub(1) + ending(d).len())?;
-    Ok(())
-}
-
-pub(crate) fn write(
-    out: &mut Vec<u8>,
-    text: Option<&str>,
-    i: usize,
-    width: usize,
-    d: Dialect,
-    meter: &mut impl Budget,
-) -> Result<()> {
-    if i > 0 {
-        out.push(d.delimiter);
-    }
-    if let Some(text) = text {
-        append(out, text.as_bytes(), d, meter)?;
-    } else {
-        meter.spend(Quantity::Product, d.null.as_slice().len())?;
-        out.extend_from_slice(d.null.as_slice());
-    }
-    if i + 1 == width {
-        out.extend_from_slice(ending(d));
-    }
-    Ok(())
-}
-
-pub(crate) fn token(
-    input: &mut &[u8],
-    d: Dialect,
-    meter: &mut impl Budget,
-) -> Result<Option<String>> {
-    if let Some(mut rest) = input.strip_prefix(&[d.quote]) {
-        let mut bytes = Vec::new();
-        loop {
-            let n = rest
-                .iter()
-                .position(|&b| b == d.quote)
-                .ok_or(Error::Invalid("unclosed quote"))?;
-            meter.string(n)?;
-            bytes.extend_from_slice(&rest[..n]);
-            rest = &rest[n + 1..];
-            if let Some(next) = rest.strip_prefix(&[d.quote]) {
-                meter.string(1)?;
-                bytes.push(d.quote);
-                rest = next;
-            } else {
-                *input = rest;
-                return Ok(Some(
-                    String::from_utf8(bytes).map_err(|e| Error::Utf8(e.utf8_error()))?,
-                ));
-            }
-        }
-    }
-    let n = input
-        .iter()
-        .position(|&b| [d.delimiter, d.quote, b'\r', b'\n'].contains(&b))
-        .unwrap_or(input.len());
-    let (text, rest) = input.split_at(n);
-    *input = rest;
-    if text == d.null.as_slice() {
-        Ok(None)
-    } else {
-        Ok(Some(meter.text(text)?.to_owned()))
-    }
-}
-
-pub(crate) fn separator(input: &mut &[u8], d: Dialect, last: bool) -> Result<()> {
-    let separator = [d.delimiter];
-    let expected = if last {
-        if input.is_empty() {
-            return Err(Error::Unsupported(
-                Feature::FinalRecord,
-                "missing final line ending",
-            ));
-        }
-        ending(d)
-    } else {
-        &separator
-    };
-    *input = input
-        .strip_prefix(expected)
-        .ok_or(Error::Invalid("record separator or width"))?;
-    Ok(())
 }

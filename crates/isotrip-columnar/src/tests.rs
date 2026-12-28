@@ -200,6 +200,60 @@ fn caller_supplied_enum_labels_constrain_both_table_directions() {
 }
 
 #[test]
+fn records_keep_the_source_offset_and_require_the_declared_scale() {
+    use isotrip_format::{DecimalSpelling, Dialect, records};
+
+    let spec = records(
+        "urn:test:measurements".into(),
+        Dialect {
+            delimiter: b'|',
+            quote: b'\'',
+            crlf: false,
+            null: Some(b'~'),
+            allow_plus: true,
+            decimal: DecimalSpelling::Fixed,
+            utc_seconds: false,
+        },
+    );
+    let plan = registry().compile(spec, Direction::Read).expect("reader");
+    let fields = [
+        Field {
+            name: "label".into(),
+            nullable: true,
+            kind: Kind::Text,
+        },
+        Field {
+            name: "amount".into(),
+            nullable: false,
+            kind: Kind::Scaled {
+                scale: 2,
+                low: -999,
+                high: 999,
+            },
+        },
+    ];
+    let stop = Cancellation::default();
+    let read = |input: &[u8]| read_table(&plan, &fields, input, Amounts::PORTABLE, &stop);
+    assert!(matches!(
+        read(b"~|0.00\n'it''s\xff'|2.04\n"),
+        Err(Error::Utf8(source)) if source.valid_up_to() == 13
+    ));
+    assert_eq!(
+        read(b"'~'|+0.04\n'it''s'|-2.01\n").expect("typed records"),
+        [
+            vec![Cell::Text("~".into()), Cell::Scaled(4)],
+            vec![Cell::Text("it's".into()), Cell::Scaled(-201)],
+        ]
+    );
+    for bad in ["-0.00", "00.00", "0.0", "0.000", "0.1.2", "+-0.12"] {
+        assert_eq!(
+            read(format!("~|{bad}\n").as_bytes()).expect_err(bad).code(),
+            Code::Type
+        );
+    }
+}
+
+#[test]
 fn semantic_validation_and_limits_precede_publication() {
     let stop = Cancellation::default();
     for codec in [

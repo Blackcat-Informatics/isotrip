@@ -8,7 +8,7 @@
 PREFIX r: <https://blackcatinformatics.ca/raf/report/1#>
 
 <> r:minTokens 7 ;
-    r:job <#thin-rust-blake3>, <#thin-rust-deflate>, <#thin-rust-error>,
+    r:job <#thin-rust-blake3>, <#thin-rust-deflate>, <#thin-rust-delimited>, <#thin-rust-error>,
         <#thin-rust-frame>, <#thin-rust-hex>, <#thin-rust-sha2> ;
     r:pattern <#anyhow-path>, <#eyre-path>, <#miette-path>, <#snafu-path>,
         <#thiserror-path>,
@@ -29,6 +29,12 @@ PREFIX r: <https://blackcatinformatics.ca/raf/report/1#>
     r:jobId "thin-rust-deflate" ;
     r:summary "Compress and decompress gzip through thin-rust-deflate" ;
     r:homeSymbol "thin_rust_deflate" ;
+    r:enforced true .
+
+<#thin-rust-delimited> a r:LedgerJob ;
+    r:jobId "thin-rust-delimited" ;
+    r:summary "Frame lines and read and write records through thin-rust-delimited" ;
+    r:homeSymbol "thin_rust_delimited" ;
     r:enforced true .
 
 <#thin-rust-error> a r:LedgerJob ;

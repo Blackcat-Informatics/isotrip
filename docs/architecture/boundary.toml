@@ -7,7 +7,6 @@
 
 [[package]]
 path = 'crates/isotrip-octets'
-operation = ['src/operation/']
 binding = ['src/entry.rs', 'src/lib.rs', 'src/lines.rs', 'src/members.rs']
 
 [[package]]

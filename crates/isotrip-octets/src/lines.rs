@@ -5,10 +5,10 @@
 //! and classifies the lines, and this binding charges them, admits what the
 //! definition decides and checks the operand.
 
-use crate::operation::framing::{self, LineForm};
 use crate::{Error, Meter, append};
 use isotrip_format::{Feature, LineFraming, Quantity};
 use std::ops::Range;
+use thin_rust_delimited::{self as framing, LineForm};
 
 /// One line of the input. Its index is its position in the sequence.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,10 +40,12 @@ pub(crate) fn split<'a>(
         meter.admit(Feature::ByteOrderMark)?;
     }
     let mut lines = Vec::new();
-    for line in framing::split(text, char::from(operands.separator)) {
+    for line in framing::lines(text, operands.separator)
+        .map_err(|_bad| Error::Framing("invalid separator"))?
+    {
         meter.charge(Quantity::Rows, 1)?;
         meter.charge(Quantity::Scratch, size_of::<Line<'_>>())?;
-        if !line.terminated {
+        if line.ending.is_empty() {
             meter.admit(Feature::UnterminatedLine)?;
         }
         lines
@@ -75,7 +77,7 @@ pub(crate) fn join<'a>(
 ) -> Result<Vec<u8>, Error> {
     operands.check().map_err(Error::Operand)?;
     meter.check()?;
-    let separator = char::from(operands.separator);
+    let separator = operands.separator;
     let mut out = Vec::new();
     let mut ended = false;
     for (index, line) in lines.into_iter().enumerate() {
@@ -85,7 +87,9 @@ pub(crate) fn join<'a>(
         if ended {
             return Err(Error::Framing("a line follows one without a separator"));
         }
-        match framing::form(line, separator) {
+        match framing::line_form(line, separator)
+            .map_err(|_bad| Error::Framing("invalid separator"))?
+        {
             LineForm::Terminated => (),
             LineForm::SeparatorInside => return Err(Error::Framing("a separator inside a line")),
             LineForm::Empty => return Err(Error::Framing("an empty line")),

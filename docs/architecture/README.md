@@ -94,6 +94,11 @@ packages `isotrip-json`, `isotrip-toml` and `isotrip-yaml`. It moves to the
 `thin-rust-deflate` checks each header and reports it before it decodes the
 member. The [binding](../../crates/isotrip-octets/src/members.rs) applies
 the definition to that header and decides whether to admit a further member.
+The [line binding](../../crates/isotrip-octets/src/lines.rs) and the
+[record binding](../../crates/isotrip-columnar/src/delimited.rs) use
+`thin-rust-delimited`. The first keeps the byte range and separator of each
+line. The second passes the delimiter, quote, line ending and bare null
+spelling from the definition and interprets each field under its column type.
 [`boundary.toml`](boundary.toml) lists the packages that are split so far.
 
 **Test.** `python3 -B tools/check.py boundary` holds each listed file to its
@@ -285,7 +290,7 @@ it admits can be read only in that code.
 drive the uncompressed Parquet and Arrow IPC table directions and a
 delimited projection. Definitions of the models of opaque octets and of
 ordered lines drive the whole extent, a sequence of gzip members and the
-division of UTF-8 text into lines, with their operations in
+division of UTF-8 text into lines, with their bindings in
 [`isotrip-octets`](../../crates/isotrip-octets/src/lib.rs). The host joins
 those operations to its registry, and a name of octets or a gzip layer in
 an endpoint selects its definition. The model divides no text into lines
