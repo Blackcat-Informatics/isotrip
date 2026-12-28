@@ -252,13 +252,13 @@
 
 mod claims;
 mod decode;
-mod dialect;
+use isotrip_outline::{dialect, split};
 mod error;
+mod framing;
 mod identity;
 mod model;
 mod profile;
-mod split;
-pub mod syntax;
+pub use isotrip_outline::syntax;
 pub use syntax::{
     AuthoringDocument, CodeSpanLimits, SyntaxDocument, SyntaxError, SyntaxLimits, authoring,
     replace_code_spans, syntax,
@@ -266,29 +266,24 @@ pub use syntax::{
 
 use purrdf_core::{BaseIri, parse_iri};
 
-pub use crate::claims::render;
+pub use crate::claims::{render, visit_claims};
 pub use crate::decode::{
     DecodeError, ReconstructError, VerbatimSpan, decode_document, reconstruct,
 };
 pub use crate::error::MarkdownError;
 pub use crate::identity::{citation_iri, section_iri, structure_iri, unit_iri};
 pub use crate::model::{
-    CONTEXT_BYTES, Citation, ContentAnchor, Document, MalformedRow, RowDefect, Section, Span,
-    SpanRelation, Unit, span_relation, verify_unit,
+    Citation, ContentAnchor, Document, MalformedRow, RowDefect, Section, Span, SpanRelation, Unit,
+    span_relation, verify_unit,
 };
 pub use crate::profile::{
     PURREMB_PARAMETER_ENCODING, Profile, STANDARD_NAMESPACE, SourceDocument, Vocabulary,
 };
 
-/// The default byte bound: a unit over this many bytes splits.
-pub const DEFAULT_MAX_BYTES: usize = 2048;
 /// The least byte bound a profile may declare: the widest UTF-8 scalar
 /// is four bytes, and no piece is ever over the bound, so a smaller
 /// bound could not be honoured without cutting inside a scalar.
 pub const MIN_MAX_BYTES: usize = 4;
-/// The default overlap: the continuation of a split reaches back this
-/// many bytes, snapped backward to a newline.
-pub const DEFAULT_OVERLAP: usize = 128;
 /// The digest algorithm tag carried inside every unit and section
 /// identity, in both the preimage and the IRI.
 pub const DIGEST_ALGORITHM: &str = "sha256";
@@ -438,7 +433,7 @@ pub fn analyze<'a>(
     doc: &SourceDocument<'a>,
     profile: &Profile,
 ) -> Result<Document<'a>, MarkdownError> {
-    analyze_with_limits(doc, profile, SyntaxLimits::unbounded())
+    analyze_with_limits(doc, profile, SyntaxLimits::portable())
 }
 
 /// Analyze through the shared native syntax scanner with explicit caller limits.
@@ -456,7 +451,8 @@ pub fn analyze_with_limits<'a>(
         valid_up_to: e.valid_up_to(),
     })?;
     let syntax = syntax(text, limits).map_err(MarkdownError::Syntax)?;
-    analyze_syntax_validated(doc.id, &syntax, profile, canon.as_ref())
+    analyze_syntax_validated(doc.id, &syntax, profile, canon.as_ref(), None, &|| false)
+        .map(|(doc, _)| doc)
 }
 
 /// Project an already admitted syntax model without parsing Markdown again.
@@ -468,9 +464,33 @@ pub fn analyze_syntax<'a>(
     syntax: &SyntaxDocument<'a>,
     profile: &Profile,
 ) -> Result<Document<'a>, MarkdownError> {
+    analyze_syntax_with(id, syntax, profile, None, &|| false).map(|(doc, _)| doc)
+}
+
+/// Additional charges for piece construction and citation expansion, beyond the source scan.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ProjectionCost {
+    /// Bytes hashed or copied during expansion.
+    pub work: usize,
+    /// Storage for pieces, citation matches and their projection.
+    pub auxiliary_bytes: usize,
+}
+
+/// Project a scan under its work and scratch ceilings. Supply a quad ceiling to
+/// reject a projection as soon as its minimum distinct statement count exceeds it.
+/// Charge actual emitted statements when visiting the claims.
+/// # Errors
+/// Return the first analysis, cancellation or admission error.
+pub fn analyze_syntax_with<'a>(
+    id: &'a str,
+    syntax: &SyntaxDocument<'a>,
+    profile: &Profile,
+    quads: Option<usize>,
+    stopped: &dyn Fn() -> bool,
+) -> Result<(Document<'a>, ProjectionCost), MarkdownError> {
     let canon = profile::validate_profile(profile)?;
     validate_source_id(id)?;
-    analyze_syntax_validated(id, syntax, profile, canon.as_ref())
+    analyze_syntax_validated(id, syntax, profile, canon.as_ref(), quads, stopped)
 }
 
 fn validate_source_id(id: &str) -> Result<(), MarkdownError> {
@@ -499,13 +519,17 @@ fn analyze_syntax_validated<'a>(
     syntax: &SyntaxDocument<'a>,
     profile: &Profile,
     canon: Option<&BaseIri>,
-) -> Result<Document<'a>, MarkdownError> {
-    let text = syntax.source();
+    quads: Option<usize>,
+    stopped: &dyn Fn() -> bool,
+) -> Result<(Document<'a>, ProjectionCost), MarkdownError> {
+    if stopped() {
+        return Err(MarkdownError::Syntax(SyntaxError::Cancelled));
+    }
     let reading = dialect::markdown::read(syntax);
     if let Some(base) = canon {
         validate_anchors(&reading, base)?;
     }
-    let document = Document::assemble(id, text, &reading, profile);
+    let (document, cost) = Document::assemble(id, syntax, reading, profile, quads, stopped)?;
     // The write side of the codec, held in every build: a document is
     // admitted only if the spans its projection will emit decode back
     // to these very bytes under the kernel's cover law. A defect here
@@ -513,7 +537,7 @@ fn analyze_syntax_validated<'a>(
     // than shipped as a graph a consumer's decode discovers to be
     // unlawful.
     decode::verify_cover(&document)?;
-    Ok(document)
+    Ok((document, cost))
 }
 
 /// Slices a Markdown document into claims under a profile: [`analyze`]

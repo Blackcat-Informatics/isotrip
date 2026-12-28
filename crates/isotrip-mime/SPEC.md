@@ -11,9 +11,11 @@ Interpretation follows RFC 2045/2046 MIME structure and RFC 5322 field unfolding
 An invalid message is still representable; invalid profile/source identity,
 caller-declared resource excess and broken cover invariants are hard failures.
 
-Every entry point requires an explicit profile. The profile names its vocabulary
-and source-byte/header/part/depth/line maxima. An absent maximum explicitly means
-memory-only admission; there is no compiled size, occurrence or depth limit.
+The cover profile names its vocabulary and source-byte/header/part/depth/line
+maxima. The [part definition](../../spec/formats/README.md#ordered-parts)
+supplies these inputs to the host. Direct callers can specify them independently.
+An absent maximum leaves that extent open. A registered traversal also
+checks the receiver's ceilings, which do not enter the profile identity.
 A maximum refuses a count only when the count is greater than it. Source, line,
 header, part and depth counts are `usize` values compared as `u64`, and no
 constant caps them, so one comparison decides at every size. The case
@@ -75,7 +77,8 @@ physical line endings between those segments. Equal repeated fields are distinct
 occurrences. Field names and media tokens compare in ASCII case-insensitive form;
 source bytes remain unchanged. Parameters retain order and duplicate occurrences.
 Absent Content-Type means text/plain, except multipart/digest children default
-to message/rfc822. Absent transfer encoding means 7bit, as specified by MIME.
+to message/rfc822. The installed definition selects 7bit for an absent
+transfer encoding, as specified by MIME.
 These protocol defaults do not supply a missing caller vocabulary or profile.
 
 Conflicting structural singleton fields remain ambiguous with typed problems.

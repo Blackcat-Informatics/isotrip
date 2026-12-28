@@ -4,6 +4,12 @@
 # The behaviour cases that `tools/behaviour.py` runs on one built command.
 
 [[case]]
+id = 'case:parts:transfer-admission'
+state = 'met'
+fixture = 'crates/isotrip/tests/parts.eml'
+note = 'Supply definitions that admit and exclude the same base64 child of a multipart source. Withdraw its decoder and the header traversal, lower the receiver ceilings and check every octet of the exact export including an unknown transfer.'
+
+[[case]]
 id = 'case:parquet:page-version-admission'
 state = 'met'
 fixture = 'crates/isotrip/tests/list-v2.parquet'
@@ -50,3 +56,9 @@ id = 'case:matrix:spelling-admission'
 state = 'met'
 fixture = 'crates/isotrip/tests/spelling.csv'
 note = 'Two supplied definitions admit or exclude a final unterminated record and a line feed. Check the exact inverse from the spelling witness, the quoted and bare empty cells, the cell and product ceilings, the named records and the withdrawal of each traversal. Both physical covers need the companion writer. Direct typed transfer works without it. A third definition changes both delimiter and quote, the mapping names and the choice of recovery.'
+
+[[case]]
+id = 'case:outline:heading-admission'
+state = 'met'
+fixture = 'crates/isotrip/tests/outline.txt'
+note = 'Read and recover one source under two grammars. Exclude the second level under each, change the task vocabulary, inspect headings, transform a scalar, author fresh lines and apply atomic changes to original occurrences.'

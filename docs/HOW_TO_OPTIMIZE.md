@@ -58,6 +58,8 @@ guides and table together.
 | [`isotrip-ledger`](../crates/isotrip-ledger/OPTIMIZATIONS.md) | Inspect borrowed occurrences and serialize only for delivery. |
 | [`isotrip-markdown`](../crates/isotrip-markdown/OPTIMIZATIONS.md) | Query the analyzed document before rendering claims. |
 | [`isotrip-mime`](../crates/isotrip-mime/OPTIMIZATIONS.md) | Inspect raw parts before decoding attachments. |
+| [`isotrip-outline`](../crates/isotrip-outline/OPTIMIZATIONS.md) | Inspect source spans and apply typed edits without building a graph. |
+| [`isotrip-parts`](../crates/isotrip-parts/OPTIMIZATIONS.md) | Visit decoded bodies without allocating whole attachments. |
 | [`isotrip-model`](../crates/isotrip-model/OPTIMIZATIONS.md) | Choose validation alone or retain a checked unit for reuse. |
 | [`isotrip-octets`](../crates/isotrip-octets/OPTIMIZATIONS.md) | Compile one plan for each definition and reuse it for every call. |
 | [`isotrip-org`](../crates/isotrip-org/OPTIMIZATIONS.md) | Batch compatible edits against one document identity. |

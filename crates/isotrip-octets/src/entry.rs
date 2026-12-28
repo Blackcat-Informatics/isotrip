@@ -113,9 +113,12 @@ fn octets(plan: &Plan, direction: Direction) -> Result<&OctetsBinding, Error> {
         .map_err(|_other| Error::Unsupported("plan of the other direction"))?;
     match plan.storage() {
         Storage::Octets(binding) => Ok(binding),
-        Storage::Rows(_) | Storage::Lines(_) | Storage::Tree(_) | Storage::Matrix(_) => {
-            Err(Error::Unsupported("plan of a model other than octets"))
-        }
+        Storage::Rows(_)
+        | Storage::Lines(_)
+        | Storage::Tree(_)
+        | Storage::Matrix(_)
+        | Storage::Outline(_)
+        | Storage::Parts(_) => Err(Error::Unsupported("plan of a model other than octets")),
     }
 }
 

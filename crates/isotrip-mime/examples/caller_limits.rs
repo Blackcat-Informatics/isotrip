@@ -34,7 +34,13 @@ fn profile() -> Result<Profile, MimeError> {
     Profile::new(
         "original",
         Vocabulary::under("https://example.org/mime#")?,
-        Limits::unbounded(),
+        Limits {
+            source_bytes: None,
+            line_bytes: None,
+            headers: None,
+            parts: None,
+            depth: None,
+        },
     )
 }
 
@@ -71,7 +77,13 @@ fn main() -> Result<(), Box<dyn Error>> {
     if model.cover().reconstruct()? != bytes {
         return Err("the cover of the large source reconstructs other bytes".into());
     }
-    let mut limits = Limits::unbounded();
+    let mut limits = Limits {
+        source_bytes: None,
+        line_bytes: None,
+        headers: None,
+        parts: None,
+        depth: None,
+    };
     limits.source_bytes = Some(bytes.len() as u64 - 1);
     let source = refusal(large, "size", limits, &profile, "source bytes")?;
     limits.source_bytes = None;
@@ -93,7 +105,13 @@ fn main() -> Result<(), Box<dyn Error>> {
     if (count, last) != (HEADERS, Some(HEADERS - 1)) {
         return Err(format!("{HEADERS} headers read as {count} with the last at {last:?}").into());
     }
-    let mut limits = Limits::unbounded();
+    let mut limits = Limits {
+        source_bytes: None,
+        line_bytes: None,
+        headers: None,
+        parts: None,
+        depth: None,
+    };
     limits.headers = Some(HEADER_MAXIMUM);
     let header = refusal(many, "headers", limits, &profile, "headers")?;
     writeln!(

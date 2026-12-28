@@ -110,7 +110,7 @@ fn the_readmes_emission_examples_are_the_claims_the_law_emits() {
 fn source_syntax_masks_literal_regions_and_preserves_container_content() {
     use isotrip_markdown::syntax::{BlockKind, InlineKind, SyntaxLimits, syntax};
     let text = "## Real\r\n```text\r\n## Literal\r\n[hidden](hidden.md)\r\n```\r\n<!-- [comment](comment.md) -->\r\n`[code](code.md)` [live](live.md)\r\n> ~~~rust\r\n> let value = 1;\r\n> ~~~\r\n\r\n    [indented](hidden.md)\r\n\r\nα [Unicode](é.md)\r\n";
-    let native = syntax(text, SyntaxLimits::unbounded()).unwrap();
+    let native = syntax(text, SyntaxLimits::portable()).unwrap();
     assert_eq!(
         native
             .blocks()
@@ -158,7 +158,7 @@ fn source_syntax_masks_literal_regions_and_preserves_container_content() {
     );
     let tabs = syntax(
         ">\t  code\n\n> ~~~\n>\tinside\n> ~~~\n",
-        SyntaxLimits::unbounded(),
+        SyntaxLimits::portable(),
     )
     .unwrap();
     assert!(
@@ -174,7 +174,7 @@ fn source_syntax_masks_literal_regions_and_preserves_container_content() {
     let content = tabs.content_lines(fence);
     assert_eq!(content[0].virtual_spaces, 2);
     assert_eq!(tabs.spelling(content[0].content), "inside");
-    let unclosed = syntax("> - ~~~rust\n>   body\n", SyntaxLimits::unbounded()).unwrap();
+    let unclosed = syntax("> - ~~~rust\n>   body\n", SyntaxLimits::portable()).unwrap();
     assert!(
         unclosed
             .blocks()
@@ -187,7 +187,7 @@ fn source_syntax_masks_literal_regions_and_preserves_container_content() {
 fn source_syntax_resolves_decoded_multiline_links_and_refuses_exact_limits() {
     use isotrip_markdown::syntax::{BlockKind, SyntaxError, SyntaxLimits, syntax};
     let text = "[one][STRASSE]\n\n[straße]: <a\\(b\\).md>\n  \"a &amp; title\"\n[next]: other.md\n\n![pic](img.png 'two\nlines') <a disabled href='a&amp;b' src=raw.png>\n";
-    let native = syntax(text, SyntaxLimits::unbounded()).unwrap();
+    let native = syntax(text, SyntaxLimits::portable()).unwrap();
     assert_eq!(native.definitions().len(), 2);
     let reference = &native.links()[0];
     assert_eq!(reference.definition, Some(0));
@@ -200,7 +200,7 @@ fn source_syntax_resolves_decoded_multiline_links_and_refuses_exact_limits() {
     );
     let nested = syntax(
         "[outer [inner](i)](o) ![outer [inner](i)](img)",
-        SyntaxLimits::unbounded(),
+        SyntaxLimits::portable(),
     )
     .unwrap();
     assert_eq!(
@@ -211,7 +211,7 @@ fn source_syntax_resolves_decoded_multiline_links_and_refuses_exact_limits() {
             .collect::<Vec<_>>(),
         ["i", "i", "img"]
     );
-    let setext = syntax("alpha\nbeta\n---\n", SyntaxLimits::unbounded()).unwrap();
+    let setext = syntax("alpha\nbeta\n---\n", SyntaxLimits::portable()).unwrap();
     let heading = setext
         .blocks()
         .iter()
@@ -225,7 +225,7 @@ fn source_syntax_resolves_decoded_multiline_links_and_refuses_exact_limits() {
     assert_eq!(setext_model.sections()[0].heading(), "alpha\nbeta");
     for prefix in ["<div-data>x", "<div:other>x"] {
         let source = format!("{prefix}\n## real\n");
-        let native = syntax(&source, SyntaxLimits::unbounded()).unwrap();
+        let native = syntax(&source, SyntaxLimits::portable()).unwrap();
         assert!(
             native
                 .blocks()
@@ -235,18 +235,18 @@ fn source_syntax_resolves_decoded_multiline_links_and_refuses_exact_limits() {
     }
     let tail = syntax(
         "before <!--\nhidden text\n--> after [live](tail)\n",
-        SyntaxLimits::unbounded(),
+        SyntaxLimits::portable(),
     )
     .unwrap();
     assert_eq!(tail.links()[0].destination.decoded, "tail");
-    let unfinished_inline = syntax("before <!-- [live](x)", SyntaxLimits::unbounded()).unwrap();
+    let unfinished_inline = syntax("before <!-- [live](x)", SyntaxLimits::portable()).unwrap();
     assert_eq!(unfinished_inline.links()[0].destination.decoded, "x");
     for source in [
         "text <?pi [hidden](x)?> [live](y)",
         "text <!NAME [hidden](x)> [live](y)",
         "text <![CDATA[[hidden](x)]]> [live](y)",
     ] {
-        let parsed = syntax(source, SyntaxLimits::unbounded()).unwrap();
+        let parsed = syntax(source, SyntaxLimits::portable()).unwrap();
         assert_eq!(parsed.links().len(), 1);
         assert_eq!(parsed.links()[0].destination.decoded, "y");
         assert!(matches!(
@@ -254,9 +254,9 @@ fn source_syntax_resolves_decoded_multiline_links_and_refuses_exact_limits() {
             isotrip_markdown::syntax::InlineKind::Html { .. }
         ));
     }
-    let heading_link = syntax("alpha\n[beta](target)\n---\n", SyntaxLimits::unbounded()).unwrap();
+    let heading_link = syntax("alpha\n[beta](target)\n---\n", SyntaxLimits::portable()).unwrap();
     assert_eq!(heading_link.links()[0].destination.decoded, "target");
-    let short_heading = syntax("abc\n-\n", SyntaxLimits::unbounded()).unwrap();
+    let short_heading = syntax("abc\n-\n", SyntaxLimits::portable()).unwrap();
     assert!(
         matches!(short_heading.blocks()[0].kind, BlockKind::Heading { level: 2, text } if short_heading.spelling(text) == "abc")
     );
@@ -268,7 +268,7 @@ fn source_syntax_resolves_decoded_multiline_links_and_refuses_exact_limits() {
     );
     let raw_labels = syntax(
         "[bar][foo\\!] [a][x\u{a0}y] [b][x y]\n\n[foo!]: /no\n[x y]: /yes\n",
-        SyntaxLimits::unbounded(),
+        SyntaxLimits::portable(),
     )
     .unwrap();
     assert_eq!(raw_labels.links().len(), 1);
@@ -282,7 +282,7 @@ fn source_syntax_resolves_decoded_multiline_links_and_refuses_exact_limits() {
             2,
         ),
     ] {
-        let parsed = syntax(source, SyntaxLimits::unbounded()).unwrap();
+        let parsed = syntax(source, SyntaxLimits::portable()).unwrap();
         assert_eq!(parsed.definitions().len(), definitions);
         assert_eq!(parsed.links().len(), 1);
         assert_eq!(parsed.links()[0].destination.decoded, "/url");
@@ -298,33 +298,29 @@ fn source_syntax_resolves_decoded_multiline_links_and_refuses_exact_limits() {
     }
     assert!(purrdf_lex::html::tag("<a\n\n href=x>").is_none());
     assert!(purrdf_lex::html::tag("<a\u{c}href=x>").is_none());
-    let single_break = syntax("prefix <a\n href=x> tail", SyntaxLimits::unbounded()).unwrap();
+    let single_break = syntax("prefix <a\n href=x> tail", SyntaxLimits::portable()).unwrap();
     assert_eq!(single_break.html_attributes().len(), 1);
     for malformed in ["prefix <a\n\n href=x> tail", "prefix <a\u{c}href=x> tail"] {
         assert_eq!(
-            syntax(malformed, SyntaxLimits::unbounded())
+            syntax(malformed, SyntaxLimits::portable())
                 .unwrap()
                 .html_attributes(),
             []
         );
     }
-    let escaped = syntax(
-        r"[x](a\&amp;b) [y](a&#92;&amp;b)",
-        SyntaxLimits::unbounded(),
-    )
-    .unwrap();
+    let escaped = syntax(r"[x](a\&amp;b) [y](a&#92;&amp;b)", SyntaxLimits::portable()).unwrap();
     assert_eq!(escaped.links()[0].destination.decoded, "a&amp;b");
     assert_eq!(escaped.links()[1].destination.decoded, r"a\&b");
     let attributes = syntax(
         "<a _x=y :x=y x.y=z href='value > text'>",
-        SyntaxLimits::unbounded(),
+        SyntaxLimits::portable(),
     )
     .unwrap();
     assert_eq!(
         attributes.html_attributes()[0].value.decoded,
         "value > text"
     );
-    let malformed = syntax("prefix <a !x=y> suffix", SyntaxLimits::unbounded()).unwrap();
+    let malformed = syntax("prefix <a !x=y> suffix", SyntaxLimits::portable()).unwrap();
     assert_eq!(malformed.inlines(), []);
     let image = native.links().iter().find(|l| l.image).unwrap();
     assert_eq!(image.title.as_ref().unwrap().decoded, "two\nlines");
@@ -339,7 +335,7 @@ fn source_syntax_resolves_decoded_multiline_links_and_refuses_exact_limits() {
     let mut limits = SyntaxLimits {
         source_bytes: 8,
         link_part_bytes: 4,
-        ..SyntaxLimits::unbounded()
+        ..SyntaxLimits::portable()
     };
     assert!(syntax("[x](abcd)", limits).is_err());
     limits.source_bytes = 9;
@@ -360,7 +356,7 @@ fn source_syntax_resolves_decoded_multiline_links_and_refuses_exact_limits() {
     let nested = format!("{}x\n", "> ".repeat(64));
     limits = SyntaxLimits {
         containers: 64,
-        ..SyntaxLimits::unbounded()
+        ..SyntaxLimits::portable()
     };
     assert!(syntax(&nested, limits).is_ok());
     limits.containers = 63;
@@ -373,7 +369,7 @@ fn source_syntax_resolves_decoded_multiline_links_and_refuses_exact_limits() {
     ));
     limits = SyntaxLimits {
         work: 0,
-        ..SyntaxLimits::unbounded()
+        ..SyntaxLimits::portable()
     };
     assert!(matches!(
         syntax("α", limits),
@@ -384,7 +380,7 @@ fn source_syntax_resolves_decoded_multiline_links_and_refuses_exact_limits() {
     ));
     limits = SyntaxLimits {
         auxiliary_bytes: 0,
-        ..SyntaxLimits::unbounded()
+        ..SyntaxLimits::portable()
     };
     assert!(matches!(
         syntax("x", limits),

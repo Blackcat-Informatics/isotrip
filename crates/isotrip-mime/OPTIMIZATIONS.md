@@ -16,8 +16,9 @@ by `decoded_attachment` copies the token, so that it can outlive the document.
 ## Opt-in
 
 Set `Limits` for source bytes, line bytes, headers, parts and depth. The root
-counts as one part at depth zero. `Limits::unbounded` leaves all five ceilings
-open.
+counts as one part at depth zero. Set each optional maximum to `None` to
+leave that extent open. A registered traversal also applies the receiver's
+ceilings.
 
 ## Maximum throughput
 

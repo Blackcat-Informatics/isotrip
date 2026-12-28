@@ -9,40 +9,32 @@
 //! dialect fact it relies on is that the range never spans a heading,
 //! which is a property of the range it is given, not of this code.
 
-use crate::profile::Profile;
-
-/// The split law: pieces of at most `max_bytes`, cut at the last
-/// newline at or before the bound, else at the last scalar boundary; a
-/// continuation reaches back `overlap` bytes, snapped backward to a
-/// newline, never before the unit's start.
-///
-/// The bound holds with no exception, and the seam is what makes it
-/// hold. [`slice_markdown`](crate::slice_markdown) refuses a
-/// `max_bytes` under [`MIN_MAX_BYTES`](crate::MIN_MAX_BYTES) before a
-/// byte of the document is read, so a unit only ever arrives here under
-/// a bound of four or more. The widest UTF-8 scalar is four bytes, so
-/// the scalar opening a piece ends at or before `ps + 4`, which is at
-/// or before `ps + max_bytes` — the bound itself. The fallback's
-/// `ceil_char_boundary(ps + 1)` therefore cannot climb past the bound, the
-/// newline branch cuts at an offset the bound already covers, and every
-/// cut is at or before the bound. The same fact is what puts `bytes[cut]`
-/// in range: a piece is only cut when the unit runs past the bound, so
-/// the cut is under the unit's end and under the text's length.
-pub(crate) fn split_spans(
+/// Split a range of UTF-8 text at newlines or scalar boundaries.
+/// Each continuation reaches back by the requested overlap where possible.
+/// # Panics
+/// The start and end must delimit a range in the source on character
+/// boundaries. The maximum must fit the widest UTF-8 scalar and exceed the overlap.
+pub fn split_spans(
     text: &str,
     start: usize,
     end: usize,
-    profile: &Profile,
-) -> Vec<(usize, usize)> {
+    max_bytes: usize,
+    overlap: usize,
+) -> impl Iterator<Item = (usize, usize)> {
+    assert!(max_bytes >= char::MAX.len_utf8() && overlap < max_bytes);
+    assert!(text.get(start..end).is_some());
     let bytes = text.as_bytes();
-    let mut pieces = Vec::new();
     let mut ps = start;
-    while ps < end {
-        if end - ps <= profile.max_bytes {
-            pieces.push((ps, end));
-            break;
+    std::iter::from_fn(move || {
+        if ps >= end {
+            return None;
         }
-        let bound = ps + profile.max_bytes;
+        let from = ps;
+        if end - ps <= max_bytes {
+            ps = end;
+            return Some((from, end));
+        }
+        let bound = ps + max_bytes;
         let cut = match bytes[ps..=bound].iter().rposition(|b| *b == b'\n') {
             Some(i) if i > 0 => ps + i,
             _ => text
@@ -53,11 +45,10 @@ pub(crate) fn split_spans(
             cut <= bound,
             "a cut is never past the bound: the widest scalar is four bytes and the bound is at least four"
         );
-        pieces.push((ps, cut));
         let resume = if bytes[cut] == b'\n' { cut + 1 } else { cut };
-        ps = overlap_start(text, ps, cut, profile.overlap).unwrap_or(resume);
-    }
-    pieces
+        ps = overlap_start(text, ps, cut, overlap).unwrap_or(resume);
+        Some((from, cut))
+    })
 }
 
 /// The continuation start: `cut - overlap` snapped backward to the
@@ -85,14 +76,7 @@ mod tests {
     #[test]
     fn the_split_never_cuts_inside_a_scalar_and_always_progresses() {
         let text = "\u{2042}".repeat(10);
-        let mut profile = Profile::new(
-            "test",
-            1,
-            crate::Vocabulary::under("urn:test:").expect("a vocabulary"),
-        );
-        profile.max_bytes = 4;
-        profile.overlap = 0;
-        let pieces = split_spans(&text, 0, text.len(), &profile);
+        let pieces: Vec<_> = split_spans(&text, 0, text.len(), 4, 0).collect();
         assert!(pieces.iter().all(|&(s, e)| text.is_char_boundary(s)
             && text.is_char_boundary(e)
             && e > s

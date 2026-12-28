@@ -66,6 +66,21 @@ names = ['json']
 note = 'It scans JSON occurrences and spells and places edits over the general reader.'
 
 [[package]]
+prefix = 'crates/isotrip-outline/src/syntax/'
+names = ['html', 'markdown', 'md']
+note = 'The block and inline operations scan embedded HTML and name the syntax in diagnostics.'
+
+[[package]]
+prefix = 'crates/isotrip-outline/src/dialect/'
+names = ['markdown']
+note = 'The reading operation names the block dialect.'
+
+[[package]]
+prefix = 'crates/isotrip-outline/src/heading/'
+names = ['org']
+note = 'The line operation recognizes Org syntax and retains its occurrence diagnostics.'
+
+[[package]]
 prefix = 'crates/isotrip-markdown/'
 names = ['html', 'markdown', 'md']
 note = 'It holds the Markdown slicer and its authoring path. The Markdown grammar includes HTML blocks.'
@@ -73,7 +88,12 @@ note = 'It holds the Markdown slicer and its authoring path. The Markdown gramma
 [[package]]
 prefix = 'crates/isotrip-mime/'
 names = ['mime']
-note = 'It holds the MIME parser, projection and reconstruction.'
+note = 'It projects the MIME occurrence tree and verifies its exact cover.'
+
+[[package]]
+prefix = 'crates/isotrip-parts/src/operation/'
+names = ['mime']
+note = 'The header operation recognizes the MIME version field and retains the transfer diagnostic identifiers.'
 
 [[package]]
 prefix = 'crates/isotrip-octets/'

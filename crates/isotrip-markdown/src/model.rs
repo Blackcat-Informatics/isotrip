@@ -28,7 +28,6 @@
 //! to reconstruct "contains" from four comparisons and get one of them
 //! wrong at the endpoints.
 
-use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -40,217 +39,7 @@ use crate::error::MarkdownError;
 use crate::profile::Profile;
 use crate::split::split_spans;
 
-/// How many bytes of context a unit's [content anchor](Unit::anchor)
-/// reaches on each side, snapped to a scalar boundary so the context is
-/// always text.
-///
-/// The bound exists because the anchor is for **re-anchoring**, not for
-/// reading: enough surrounding text to find the quote again in a
-/// revised document, and not so much that the anchor becomes a copy of
-/// the document. Thirty-two bytes is a line's worth of ordinary prose
-/// and a handful of scalars of dense script; the snap can only make it
-/// shorter, never longer.
-pub const CONTEXT_BYTES: usize = 32;
-
-/// A byte range of the source: `start` inclusive, `end` exclusive.
-///
-/// Every span in the model is a range of the document's **own** bytes,
-/// as handed to [`analyze`](crate::analyze) — no trimming, no
-/// normalization, nothing prepended — so `&source[span]` is always
-/// exactly what the span annotates.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Span {
-    /// First byte of the range.
-    pub start: u64,
-    /// One past the last byte of the range.
-    pub end: u64,
-}
-
-impl Span {
-    /// A span from its two offsets.
-    #[must_use]
-    pub const fn new(start: u64, end: u64) -> Self {
-        Self { start, end }
-    }
-
-    /// The span as a range of `usize` offsets, for slicing the source it
-    /// annotates: `&source[span.range()]`.
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "Source offsets originate in a resident string and fit usize."
-    )]
-    pub(crate) const fn range(&self) -> std::ops::Range<usize> {
-        self.start as usize..self.end as usize
-    }
-
-    /// How many bytes the span covers.
-    #[must_use]
-    pub const fn len(&self) -> u64 {
-        self.end.saturating_sub(self.start)
-    }
-
-    /// Whether the span covers no byte at all.
-    #[must_use]
-    pub const fn is_empty(&self) -> bool {
-        self.end <= self.start
-    }
-
-    /// Whether a byte offset falls inside the span.
-    #[must_use]
-    pub const fn contains(&self, byte: u64) -> bool {
-        self.start <= byte && byte < self.end
-    }
-
-    /// Whether another span lies wholly inside this one. This is the
-    /// containment order of the lattice: reflexive, transitive, and
-    /// antisymmetric, and a partial order because two spans that merely
-    /// overlap are unrelated under it.
-    #[must_use]
-    pub const fn contains_span(&self, other: Self) -> bool {
-        self.start <= other.start && other.end <= self.end
-    }
-
-    /// Whether the two spans share at least one byte.
-    ///
-    /// An empty span shares none with anything, itself included — it
-    /// holds no byte to share. That is why the emptiness test is here
-    /// and not left to the endpoint comparisons: `[3,3)` sits *inside*
-    /// `[0,8)` by every comparison and still touches nothing of it.
-    #[must_use]
-    pub const fn intersects(&self, other: Self) -> bool {
-        if self.is_empty() || other.is_empty() {
-            return false;
-        }
-        self.start < other.end && other.start < self.end
-    }
-
-    /// The Allen interval relation of this span to another. See
-    /// [`span_relation`].
-    #[must_use]
-    pub fn relation(&self, other: Self) -> SpanRelation {
-        span_relation(*self, other)
-    }
-}
-
-/// The thirteen ways two byte spans can lie against each other: Allen's
-/// interval relations, with the six inverses named as their own
-/// variants.
-///
-/// The relation is total and exclusive — any two spans stand in exactly
-/// one of these — which is what makes it usable as a match arm rather
-/// than a pile of boolean tests.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum SpanRelation {
-    /// `a` ends before `b` starts, with a gap between them.
-    Before,
-    /// `a` ends exactly where `b` starts.
-    Meets,
-    /// `a` starts first, and they share bytes, and `b` outlasts `a`.
-    Overlaps,
-    /// `a` and `b` start together and `a` ends first.
-    Starts,
-    /// `a` lies strictly inside `b`, sharing neither endpoint.
-    During,
-    /// `a` and `b` end together and `a` starts later.
-    Finishes,
-    /// `a` and `b` are the same span.
-    Equals,
-    /// The inverse of [`Self::Finishes`]: they end together and `a`
-    /// starts first.
-    FinishedBy,
-    /// The inverse of [`Self::During`]: `b` lies strictly inside `a`.
-    Contains,
-    /// The inverse of [`Self::Starts`]: they start together and `b`
-    /// ends first.
-    StartedBy,
-    /// The inverse of [`Self::Overlaps`]: `b` starts first, and they
-    /// share bytes, and `a` outlasts `b`.
-    OverlappedBy,
-    /// The inverse of [`Self::Meets`]: `b` ends exactly where `a`
-    /// starts.
-    MetBy,
-    /// The inverse of [`Self::Before`]: `b` ends before `a` starts,
-    /// with a gap between them.
-    After,
-}
-
-impl SpanRelation {
-    /// The relation seen from the other span: `a.relation(b).inverse()`
-    /// is `b.relation(a)`.
-    #[must_use]
-    pub const fn inverse(self) -> Self {
-        match self {
-            Self::Before => Self::After,
-            Self::Meets => Self::MetBy,
-            Self::Overlaps => Self::OverlappedBy,
-            Self::Starts => Self::StartedBy,
-            Self::During => Self::Contains,
-            Self::Finishes => Self::FinishedBy,
-            Self::Equals => Self::Equals,
-            Self::FinishedBy => Self::Finishes,
-            Self::Contains => Self::During,
-            Self::StartedBy => Self::Starts,
-            Self::OverlappedBy => Self::Overlaps,
-            Self::MetBy => Self::Meets,
-            Self::After => Self::Before,
-        }
-    }
-
-    /// Whether the relation says the first span holds the second:
-    /// [`Contains`](Self::Contains), [`StartedBy`](Self::StartedBy),
-    /// [`FinishedBy`](Self::FinishedBy), or [`Equals`](Self::Equals) —
-    /// the four relations the containment order of the lattice is made
-    /// of, and exactly the ones for which
-    /// [`Span::contains_span`] holds.
-    #[must_use]
-    pub const fn is_containment(self) -> bool {
-        matches!(
-            self,
-            Self::Contains | Self::StartedBy | Self::FinishedBy | Self::Equals
-        )
-    }
-}
-
-/// The Allen interval relation of `a` to `b`, over half-open byte
-/// spans.
-///
-/// Touching is not overlapping: a span ending exactly where the next
-/// begins [`Meets`](SpanRelation::Meets) it, and the two share no byte.
-/// That is the endpoint case a hand-written comparison gets wrong, and
-/// it is the common one here — a section ends exactly where the next
-/// section's heading line begins.
-///
-/// Every span the model states is non-empty, so the degenerate case is
-/// a caller's own span: an empty one is answered as a point, and the
-/// gap tests are asked first, so `[3,3)` against `[3,8)` is
-/// [`Meets`](SpanRelation::Meets) rather than
-/// [`Starts`](SpanRelation::Starts).
-#[must_use]
-pub fn span_relation(a: Span, b: Span) -> SpanRelation {
-    if a.end < b.start {
-        return SpanRelation::Before;
-    }
-    if a.end == b.start {
-        return SpanRelation::Meets;
-    }
-    if b.end < a.start {
-        return SpanRelation::After;
-    }
-    if b.end == a.start {
-        return SpanRelation::MetBy;
-    }
-    match (a.start.cmp(&b.start), a.end.cmp(&b.end)) {
-        (Ordering::Less, Ordering::Less) => SpanRelation::Overlaps,
-        (Ordering::Less, Ordering::Equal) => SpanRelation::FinishedBy,
-        (Ordering::Less, Ordering::Greater) => SpanRelation::Contains,
-        (Ordering::Equal, Ordering::Less) => SpanRelation::Starts,
-        (Ordering::Equal, Ordering::Equal) => SpanRelation::Equals,
-        (Ordering::Equal, Ordering::Greater) => SpanRelation::StartedBy,
-        (Ordering::Greater, Ordering::Less) => SpanRelation::During,
-        (Ordering::Greater, Ordering::Equal) => SpanRelation::Finishes,
-        (Ordering::Greater, Ordering::Greater) => SpanRelation::OverlappedBy,
-    }
-}
+pub use isotrip_outline::span::{RowDefect, Span, SpanRelation, span_relation};
 
 /// A section of the document: a heading, or a movement marker.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -335,6 +124,7 @@ impl Section {
 /// the oversize split.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Unit<'a> {
+    context_bytes: usize,
     source: &'a str,
     span: Span,
     scalars: Span,
@@ -436,7 +226,7 @@ impl<'a> Unit<'a> {
         &self.source[self.span.range()]
     }
 
-    /// Up to [`CONTEXT_BYTES`] of the document immediately before the
+    /// Up to the declared context bound in bytes of the document immediately before the
     /// unit, snapped forward to a scalar boundary. Empty at the start
     /// of the document, and short wherever the snap or the document's
     /// edge makes it short.
@@ -454,11 +244,11 @@ impl<'a> Unit<'a> {
         // `start` is a boundary, so the snap forward never passes it.
         let from = self
             .source
-            .ceil_char_boundary(start.saturating_sub(CONTEXT_BYTES));
+            .ceil_char_boundary(start.saturating_sub(self.context_bytes));
         &self.source[from..start]
     }
 
-    /// Up to [`CONTEXT_BYTES`] of the document immediately after the
+    /// Up to the declared context bound in bytes of the document immediately after the
     /// unit, snapped backward to a scalar boundary. Empty at the end of
     /// the document.
     #[must_use]
@@ -474,7 +264,7 @@ impl<'a> Unit<'a> {
         let end = self.span.end as usize;
         let to = self
             .source
-            .floor_char_boundary(end.saturating_add(CONTEXT_BYTES));
+            .floor_char_boundary(end.saturating_add(self.context_bytes));
         &self.source[end..to]
     }
 
@@ -747,22 +537,6 @@ impl<'a> MalformedRow<'a> {
     }
 }
 
-/// What a concordance row failed at.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[non_exhaustive]
-pub enum RowDefect {
-    /// The row states fewer than the three cells a concordance row is:
-    /// the verse range, the canon sources, the anchors.
-    TooFewCells {
-        /// How many cells the row did state.
-        found: usize,
-    },
-    /// The row states three cells or more, but its first cell is not a
-    /// verse range (`4`, `2-5`, or `2–5` with an en dash, first at or
-    /// under last, each a `u64`), so there is no verse to lift onto.
-    UnreadableVerseRange,
-}
-
 /// A document as a typed layer of annotations over untouched source
 /// bytes: the stand-off model [`analyze`](crate::analyze) returns.
 ///
@@ -793,6 +567,56 @@ pub struct Document<'a> {
     structures: Vec<Span>,
     citations: Vec<Citation>,
     malformed_rows: Vec<MalformedRow<'a>>,
+}
+
+struct Projection<'s> {
+    syntax: &'s crate::SyntaxDocument<'s>,
+    stopped: &'s dyn Fn() -> bool,
+    quad_limit: Option<usize>,
+    distinct_predicates: bool,
+    minimum: usize,
+    cost: crate::ProjectionCost,
+}
+
+impl Projection<'_> {
+    fn reserve<T>(&mut self, at: usize, items: &mut Vec<T>) -> Result<(), MarkdownError> {
+        if items.len() == items.capacity() {
+            let growth = items.len().max(1);
+            self.charge(at, 0, growth.saturating_mul(size_of::<T>()), 0)?;
+            items.reserve_exact(growth);
+        }
+        Ok(())
+    }
+
+    fn charge(
+        &mut self,
+        at: usize,
+        work: usize,
+        scratch: usize,
+        quads: usize,
+    ) -> Result<(), MarkdownError> {
+        if (self.stopped)() {
+            return Err(MarkdownError::Syntax(crate::SyntaxError::Cancelled));
+        }
+        // Aliased predicates can collapse equal objects on the same subject.
+        // Count one statement per node until the claim writer deduplicates it.
+        let distinct = if self.distinct_predicates {
+            quads
+        } else {
+            quads.min(1)
+        };
+        self.minimum = self.minimum.saturating_add(distinct);
+        self.cost.work = self.cost.work.saturating_add(work);
+        self.cost.auxiliary_bytes = self.cost.auxiliary_bytes.saturating_add(scratch);
+        self.syntax
+            .check_projection(
+                at,
+                self.cost.work,
+                self.cost.auxiliary_bytes,
+                self.quad_limit.map(|max| ("quads", self.minimum, max)),
+            )
+            .map_err(MarkdownError::Syntax)
+    }
 }
 
 impl<'a> Document<'a> {
@@ -1060,14 +884,40 @@ impl<'a> Document<'a> {
     /// for.
     pub(crate) fn assemble(
         id: &'a str,
-        source: &'a str,
-        reading: &Reading,
+        syntax: &crate::SyntaxDocument<'a>,
+        mut reading: Reading,
         profile: &Profile,
-    ) -> Self {
-        let sections = assemble_sections(reading, source.len());
-        let units = assemble_units(source, reading, profile);
-        let structures = structure_spans(&sections, &units, source.len() as u64);
-        let citations = assemble_citations(reading, &units);
+        quads: Option<usize>,
+        stopped: &dyn Fn() -> bool,
+    ) -> Result<(Self, crate::ProjectionCost), MarkdownError> {
+        let source = syntax.source();
+        let mut budget = Projection {
+            syntax,
+            stopped,
+            quad_limit: quads,
+            distinct_predicates: quads.is_none() || profile.vocabulary.distinct_predicates(),
+            minimum: 0,
+            cost: crate::ProjectionCost::default(),
+        };
+        budget.charge(
+            0,
+            0,
+            reading
+                .title
+                .as_ref()
+                .map_or(0, String::capacity)
+                .saturating_add(
+                    reading
+                        .defective_rows
+                        .len()
+                        .saturating_mul(size_of::<MalformedRow<'_>>()),
+                ),
+            5 + usize::from(reading.title.is_some()),
+        )?;
+        let sections = assemble_sections(&mut reading, source.len(), &mut budget)?;
+        let units = assemble_units(source, &reading, profile, &mut budget)?;
+        let structures = structure_spans(&sections, &units, source.len() as u64, &mut budget)?;
+        let citations = assemble_citations(&reading, &units, profile, id, &mut budget)?;
         let malformed_rows = reading
             .defective_rows
             .iter()
@@ -1077,17 +927,20 @@ impl<'a> Document<'a> {
                 defect: row.defect,
             })
             .collect();
-        Self {
-            id,
-            source,
-            profile: profile.clone(),
-            title: reading.title.clone(),
-            sections,
-            units,
-            structures,
-            citations,
-            malformed_rows,
-        }
+        Ok((
+            Self {
+                id,
+                source,
+                profile: profile.clone(),
+                title: reading.title,
+                sections,
+                units,
+                structures,
+                citations,
+                malformed_rows,
+            },
+            budget.cost,
+        ))
     }
 }
 
@@ -1099,25 +952,34 @@ impl<'a> Document<'a> {
 /// overlap of a split's continuation and the nesting of nothing are
 /// both absorbed by the same rule: the cursor only ever moves forward,
 /// to the furthest end seen.
-fn structure_spans(sections: &[Section], units: &[Unit<'_>], len: u64) -> Vec<Span> {
-    let mut covered: Vec<Span> = units
-        .iter()
-        .map(Unit::span)
-        .chain(sections.iter().map(Section::heading_span))
-        .collect();
-    covered.sort_unstable_by_key(|s| (s.start, s.end));
+fn structure_spans(
+    sections: &[Section],
+    units: &[Unit<'_>],
+    len: u64,
+    budget: &mut Projection<'_>,
+) -> Result<Vec<Span>, MarkdownError> {
+    let mut headings = sections.iter().map(Section::heading_span).peekable();
+    let mut pieces = units.iter().map(Unit::span).peekable();
     let mut out = Vec::new();
-    let mut cursor = 0u64;
-    for span in covered {
-        if span.start > cursor {
-            out.push(Span::new(cursor, span.start));
+    let mut cursor = 0;
+    loop {
+        let span = match (headings.peek(), pieces.peek()) {
+            (Some(h), Some(p)) if h.start <= p.start => headings.next(),
+            (_, Some(_)) => pieces.next(),
+            _ => headings.next(),
+        };
+        let start = span.map_or(len, |s| s.start);
+        if cursor < start {
+            let gap = Span::new(cursor, start);
+            let at = gap.range().start;
+            budget.charge(at, 0, 0, 7)?;
+            budget.reserve(at, &mut out)?;
+            out.push(gap);
         }
+        let Some(span) = span else { break };
         cursor = cursor.max(span.end);
     }
-    if cursor < len {
-        out.push(Span::new(cursor, len));
-    }
-    out
+    Ok(out)
 }
 
 /// A section runs to the next section at its level or above, and its
@@ -1152,55 +1014,87 @@ fn structure_spans(sections: &[Section], units: &[Unit<'_>], len: u64) -> Vec<Sp
 /// in force are exactly those with no later section at their level or
 /// above — and the vector suite holds them to one answer over generated
 /// level sequences rather than trusting them to stay in step.
-fn assemble_sections(reading: &Reading, len: usize) -> Vec<Section> {
-    let raw = &reading.sections;
+fn assemble_sections(
+    reading: &mut Reading,
+    len: usize,
+    budget: &mut Projection<'_>,
+) -> Result<Vec<Section>, MarkdownError> {
+    let raw = std::mem::take(&mut reading.sections);
+    // Parent links form the open stack. Count children before reserving
+    // their lists so each list holds exactly its admitted indices.
+    for s in &raw {
+        let bytes = size_of::<Section>() + size_of::<usize>();
+        budget.charge(s.start, 0, bytes.saturating_add(s.heading.capacity()), 10)?;
+    }
+    let mut counts = vec![0_usize; raw.len()];
     let mut sections: Vec<Section> = Vec::with_capacity(raw.len());
-    let mut stack: Vec<usize> = Vec::new();
-    for (index, s) in raw.iter().enumerate() {
-        while let Some(&open) = stack.last() {
-            if raw[open].level < s.level {
+    let mut parent: Option<usize> = None;
+    for (index, s) in raw.into_iter().enumerate() {
+        while let Some(open) = parent {
+            if sections[open].level < s.level {
                 break;
             }
-            stack.pop();
             sections[open].span.end = s.start as u64;
+            parent = sections[open].parent;
+        }
+        if let Some(open) = parent {
+            budget.charge(s.start, 0, size_of::<usize>(), 1)?;
+            counts[open] += 1;
         }
         sections.push(Section {
             level: s.level,
             ordinal: index as u64,
-            parent: stack.last().copied(),
+            parent,
             children: Vec::new(),
-            heading: s.heading.clone(),
-            // Open to the document's end; a later section that closes
-            // this one overwrites it, and one that never comes leaves
-            // the section running to the end, which is the law.
+            heading: s.heading,
             span: Span::new(s.start as u64, len as u64),
             heading_span: Span::new(s.start as u64, s.line_end as u64),
             movement: s.movement,
         });
-        stack.push(index);
+        parent = Some(index);
     }
-    for index in 0..sections.len() {
+    for (index, count) in counts.into_iter().enumerate() {
+        sections[index].children = Vec::with_capacity(count);
         if let Some(parent) = sections[index].parent {
             sections[parent].children.push(index);
         }
     }
-    sections
+    Ok(sections)
 }
 
 /// Each unit the reader stated, through the split law, with its scalar
 /// span and its content digest taken once.
-fn assemble_units<'a>(source: &'a str, reading: &Reading, profile: &Profile) -> Vec<Unit<'a>> {
+fn assemble_units<'a>(
+    source: &'a str,
+    reading: &Reading,
+    profile: &Profile,
+    budget: &mut Projection<'_>,
+) -> Result<Vec<Unit<'a>>, MarkdownError> {
     // Raw units are disjoint and ordered. Each split advances its start.
     // The last reachable newline or scalar boundary cannot retreat as
     // the byte limit advances. Overlaps can repeat an end offset.
     let mut start_at = scalar_cursor(source);
     let mut end_at = scalar_cursor(source);
-    let mut units = Vec::with_capacity(reading.units.len());
+    let mut units = Vec::new();
     for raw in &reading.units {
         let mut previous = None;
-        for (start, end) in split_spans(source, raw.start, raw.end, profile) {
+        for (start, end) in split_spans(
+            source,
+            raw.start,
+            raw.end,
+            profile.max_bytes,
+            profile.overlap,
+        ) {
             let index = units.len();
+            let statements = 9
+                + usize::from(raw.section.is_some())
+                + usize::from(raw.verse.is_some())
+                + usize::from(!raw.lineage.is_empty())
+                + usize::from(previous.is_some());
+            budget.charge(start, end - start, 0, statements)?;
+            budget.reserve(start, &mut units)?;
             units.push(Unit {
+                context_bytes: profile.context_bytes,
                 source,
                 span: Span::new(start as u64, end as u64),
                 scalars: Span::new(start_at(start), end_at(end)),
@@ -1214,7 +1108,7 @@ fn assemble_units<'a>(source: &'a str, reading: &Reading, profile: &Profile) -> 
             previous = Some(index);
         }
     }
-    units
+    Ok(units)
 }
 
 /// Count scalars at successive nondecreasing UTF-8 byte boundaries.
@@ -1247,7 +1141,16 @@ fn scalar_cursor(source: &str) -> impl FnMut(usize) -> u64 + '_ {
 /// row named and the document lacks is the gaps between them, stated as
 /// runs. The cost of a row is therefore what it lifted, not what it
 /// claimed.
-fn assemble_citations(reading: &Reading, units: &[Unit<'_>]) -> Vec<Citation> {
+fn assemble_citations(
+    reading: &Reading,
+    units: &[Unit<'_>],
+    profile: &Profile,
+    id: &str,
+    budget: &mut Projection<'_>,
+) -> Result<Vec<Citation>, MarkdownError> {
+    if reading.rows.is_empty() {
+        return Ok(Vec::new());
+    }
     let first_pieces = first_pieces(units);
     reading
         .rows
@@ -1255,24 +1158,42 @@ fn assemble_citations(reading: &Reading, units: &[Unit<'_>]) -> Vec<Citation> {
         .map(|row| {
             let mut lifted = Vec::new();
             let mut unmatched = Vec::new();
+            let width = row.end - row.start;
+            let cells = row.anchors.len().saturating_add(row.sources.len());
+            let row_bytes = width.saturating_add(cells.saturating_mul(size_of::<String>()));
+            budget.charge(
+                row.start,
+                width,
+                size_of::<Citation>().saturating_add(row_bytes),
+                0,
+            )?;
+            let (work, scratch) = crate::claims::edge_cost(row, profile, id);
+            // Two statements identify the lift even with no anchors. Repeated
+            // anchors and paths can coincide under RDF set union.
+            let distinct =
+                2 + usize::from(!row.anchors.is_empty()) + usize::from(!row.sources.is_empty());
             // The first verse of the range not yet accounted for, or
             // `None` once the accounting has run off the end of `u64`.
             let mut open = Some(row.first);
             for (&verse, &unit) in first_pieces.range(row.first..=row.last) {
+                budget.charge(row.start, work, scratch, distinct)?;
                 if let Some(gap) = open
                     && gap < verse
                 {
+                    budget.reserve(row.start, &mut unmatched)?;
                     unmatched.push((gap, verse - 1));
                 }
+                budget.reserve(row.start, &mut lifted)?;
                 lifted.push((verse, unit));
                 open = verse.checked_add(1);
             }
             if let Some(gap) = open
                 && gap <= row.last
             {
+                budget.reserve(row.start, &mut unmatched)?;
                 unmatched.push((gap, row.last));
             }
-            Citation {
+            Ok(Citation {
                 first: row.first,
                 last: row.last,
                 sources: row.sources.clone(),
@@ -1280,7 +1201,7 @@ fn assemble_citations(reading: &Reading, units: &[Unit<'_>]) -> Vec<Citation> {
                 lifted,
                 unmatched,
                 span: Span::new(row.start as u64, row.end as u64),
-            }
+            })
         })
         .collect()
 }

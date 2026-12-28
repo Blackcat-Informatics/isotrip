@@ -4,7 +4,7 @@
 //! Typed edits: replace, insert and remove with reparse verification.
 
 use super::{
-    Document, Edit, EditFault, Kind, NewLine, Node, OrgError, Profile, analyze, bounded_append,
+    Document, Edit, EditFault, Error, Kind, NewLine, Node, Profile, analyze, bounded_append,
 };
 use purrdf_lex::allocation::{Memory, Resident};
 use std::{borrow::Cow, ops::Range};
@@ -77,8 +77,8 @@ struct Splice<'p, 'm, 'r> {
     memory: &'m mut Memory<'r, Resident>,
 }
 
-fn fail<T>(at: usize, fault: EditFault) -> Result<T, OrgError> {
-    Err(OrgError::Edit(at, fault))
+fn fail<T>(at: usize, fault: EditFault) -> Result<T, Error> {
+    Err(Error::Edit(at, fault))
 }
 
 impl Document<'_> {
@@ -104,7 +104,7 @@ impl Document<'_> {
         kind: Kind,
         value: &'v str,
         state: &mut Splice<'_, '_, '_>,
-    ) -> Result<Cow<'v, str>, OrgError> {
+    ) -> Result<Cow<'v, str>, Error> {
         if !(node.span.is_empty()
             && !value.is_empty()
             && matches!(kind, Kind::Title | Kind::Value | Kind::Id))
@@ -168,13 +168,12 @@ impl Document<'_> {
     /// ending to the last line.
     ///
     /// # Errors
-    /// [`OrgError::Stale`] for a different base revision or profile. Otherwise
-    /// [`OrgError::Edit`] with the occurrence ordinal and an [`EditFault`]:
+    /// [`Error::Edit`] with the occurrence ordinal and an [`EditFault`]:
     /// unknown ordinals, a kind that differs from the stated one, a line where
     /// a detail is required or the reverse, protected IDs, levels, keys and
     /// headings, line breaks in a value, overlapping or unordered edits, and
     /// any reparse that changes an untouched line, a detail, a parent or the
-    /// stated kind of an edited line. [`OrgError::Limit`] reports an exceeded
+    /// stated kind of an edited line. [`Error::Limit`] reports an exceeded
     /// byte or node limit.
     #[expect(
         clippy::string_slice,
@@ -184,15 +183,7 @@ impl Document<'_> {
         clippy::too_many_lines,
         reason = "Keep the edit and verification steps together with their shared cursor and error positions."
     )]
-    pub fn edit(
-        &self,
-        base: &str,
-        edits: &[Edit<'_>],
-        profile: &Profile<'_>,
-    ) -> Result<String, OrgError> {
-        if base != self.id || self.profile != profile.identity {
-            return Err(OrgError::Stale);
-        }
+    pub fn edit(&self, edits: &[Edit<'_>], profile: &Profile<'_>) -> Result<String, Error> {
         let mut resident = Resident;
         let mut memory = Memory::new(&mut resident);
         let mut plan = Vec::new();
@@ -204,6 +195,7 @@ impl Document<'_> {
             memory: &mut memory,
         };
         for edit in edits {
+            (profile.check)(1, None)?;
             match *edit {
                 Edit::Replace { index, kind, value } => {
                     let node = self.node(index, kind)?;
@@ -284,11 +276,11 @@ impl Document<'_> {
                     };
                     let empty_prefix = so_far.is_empty() || so_far == BOM;
                     if !lines.is_empty() && !empty_prefix && ending(so_far).is_empty() {
-                        state.memory.push_str(&mut block, end)?;
+                        bounded_append(&mut block, end, profile, state.memory)?;
                     }
                     for line in lines {
-                        state.memory.push_str(&mut block, line.text)?;
-                        state.memory.push_str(&mut block, end)?;
+                        bounded_append(&mut block, line.text, profile, state.memory)?;
+                        bounded_append(&mut block, end, profile, state.memory)?;
                     }
                     self.splice(&mut state, before, offset..offset, &block)?;
                     state.memory.push(
@@ -306,7 +298,7 @@ impl Document<'_> {
         let tail = &self.text[state.cursor..];
         bounded_append(&mut state.result, tail, state.profile, state.memory)?;
         let result = state.result;
-        let parsed = analyze(self.source, result.as_bytes(), profile)?;
+        let parsed = analyze(&result, profile)?;
         self.verify(&parsed, &plan, &mut memory)?;
         Ok(result)
     }
@@ -326,11 +318,11 @@ impl Document<'_> {
         false
     }
 
-    fn node(&self, index: usize, kind: Kind) -> Result<&Node, OrgError> {
+    fn node(&self, index: usize, kind: Kind) -> Result<&Node, Error> {
         let node = self
             .nodes
             .get(index)
-            .ok_or(OrgError::Edit(index, EditFault::UnknownOccurrence))?;
+            .ok_or(Error::Edit(index, EditFault::UnknownOccurrence))?;
         if node.kind != kind {
             return fail(index, EditFault::WrongKind(kind, node.kind));
         }
@@ -338,14 +330,14 @@ impl Document<'_> {
     }
 
     /// Validate an insertion target and return its byte offset.
-    fn insertion_point(&self, before: usize, under: Option<usize>) -> Result<usize, OrgError> {
+    fn insertion_point(&self, before: usize, under: Option<usize>) -> Result<usize, Error> {
         let offset = if before == self.nodes.len() {
             self.text.len()
         } else {
             let node = self
                 .nodes
                 .get(before)
-                .ok_or(OrgError::Edit(before, EditFault::UnknownOccurrence))?;
+                .ok_or(Error::Edit(before, EditFault::UnknownOccurrence))?;
             if !node.line {
                 return fail(before, EditFault::LineMismatch);
             }
@@ -355,7 +347,7 @@ impl Document<'_> {
             let node = self
                 .nodes
                 .get(owner)
-                .ok_or(OrgError::Edit(before, EditFault::UnknownOccurrence))?;
+                .ok_or(Error::Edit(before, EditFault::UnknownOccurrence))?;
             if !node.line {
                 return fail(before, EditFault::LineMismatch);
             }
@@ -373,7 +365,7 @@ impl Document<'_> {
         at: usize,
         range: Range<usize>,
         value: &str,
-    ) -> Result<(), OrgError> {
+    ) -> Result<(), Error> {
         if range.start < state.start {
             return fail(at, EditFault::Unordered);
         }
@@ -408,7 +400,7 @@ impl Document<'_> {
         new: &Document<'_>,
         plan: &[Plan<'_>],
         memory: &mut Memory<'_, Resident>,
-    ) -> Result<(), OrgError> {
+    ) -> Result<(), Error> {
         // A text of only a byte order mark has no line of its own: the one
         // empty line the reparse shows is the mark.
         let nn = if new.text == BOM {
@@ -564,7 +556,7 @@ impl Document<'_> {
     fn ids<'d>(
         doc: &'d Document<'_>,
         memory: &mut Memory<'_, Resident>,
-    ) -> Result<Vec<IdEntry<'d>>, OrgError> {
+    ) -> Result<Vec<IdEntry<'d>>, Error> {
         let mut ids = Vec::new();
         for (i, node) in doc.nodes.iter().enumerate() {
             if node.kind != Kind::Id {
@@ -590,7 +582,7 @@ impl Document<'_> {
         new: &Document<'_>,
         map: &[usize],
         memory: &mut Memory<'_, Resident>,
-    ) -> Result<(), OrgError> {
+    ) -> Result<(), Error> {
         let before = Self::ids(self, memory)?;
         let after = Self::ids(new, memory)?;
         for &(owner, value, index) in &before {

@@ -177,6 +177,12 @@ operation and, when present, the complete writer and edit traversals.
 An empty traversal withdraws that direction. A reversible exchange
 requires both reading and writing.
 
+Opening a catalog validates all its entries. An unsupported model
+rejects the whole catalog, including otherwise readable entries.
+Install compatible readers before distributing a catalog that uses
+new models. Keep the prior catalog root and its referenced store
+together and restore both when rolling back the reader.
+
 Count both mapping references against `Edges`, even when their pins
 match. Within a mapping or catalog, deduct the columns of each distinct
 storage declaration and the fields of each mapping or projection from
@@ -293,3 +299,61 @@ tracks the directions that still need definitions. The optional
 [semantic profile language](../profiles/README.md) and the type declaration
 `gpd-2007-v1` of the [fidelity contract](../fidelity/isotrip-fidelity-0.3.md)
 supply interpretations with separate authority.
+
+### Ordered parts
+
+An [ordered part definition](../../crates/isotrip-format/src/parts.rs)
+selects `HeaderParts` to scan a message and reopen its exact source.
+Each part retains its parent, ordinal and absolute ranges. The root is
+at depth zero. The definition selects the implicit transfer and maps
+case-insensitive declarations to body decoders. An excluded transfer or
+nested part gives `E_EXCLUDED` with the definition identity. A missing
+decoder gives `E_CAPABILITY`. Unknown declarations and malformed bodies
+remain visible as defects unless the definition excludes the observation.
+Only complete successful transfers yield decoded digests.
+
+The [cover identity](../../crates/isotrip-mime/SPEC.md#cover-and-identities)
+commits to the declared name, vocabulary and five extents. The receiver
+applies its own ceilings independently. Charge `Fields` per header,
+`Values` per part, `Work` for each visited part extent and `Decoded`
+for bytes emitted during transfer validation. Bound the projected graph
+by `Quads` and the reconstructed source by `Input` and `Product`.
+Exact export requires a writer and one asset whose reread reproduces the
+whole unit.
+
+### Outlines
+
+The [outline definition](../../crates/isotrip-format/src/outline.rs)
+selects a source identifier, vocabulary base, grammar, operations and
+excluded heading levels. A forbidden level gives `E_EXCLUDED` with the
+definition identifier. A missing operation gives `E_CAPABILITY`. A
+ceiling below the required level gives `E_LIMIT`. Receiver ceilings
+do not enter document identity.
+
+| Traversal | Declared operands | Optional operations |
+| --- | --- | --- |
+| `BlockSpans` | Profile name and version, maximum unit bytes, overlap and anchor context | `AuthorBlocks` reads the authoring view. `MaskCode` transforms a decoded scalar. |
+| `HeadingLines` | Ordered task words, identifier and word bounds, source bytes, node count and maximum level | `DraftLines` writes fresh lines. The edit chain adds `ChangeLines` after `HeadingLines`. |
+
+The [Markdown reading](../../crates/isotrip-markdown/SPEC.md) splits a
+unit at a newline or a scalar boundary. Its maximum fits the widest
+UTF-8 scalar and exceeds its overlap. The context bound affects a
+stand-off anchor only. The [Org reading](../../crates/isotrip-org/SPEC.md)
+recognizes task words in headings. A word outside the vocabulary stays
+in the title.
+
+The reader charges `Work` and bounds source bytes, storage, occurrences,
+nesting, projection statements and reconstructed bytes. An exact writer
+requires the same scan as its reader. Its source asset must agree with
+the entire unit on reread. A native graph export accounts for
+each omitted source asset in the shared loss ledger.
+
+### Recovery of part trees and outlines
+
+Keep the Rust `Product` and the selected reader definition for sidecar
+or archive recovery. The resident unit carries the registration and the
+selected pin through export, including mapped export. Recovery checks
+both, reopens the sole asset and compares the entire unit before replay.
+The recovered unit retains the same requirement. The archive stores the
+datasets and assets alone. The command's `primary`, `witness` and `ledger`
+cannot establish which definition admitted the source.

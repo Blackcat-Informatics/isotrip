@@ -9,7 +9,6 @@ use super::{
     inline::{self, Input},
     span,
 };
-use purrdf_core::hash::table::HashTable;
 use std::borrow::Cow;
 
 /// One original physical line and its admitted authoring views.
@@ -84,10 +83,10 @@ pub struct AuthoringComment {
 #[derive(Debug)]
 pub struct AuthoringDocument<'a> {
     syntax: SyntaxDocument<'a>,
-    lines: Vec<AuthoringLine<'a>>,
+    physical_lines: Vec<AuthoringLine<'a>>,
     headings: Vec<AuthoringHeading<'a>>,
     comments: Vec<AuthoringComment>,
-    links: Vec<AuthoringLink<'a>>,
+    line_links: Vec<AuthoringLink<'a>>,
     split_links: Vec<AuthoringLink<'a>>,
     /// Retained admitted storage, excluding the borrowed original source.
     pub auxiliary_bytes: usize,
@@ -98,7 +97,7 @@ impl<'a> AuthoringDocument<'a> {
     /// Original source, without normalization.
     #[must_use]
     pub const fn source(&self) -> &'a str {
-        self.syntax.source
+        self.syntax.original
     }
     /// Original source spelling of a model span.
     #[must_use]
@@ -108,7 +107,7 @@ impl<'a> AuthoringDocument<'a> {
     /// Physical lines in source order.
     #[must_use]
     pub fn lines(&self) -> &[AuthoringLine<'a>] {
-        &self.lines
+        &self.physical_lines
     }
     /// Physical ATX headings in source order; Setext is excluded.
     #[must_use]
@@ -123,7 +122,7 @@ impl<'a> AuthoringDocument<'a> {
     /// Links, definition destinations and HTML attributes in source order.
     #[must_use]
     pub fn links(&self) -> &[AuthoringLink<'a>] {
-        &self.links
+        &self.line_links
     }
     /// Multiline inline links/images, excluded from ordinary link occurrences.
     #[must_use]
@@ -262,7 +261,7 @@ fn comments(
                 .memory(|m| purrdf_lex::html::comment_body_with_memory(&input.text[at..], m))?;
             at += count;
             if closed {
-                budget.push(
+                budget.occurrence(
                     found,
                     AuthoringComment {
                         source: span(start, input.map[at - 1] + 1),
@@ -314,7 +313,7 @@ fn prose(
         budget.tick(input.map[at], 1)?;
         let (opening_end, closing_end) = code_end(&mut spans, input, at, budget)?;
         if let Some(end) = closing_end {
-            budget.push(
+            budget.occurrence(
                 &mut doc.inlines,
                 Inline {
                     source: input.source(at..end),
@@ -370,7 +369,7 @@ fn flush<'a>(
         return Ok(());
     }
     sentinel(chunk, chunk.ends.last().copied().unwrap_or(0), budget)?;
-    inline::occurrences(doc, chunk, &HashTable::new(), budget)?;
+    inline::occurrences(doc, chunk, &[], budget)?;
     // Transfer decoded strings rather than duplicating retained link storage.
     let found = std::mem::take(&mut doc.links);
     for link in &found {
@@ -420,6 +419,9 @@ fn flush_html<'a>(
 /// ATX headings use physical prefixes, and entities/reference uses stay literal.
 /// # Errors
 /// Reject invalid syntax or resource exhaustion.
+pub fn authoring(source: &str, limits: SyntaxLimits) -> Result<AuthoringDocument<'_>, SyntaxError> {
+    authoring_with(source, limits, None, &|| false)
+}
 #[expect(
     clippy::string_slice,
     reason = "Token and line spans use UTF-8 boundaries in the original source."
@@ -432,13 +434,19 @@ fn flush_html<'a>(
     clippy::too_many_lines,
     reason = "Keep the source mapping steps together with their shared cursor and error positions."
 )]
-pub fn authoring(source: &str, limits: SyntaxLimits) -> Result<AuthoringDocument<'_>, SyntaxError> {
-    let mut budget = Budget::new(source, limits, Policy::Authoring);
+pub(crate) fn authoring_with<'a>(
+    source: &'a str,
+    limits: SyntaxLimits,
+    values: Option<usize>,
+    stopped: &dyn Fn() -> bool,
+) -> Result<AuthoringDocument<'a>, SyntaxError> {
+    let mut budget = Budget::new(source, limits, Policy::Authoring, values, stopped);
     budget.limit(0, "source bytes", source.len(), limits.source_bytes)?;
     budget.tick(0, source.len())?;
     let mut doc = SyntaxDocument {
+        limits,
         policy: Policy::Authoring,
-        source,
+        original: source,
         blocks: Vec::new(),
         lines: Vec::new(),
         links: Vec::new(),
@@ -466,10 +474,10 @@ pub fn authoring(source: &str, limits: SyntaxLimits) -> Result<AuthoringDocument
     }
     let mut result = AuthoringDocument {
         syntax: doc,
-        lines: Vec::new(),
+        physical_lines: Vec::new(),
         headings: Vec::new(),
         comments: Vec::new(),
-        links: Vec::new(),
+        line_links: Vec::new(),
         split_links: Vec::new(),
         auxiliary_bytes: 0,
         work: 0,
@@ -483,13 +491,18 @@ pub fn authoring(source: &str, limits: SyntaxLimits) -> Result<AuthoringDocument
             flush(
                 &mut result.syntax,
                 &mut chunk,
-                &mut result.links,
+                &mut result.line_links,
                 &mut result.split_links,
                 &mut budget,
             )?;
-            flush_html(&result.syntax, &mut html, &mut result.links, &mut budget)?;
+            flush_html(
+                &result.syntax,
+                &mut html,
+                &mut result.line_links,
+                &mut budget,
+            )?;
             budget.push(
-                &mut result.lines,
+                &mut result.physical_lines,
                 AuthoringLine {
                     source: line.source,
                     newline: line.newline,
@@ -535,7 +548,7 @@ pub fn authoring(source: &str, limits: SyntaxLimits) -> Result<AuthoringDocument
             let range = title.range();
             let raw = visible.source(range.clone());
             let text = text(source, raw, &visible.text[range], &mut budget)?;
-            budget.push(
+            budget.occurrence(
                 &mut result.headings,
                 AuthoringHeading {
                     source: line.source,
@@ -558,13 +571,18 @@ pub fn authoring(source: &str, limits: SyntaxLimits) -> Result<AuthoringDocument
             flush(
                 &mut result.syntax,
                 &mut chunk,
-                &mut result.links,
+                &mut result.line_links,
                 &mut result.split_links,
                 &mut budget,
             )?;
         }
         if blank {
-            flush_html(&result.syntax, &mut html, &mut result.links, &mut budget)?;
+            flush_html(
+                &result.syntax,
+                &mut html,
+                &mut result.line_links,
+                &mut budget,
+            )?;
         } else {
             // The HTML reader has no tag state before a literal '<'. Retain the
             // whole first candidate line and every continuation until its usual
@@ -589,7 +607,12 @@ pub fn authoring(source: &str, limits: SyntaxLimits) -> Result<AuthoringDocument
                     &mut budget,
                 )?;
             }
-            inline::authoring_definition(&result.syntax, view, &mut result.links, &mut budget)?;
+            inline::authoring_definition(
+                &result.syntax,
+                view,
+                &mut result.line_links,
+                &mut budget,
+            )?;
             let mut from = 0;
             loop {
                 let spaces =
@@ -618,7 +641,7 @@ pub fn authoring(source: &str, limits: SyntaxLimits) -> Result<AuthoringDocument
                 flush(
                     &mut result.syntax,
                     &mut chunk,
-                    &mut result.links,
+                    &mut result.line_links,
                     &mut result.split_links,
                     &mut budget,
                 )?;
@@ -629,7 +652,7 @@ pub fn authoring(source: &str, limits: SyntaxLimits) -> Result<AuthoringDocument
             .transpose()?;
         let visible = into_text(source, line.source, visible, &mut budget)?;
         budget.push(
-            &mut result.lines,
+            &mut result.physical_lines,
             AuthoringLine {
                 source: line.source,
                 newline: line.newline,
@@ -642,16 +665,21 @@ pub fn authoring(source: &str, limits: SyntaxLimits) -> Result<AuthoringDocument
     flush(
         &mut result.syntax,
         &mut chunk,
-        &mut result.links,
+        &mut result.line_links,
         &mut result.split_links,
         &mut budget,
     )?;
-    flush_html(&result.syntax, &mut html, &mut result.links, &mut budget)?;
+    flush_html(
+        &result.syntax,
+        &mut html,
+        &mut result.line_links,
+        &mut budget,
+    )?;
     inline::release(html, &mut budget)?;
     inline::release(chunk, &mut budget)?;
     budget.release(fenced)?;
     if let Some(start) = open {
-        budget.push(
+        budget.occurrence(
             &mut result.comments,
             AuthoringComment {
                 source: span(start, source.len()),
@@ -659,9 +687,12 @@ pub fn authoring(source: &str, limits: SyntaxLimits) -> Result<AuthoringDocument
             },
         )?;
     }
-    budget.tick(0, result.links.len().saturating_mul(usize::BITS as usize))?;
+    budget.tick(
+        0,
+        result.line_links.len().saturating_mul(usize::BITS as usize),
+    )?;
     result
-        .links
+        .line_links
         .sort_unstable_by_key(|link| (link.source.start, link.source.end));
     result.auxiliary_bytes = budget.live;
     result.work = budget.work;

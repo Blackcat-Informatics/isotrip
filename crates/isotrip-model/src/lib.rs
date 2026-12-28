@@ -15,8 +15,8 @@ pub use keys::{canonical_integer, datatype_is_implied, unit_blank_label};
 pub use lines::{Line, LineOperation, LinesCause, LinesError};
 pub use rows::ArchiveRows;
 pub use unit::{
-    Asset, Unit, UnitError, UnitOptions, intern_unit_blank, intern_unit_blank_with_memory,
-    units_equal,
+    Asset, DocumentSource, Unit, UnitError, UnitOptions, intern_unit_blank,
+    intern_unit_blank_with_memory, units_equal,
 };
 
 pub use isotrip_core::{Budget, Cancellation, Interrupt, Limits};

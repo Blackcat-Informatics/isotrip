@@ -3,6 +3,7 @@
 
 //! Stable byte-oriented boundary shared by file and foreign hosts.
 mod formats;
+mod outlines;
 use super::control::methods;
 use super::{
     Artifacts, Cancellation, Code, Context, Exchange, Failure, Field, Method, ORDER, PriorStore,
@@ -393,6 +394,18 @@ impl Context<'_> {
         if let Some(interrupt) = error.downcast_ref::<isotrip_model::Interrupt>() {
             return Err((*interrupt).into());
         }
+        if let Some(excluded) = error.downcast_ref::<isotrip_outline::Excluded>() {
+            let mut failure = Failure::from(isotrip_format::Code::Excluded);
+            failure.record = Some(excluded.0.id.clone());
+            return Err(failure);
+        }
+        if let Some(parts) = error.downcast_ref::<isotrip_parts::Error>() {
+            let mut failure = Failure::from(parts.code());
+            if let isotrip_parts::Error::Excluded(pin) = parts {
+                failure.record = Some(pin.id.clone());
+            }
+            return Err(failure);
+        }
         if let Some(tree) = error.downcast_ref::<isotrip_tree::Error>() {
             return Err(tree.into());
         }
@@ -443,6 +456,9 @@ impl Context<'_> {
         fields.required("op", string).ok_or(Code::Route)?;
         let carrier = fields.required("carrier", string).ok_or(Code::Bind)?;
         let source = fields.required("source", string).ok_or(Code::Evidence)?;
+        if let Some(binding) = local.outline(&carrier)? {
+            return self.edit_outline(fields, &source, &binding);
+        }
         let changes = fields
             .required("changes", |v| {
                 if let record::Owned::Array(changes) = record::into_owned(v) {
@@ -569,6 +585,34 @@ fn parse_field<T>(
         .ok_or_else(|| Code::Route.into())
 }
 
+fn authority(doc: &mut Value, stop: &Cancellation) -> Result<crate::host::Local> {
+    if matches!(
+        doc["op"].as_str(),
+        Some(
+            "profile"
+                | "discover"
+                | "transcode"
+                | "edit"
+                | "outline"
+                | "author"
+                | "mask"
+                | "inspect"
+                | "plan"
+                | "convert"
+                | "verify"
+                | "recover"
+                | "compose"
+                | "verifychain"
+        )
+    ) {
+        formats::local(doc, stop)
+    } else {
+        Ok(crate::host::Local::installed(
+            isotrip_format::Amounts::default(),
+        ))
+    }
+}
+
 fn run(command: &[u8], stop: &Cancellation) -> Result<Vec<u8>> {
     let mut store = PriorStore::new();
     let mut parser = Context::portable(stop, &store, &[], &[]);
@@ -587,26 +631,10 @@ fn run(command: &[u8], stop: &Cancellation) -> Result<Vec<u8>> {
     if doc["op"] == "format" {
         return parser.formats(doc);
     }
-    let local = if matches!(
-        doc["op"].as_str(),
-        Some(
-            "profile"
-                | "discover"
-                | "transcode"
-                | "edit"
-                | "inspect"
-                | "plan"
-                | "convert"
-                | "verify"
-                | "recover"
-                | "compose"
-                | "verifychain"
-        )
-    ) {
-        formats::local(&mut doc, stop)?
-    } else {
-        crate::host::Local::installed(isotrip_format::Amounts::default())
-    };
+    let local = authority(&mut doc, stop)?;
+    if matches!(doc["op"].as_str(), Some("outline" | "author" | "mask")) {
+        return parser.outline(doc, &local);
+    }
     if doc["op"] == "edit" {
         return parser.edit(doc, &local);
     }

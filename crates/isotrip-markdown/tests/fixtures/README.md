@@ -400,7 +400,7 @@ titles and HTML `href`/`src` values carry decoded text alongside raw spans;
 multiline syntax remains visible to caller policy. The shared scanner owns
 recognition. `analyze_syntax` projects an already admitted model without
 parsing again; `analyze_with_limits` performs both steps with caller-selected
-syntax limits. `analyze` retains its existing allocator-only admission policy.
+syntax limits. `analyze` uses the portable syntax ceilings.
 
 Limits cover input bytes, native allocation, work, containers, inline nesting
 and raw/decoded destination/title bytes. A refusal carries its resource and

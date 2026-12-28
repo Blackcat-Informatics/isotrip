@@ -16,11 +16,14 @@ use purrdf_core::{
 };
 use purrdf_lex::allocation::{Memory, Resident, StorageError};
 
-use crate::{Document, MimeError, Profile, Vocabulary, profile::TERMS};
+use crate::{Document, MimeError, Profile, Vocabulary, check, profile::TERMS};
+use isotrip_format::Cancellation;
 
 /// Statement emission in first-use term order: a predicate is interned before
 /// its object, and a vocabulary term only when a statement needs it.
 struct Writer<'a> {
+    stop: &'a Cancellation,
+    remaining: usize,
     builder: RdfDatasetBuilder,
     memory: Memory<'a, Resident>,
     vocabulary: &'a Vocabulary,
@@ -37,12 +40,16 @@ impl<'a> Writer<'a> {
         document: &'a str,
         vocabulary: &'a Vocabulary,
         resident: &'a mut Resident,
+        stop: &'a Cancellation,
+        remaining: usize,
     ) -> Result<Self, MimeError> {
         let mut builder = RdfDatasetBuilder::new();
         let mut memory = Memory::new(resident);
         let root = builder.intern_iri_with_memory(document, &mut memory)?;
         let rdf_type = builder.intern_iri_with_memory(TYPE, &mut memory)?;
         Ok(Self {
+            stop,
+            remaining,
             builder,
             memory,
             vocabulary,
@@ -89,6 +96,10 @@ impl<'a> Writer<'a> {
         predicate: TermId,
         object: TermId,
     ) -> Result<(), MimeError> {
+        check(self.stop)?;
+        self.remaining = self.remaining.checked_sub(1).ok_or_else(|| {
+            MimeError::Binding(isotrip_parts::Error::Contract(isotrip_format::Code::Limit))
+        })?;
         self.builder
             .push_quad_with_memory(subject, predicate, object, None, &mut self.memory)?;
         Ok(())
@@ -178,7 +189,7 @@ impl<'a> Writer<'a> {
     }
 
     fn parts(&mut self, document: &Document<'_>) -> Result<(), MimeError> {
-        for (index, part) in document.parts.iter().enumerate() {
+        for (index, part) in document.parts().iter().enumerate() {
             let subject = self.occurrence(format_args!("part/{index}"), "Part", part.ordinal)?;
             self.range(subject, &part.span)?;
             self.number(subject, "bodyStart", part.body.start)?;
@@ -196,9 +207,7 @@ impl<'a> Writer<'a> {
                 self.part(subject, "child", *child)?;
             }
             if let Some(media) = &part.media_type {
-                let token = [media.main.as_slice(), b"/", &media.sub].concat();
-                self.bytes(subject, "mediaType", &token)?;
-                drop(token);
+                self.bytes(subject, "mediaType", &media.token())?;
                 for (ordinal, (name, value)) in media.parameters.iter().enumerate() {
                     let parameter = self.occurrence(
                         format_args!("part/{index}/parameter/{ordinal}"),
@@ -213,7 +222,7 @@ impl<'a> Writer<'a> {
             }
             // A malformed transfer has a typed source problem, never a fabricated
             // decoded-content identity. Explicit decoding returns its exact refusal.
-            if let Ok(digest) = document.decoded_digest(part) {
+            if let Ok(digest) = document.decoded_digest(index) {
                 self.rendered(subject, "decodedDigest", &digest, XSD_STRING)?;
             }
         }
@@ -222,7 +231,7 @@ impl<'a> Writer<'a> {
 
     fn headers(&mut self, document: &Document<'_>) -> Result<(), MimeError> {
         let source = document.source.bytes;
-        for (index, header) in document.headers.iter().enumerate() {
+        for (index, header) in document.headers().iter().enumerate() {
             let subject =
                 self.occurrence(format_args!("header/{index}"), "Header", header.ordinal)?;
             self.range(subject, &header.span)?;
@@ -251,8 +260,20 @@ impl<'a> Writer<'a> {
 /// No text encoding is guessed: all byte-valued facts are `xsd:hexBinary`.
 ///
 /// # Errors
-/// Refuses a changed profile or an RDF construction failure.
+/// Refuse a changed profile, an exhausted quad budget or an RDF construction failure.
 pub fn project(document: &Document<'_>, profile: &Profile) -> Result<Arc<RdfDataset>, MimeError> {
+    project_with(document, profile, &Cancellation::default())
+}
+
+/// Project a complete document with cancellation during statement emission.
+/// # Errors
+/// Refuse cancellation, a changed profile, an exhausted quad budget or failure to build the dataset.
+pub fn project_with(
+    document: &Document<'_>,
+    profile: &Profile,
+    stop: &Cancellation,
+) -> Result<Arc<RdfDataset>, MimeError> {
+    check(stop)?;
     if document.profile_id != profile.identity() {
         return Err(MimeError::ProfileMismatch {
             expected: profile.identity(),
@@ -260,7 +281,13 @@ pub fn project(document: &Document<'_>, profile: &Profile) -> Result<Arc<RdfData
         });
     }
     let mut resident = Resident;
-    let mut writer = Writer::new(document.id(), profile.vocabulary(), &mut resident)?;
+    let mut writer = Writer::new(
+        document.id(),
+        profile.vocabulary(),
+        &mut resident,
+        stop,
+        document.quad_limit,
+    )?;
     let root = writer.root;
     let class = writer.term("Document")?;
     writer.push(root, writer.rdf_type, class)?;
@@ -282,13 +309,13 @@ pub fn project(document: &Document<'_>, profile: &Profile) -> Result<Arc<RdfData
     }
     writer.parts(document)?;
     writer.headers(document)?;
-    for (index, structure) in document.structures.iter().enumerate() {
+    for (index, structure) in document.structures().iter().enumerate() {
         let subject = writer.occurrence(format_args!("structure/{index}"), "Structure", index)?;
         writer.range(subject, &structure.span)?;
         writer.part(subject, "part", structure.part)?;
         writer.literal(subject, "kind", structure.kind.name(), XSD_STRING)?;
     }
-    for (index, problem) in document.problems.iter().enumerate() {
+    for (index, problem) in document.problems().iter().enumerate() {
         let subject = writer.occurrence(format_args!("problem/{index}"), "Problem", index)?;
         writer.range(subject, &problem.span)?;
         writer.part(subject, "part", problem.part)?;

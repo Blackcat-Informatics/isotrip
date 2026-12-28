@@ -5,7 +5,7 @@
 //!
 //! Tags: Org reads a tag as `[[:alnum:]_@#%]+`. Emacs defines `[:alnum:]` as
 //! the general categories Letter, Mark, `Nd` and `Nl`; the categories come from
-//! the Unicode 16.0 tables of `purrdf_regex::unicode`. A superscript or
+//! the Unicode 16.0 tables supplied by the host. A superscript or
 //! enclosed digit (`No`) is not a tag character and a combining mark is.
 //!
 //! The drawer grammar accepts word characters, underscores and hyphens. Here `\w`
@@ -17,17 +17,18 @@
 //! unassigned in Unicode 16.0.
 
 use purrdf_lex::terminals::in_ranges;
-use purrdf_regex::unicode::CATEGORIES;
+type Ranges = &'static [(u32, u32)];
+type Categories = &'static [(&'static str, Ranges)];
 
 /// The table of the general category `name`; a missing name fails the build.
 #[expect(
     clippy::panic,
     reason = "The category lookup runs in a constant initializer and requires the shipped Unicode table."
 )]
-const fn category(name: &str) -> &'static [(u32, u32)] {
+const fn category(tables: Categories, name: &str) -> Ranges {
     let mut at = 0;
-    while at < CATEGORIES.len() {
-        let (found, spans) = CATEGORIES[at];
+    while at < tables.len() {
+        let (found, spans) = tables[at];
         if found.len() == name.len() && same(found.as_bytes(), name.as_bytes()) {
             return spans;
         }
@@ -47,21 +48,31 @@ const fn same(a: &[u8], b: &[u8]) -> bool {
     true
 }
 
-/// The general categories behind Emacs `[:alnum:]`: Letter, Mark, `Nd`, `Nl`.
-const ALNUM: [&[(u32, u32)]; 4] = [category("L"), category("M"), category("Nd"), category("Nl")];
+/// Unicode character classes for heading tags, shared by all scans of a source.
+#[derive(Debug)]
+pub struct TagClasses([Ranges; 4]);
 
-/// Emacs `[:alnum:]`: Letter, Mark, `Nd` and `Nl`.
-pub(crate) fn is_alnum(c: char) -> bool {
-    if c.is_ascii() {
-        return c.is_ascii_alphanumeric();
+impl TagClasses {
+    /// Select the Unicode 16.0 categories L, M, Nd and Nl.
+    /// Each category holds ordered, disjoint, inclusive code point ranges.
+    /// # Panics
+    /// Panics if a required category is missing. Use in a constant initializer.
+    #[must_use]
+    pub const fn new(tables: Categories) -> Self {
+        Self([
+            category(tables, "L"),
+            category(tables, "M"),
+            category(tables, "Nd"),
+            category(tables, "Nl"),
+        ])
     }
-    let point = u32::from(c);
-    ALNUM.iter().any(|t| in_ranges(point, t))
-}
 
-/// A tag character: `[:alnum:]` or one of `_@#%`.
-pub(crate) fn is_tag(c: char) -> bool {
-    is_alnum(c) || matches!(c, '_' | '@' | '#' | '%')
+    pub(super) fn is_tag(&self, c: char) -> bool {
+        if c.is_ascii() {
+            return c.is_ascii_alphanumeric() || matches!(c, '_' | '@' | '#' | '%');
+        }
+        self.0.iter().any(|t| in_ranges(u32::from(c), t))
+    }
 }
 
 /// A drawer-name character: a word constituent of the Org mode syntax table,

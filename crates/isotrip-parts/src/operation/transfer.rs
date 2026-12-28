@@ -1,18 +1,22 @@
-// SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc. <paudley@blackcatinformatics.ca>
+// SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
 //! Exact RFC2045 transfer decoding; malformed input never yields partial bytes.
 
 use purrdf_lex::allocation::{Memory, Resident};
 
-use crate::{TransferEncoding, TransferFailure};
+use super::{TransferEncoding, TransferFailure};
 
 #[derive(Debug)]
-pub(crate) enum DecodeError<'a> {
+/// A transfer fault borrowing its original declaration.
+pub enum DecodeError<'a> {
     /// The unfolded value of an unsupported or malformed declaration.
     Unsupported(&'a [u8]),
+    /// Invalid body syntax.
     Syntax {
+        /// Offset relative to the body.
         at: usize,
+        /// Native cause.
         cause: TransferFailure,
     },
 }
@@ -20,10 +24,10 @@ pub(crate) enum DecodeError<'a> {
 impl DecodeError<'_> {
     /// Own the refusal of `part`, whose body starts at `start`. Validation and
     /// digests drop a refusal, so only one that leaves the document copies.
-    pub(crate) fn retain(self, part: usize, start: usize) -> crate::MimeError {
+    pub fn retain(self, start: usize) -> (usize, TransferFailure) {
         let (offset, cause) = match self {
             Self::Unsupported(field) => {
-                let token = crate::parse::transfer_token(field).unwrap_or(field);
+                let token = super::parse::transfer_token(field).unwrap_or(field);
                 let copy = Memory::new(&mut Resident).collect(token.iter().copied());
                 (
                     0,
@@ -32,18 +36,11 @@ impl DecodeError<'_> {
             }
             Self::Syntax { at, cause } => (at, cause),
         };
-        crate::MimeError::Transfer {
-            part,
-            at: start + offset,
-            cause,
-        }
+        (start + offset, cause)
     }
 }
 
-pub(crate) fn validate_identity(
-    source: &[u8],
-    seven_bit: bool,
-) -> Result<(), DecodeError<'static>> {
+fn validate_identity(source: &[u8], seven_bit: bool) -> Result<(), DecodeError<'static>> {
     let mut at = 0;
     let mut line_bytes = 0;
     while at < source.len() {

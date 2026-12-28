@@ -18,7 +18,13 @@ fn profile() -> Profile {
     Profile::new(
         "original",
         Vocabulary::under("https://example.org/mime#").unwrap(),
-        Limits::unbounded(),
+        Limits {
+            source_bytes: None,
+            line_bytes: None,
+            headers: None,
+            parts: None,
+            depth: None,
+        },
     )
     .unwrap()
 }
@@ -404,7 +410,13 @@ fn caller_limits_are_exact_neighbors_and_no_depth_cap_is_inserted() {
     .unwrap();
     assert_eq!(model.parts().len(), 258);
     assert_eq!(model.parts().last().unwrap().depth, 257);
-    let mut limits = Limits::unbounded();
+    let mut limits = Limits {
+        source_bytes: None,
+        line_bytes: None,
+        headers: None,
+        parts: None,
+        depth: None,
+    };
     limits.depth = Some(257);
     let admitted = Profile::new("bounded", vocabulary.clone(), limits).unwrap();
     assert!(
@@ -454,7 +466,18 @@ fn different_profile_and_unknown_parts_refuse_publication() {
         model.part_cover(1),
         Err(MimeError::UnknownPart(1))
     ));
-    let other = Profile::new("other", profile.vocabulary().clone(), Limits::unbounded()).unwrap();
+    let other = Profile::new(
+        "other",
+        profile.vocabulary().clone(),
+        Limits {
+            source_bytes: None,
+            line_bytes: None,
+            headers: None,
+            parts: None,
+            depth: None,
+        },
+    )
+    .unwrap();
     assert!(matches!(
         project(&model, &other),
         Err(MimeError::ProfileMismatch { .. })
@@ -597,7 +620,7 @@ fn large_original_source_and_header_multiset_have_only_caller_limits() {
     )
     .unwrap();
     assert_eq!(model.cover().reconstruct().unwrap(), bytes);
-    let mut limits = Limits::unbounded();
+    let mut limits = profile.limits();
     limits.source_bytes = Some(bytes.len() as u64 - 1);
     let bounded = Profile::new("size", profile.vocabulary().clone(), limits).unwrap();
     assert!(matches!(
@@ -645,7 +668,7 @@ fn large_original_source_and_header_multiset_have_only_caller_limits() {
     .unwrap();
     assert_eq!(model.headers().len(), 5);
     assert_eq!(model.headers().last().unwrap().ordinal, 4);
-    let mut limits = Limits::unbounded();
+    let mut limits = profile.limits();
     limits.headers = Some(4);
     let bounded = Profile::new("headers", profile.vocabulary().clone(), limits).unwrap();
     assert!(matches!(

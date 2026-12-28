@@ -310,77 +310,77 @@ count = 1
 
 [[row]]
 id = 'direction:isotrip-markdown:markdown-author'
-state = 'bypass'
-path = 'crates/isotrip-markdown/src/syntax/authoring.rs'
+state = 'definition'
+path = 'crates/isotrip-outline/src/syntax/authoring.rs'
 anchor = 'pub fn authoring(source: &str'
 count = 1
 
 [[row]]
 id = 'direction:isotrip-markdown:markdown-code-span-edit'
-state = 'bypass'
-path = 'crates/isotrip-markdown/src/syntax/code_span.rs'
+state = 'definition'
+path = 'crates/isotrip-outline/src/syntax/code_span.rs'
 anchor = 'pub fn replace_code_spans('
 count = 1
 
 [[row]]
 id = 'direction:isotrip-markdown:markdown-cover'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-markdown/src/decode.rs'
 anchor = 'pub fn decode_document('
 count = 1
 
 [[row]]
 id = 'direction:isotrip-markdown:markdown-parse'
-state = 'bypass'
-path = 'crates/isotrip-markdown/src/syntax/mod.rs'
+state = 'definition'
+path = 'crates/isotrip-outline/src/syntax/mod.rs'
 anchor = 'pub fn syntax(source: &str, limits: SyntaxLimits)'
 count = 1
 
 [[row]]
 id = 'direction:isotrip-markdown:markdown-read'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-markdown/src/lib.rs'
 anchor = "pub fn analyze<'a>("
 count = 1
 
 [[row]]
 id = 'direction:isotrip-markdown:markdown-render'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-markdown/src/claims.rs'
 anchor = "pub fn render(document: &Document<'_>)"
 count = 1
 
 [[row]]
 id = 'direction:isotrip-markdown:markdown-syntax-read'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-markdown/src/lib.rs'
 anchor = "pub fn analyze_syntax<'a>("
 count = 1
 
 [[row]]
 id = 'direction:isotrip-mime:mime-cover'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-mime/src/decode.rs'
 anchor = 'pub fn decode_document('
 count = 1
 
 [[row]]
 id = 'direction:isotrip-mime:mime-describe'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-mime/src/project.rs'
 anchor = 'pub fn project('
 count = 1
 
 [[row]]
 id = 'direction:isotrip-mime:mime-read'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-mime/src/parse.rs'
 anchor = "pub fn analyze<'a>("
 count = 1
 
 [[row]]
 id = 'direction:isotrip-mime:mime-transfer-read'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-mime/src/model.rs'
 anchor = 'pub fn decoded_attachment('
 count = 1
@@ -408,35 +408,35 @@ count = 1
 
 [[row]]
 id = 'direction:isotrip-org:org-author'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-org/src/graph.rs'
 anchor = 'pub fn author('
 count = 1
 
 [[row]]
 id = 'direction:isotrip-org:org-cover'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-org/src/graph.rs'
 anchor = 'pub fn decode_document('
 count = 1
 
 [[row]]
 id = 'direction:isotrip-org:org-describe'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-org/src/graph.rs'
 anchor = 'pub fn project('
 count = 1
 
 [[row]]
 id = 'direction:isotrip-org:org-edit'
-state = 'bypass'
-path = 'crates/isotrip-org/src/edit.rs'
+state = 'definition'
+path = 'crates/isotrip-outline/src/heading/edit.rs'
 anchor = 'pub fn edit('
 count = 1
 
 [[row]]
 id = 'direction:isotrip-org:org-read'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-org/src/lib.rs'
 anchor = "pub fn analyze<'a>("
 count = 1
@@ -1030,27 +1030,6 @@ anchor = 'const MAX_FIELD_ID: i32 = 32_767'
 count = 1
 
 [[row]]
-id = 'limit:isotrip-convert:documents-markdown'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/documents.rs'
-anchor = 'md::slice_markdown('
-count = 1
-
-[[row]]
-id = 'limit:isotrip-convert:documents-mime'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/documents.rs'
-anchor = 'headers: Some(100_000)'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-convert:documents-org'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/documents.rs'
-anchor = 'nodes: 100_000'
-count = 1
-
-[[row]]
 id = 'limit:isotrip-convert:documents-toml'
 state = 'bypass'
 path = 'crates/isotrip-convert/src/documents.rs'
@@ -1338,73 +1317,45 @@ anchor = 'u64::from(profile.bounds().max_values) * 2 + 2'
 count = 1
 
 [[row]]
-id = 'limit:isotrip-markdown:analyze-unbounded'
-state = 'bypass'
-path = 'crates/isotrip-markdown/src/lib.rs'
-anchor = 'analyze_with_limits(doc, profile, SyntaxLimits::unbounded())'
-count = 1
-
-[[row]]
 id = 'limit:isotrip-markdown:authored-line-tick'
 state = 'annotation'
-path = 'crates/isotrip-markdown/src/syntax/inline.rs'
+path = 'crates/isotrip-outline/src/syntax/inline.rs'
 anchor = 'text.len().saturating_mul(4)'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-markdown:context'
-state = 'bypass'
-path = 'crates/isotrip-markdown/src/model.rs'
-anchor = 'pub const CONTEXT_BYTES: usize = 32'
 count = 1
 
 [[row]]
 id = 'limit:isotrip-markdown:html-tick'
 state = 'annotation'
-path = 'crates/isotrip-markdown/src/syntax/block.rs'
+path = 'crates/isotrip-outline/src/syntax/block.rs'
 anchor = 'text.len().min(12)'
 count = 1
 
 [[row]]
 id = 'limit:isotrip-markdown:label'
 state = 'annotation'
-path = 'crates/isotrip-markdown/src/syntax/inline.rs'
+path = 'crates/isotrip-outline/src/syntax/inline.rs'
 anchor = 'count > 999'
 count = 1
 
 [[row]]
 id = 'limit:isotrip-markdown:line-tick'
 state = 'annotation'
-path = 'crates/isotrip-markdown/src/syntax/block.rs'
+path = 'crates/isotrip-outline/src/syntax/block.rs'
 anchor = '.saturating_mul(4).saturating_add(1)'
 count = 1
 
 [[row]]
 id = 'limit:isotrip-markdown:link-tick'
 state = 'annotation'
-path = 'crates/isotrip-markdown/src/syntax/inline.rs'
+path = 'crates/isotrip-outline/src/syntax/inline.rs'
 anchor = '.checked_mul(3)'
 count = 1
 
 [[row]]
 id = 'limit:isotrip-markdown:links-tick'
 state = 'annotation'
-path = 'crates/isotrip-markdown/src/syntax/authoring.rs'
-anchor = 'result.links.len().saturating_mul(usize::BITS as usize)'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-markdown:max-bytes'
-state = 'bypass'
-path = 'crates/isotrip-markdown/src/lib.rs'
-anchor = 'pub const DEFAULT_MAX_BYTES: usize = 2048'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-markdown:max-bytes-use'
-state = 'bypass'
-path = 'crates/isotrip-markdown/src/profile.rs'
-anchor = 'max_bytes: crate::DEFAULT_MAX_BYTES,'
+path = 'crates/isotrip-outline/src/syntax/authoring.rs'
+anchor = 'result.line_links.len().saturating_mul(usize::BITS as usize)'
 count = 1
 
 [[row]]
@@ -1415,66 +1366,38 @@ anchor = 'pub const MIN_MAX_BYTES: usize = 4'
 count = 1
 
 [[row]]
-id = 'limit:isotrip-markdown:overlap'
-state = 'bypass'
-path = 'crates/isotrip-markdown/src/lib.rs'
-anchor = 'pub const DEFAULT_OVERLAP: usize = 128'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-markdown:overlap-use'
-state = 'bypass'
-path = 'crates/isotrip-markdown/src/profile.rs'
-anchor = 'overlap: crate::DEFAULT_OVERLAP,'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-markdown:unbounded-preset'
-state = 'bypass'
-path = 'crates/isotrip-markdown/src/syntax/mod.rs'
-anchor = 'pub const fn unbounded() -> Self'
-count = 1
-
-[[row]]
 id = 'limit:isotrip-markdown:visible-tick'
 state = 'annotation'
-path = 'crates/isotrip-markdown/src/syntax/authoring.rs'
+path = 'crates/isotrip-outline/src/syntax/authoring.rs'
 anchor = 'visible.text.len().saturating_mul(6)'
 count = 1
 
 [[row]]
 id = 'limit:isotrip-mime:boundary'
 state = 'annotation'
-path = 'crates/isotrip-mime/src/parse.rs'
+path = 'crates/isotrip-parts/src/operation/parse.rs'
 anchor = 'boundary.len() > 70'
 count = 1
 
 [[row]]
 id = 'limit:isotrip-mime:encoded-line'
 state = 'annotation'
-path = 'crates/isotrip-mime/src/parse.rs'
+path = 'crates/isotrip-parts/src/operation/parse.rs'
 anchor = '.len() > 76'
 count = 1
 
 [[row]]
 id = 'limit:isotrip-mime:encoded-word'
 state = 'annotation'
-path = 'crates/isotrip-mime/src/transfer.rs'
+path = 'crates/isotrip-parts/src/operation/transfer.rs'
 anchor = 'word.len() > 75'
 count = 1
 
 [[row]]
 id = 'limit:isotrip-mime:line'
 state = 'annotation'
-path = 'crates/isotrip-mime/src/transfer.rs'
+path = 'crates/isotrip-parts/src/operation/transfer.rs'
 anchor = 'line_bytes > 998'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-mime:unbounded'
-state = 'bypass'
-path = 'crates/isotrip-mime/src/profile.rs'
-anchor = 'pub const fn unbounded() -> Self'
 count = 1
 
 [[row]]
@@ -1489,34 +1412,6 @@ id = 'limit:isotrip-model:unit-bounds'
 state = 'bypass'
 path = 'crates/isotrip-model/src/unit.rs'
 anchor = 'bounds: Bounds::default(),'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-org:namespace'
-state = 'bypass'
-path = 'crates/isotrip-org/src/lib.rs'
-anchor = 'base.len() > 2048'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-org:source-iri'
-state = 'bypass'
-path = 'crates/isotrip-org/src/lib.rs'
-anchor = 'source.len() > 8192'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-org:task-word'
-state = 'bypass'
-path = 'crates/isotrip-org/src/lib.rs'
-anchor = 'word.len() > 128'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-org:tasks'
-state = 'bypass'
-path = 'crates/isotrip-org/src/lib.rs'
-anchor = 'tasks.len() > 256'
 count = 1
 
 [[row]]
@@ -2038,13 +1933,6 @@ anchor = 'Profiles 00 through 03 cover opaque bytes, ordered JSON, rectangular'
 count = 1
 
 [[row]]
-id = 'route:integrations:document-covers'
-state = 'bypass'
-path = 'integrations/README.md'
-anchor = 'JSON, YAML, TOML, Markdown, Org and MIME use checked source covers.'
-count = 1
-
-[[row]]
 id = 'route:integrations:gzip-suffix'
 state = 'definition'
 path = 'integrations/README.md'
@@ -2231,13 +2119,6 @@ id = 'selector:isotrip-convert:distinctions'
 state = 'bypass'
 path = 'crates/isotrip-convert/src/rdf_report.rs'
 anchor = 'const DISTINCTIONS: [(report::Definition, &str); 14] = ['
-count = 1
-
-[[row]]
-id = 'selector:isotrip-convert:document-markdown'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/documents.rs'
-anchor = 'Format::Markdown => self.markdown(id, bytes)?,'
 count = 1
 
 [[row]]
@@ -2616,20 +2497,6 @@ id = 'selector:isotrip-ledger:transcode-entries'
 state = 'bypass'
 path = 'crates/isotrip-ledger/src/lib.rs'
 anchor = 'fn transcode_and_shapes_entries() -> Vec<LossEntry> {'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-mime:refuse-transfer'
-state = 'bypass'
-path = 'crates/isotrip-mime/src/transfer.rs'
-anchor = 'TransferEncoding::Unknown(field) => Err(DecodeError::Unsupported(field)),'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-mime:transfer-table'
-state = 'bypass'
-path = 'crates/isotrip-mime/src/parse.rs'
-anchor = 'Some(b"quoted-printable") => TransferEncoding::QuotedPrintable,'
 count = 1
 
 [[row]]
@@ -3319,18 +3186,18 @@ bypass = 4
 
 [[name]]
 id = 'name:crates/isotrip-convert/src/documents.rs:markdown'
-count = 5
-bypass = 5
+count = 2
+bypass = 0
 
 [[name]]
 id = 'name:crates/isotrip-convert/src/documents.rs:md'
 count = 6
-bypass = 6
+bypass = 0
 
 [[name]]
 id = 'name:crates/isotrip-convert/src/documents.rs:mime'
 count = 2
-bypass = 2
+bypass = 0
 
 [[name]]
 id = 'name:crates/isotrip-convert/src/documents.rs:ntriples'
@@ -3339,8 +3206,8 @@ bypass = 1
 
 [[name]]
 id = 'name:crates/isotrip-convert/src/documents.rs:org'
-count = 3
-bypass = 3
+count = 2
+bypass = 0
 
 [[name]]
 id = 'name:crates/isotrip-convert/src/documents.rs:toml'
@@ -3363,29 +3230,9 @@ count = 5
 bypass = 5
 
 [[name]]
-id = 'name:crates/isotrip-convert/src/plan.rs:eml'
-count = 1
-bypass = 1
-
-[[name]]
 id = 'name:crates/isotrip-convert/src/plan.rs:itp'
 count = 5
 bypass = 5
-
-[[name]]
-id = 'name:crates/isotrip-convert/src/plan.rs:markdown'
-count = 7
-bypass = 7
-
-[[name]]
-id = 'name:crates/isotrip-convert/src/plan.rs:md'
-count = 1
-bypass = 1
-
-[[name]]
-id = 'name:crates/isotrip-convert/src/plan.rs:mime'
-count = 6
-bypass = 6
 
 [[name]]
 id = 'name:crates/isotrip-convert/src/plan.rs:nq'
@@ -3406,11 +3253,6 @@ bypass = 1
 id = 'name:crates/isotrip-convert/src/plan.rs:ntriples'
 count = 2
 bypass = 2
-
-[[name]]
-id = 'name:crates/isotrip-convert/src/plan.rs:org'
-count = 7
-bypass = 7
 
 [[name]]
 id = 'name:crates/isotrip-convert/src/plan.rs:toml'

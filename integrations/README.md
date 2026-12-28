@@ -261,7 +261,8 @@ target with `Engine::with_binding`. The
 [supplied binding contract](../docs/capabilities/README.md#supplied-bindings)
 lists what preparation and a run refuse.
 
-JSON, YAML, TOML, Markdown, Org and MIME use checked source covers.
+Resolve a document endpoint with `engine.endpoint(name)`. Its registered
+reader determines the structure and checks the source cover.
 The `itp` route carries the source and its projection together. Matching
 document exports verify the cover and recover the original bytes.
 `isotrip::table::describe` reads column names, types and presence from

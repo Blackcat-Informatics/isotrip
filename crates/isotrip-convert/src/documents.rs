@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
 use super::{Engine, Format, Result, Unit, check_size};
+use isotrip_markdown::{
+    self as md, MarkdownError as SliceError, ProjectionCost, SyntaxError, Vocabulary,
+};
 use isotrip_rdf::{Source, Syntax};
 use isotrip_value::{Encode, toml::Toml, yaml::Yaml};
 use purrdf_core::RdfDataset;
@@ -86,41 +89,8 @@ impl Engine<'_> {
                 let text = y::decode_stream(&d, doc.id(), &p)?;
                 (Arc::new(d), text.into_bytes())
             }
-            Format::Mime => {
-                use isotrip_mime as m;
-                let p = m::Profile::new(
-                    "isotrip",
-                    m::Vocabulary::standard()?,
-                    m::Limits {
-                        source_bytes: Some(8 << 20),
-                        headers: Some(100_000),
-                        parts: Some(10_000),
-                        depth: Some(64),
-                        line_bytes: Some(8 << 20),
-                    },
-                )?;
-                let doc = m::analyze(m::SourceDocument { id, bytes }, &p)?;
-                let d = m::project(&doc, &p)?;
-                let text = m::decode_document(&d, doc.id(), &p)?;
-                (d, text)
-            }
-            Format::Org => {
-                use isotrip_org as o;
-                let p = o::Profile::new(
-                    "urn:isotrip:org#",
-                    &["TODO", "DONE"],
-                    o::Limits {
-                        bytes: 8 << 20,
-                        nodes: 100_000,
-                        depth: 64,
-                    },
-                )?;
-                let doc = o::analyze(id, bytes, &p)?;
-                let d = o::project(&doc, &p)?;
-                let text = o::decode_document(&d, doc.id(), &p)?;
-                (d, text.into_bytes())
-            }
-            Format::Markdown => self.markdown(id, bytes)?,
+            Format::Parts(alias) => self.part_document(self.parts(alias)?, bytes)?,
+            Format::Outline(alias) => self.outline_document(self.outline(alias)?, bytes)?,
             _ => return Err("unsupported document format".into()),
         };
         if verified != bytes {
@@ -129,21 +99,165 @@ impl Engine<'_> {
         Ok(data)
     }
 
-    fn markdown(&self, id: &str, bytes: &[u8]) -> Result<(Arc<RdfDataset>, Vec<u8>)> {
-        use isotrip_markdown as md;
-        let p = md::Profile::new("isotrip", 1, md::Vocabulary::standard()?);
-        let claims = md::slice_markdown(&md::SourceDocument { id, bytes }, &p)?;
-        let mut triples = String::new();
-        for claim in claims {
-            triples.push_str(&claim.turtle);
-            check_size(triples.as_bytes())?;
+    fn part_document(
+        &self,
+        binding: &isotrip_parts::Binding,
+        bytes: &[u8],
+    ) -> Result<(Arc<RdfDataset>, Vec<u8>)> {
+        use isotrip_mime as m;
+        use m::MimeError::{Binding, Limit};
+        let refused = |error| -> super::Error {
+            match error {
+                Binding(cause) => cause.into(),
+                Limit { .. } => isotrip_format::Code::Limit.into(),
+                other => other.into(),
+            }
+        };
+        let controls = binding.controls()?;
+        let p = m::Profile::new(
+            &controls.profile,
+            m::Vocabulary::under(&controls.namespace)?,
+            controls.extent,
+        )?;
+        let doc = m::analyze_with(
+            m::SourceDocument {
+                id: &controls.source,
+                bytes,
+            },
+            &p,
+            binding,
+            self.stop,
+        )
+        .map_err(refused)?;
+        let d = m::project_with(&doc, &p, self.stop).map_err(refused)?;
+        let text = m::decode_with(&d, doc.id(), &p, binding, self.stop).map_err(refused)?;
+        Ok((d, text))
+    }
+
+    fn outline_document(
+        &self,
+        binding: &isotrip_outline::Binding,
+        bytes: &[u8],
+    ) -> Result<(Arc<RdfDataset>, Vec<u8>)> {
+        use isotrip_format::{Code, Direction, OutlineRules, Quantity};
+        let controls = binding.controls()?;
+        let plan = binding.plan(Direction::Read)?;
+        let refused = |code: Code| -> super::Error {
+            if code == Code::Excluded {
+                isotrip_outline::Excluded(plan.pin().clone()).into()
+            } else {
+                code.into()
+            }
+        };
+        let id = &controls.source;
+        if bytes.len() > binding.limits()[Quantity::Product] {
+            return Err(Code::Limit.into());
         }
-        let d = self.adapter().read(Source {
-            syntax: Syntax::NTriples,
-            bytes: triples.as_bytes(),
-            base: None,
+        match &controls.rules {
+            OutlineRules::Headings(_) => {
+                use isotrip_org::{self as o, OrgError as Fault};
+                let fail = |e: Fault| -> super::Error {
+                    match e {
+                        Fault::Binding(code) => refused(code),
+                        Fault::Limit(..) => Code::Limit.into(),
+                        Fault::Utf8(_) => Code::Type.into(),
+                        other => other.into(),
+                    }
+                };
+                let p = o::Profile::selected(binding, self.stop).map_err(fail)?;
+                let doc = o::analyze(id, bytes, &p).map_err(fail)?;
+                let d = o::project(&doc, &p).map_err(fail)?;
+                let text = o::decode_document(&d, doc.id(), &p).map_err(fail)?;
+                Ok((d, text.into_bytes()))
+            }
+            OutlineRules::Blocks(rules) => {
+                let mut p = md::Profile::new(
+                    &rules.profile,
+                    rules.version,
+                    Vocabulary::under(&controls.namespace)?,
+                );
+                p.max_bytes = rules.max_bytes as usize;
+                p.overlap = rules.overlap as usize;
+                p.context_bytes = rules.context_bytes as usize;
+                let source = std::str::from_utf8(bytes).map_err(|_cause| Code::Type)?;
+                let scan = binding.scan(source, self.stop).map_err(refused)?;
+                let (doc, cost) = md::analyze_syntax_with(
+                    id,
+                    &scan,
+                    &p,
+                    Some(binding.limits()[Quantity::Quads]),
+                    &|| self.stop.check().is_err(),
+                )
+                .map_err(|e| -> super::Error {
+                    match e {
+                        SliceError::Syntax(SyntaxError::Limit { .. }) => Code::Limit.into(),
+                        SliceError::Syntax(SyntaxError::Cancelled) => Code::Cancel.into(),
+                        other => other.into(),
+                    }
+                })?;
+                let triples = self.claims(binding, &scan, &doc, cost)?;
+                let d = self.adapter().read(Source {
+                    syntax: Syntax::NTriples,
+                    bytes: triples.as_bytes(),
+                    base: None,
+                })?;
+                let text = md::decode_document(&d, &p.vocabulary, id)?;
+                Ok((d, text.into_bytes()))
+            }
+        }
+    }
+
+    fn claims(
+        &self,
+        binding: &isotrip_outline::Binding,
+        scan: &isotrip_outline::syntax::SyntaxDocument<'_>,
+        doc: &md::Document<'_>,
+        cost: ProjectionCost,
+    ) -> Result<String> {
+        use isotrip_format::{Code, Quantity};
+        let mut left = *binding.limits();
+        for (q, amount) in [
+            (
+                Quantity::Work,
+                usize::try_from(scan.work).map_err(|_range| Code::Limit)?,
+            ),
+            (Quantity::Scratch, scan.auxiliary_bytes),
+            (Quantity::Work, cost.work),
+            (Quantity::Scratch, cost.auxiliary_bytes),
+        ] {
+            left.spend(q, amount).map_err(|_cause| Code::Limit)?;
+        }
+        let mut triples = String::new();
+        md::visit_claims(doc, |claim| -> Result<()> {
+            self.stop.check()?;
+            let lines = claim.turtle;
+            for (q, amount) in [
+                (Quantity::Work, lines.len()),
+                (Quantity::Quads, lines.lines().count()),
+            ] {
+                left.spend(q, amount).map_err(|_cause| Code::Limit)?;
+            }
+            // The current claim stays live until its bytes reach the output.
+            // Only output capacity remains charged between claims.
+            let available = left[Quantity::Scratch]
+                .checked_sub(lines.capacity())
+                .ok_or(Code::Limit)?;
+            let capacity = triples.capacity();
+            let needed = triples.len().checked_add(lines.len()).ok_or(Code::Limit)?;
+            if needed > capacity {
+                let growth = (needed - capacity).max(capacity.min(available));
+                if growth > available {
+                    return Err(Code::Limit.into());
+                }
+                left.spend(Quantity::Scratch, growth)
+                    .map_err(|_cause| Code::Limit)?;
+                triples
+                    .try_reserve_exact(capacity - triples.len() + growth)
+                    .map_err(|_cause| Code::Limit)?;
+            }
+            triples.push_str(&lines);
+            Ok(())
         })?;
-        let text = md::decode_document(&d, &p.vocabulary, id)?;
-        Ok((d, text.into_bytes()))
+        Ok(triples)
     }
 }

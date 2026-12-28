@@ -12,11 +12,16 @@ use purrdf_core::{
     ir::{RdfDataset, TermId},
 };
 
-use crate::{MimeError, Profile, SourceDocument, analyze, error::metadata, project};
+use crate::{
+    MimeError, Profile, SourceDocument, analyze_with, check, error::metadata, project_with,
+};
+use isotrip_format::Cancellation;
+use isotrip_parts::Binding;
 
 /// Selected document rows of one dataset under the caller's vocabulary.
 #[derive(Clone, Copy)]
 struct Selection<'a> {
+    stop: &'a Cancellation,
     dataset: &'a RdfDataset,
     document: &'a str,
     profile: &'a Profile,
@@ -87,6 +92,7 @@ impl<'a> Selection<'a> {
         let mut subjects = BTreeSet::new();
         let mut previous = None;
         for quad in self.dataset.quads() {
+            check(self.stop)?;
             // Frozen rows are ordered by subject, so equal subjects are adjacent.
             if previous.replace(quad.s) == Some(quad.s) {
                 continue;
@@ -99,10 +105,21 @@ impl<'a> Selection<'a> {
         }
         let mut payloads = Vec::new();
         let mut ranges = Vec::new();
+        let mut remaining = length;
         for subject in subjects {
+            check(self.stop)?;
             let start = self.number(subject, "byteStart")?;
             let end = self.number(subject, "byteEnd")?;
             let spelling = self.literal(subject, "verbatim", XSD_HEX_BINARY)?;
+            let size = end
+                .checked_sub(start)
+                .filter(|v| {
+                    *v <= remaining
+                        && end <= length
+                        && v.checked_mul(2) == Some(spelling.len() as u64)
+                })
+                .ok_or_else(|| metadata(subject, "verbatim"))?;
+            remaining -= size;
             let bytes = thin_rust_hex::decode_canonical(spelling)
                 .map_err(|_invalid| metadata(subject, "verbatim"))?;
             payloads.push(bytes);
@@ -172,6 +189,7 @@ impl<'a> Selection<'a> {
         let mut matched = 0;
         let mut differs = false;
         for quad in self.dataset.quads() {
+            check(self.stop)?;
             let owned = self.owns(quad.s);
             if !owned && membership != Some((quad.p, quad.o)) {
                 continue;
@@ -219,7 +237,31 @@ pub fn decode_document(
     document: &str,
     profile: &Profile,
 ) -> Result<Vec<u8>, MimeError> {
+    decode_with(
+        dataset,
+        document,
+        profile,
+        &Binding::for_cover(profile.limits()),
+        &Cancellation::default(),
+    )
+}
+
+/// Verify the exact source, every part and its metadata under the supplied registration.
+/// # Errors
+/// Refuse invalid evidence, resource excess, interruption, a missing operation or an exclusion.
+pub fn decode_with(
+    dataset: &RdfDataset,
+    document: &str,
+    profile: &Profile,
+    binding: &Binding,
+    stop: &Cancellation,
+) -> Result<Vec<u8>, MimeError> {
+    check(stop)?;
+    binding
+        .check_extent(profile.limits())
+        .map_err(MimeError::Binding)?;
     let selection = Selection {
+        stop,
         dataset,
         document,
         profile,
@@ -241,19 +283,34 @@ pub fn decode_document(
     let digest =
         ContentDigest::from_hex(digest).ok_or_else(|| metadata(document, "sourceDigest"))?;
     let length = selection.number(document, "byteLength")?;
-    crate::Limits::check(profile.limits().source_bytes, length, "source bytes")?;
+    if let Some(limit) = profile
+        .limits()
+        .source_bytes
+        .filter(|&limit| length > limit)
+    {
+        return Err(MimeError::Limit {
+            resource: "source bytes",
+            limit,
+            actual: length,
+        });
+    }
+    binding
+        .check_cover(length)
+        .map_err(|e| MimeError::Binding(isotrip_parts::Error::Contract(e)))?;
     let bytes = selection.covered_bytes(length, &digest)?;
-    let model = analyze(
+    let model = analyze_with(
         SourceDocument {
             id: source,
             bytes: &bytes,
         },
         profile,
+        binding,
+        stop,
     )?;
     if model.id() != document {
         return Err(metadata(document, "document identity"));
     }
-    selection.verify(project(&model, profile)?.as_ref())?;
+    selection.verify(project_with(&model, profile, stop)?.as_ref())?;
     Ok(bytes)
 }
 

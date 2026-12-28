@@ -17,7 +17,13 @@ fn attachment_refusal_keeps_part_and_absolute_offset() {
     let profile = Profile::new(
         "inspection",
         Vocabulary::under("https://example.org/mime#").unwrap(),
-        Limits::unbounded(),
+        Limits {
+            source_bytes: None,
+            line_bytes: None,
+            headers: None,
+            parts: None,
+            depth: None,
+        },
     )
     .unwrap();
     let source = b"Content-Transfer-Encoding: base64\r\n\r\nY===";

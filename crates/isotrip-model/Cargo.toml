@@ -16,6 +16,7 @@ exclude = ["/examples", "/tests"]
 workspace = true
 
 [dependencies]
+isotrip-format.workspace = true
 isotrip-matrix.workspace = true
 isotrip-tree.workspace = true
 isotrip-gpd.workspace = true
@@ -24,6 +25,5 @@ purrdf-core.workspace = true
 purrdf-lex.workspace = true
 
 [dev-dependencies]
-isotrip-format.workspace = true
 isotrip-octets.workspace = true
 purrdf-rdf.workspace = true

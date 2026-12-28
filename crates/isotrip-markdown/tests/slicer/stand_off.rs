@@ -3,7 +3,7 @@
 
 use crate::common::{GUIDE, GUIDE_ID, TITLE, model, sections, slice, small, units, v1};
 use crate::support::v;
-use isotrip_markdown::{CONTEXT_BYTES, Span, SpanRelation, Unit, render, unit_iri};
+use isotrip_markdown::{Span, SpanRelation, Unit, render, unit_iri};
 use purrdf_core::ContentDigest;
 
 // --- the typed stand-off model -------------------------------------------
@@ -302,8 +302,8 @@ fn a_content_anchor_quotes_a_unit_exactly_and_snaps_its_context_to_scalars_and_t
     assert_eq!(units[2].suffix(), "\n");
     // And an anchor is deterministic, bounded, and always text.
     for unit in units {
-        assert!(unit.prefix().len() <= CONTEXT_BYTES);
-        assert!(unit.suffix().len() <= CONTEXT_BYTES);
+        assert!(unit.prefix().len() <= v1().context_bytes);
+        assert!(unit.suffix().len() <= v1().context_bytes);
         let start = unit.span().start as usize;
         let end = unit.span().end as usize;
         assert_eq!(&text[start - unit.prefix().len()..start], unit.prefix());

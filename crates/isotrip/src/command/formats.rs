@@ -78,7 +78,7 @@ fn pin(value: &str, limit: usize) -> Result<Pin> {
     })
 }
 
-fn authority(fields: &mut Fields) -> Result<(Registry, Amounts, Amounts, Amounts)> {
+fn authority(fields: &mut Fields) -> Result<crate::host::Local> {
     let mut host = crate::host::operations();
     for name in fields.defaulted("without", strings).ok_or(Code::Schema)? {
         let op = host
@@ -91,6 +91,7 @@ fn authority(fields: &mut Fields) -> Result<(Registry, Amounts, Amounts, Amounts
     let mut limits = Amounts::default();
     let mut tree_limits = isotrip_tree::ceilings();
     let mut matrix_limits = isotrip_matrix::ceilings();
+    let mut part_limits = isotrip_parts::ceilings();
     for (name, value) in fields
         .defaulted("limits", |v| members(v, string))
         .ok_or(Code::Schema)?
@@ -98,8 +99,16 @@ fn authority(fields: &mut Fields) -> Result<(Registry, Amounts, Amounts, Amounts
         let quantity = limits.set_named(&name, &value)?;
         tree_limits.set(quantity, tree_limits[quantity].min(limits[quantity]));
         matrix_limits.set(quantity, matrix_limits[quantity].min(limits[quantity]));
+        part_limits.set(quantity, part_limits[quantity].min(limits[quantity]));
     }
-    Ok((host, limits, tree_limits, matrix_limits))
+    Ok(crate::host::Local {
+        registry: host,
+        limits,
+        tree_limits,
+        matrix_limits,
+        part_limits,
+        storage: Vec::new(),
+    })
 }
 
 fn store(fields: &mut Fields, limits: Amounts) -> Result<Store> {
@@ -128,16 +137,24 @@ pub(super) fn local(doc: &mut Value, stop: &crate::Cancellation) -> Result<crate
         return Ok(crate::host::Local {
             tree_limits: isotrip_tree::ceilings(),
             matrix_limits: isotrip_matrix::ceilings(),
+            part_limits: isotrip_parts::ceilings(),
             ..crate::host::Local::installed(Amounts::default())
         });
     };
     let mut fields = Fields::of(value).ok_or(Code::Schema)?;
-    let (mut registry, mut limits, mut tree_limits, mut matrix_limits) = authority(&mut fields)?;
+    let crate::host::Local {
+        mut registry,
+        mut limits,
+        mut tree_limits,
+        mut matrix_limits,
+        mut part_limits,
+        mut storage,
+    } = authority(&mut fields)?;
     let work = limits[Quantity::Work];
     let aliases = fields
         .defaulted("storage", |v| members(v, string))
         .ok_or(Code::Schema)?;
-    let mut storage: Vec<(_, isotrip_format::Plan)> = Vec::new();
+
     let catalog = fields.optional("catalog", string).ok_or(Code::Schema)?;
     if !aliases.is_empty() || catalog.is_some() {
         let files = store(&mut fields, limits)?;
@@ -167,6 +184,9 @@ pub(super) fn local(doc: &mut Value, stop: &crate::Cancellation) -> Result<crate
     fields
         .close()
         .ok_or(if editing { Code::Route } else { Code::Schema })?;
+    part_limits
+        .spend(Quantity::Work, work - limits[Quantity::Work])
+        .map_err(|_q| Code::Limit)?;
     matrix_limits
         .spend(Quantity::Work, work - limits[Quantity::Work])
         .map_err(|_limit| Code::Limit)?;
@@ -178,6 +198,7 @@ pub(super) fn local(doc: &mut Value, stop: &crate::Cancellation) -> Result<crate
         limits,
         tree_limits,
         matrix_limits,
+        part_limits,
         storage,
     })
 }
@@ -319,18 +340,31 @@ impl Context<'_> {
         ])
     }
 
+    fn format_discovery(
+        &self,
+        mut fields: Fields,
+        mut host: Registry,
+        mut limits: Amounts,
+    ) -> Result<Vec<u8>> {
+        if let Some(key) = fields.optional("catalog", string).ok_or(Code::Schema)? {
+            let files = store(&mut fields, limits)?;
+            extend(&mut host, &key, &files, &mut limits, self.stop)?;
+        }
+        fields.close().ok_or(Code::Schema)?;
+        self.capabilities(&host, limits)
+    }
+
     pub(super) fn formats(&self, doc: Value) -> Result<Vec<u8>> {
         let mut fields = Fields::of(doc).ok_or(Code::Schema)?;
         fields.required("op", string).ok_or(Code::Schema)?;
         let action = fields.required("action", string).ok_or(Code::Schema)?;
-        let (mut host, mut limits, _, _) = authority(&mut fields)?;
+        let crate::host::Local {
+            registry: host,
+            limits,
+            ..
+        } = authority(&mut fields)?;
         if action == "discover" {
-            if let Some(key) = fields.optional("catalog", string).ok_or(Code::Schema)? {
-                let files = store(&mut fields, limits)?;
-                extend(&mut host, &key, &files, &mut limits, self.stop)?;
-            }
-            fields.close().ok_or(Code::Schema)?;
-            return self.capabilities(&host, limits);
+            return self.format_discovery(fields, host, limits);
         }
         let root = pin(
             &fields.required("root", string).ok_or(Code::Bind)?,

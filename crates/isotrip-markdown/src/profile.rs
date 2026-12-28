@@ -470,6 +470,15 @@ impl Vocabulary {
         Ok(())
     }
 
+    pub(crate) fn distinct_predicates(&self) -> bool {
+        let mut fields = self.fields();
+        fields.sort_unstable_by_key(|&(_, iri)| iri);
+        fields.windows(2).all(|pair| pair[0].1 != pair[1].1)
+            && fields
+                .iter()
+                .all(|&(_, iri)| iri != crate::RDF_TYPE && iri != crate::RDF_REIFIES)
+    }
+
     /// The one base every IRI is derived from by the local names, when
     /// there is one: the compact form of the stage description.
     fn common_base(&self) -> Option<&str> {
@@ -544,6 +553,8 @@ pub struct Profile {
     /// [`Self::max_bytes`]; an overlap at or over the bound would let a
     /// continuation reach back over the whole piece it continues.
     pub overlap: usize,
+    /// Maximum number of bytes before or after a content anchor.
+    pub context_bytes: usize,
     /// When set, a concordance anchor becomes the IRI `base ++ anchor`;
     /// when absent, a typed anchor literal, never a guess.
     ///
@@ -569,8 +580,9 @@ impl Profile {
             name: name.to_owned(),
             version,
             vocabulary,
-            max_bytes: crate::DEFAULT_MAX_BYTES,
-            overlap: crate::DEFAULT_OVERLAP,
+            max_bytes: isotrip_outline::block_rules().max_bytes as usize,
+            overlap: isotrip_outline::block_rules().overlap as usize,
+            context_bytes: isotrip_outline::block_rules().context_bytes as usize,
             canon_base: None,
         }
     }
@@ -971,7 +983,7 @@ pub(crate) fn absolute_iri(candidate: &str) -> Result<BaseIri, NotAbsolute> {
 /// A character no line-oriented preimage can carry: the C0 controls,
 /// newline and tab among them, and the delete.
 const fn is_control(c: char) -> bool {
-    (c as u32) < 0x20 || c == '\u{7f}'
+    c.is_ascii_control()
 }
 
 #[cfg(test)]

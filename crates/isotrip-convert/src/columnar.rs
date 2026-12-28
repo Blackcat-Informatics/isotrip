@@ -85,6 +85,8 @@ pub struct Physical {
     bindings: Vec<(Alias, Functions)>,
     octets: Vec<Octets>,
     trees: Option<Vec<isotrip_tree::Binding>>,
+    parts: Option<Vec<isotrip_parts::Binding>>,
+    outlines: Option<Vec<isotrip_outline::Binding>>,
     matrices: Option<Vec<isotrip_matrix::Binding>>,
     matrix_limits: Amounts,
     whole_extent: std::result::Result<Alias, Code>,
@@ -111,6 +113,8 @@ impl std::fmt::Debug for Physical {
                     .map(|entry| &entry.codec)
                     .collect::<Vec<_>>(),
             )
+            .field("outlines", &self.outlines)
+            .field("parts", &self.parts)
             .field("trees", &self.trees)
             .field("matrices", &self.matrices)
             .field("matrix_limits", &self.matrix_limits)
@@ -131,20 +135,17 @@ impl Physical {
     /// Start with separate receiver ceilings for physical tables and text matrices.
     #[must_use]
     pub const fn with_matrix_limits(limits: Amounts, matrix_limits: Amounts) -> Self {
-        Self::configured(limits, matrix_limits, Some(Vec::new()), Some(Vec::new()))
+        Self::configured(limits, matrix_limits, false)
     }
 
-    const fn configured(
-        limits: Amounts,
-        matrix_limits: Amounts,
-        trees: Option<Vec<isotrip_tree::Binding>>,
-        matrices: Option<Vec<isotrip_matrix::Binding>>,
-    ) -> Self {
+    const fn configured(limits: Amounts, matrix_limits: Amounts, portable: bool) -> Self {
         Self {
             bindings: Vec::new(),
             octets: Vec::new(),
-            trees,
-            matrices,
+            outlines: if portable { None } else { Some(Vec::new()) },
+            parts: if portable { None } else { Some(Vec::new()) },
+            trees: if portable { None } else { Some(Vec::new()) },
+            matrices: if portable { None } else { Some(Vec::new()) },
             matrix_limits,
             whole_extent: Err(Code::Capability),
             lines: Err(Code::Capability),
@@ -154,7 +155,7 @@ impl Physical {
 
     /// The standalone engine borrows the portable document binding.
     pub(super) const fn portable_documents() -> Self {
-        Self::configured(Amounts::ZERO, Amounts::ZERO, None, None)
+        Self::configured(Amounts::ZERO, Amounts::ZERO, true)
     }
 
     /// Supply the ordered documents and their compiled ceilings to this receiver.
@@ -172,6 +173,32 @@ impl Physical {
         }
         self.matrices = Some(bindings);
         self
+    }
+
+    /// Supply the authorized part trees and their independent document ceilings.
+    #[must_use]
+    pub fn parts(mut self, bindings: Vec<isotrip_parts::Binding>) -> Self {
+        self.parts = Some(bindings);
+        self
+    }
+
+    /// Set the authorized outline registrations and their resource ceilings.
+    #[must_use]
+    pub fn outlines(mut self, sources: Vec<isotrip_outline::Binding>) -> Self {
+        self.outlines = Some(sources);
+        self
+    }
+
+    fn outline_sources(&self) -> &[isotrip_outline::Binding] {
+        self.outlines
+            .as_deref()
+            .unwrap_or_else(|| isotrip_outline::portable())
+    }
+
+    fn part_trees(&self) -> &[isotrip_parts::Binding] {
+        self.parts
+            .as_deref()
+            .unwrap_or_else(|| std::slice::from_ref(isotrip_parts::installed()))
     }
 
     fn texts(&self) -> &[isotrip_matrix::Binding] {
@@ -536,6 +563,20 @@ impl Engine<'_> {
             octets
                 .or_else(|| {
                     self.physical
+                        .outline_sources()
+                        .iter()
+                        .find(|b| b.alias().recognizes(token))
+                        .map(|b| Named::Outline(b.alias().clone()))
+                })
+                .or_else(|| {
+                    self.physical
+                        .part_trees()
+                        .iter()
+                        .find(|binding| binding.alias().recognizes(token))
+                        .map(|binding| Named::Parts(binding.alias().clone()))
+                })
+                .or_else(|| {
+                    self.physical
                         .texts()
                         .iter()
                         .find(|binding| binding.alias().recognizes(token))
@@ -567,6 +608,40 @@ impl Engine<'_> {
             }
         }
         Ok(endpoint)
+    }
+
+    pub(super) fn outline(&self, alias: &Alias) -> Result<&isotrip_outline::Binding> {
+        self.physical
+            .outline_sources()
+            .iter()
+            .find(|binding| binding.alias() == alias)
+            .ok_or_else(|| Code::Capability.into())
+    }
+
+    pub(super) fn source_plan(
+        &self,
+        format: &Format,
+        direction: Direction,
+    ) -> Result<Option<(&Alias, &Plan)>> {
+        Ok(match format {
+            Format::Parts(alias) => {
+                let binding = self.parts(alias)?;
+                Some((binding.alias(), binding.plan(direction)?))
+            }
+            Format::Outline(alias) => {
+                let binding = self.outline(alias)?;
+                Some((binding.alias(), binding.plan(direction)?))
+            }
+            _ => None,
+        })
+    }
+
+    pub(super) fn parts(&self, alias: &Alias) -> Result<&isotrip_parts::Binding> {
+        self.physical
+            .part_trees()
+            .iter()
+            .find(|b| b.alias() == alias)
+            .ok_or_else(|| Code::Capability.into())
     }
 
     pub(super) fn matrix(&self, alias: &Alias) -> Result<&isotrip_matrix::Binding> {
@@ -838,6 +913,8 @@ impl<'a> Engine<'a> {
     /// the target's write direction. Another source, such as an archive,
     /// decides its needs once its source asset is known.
     pub(super) fn preflight(&self, source: &Format, target: &Format) -> Result<()> {
+        self.source_plan(source, Direction::Read)?;
+        self.source_plan(target, Direction::Write)?;
         if let Format::Matrix(alias) = source {
             self.matrix(alias)?.plan(Direction::Read)?;
         }

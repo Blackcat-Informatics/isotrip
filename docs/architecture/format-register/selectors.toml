@@ -123,15 +123,6 @@ kind = 'table'
 note = 'The report classifies each registered loss code by a hand-written table of fourteen rows.'
 
 [[selector]]
-id = 'selector:isotrip-convert:document-markdown'
-path = 'crates/isotrip-convert/src/documents.rs'
-anchor = 'Format::Markdown => self.markdown(id, bytes)?,'
-count = 1
-state = 'bypass'
-kind = 'dispatch'
-note = 'The reader of a document sends each document format to its own adapter by name.'
-
-[[selector]]
 id = 'selector:isotrip-convert:expanded'
 path = 'crates/isotrip-convert/src/lib.rs'
 anchor = 'pub fn expanded(unit: &Unit)'
@@ -617,24 +608,6 @@ count = 1
 state = 'bypass'
 kind = 'table'
 note = 'The registry lists the transcode pairs of the codecs by name.'
-
-[[selector]]
-id = 'selector:isotrip-mime:refuse-transfer'
-path = 'crates/isotrip-mime/src/transfer.rs'
-anchor = 'TransferEncoding::Unknown(field) => Err(DecodeError::Unsupported(field)),'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The MIME decoder refuses a transfer encoding that it does not know.'
-
-[[selector]]
-id = 'selector:isotrip-mime:transfer-table'
-path = 'crates/isotrip-mime/src/parse.rs'
-anchor = 'Some(b"quoted-printable") => TransferEncoding::QuotedPrintable,'
-count = 1
-state = 'bypass'
-kind = 'table'
-note = 'The parser knows five transfer encodings by name and records every other token as a problem.'
 
 [[selector]]
 id = 'selector:isotrip-model:asset-media'

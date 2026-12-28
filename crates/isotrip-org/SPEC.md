@@ -5,7 +5,7 @@
 
 ## Terms and authority
 
-A **source** is an absolute IRI of at most 8192 UTF-8 bytes that identifies
+A **source** is an absolute IRI that identifies
 one notebook across revisions. A **revision** binds a source, a profile
 and exact content. An **occurrence** is a zero-based position in a revision's
 flat node sequence. An **authored ID** is the literal value of an ID property.
@@ -13,10 +13,17 @@ Only a unique ID owned by a heading permits ID lookup. Repeated titles
 and IDs survive decoding. Use the source and revision together when
 submitting a typed edit.
 
-The caller supplies an absolute namespace ending in slash or hash, up
-to 2048 bytes, and up to 256 ordered, distinct, case-sensitive task words
-of 1 to 128 bytes without ASCII spaces, tabs or line endings. The three
-positive u32 limits bound source bytes, occurrence count and heading level.
+The [outline definition](../../spec/formats/README.md#outlines)
+supplies an absolute namespace ending in slash or hash and ordered,
+distinct, case-sensitive task words without ASCII spaces, tabs or line
+endings. The installed definition allows 8192 UTF-8 bytes for the source
+identifier, 2048 for the namespace and up to 256 words of 1 to 128 bytes.
+The three positive u32 extents bound source bytes, occurrence count and
+heading level. The receiver can lower its ceilings independently.
+A selected document retains its definition pin separately from the revision.
+Projection and editing require the same pin. A receiver with different
+ceilings checks the original scan under those ceilings before reuse.
+Recovery applies both input and product byte ceilings before reconstruction.
 Frame fields with the shared little-endian length prefix. Hash with SHA-256.
 
 | Identity | Preimage in order |

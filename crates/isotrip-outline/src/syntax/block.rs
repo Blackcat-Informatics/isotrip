@@ -431,10 +431,10 @@ fn add(
     line: usize,
 ) -> Result<usize, SyntaxError> {
     let id = doc.blocks.len();
-    budget.push(
+    budget.occurrence(
         &mut doc.blocks,
         Block {
-            source: span(start, after_line_ending(doc.source, end)),
+            source: span(start, after_line_ending(doc.original, end)),
             parent,
             kind,
             lines: line..line + 1,
@@ -443,7 +443,7 @@ fn add(
     Ok(id)
 }
 fn extend(doc: &mut SyntaxDocument<'_>, id: usize, end: usize, line: usize) {
-    doc.blocks[id].source.end = after_line_ending(doc.source, end) as u64;
+    doc.blocks[id].source.end = after_line_ending(doc.original, end) as u64;
     doc.blocks[id].lines.end = line + 1;
 }
 #[expect(
@@ -466,7 +466,7 @@ pub(super) fn read(
     if doc.policy == super::Policy::Authoring {
         return read_authoring(doc, budget);
     }
-    let text = doc.source;
+    let text = doc.original;
     let b = text.as_bytes();
     let mut at = 0;
     let mut containers: Vec<Container> = Vec::new();
@@ -1058,7 +1058,7 @@ fn read_authoring(
     doc: &mut SyntaxDocument<'_>,
     budget: &mut Budget<'_>,
 ) -> Result<(), SyntaxError> {
-    let text = doc.source;
+    let text = doc.original;
     let mut at = 0;
     let mut lists: Vec<(usize, usize)> = Vec::new();
     let mut open: Option<(usize, u8, usize, usize)> = None;

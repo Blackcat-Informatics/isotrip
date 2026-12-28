@@ -248,14 +248,22 @@ impl<'a> CodeSpans<'a> {
 /// Repeated failed searches can admit a width index when scratch storage fits.
 /// # Errors
 /// Reject invalid replacement spans or resource exhaustion.
-#[expect(
-    clippy::string_slice,
-    reason = "Token and line spans use UTF-8 boundaries in the original source."
-)]
 pub fn replace_code_spans(
     source: &str,
     limits: CodeSpanLimits,
 ) -> Result<Cow<'_, str>, SyntaxError> {
+    replace_code_spans_with(source, limits, source.len(), &|| false)
+}
+#[expect(
+    clippy::string_slice,
+    reason = "Token and line spans use UTF-8 boundaries in the original source."
+)]
+pub(crate) fn replace_code_spans_with<'a>(
+    source: &'a str,
+    limits: CodeSpanLimits,
+    product: usize,
+    stopped: &dyn Fn() -> bool,
+) -> Result<Cow<'a, str>, SyntaxError> {
     let mut budget = Budget::new(
         source,
         SyntaxLimits {
@@ -267,6 +275,8 @@ pub fn replace_code_spans(
             link_part_bytes: 0,
         },
         Policy::Standard,
+        None,
+        stopped,
     );
     budget.limit(0, "source bytes", source.len(), limits.source_bytes)?;
     budget.tick(0, source.len())?;
@@ -283,6 +293,7 @@ pub fn replace_code_spans(
         let (opening_end, closing_end) = spans.read(at, |at| at, &mut budget)?;
         if let Some(end) = closing_end {
             let text = output.get_or_insert_with(String::new);
+            budget.limit(at, "product bytes", text.len() + (at - from) + 1, product)?;
             budget.tick(at, 0)?;
             budget.memory(|m| {
                 m.push_str(text, &source[from..at])?;
@@ -295,6 +306,8 @@ pub fn replace_code_spans(
         }
     }
     spans.release(&mut budget);
+    let len = output.as_ref().map_or(0, String::len) + (source.len() - from);
+    budget.limit(from, "product bytes", len, product)?;
     if let Some(mut output) = output {
         budget.tick(from, 0)?;
         budget.memory(|m| m.push_str(&mut output, &source[from..]))?;

@@ -31,15 +31,13 @@
 //! line the IRI writer it uses ([`write_iri_for`]). The crate's escaping is
 //! the kernel's escaping by construction rather than by resemblance.
 
-use std::collections::BTreeMap;
-
 use purrdf_core::embedding::ChunkingContractId;
 use purrdf_core::{ContentDigest, RdfLiteral, RdfTerm, RdfTriple, emit_term};
 use purrdf_lex::iri_escape::Carrier;
 use purrdf_lex::term_syntax::write_iri_for;
 
 use crate::identity::{SECTION_KIND, UNIT_KIND, citation_iri, node_iri_of_digest, structure_iri};
-use crate::model::{Document, Section, Span, Unit};
+use crate::model::{Citation, Document, Section, Span};
 use crate::profile::{Profile, Vocabulary};
 use crate::{Claim, ClaimKind};
 
@@ -65,11 +63,28 @@ use crate::{Claim, ClaimKind};
 /// Claims come in document order: the document node first, then
 /// sections, units and structure nodes interleaved as they occur.
 #[must_use]
+pub fn render(document: &Document<'_>) -> Vec<Claim> {
+    let mut claims = Vec::with_capacity(
+        1 + document.sections().len() + document.units().len() + document.structures().len(),
+    );
+    let Ok(()) = visit_claims(document, |claim| {
+        claims.push(claim);
+        Ok::<(), std::convert::Infallible>(())
+    });
+    claims
+}
+
+/// Visit claims in source order. Discard provisional output on error.
+/// # Errors
+/// Stop and return the first visitor refusal.
 #[expect(
     clippy::too_many_lines,
     reason = "Keep the ordered validation steps together with their shared cursor and error positions."
 )]
-pub fn render(document: &Document<'_>) -> Vec<Claim> {
+pub fn visit_claims<E>(
+    document: &Document<'_>,
+    mut visit: impl FnMut(Claim) -> Result<(), E>,
+) -> Result<(), E> {
     let profile = document.profile();
     // The **chunking** id, which is the third field of every node
     // preimage: a node is addressed by the law that cut it, not by the
@@ -128,11 +143,17 @@ pub fn render(document: &Document<'_>) -> Vec<Claim> {
             )
         })
         .collect();
-    let citations = citation_edges(document, profile, &contract, &unit_iris);
+    // Index borrowed rows. A wide row has one handle per matched verse,
+    // and its reified terms live only while spelling the current claim.
+    let count = document.citations().iter().map(|r| r.lifted().len()).sum();
+    let mut matches = Vec::with_capacity(count);
+    for row in document.citations() {
+        matches.extend(row.lifted().iter().map(|&(_, unit)| (unit, row)));
+    }
+    matches.sort_unstable_by_key(|&(unit, _)| unit);
+    let mut citations = matches.as_slice();
 
-    let mut claims =
-        Vec::with_capacity(1 + section_iris.len() + unit_iris.len() + structure_iris.len());
-    claims.push(document_claim(document));
+    visit(document_claim(document))?;
     let mut sections = document.sections().iter().enumerate().peekable();
     let mut units = document.units().iter().enumerate().peekable();
     let mut structures = document.structures().iter().enumerate().peekable();
@@ -159,39 +180,40 @@ pub fn render(document: &Document<'_>) -> Vec<Claim> {
         match which {
             0 => {
                 if let Some((i, section)) = sections.next() {
-                    claims.push(section_claim(
+                    visit(section_claim(
                         document.id(),
                         &profile.vocabulary,
                         document.source(),
                         section,
                         &section_iris,
                         i,
-                    ));
+                    ))?;
                 }
             }
             1 => {
-                if let Some((i, unit)) = units.next() {
-                    let cites = citations.get(&i).map_or_default(Vec::as_slice);
-                    claims.push(unit_claim(
-                        document.id(),
-                        profile,
-                        unit,
+                if let Some((i, _)) = units.next() {
+                    let (cites, rest) =
+                        citations.split_at(citations.partition_point(|&(unit, _)| unit == i));
+                    citations = rest;
+                    visit(unit_claim(
+                        document,
+                        &contract,
                         &unit_iris,
                         &section_iris,
                         i,
                         cites,
-                    ));
+                    ))?;
                 }
             }
             _ => {
                 if let Some((i, span)) = structures.next() {
-                    claims.push(structure_claim(
+                    visit(structure_claim(
                         document.id(),
                         &profile.vocabulary,
                         &structure_iris[i],
                         *span,
                         document.structure_text(*span),
-                    ));
+                    ))?;
                 }
             }
         }
@@ -201,7 +223,7 @@ pub fn render(document: &Document<'_>) -> Vec<Claim> {
     // [`analyze`](crate::analyze) — in every build — so the spans this
     // projection just rendered are ones the decode law already
     // accepted against these very bytes.
-    claims
+    Ok(())
 }
 
 /// One concordance row's lift onto one unit: the node that keeps the
@@ -226,70 +248,113 @@ struct CitationEdge<'d> {
     reified: Vec<String>,
 }
 
-/// One citation edge per (row, unit) the row lifted onto, indexed by
-/// unit.
-///
-/// This is where the flat projection's loss is repaired. A row that
-/// covers a verse another row also covers used to hand the unit a pile
-/// of anchors and a pile of paths with nothing to say which came from
-/// where; here each row's lift is its own node, so its paths annotate
-/// its own anchors and a consumer reading the triples back can put the
-/// row together again.
-fn citation_edges<'d>(
-    document: &'d Document<'_>,
+/// Bound the canonical escapes in a typed literal, including its delimiters.
+fn literal_bytes(value: &str, datatype: &str) -> usize {
+    value.chars().fold(datatype.len() + 6, |total, c| {
+        total.saturating_add(match c {
+            '"' | '\\' => 2,
+            c if c.is_control() => 6,
+            c => c.len_utf8(),
+        })
+    })
+}
+
+/// Bound the storage and work repeated for each verse the row matches.
+/// A rendered anchor and its triple term stay live while the framed row
+/// and triple terms are copied and hashed for the citation identity.
+pub(super) fn edge_cost(
+    row: &crate::dialect::RawRow,
     profile: &Profile,
-    contract: &ChunkingContractId,
-    unit_iris: &[String],
-) -> BTreeMap<usize, Vec<CitationEdge<'d>>> {
-    let source = document.source().as_bytes();
-    let vocabulary = &profile.vocabulary;
-    let mut out: BTreeMap<usize, Vec<CitationEdge<'d>>> = BTreeMap::new();
-    for row in document.citations() {
-        let span = row.span();
-        let line = &source[span.range()];
-        // Minted before the node is addressed, because the node is
-        // addressed *by* them: what a reifier reifies is part of what it
-        // is, so one row read under two canon bases — or under two
-        // spellings of the citing predicate — is two nodes.
-        let objects: Vec<RdfTerm> = row
-            .anchors()
-            .iter()
-            .map(|anchor| match &profile.canon_base {
-                Some(base) => RdfTerm::Iri(format!("{base}{anchor}")),
-                None => typed_term(anchor, &vocabulary.dt_anchor),
-            })
-            .collect();
-        let anchors: Vec<String> = objects.iter().map(emit_term).collect();
-        for &(_, unit) in row.lifted() {
-            let me = &unit_iris[unit];
-            let reified: Vec<String> = objects
-                .iter()
-                .map(|object| {
-                    emit_term(&RdfTerm::triple(RdfTriple::new(
-                        RdfTerm::Iri(me.clone()),
-                        vocabulary.cites.as_str(),
-                        object.clone(),
-                    )))
-                })
-                .collect();
-            out.entry(unit).or_default().push(CitationEdge {
-                iri: citation_iri(
-                    vocabulary,
-                    document.id(),
-                    contract,
-                    span.start,
-                    span.end,
-                    line,
-                    me,
-                    &reified,
-                ),
-                sources: row.sources(),
-                anchors: anchors.clone(),
-                reified,
-            });
-        }
+    id: &str,
+) -> (usize, usize) {
+    let v = &profile.vocabulary;
+    let kind = crate::identity::CITATION_KIND.as_str().len();
+    let digest = size_of::<[u8; 32]>();
+    let suffix = crate::DIGEST_ALGORITHM.len() + 2 + 2 * digest;
+    let node = v.node_base.len() + kind + suffix;
+    let unit = v.node_base.len() + UNIT_KIND.as_str().len() + suffix;
+    // Seven framed fields, including two offsets and two digests.
+    let identity = 7 * 8 + kind + id.len() + 16 + 2 * digest + crate::DIGEST_ALGORITHM.len();
+    let mut framed = (row.end - row.start).saturating_add(16 + unit);
+    let mut terms = 0_usize;
+    let mut lines =
+        2 * node + crate::RDF_TYPE.len() + v.citation_class.len() + v.in_unit.len() + unit + 22;
+    for anchor in &row.anchors {
+        let object = profile.canon_base.as_ref().map_or_else(
+            || literal_bytes(anchor, &v.dt_anchor),
+            |base| base.len() + anchor.len() + 2,
+        );
+        let reified = object.saturating_add(unit + v.cites.len() + 14);
+        framed = framed.saturating_add(8).saturating_add(reified);
+        terms = terms.saturating_add(object).saturating_add(reified);
+        lines = lines
+            .saturating_add(unit + v.cites.len() + node + crate::RDF_REIFIES.len() + 18)
+            .saturating_add(object)
+            .saturating_add(reified);
     }
-    out
+    for path in &row.sources {
+        let object = literal_bytes(path, &v.dt_path);
+        terms = terms.saturating_add(object);
+        lines = lines
+            .saturating_add(node + v.canon_source.len() + 9)
+            .saturating_add(object);
+    }
+    let preimages = framed.saturating_add(identity);
+    // The writer builds terms, copies them to sorted lines and joins the claim.
+    let copies = terms.saturating_add(lines).saturating_mul(2);
+    let work = copies.saturating_add(preimages.saturating_mul(2));
+    let strings = row
+        .anchors
+        .len()
+        .saturating_mul(4)
+        .saturating_add(row.sources.len())
+        .saturating_add(3);
+    let scratch = copies
+        .saturating_add(preimages)
+        .saturating_add(strings.saturating_mul(size_of::<String>()))
+        .saturating_add(size_of::<(usize, &Citation)>());
+    (work, scratch)
+}
+
+fn citation_edge<'d>(
+    row: &'d Citation,
+    document: &Document<'_>,
+    contract: &ChunkingContractId,
+    me: &str,
+) -> CitationEdge<'d> {
+    let profile = document.profile();
+    let vocabulary = &profile.vocabulary;
+    let span = row.span();
+    let line = &document.source().as_bytes()[span.range()];
+    let mut anchors = Vec::with_capacity(row.anchors().len());
+    let mut reified = Vec::with_capacity(row.anchors().len());
+    for anchor in row.anchors() {
+        let object = match &profile.canon_base {
+            Some(base) => RdfTerm::Iri(format!("{base}{anchor}")),
+            None => typed_term(anchor, &vocabulary.dt_anchor),
+        };
+        anchors.push(emit_term(&object));
+        reified.push(emit_term(&RdfTerm::triple(RdfTriple::new(
+            RdfTerm::Iri(me.to_owned()),
+            vocabulary.cites.as_str(),
+            object,
+        ))));
+    }
+    CitationEdge {
+        iri: citation_iri(
+            vocabulary,
+            document.id(),
+            contract,
+            span.start,
+            span.end,
+            line,
+            me,
+            &reified,
+        ),
+        sources: row.sources(),
+        anchors,
+        reified,
+    }
 }
 
 fn document_claim(document: &Document<'_>) -> Claim {
@@ -410,15 +475,16 @@ fn structure_claim(document_id: &str, v: &Vocabulary, me: &str, span: Span, text
 }
 
 fn unit_claim(
-    document_id: &str,
-    profile: &Profile,
-    u: &Unit<'_>,
+    document: &Document<'_>,
+    contract: &ChunkingContractId,
     unit_iris: &[String],
     section_iris: &[String],
     i: usize,
-    cites: &[CitationEdge<'_>],
+    cites: &[(usize, &Citation)],
 ) -> Claim {
-    let v = &profile.vocabulary;
+    let u = &document.units()[i];
+    let document_id = document.id();
+    let v = &document.profile().vocabulary;
     let me = &unit_iris[i];
     let span = u.span();
     let scalars = u.scalar_span();
@@ -453,7 +519,8 @@ fn unit_claim(
     if let Some(p) = u.continues() {
         lines.push(triple(me, &v.continues, &iri(&unit_iris[p])));
     }
-    for edge in cites {
+    for &(_, row) in cites {
+        let edge = citation_edge(row, document, contract, me);
         // What the node is, and what it belongs to — stated for every
         // citation node, whatever its row lifted. A row that named
         // sources and no anchors reifies nothing, so these two lines are
@@ -463,7 +530,7 @@ fn unit_claim(
         lines.push(triple(&edge.iri, crate::RDF_TYPE, &iri(&v.citation_class)));
         lines.push(triple(&edge.iri, &v.in_unit, &iri(me)));
         // The asserted edge and the triple term the row's node reifies,
-        // both read off values rendered once in `citation_edges` — and
+        // both read off values rendered once in `citation_edge` — and
         // the triple term is the very value the node's own identity was
         // taken over, so what it is and what it says cannot part
         // company however an anchor is spelled.
@@ -606,7 +673,7 @@ fn integer(value: u64) -> String {
 /// character unescaped in a term. Neither is an improvement; the
 /// difference is the design.
 pub(crate) fn iri_forbids(c: char) -> bool {
-    matches!(c, '<' | '>' | '"' | '{' | '}' | '|' | '^' | '`' | '\\') || (c as u32) <= 0x20
+    matches!(c, '<' | '>' | '"' | '{' | '}' | '|' | '^' | '`' | '\\') || c <= ' '
 }
 
 #[cfg(test)]
