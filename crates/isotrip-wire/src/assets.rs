@@ -105,7 +105,9 @@ pub fn encode(asset: &Asset, limits: Limits, stop: &Cancellation) -> Result<Vec<
 
 /// Reconstruct all assets from the contiguous asset section after framing,
 /// codec and decoded-length checks. Supply the zero-based record index of
-/// the first body. The first asset key is always one.
+/// the first body. The first asset key is always one. This entry uses the
+/// installed matrix grammar and its portable limits. Supply a binding to
+/// [`decode_with`] to choose other matrix ceilings.
 ///
 /// # Errors
 /// Returns a field, order, profile, MAP, TABLE, digest, limit or cancellation
@@ -126,7 +128,14 @@ pub fn decode(
     )
 }
 
-pub(crate) fn decode_with(
+/// Reconstruct the complete sequence as in [`decode`], using the supplied
+/// matrix binding for Profile 02. Both sets of ceilings apply. With no
+/// binding, a body requiring the matrix reader fails with a profile error.
+///
+/// # Errors
+/// Return the first body, order, profile, integrity, resource or cancellation
+/// error. Submit the whole result to unit admission before exposing it.
+pub fn decode_with(
     bodies: &[Body<'_>],
     first_record: usize,
     mut limits: AssetLimits,

@@ -410,6 +410,14 @@ fn limits_cover_all_assets_and_empty_operations_observe_cancellation() {
     let inputs = [body(0x33, 1, &table), body(0x33, 2, &table)];
     let err = decode(&inputs, 0, LIMITS, &stop).expect_err("aggregate cells");
     assert_eq!((err.record, err.code), (Some(1), Code::Limit));
+    let binding = isotrip_matrix::installed();
+    let narrow = binding.within(CSV.len() - 1, LIMITS.cells);
+    let limited = decode_with(&inputs[..1], 0, LIMITS, Some(&narrow), &stop)
+        .expect_err("the selected matrix input ceiling applies to the restored text");
+    assert_eq!(limited.code, Code::Limit);
+    let exact = binding.within(CSV.len(), LIMITS.cells);
+    let accepted = decode_with(&inputs[..1], 0, LIMITS, Some(&exact), &stop).expect("exact input");
+    assert_eq!(accepted.assets[0].source, CSV);
     let tiny = AssetLimits {
         scratch: 64,
         ..LIMITS

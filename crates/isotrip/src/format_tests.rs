@@ -793,6 +793,58 @@ fn octets_catalog(entries: &[(&str, &FormatSpec)], store: &mut Store) -> Result<
 }
 
 #[test]
+fn a_custom_matrix_name_cannot_claim_the_fixed_asset_registration()
+-> Result<(), crate::convert::Error> {
+    use crate::convert::{Engine, Physical};
+    let stop = Cancellation::default();
+    let mut store = Store::new();
+    let spec = definition(isotrip_matrix::installed().alias()).ok_or("matrix definition")?;
+    let root = octets_catalog(&[("other", &spec)], &mut store)?;
+    let mut limits = Amounts::PORTABLE;
+    let library = Library::open(&root, &store, &mut limits, &stop)?;
+    let (alias, spec) = library.carriers().next().ok_or("registration")?;
+    let binding =
+        isotrip_matrix::Binding::compile(&isotrip_matrix::registry(), alias.clone(), spec, limits)?;
+    let engine = Engine::new(&stop).with_physical(Physical::new(limits).matrices(vec![binding]));
+    let source = engine.endpoint("other")?;
+    let error = engine
+        .read(source.format, b"a,b\r\n")
+        .expect_err("other media");
+    assert_eq!(error.downcast_ref::<Code>(), Some(&Code::Bind));
+    Ok(())
+}
+
+#[test]
+fn a_typed_companion_keeps_its_spelling_across_record_writer_changes()
+-> Result<(), crate::convert::Error> {
+    use crate::convert::{Engine, Preset};
+    let stop = Cancellation::default();
+    let alias = isotrip_matrix::installed().alias();
+    let mut spec = definition(alias).ok_or("matrix definition")?;
+    let Storage::Matrix(controls) = &mut spec.storage else {
+        return Err("matrix controls".into());
+    };
+    controls.quote_empty = false;
+    let mut local = crate::host::Local::installed(Amounts::PORTABLE);
+    let plan = local.registry.compile(spec, Direction::Read)?;
+    local.storage.push((alias.clone(), plan));
+    let engine = Engine::new(&stop).with_physical(local.physical()?);
+    let source = engine.endpoint("parquet")?;
+    let unit = engine.read(source.format.clone(), DATA)?;
+    let records = engine.export(&unit, &engine.endpoint("csv")?, Preset::Useful)?;
+    assert_eq!(
+        records.primary,
+        b"region,comment\r\nAB,\"a, b\"\r\n,\r\n,\"y, \"\r\n"
+    );
+    let receiver = crate::engine(&stop, Amounts::PORTABLE);
+    assert_eq!(
+        receiver.export(&unit, &source, Preset::Strict)?.primary,
+        DATA
+    );
+    Ok(())
+}
+
+#[test]
 fn a_mapping_and_a_logical_binding_need_definitions_of_rows() -> Check {
     let stop = Cancellation::default();
     let host = table::registry().join(isotrip_octets::registry())?;

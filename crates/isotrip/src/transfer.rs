@@ -208,6 +208,10 @@ impl Context<'_> {
         ];
         let expects_asset = self.matrix_route(c)?.is_none()
             && matches!(c.route.as_str(), "itp-extract-1" | "itp-lift-1");
+        let definition = self.matrix_commitment(c)?;
+        if doc.get("matrixDefinition") != definition.as_deref().map(Value::from).as_ref() {
+            return Err(Code::Evidence.into());
+        }
         let input = doc["input"]
             .as_str()
             .and_then(|s| s.strip_prefix("file-sha256:"));
@@ -221,9 +225,9 @@ impl Context<'_> {
             || doc["exclusions"].as_array().is_none()
             || doc["types"].as_array().is_none()
             || doc.get("asset").is_some() != expects_asset
-            || doc
-                .as_object()
-                .is_none_or(|d| d.len() != 21 + usize::from(expects_asset))
+            || doc.as_object().is_none_or(|d| {
+                d.len() != 21 + usize::from(expects_asset) + usize::from(definition.is_some())
+            })
         {
             return Err(Code::Evidence.into());
         }
