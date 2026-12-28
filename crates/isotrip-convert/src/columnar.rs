@@ -169,7 +169,9 @@ impl Physical {
     }
 
     /// State the registration whose definition takes the whole extent alone.
-    /// It names the octets of an endpoint of octets and those inside a layer.
+    /// It names the octets inside a layer. A further registration of the same
+    /// definition names an endpoint of octets under its own name, and every
+    /// other definition of octets is a layer over them.
     /// While the receiver has an error here, every such request is refused with
     /// it: [`Code::Capability`] when no definition qualifies and
     /// [`Code::Conflict`] when several do.
@@ -483,17 +485,41 @@ impl Engine<'_> {
         if matches!(endpoint.format, Format::Octets(_)) || !endpoint.layers.is_empty() {
             let whole = self.whole_extent()?;
             if let Format::Octets(codec) = &mut endpoint.format
-                && *codec != whole
+                && !self.names_octets(codec, whole)
             {
-                endpoint.layers.insert(0, std::mem::replace(codec, whole));
+                endpoint
+                    .layers
+                    .insert(0, std::mem::replace(codec, whole.clone()));
             }
         }
         Ok(endpoint)
     }
 
     /// The registration that names uninterpreted octets.
-    pub(super) fn whole_extent(&self) -> Result<Alias> {
-        Ok(self.physical.whole_extent.clone()?)
+    pub(super) fn whole_extent(&self) -> Result<&Alias> {
+        Ok(self.physical.whole_extent.as_ref().map_err(|code| *code)?)
+    }
+
+    /// Whether the two registrations select the same whole extent.
+    /// A supplied plan may replace the definition that the catalog names.
+    pub(super) fn names_octets(&self, codec: &Alias, whole: &Alias) -> bool {
+        if codec == whole {
+            return true;
+        }
+        let known = self.octets_plan(whole, Direction::Read);
+        let named = self.octets_plan(codec, Direction::Read);
+        matches!((known, named), (Ok(known), Ok(named)) if known.pin() == named.pin())
+    }
+
+    /// The archive retains the media of the source registration, which
+    /// can differ from the target even when the two name one definition.
+    pub(super) fn original_octets(&self, media: &str) -> Result<Format> {
+        self.physical
+            .octets
+            .iter()
+            .find(|entry| entry.codec.media == media)
+            .map(|entry| Format::Octets(entry.codec.clone()))
+            .ok_or_else(|| Code::Capability.into())
     }
 
     pub(super) fn octets_plan(&self, codec: &Alias, direction: Direction) -> Result<&Plan> {

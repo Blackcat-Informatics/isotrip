@@ -385,6 +385,13 @@ fn each_ceiling_admits_its_bound_and_names_itself_beyond_it() {
     bounded(Quantity::Product, 4, &|limits| {
         write_octets(&extent, b"abcd", limits, &stop).map(drop)
     });
+    // A read of the whole extent writes nothing, so its input alone bounds it.
+    let opaque = compile(&registry, &shipped("bytes"), Direction::Read);
+    let read_extent = |limits: Amounts| read_octets(&opaque, b"abcd", limits, &stop).map(drop);
+    bounded(Quantity::Input, 4, &read_extent);
+    let mut limits = Amounts::default();
+    limits.set(Quantity::Product, 0);
+    assert!(read_extent(limits).is_ok());
     for (quantity, bound) in [
         (Quantity::Input, 4),
         (Quantity::Rows, 2),

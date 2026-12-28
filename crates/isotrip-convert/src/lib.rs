@@ -542,7 +542,7 @@ impl<'a> Engine<'a> {
                 let [asset] = unit.assets() else {
                     return Err("missing original bytes".into());
                 };
-                let content = target.format.clone().into();
+                let content = self.original_octets(&asset.media)?.into();
                 return self.convert(&content, &asset.source, target, product.policy);
             }
             let carrier = Carrier::unit(unit, product.selection);

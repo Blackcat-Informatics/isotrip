@@ -120,6 +120,14 @@ class OperationTest(Tree):
                 "use crate::{Error, operation};": "`crate::{`",
                 "use super::super::Meter;": "climbs above",
                 "mod inner { use super::super::super::Meter; }": "climbs above",
+                "use crate as root;\nuse root::Meter;": "another name",
+                "extern crate self as root;": "another name",
+                "use super::super as above;": "climbs above",
+                "use super::{framing, super::Meter};": "climbs above",
+                "use super::super::{Meter, Error};": "climbs above",
+                "use{super::{super::Meter}};": "climbs above",
+                "use super::{super::{self as above}};": "climbs above",
+                "use super::{super as above};": "climbs above",
             },
             (
                 "use crate::operation::framing;",
@@ -128,6 +136,9 @@ class OperationTest(Tree):
                 "const A: &str = \"isotrip_core crate::Meter super::super::\";",
                 "use super::framing;",
                 "mod inner { use super::super::framing; }",
+                "mod inner { use super as outer; }",
+                "use super::framing as renamed;",
+                "use super::{framing, self as above};",
                 "#[cfg(test)]\nmod tests { use isotrip_core::Cancellation; }",
             ),
         )
@@ -136,7 +147,7 @@ class OperationTest(Tree):
         self.put(boundary.LIST, listing(operation=("src/operation/scan.rs",)))
         self.assert_cases(
             OPERATION,
-            {"use super::framing;": "climbs above"},
+            {"use super::framing;": "climbs above", "use super as above;": "climbs above"},
             ("use crate::operation::scan::Step;", "mod inner { use super::Step; }"),
         )
 

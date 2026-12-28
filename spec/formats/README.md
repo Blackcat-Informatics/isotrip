@@ -210,10 +210,11 @@ operations of their own, and a receiver that holds no operation of a
 model refuses a definition of that model as a missing capability. A
 traversal of rows changes its extent by a prefix and a suffix alone, and
 one that holds an operation of octets is a composition that the receiver
-lacks. A reader of octets or of lines holds the steps of its writer in
-the same order, and a definition whose two traversals differ is refused
-as a conflict before it writes. A mapping, an import and a projection
-relate tables. Each of their endpoints is a definition of rows, and an
+lacks. A definition can withdraw its writer with an empty traversal.
+Where it offers a writer of octets or lines, the reader must hold the same
+steps in the same order. A difference is a conflict before the write.
+A mapping, an import and a projection relate tables. Each of their
+endpoints is a definition of rows, and an
 endpoint of another model is refused as a missing capability before a
 plan is reported or a source is read. Other
 sets of parts or model identities require operations that understand

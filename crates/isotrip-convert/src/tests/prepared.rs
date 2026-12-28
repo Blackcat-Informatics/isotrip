@@ -512,19 +512,26 @@ fn the_identity_holds_the_declared_property_beside_its_resolution() -> Result<()
 
 /// The retained bytes grow with the text that a plan holds.
 #[test]
-fn a_larger_fixed_value_reports_more_retained_bytes() -> Result<()> {
+fn retained_bytes_grow_with_fixed_values_and_registered_layer_names() -> Result<()> {
     let stop = Cancellation::default();
-    let engine = Engine::new(&stop);
+    let engine = octets_engine(&stop)?;
     let unit = turtle(&engine, FIRST)?;
+    let schema = Schema::of(unit.expanded());
     let long = "x".repeat(10_000);
-    let retained = |value: &str| -> Result<usize> {
+    let retained = |value: &str, name: &str| -> Result<usize> {
         let columns = [
             Column::forward("title", "urn:title"),
             Column::fixed("source", value),
         ];
-        Ok(prepare(&engine, &columns, &unit, Preset::Useful)?.retained_bytes())
+        let target = engine.endpoint(name)?;
+        Ok(engine
+            .prepare(&mapping(&columns, &schema, &target, Preset::Useful))?
+            .retained_bytes())
     };
-    assert!(retained(&long)? >= retained("x")? + long.len() - 1);
+    let short = retained("x", "csv.gz")?;
+    assert!(retained(&long, "csv.gz")? >= short + long.len() - 1);
+    // The layer names in a plan are `gzip` and `bytes`, whatever spelling selected them.
+    assert_eq!(retained("x", "csv.bytes")?, short + 1);
     Ok(())
 }
 

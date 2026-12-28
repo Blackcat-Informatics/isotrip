@@ -164,7 +164,7 @@ impl Engine<'_> {
     /// Admit the content of an endpoint of octets in one direction. Its
     /// definition takes the whole extent, so the content passes unchanged.
     fn admit_octets(&self, codec: &Alias, content: &[u8], direction: Direction) -> Result<()> {
-        if *codec != self.whole_extent()? {
+        if !self.names_octets(codec, self.whole_extent()?) {
             return Err(isotrip_format::Code::Capability.into());
         }
         let plan = self.octets_plan(codec, direction)?;

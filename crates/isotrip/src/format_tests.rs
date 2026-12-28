@@ -648,14 +648,6 @@ fn installed_engines_and_transcode_honor_the_receivers_row_limit()
 /// definition reads the same input.
 #[test]
 fn a_supplied_layer_definition_that_excludes_further_members_refuses_by_identity() -> Check {
-    let transcode = |from: &str, to: &str, data: &[u8]| -> Value {
-        Object::new()
-            .with("op", "transcode")
-            .with("from", from)
-            .with("to", to)
-            .with("source", hex::encode(data))
-            .into()
-    };
     let packed = run(&transcode("bytes", "bytes.gz", b"member"));
     let member = hex::decode(packed["primary"].as_str().ok_or("primary")?)?;
     let mut request = transcode("bytes.gz", "bytes", &[member.clone(), member].concat());
@@ -743,35 +735,61 @@ fn octets_need_one_registered_definition_of_the_whole_extent() -> Check {
 
     let mut spec = definition(&Alias::lookup("bytes")?).ok_or("missing definition")?;
     spec.id = "urn:example:second-whole-extent".into();
-    let mut store = Store::new();
+    let mut read_only = spec.clone();
+    let isotrip_format::Storage::Octets(binding) = &mut read_only.storage else {
+        return Err("a definition of opaque octets".into());
+    };
+    binding.write.clear();
+    for spec in [spec, read_only] {
+        let mut store = Store::new();
+        let root = octets_catalog(&[("opaque", &spec)], &mut store)?;
+        let mut account = Amounts::PORTABLE;
+        let mut registry = table::registry().join(isotrip_octets::registry())?;
+        registry.extend(Library::open(&root, &store, &mut account, &stop)?)?;
+        let engine = crate::convert::Engine::new(&stop)
+            .with_physical(crate::physical(registry, Amounts::PORTABLE)?);
+        for name in ["bytes", "opaque", "csv.gz"] {
+            let error = engine.endpoint(name).expect_err("two candidates");
+            assert_eq!(
+                error.downcast_ref::<isotrip_format::Code>(),
+                Some(&isotrip_format::Code::Conflict),
+                "{name}: {error}"
+            );
+        }
+    }
+    Ok(())
+}
+
+fn transcode(from: &str, to: &str, data: &[u8]) -> Value {
+    Object::new()
+        .with("op", "transcode")
+        .with("from", from)
+        .with("to", to)
+        .with("source", hex::encode(data))
+        .into()
+}
+
+/// The root of a catalog that registers each definition under its name.
+fn octets_catalog(entries: &[(&str, &FormatSpec)], store: &mut Store) -> Result<Pin, Code> {
+    let carriers = entries
+        .iter()
+        .map(|(name, spec)| Registration {
+            time: isotrip_format::TimeDisplay::Rfc3339,
+            name: (*name).into(),
+            alternate: None,
+            media: format!("application/x-{name}"),
+            token: format!("{name}-v1"),
+            pin: add(spec, store),
+        })
+        .collect();
     let publication = Catalog {
         language: 1,
-        carriers: vec![Registration {
-            time: isotrip_format::TimeDisplay::Rfc3339,
-            name: "opaque".into(),
-            alternate: None,
-            media: "application/x-opaque".into(),
-            token: "opaque-v1".into(),
-            pin: add(&spec, &mut store),
-        }],
+        carriers,
         imports: vec![],
     };
     let (root, data) = artifact("urn:example:catalog", "1", &publication)?;
     store.insert(root.clone(), data);
-    let mut account = Amounts::PORTABLE;
-    let mut registry = table::registry().join(isotrip_octets::registry())?;
-    registry.extend(Library::open(&root, &store, &mut account, &stop)?)?;
-    let engine = crate::convert::Engine::new(&stop)
-        .with_physical(crate::physical(registry, Amounts::PORTABLE)?);
-    for name in ["bytes", "opaque", "csv.gz"] {
-        let error = engine.endpoint(name).expect_err("two candidates");
-        assert_eq!(
-            error.downcast_ref::<isotrip_format::Code>(),
-            Some(&isotrip_format::Code::Conflict),
-            "{name}: {error}"
-        );
-    }
-    Ok(())
+    Ok(root)
 }
 
 #[test]
@@ -899,5 +917,156 @@ fn a_definition_of_lines_without_a_reader_is_no_second_candidate() -> Check {
     assert_eq!(reply["status"], "converted", "{reply}");
     let reply = added(true)?;
     assert_eq!(reply["error"]["code"], "E_CONFLICT", "{reply}");
+    Ok(())
+}
+
+/// A supplied definition of `bytes` that withdraws its writer still names the
+/// octets. A layer over other content reads, and the write of the octets
+/// themselves finds no plan.
+#[test]
+fn a_whole_extent_without_a_writer_still_names_the_octets() -> Check {
+    let triples = b"<urn:example:s> <urn:example:p> <urn:example:o> .\n";
+    let packed = run(&transcode("nt", "nt.gz", triples));
+    let member = hex::decode(
+        packed["primary"]
+            .as_str()
+            .ok_or_else(|| packed.to_string())?,
+    )?;
+
+    let mut spec = definition(&Alias::lookup("bytes")?).ok_or("missing definition")?;
+    spec.id = "urn:example:read-only-octets".into();
+    let isotrip_format::Storage::Octets(binding) = &mut spec.storage else {
+        return Err("a definition of opaque octets".into());
+    };
+    binding.write.clear();
+    let mut store = Store::new();
+    let pin = add(&spec, &mut store);
+    let supplied = command("describe", &pin, &store);
+    let authority: Value = Object::new()
+        .with(
+            "storage",
+            Object::new().with("bytes", supplied["root"].clone()),
+        )
+        .with("store", supplied["store"].clone())
+        .into();
+    let mut read = transcode("nt.gz", "nt", &member);
+    read["authority"] = authority.clone();
+    let reply = run(&read);
+    assert_eq!(reply["status"], "converted", "{reply}");
+    let mut layer = transcode("nt", "nt.gz", triples);
+    layer["authority"] = authority.clone();
+    assert_eq!(run(&layer)["primary"], packed["primary"]);
+    let mut write = transcode("bytes.gz", "bytes", &member);
+    write["authority"] = authority;
+    let reply = run(&write);
+    assert_eq!(reply["error"]["code"], "E_CAPABILITY", "{reply}");
+    Ok(())
+}
+
+/// A supplied catalog may give a definition of the build a second name. The
+/// two registrations are one definition, so the lines profile and the octets
+/// keep their one candidate.
+#[test]
+fn a_second_name_for_one_definition_is_no_second_candidate() -> Result<(), crate::convert::Error> {
+    let shipped = |name: &str| -> Result<FormatSpec, crate::convert::Error> {
+        Ok(definition(&Alias::lookup(name)?).ok_or("missing definition")?)
+    };
+    let (lines, bytes) = (shipped("lines")?, shipped("bytes")?);
+    let mut store = Store::new();
+    let root = octets_catalog(&[("second", &lines), ("opaque", &bytes)], &mut store)?;
+    let supplied = command("describe", &root, &store);
+    let authority: Value = Object::new()
+        .with("catalog", supplied["root"].clone())
+        .with("store", supplied["store"].clone())
+        .into();
+    let convert = |from: &str, to: &str, data: &[u8]| {
+        let mut request = transcode(from, to, data);
+        request["authority"] = authority.clone();
+        run(&request)
+    };
+    let archive = include_bytes!("../tests/unterminated-line.itp");
+    let reply = convert("itp", "nq", archive);
+    assert_eq!(reply["status"], "converted", "{reply}");
+    let packed = convert("bytes", "bytes.gz", b"member");
+    let member = hex::decode(
+        packed["primary"]
+            .as_str()
+            .ok_or_else(|| packed.to_string())?,
+    )?;
+    let reply = convert("bytes.gz", "bytes", &member);
+    assert_eq!(reply["primary"], hex::encode(b"member"), "{reply}");
+    // The second name is direct: no layer stands between it and the octets.
+    let reply = convert("opaque", "opaque", b"member");
+    let steps = reply["ledger"]["steps"].as_array().ok_or("steps")?;
+    assert_eq!(steps.len(), 1, "{reply}");
+
+    // An archive made across names carries the source registration's media.
+    let stop = Cancellation::default();
+    let mut account = Amounts::PORTABLE;
+    let mut registry = isotrip_octets::registry();
+    registry.extend(Library::open(&root, &store, &mut account, &stop)?)?;
+    let engine = crate::convert::Engine::new(&stop)
+        .with_physical(crate::physical(registry, Amounts::PORTABLE)?);
+    let source = engine.endpoint("opaque")?;
+    let target = engine.endpoint("bytes.gz")?;
+    let product = engine.convert(&source, b"member", &target, crate::convert::Preset::Archive)?;
+    let original = engine.recover(&product, &target)?;
+    assert_eq!(original.assets()[0].media, "application/x-opaque");
+    assert_eq!(original.assets()[0].source, b"member");
+    Ok(())
+}
+
+/// The archive of octets holds the media type of a registration. The order in
+/// which a supplied catalog lists two names of one definition selects neither.
+#[test]
+fn the_order_of_a_catalog_does_not_name_the_octets() -> Check {
+    let bytes = definition(&Alias::lookup("bytes")?).ok_or("missing definition")?;
+    // Another definition takes the place of the installed one, so the two
+    // supplied names alone take the whole extent.
+    let mut other = bytes.clone();
+    other.id = "urn:example:whole-extent-twice".into();
+    let isotrip_format::Storage::Octets(binding) = &mut other.storage else {
+        return Err("a definition of opaque octets".into());
+    };
+    binding.read.push(isotrip_format::Algorithm::WholeExtent);
+    binding.write.clear();
+    let member = include_bytes!("../tests/two-members.gz");
+    let mut outcomes = Vec::new();
+    for names in [["first", "second"], ["second", "first"]] {
+        let mut store = Store::new();
+        let entries = names.map(|name| (name, &bytes));
+        let root = octets_catalog(&entries, &mut store)?;
+        let replaced = add(&other, &mut store);
+        let supplied = command("describe", &root, &store);
+        let mut replies = Vec::new();
+        for (from, to, data) in [
+            ("first", "first+archive", b"member".as_slice()),
+            ("second", "second+archive", b"member"),
+            ("gzip", "gzip+archive", member),
+        ] {
+            let mut request = transcode(from, to, data);
+            request["authority"] = Object::new()
+                .with("catalog", supplied["root"].clone())
+                .with(
+                    "storage",
+                    Object::new().with("bytes", hex::encode(&canonical(&replaced)?)),
+                )
+                .with("store", supplied["store"].clone())
+                .into();
+            let reply = run(&request);
+            assert_eq!(reply["status"], "converted", "{from}: {reply}");
+            if from == "gzip" {
+                assert_eq!(reply["ledger"]["steps"][0]["to"], "first", "{reply}");
+            }
+            replies.push(
+                reply["witness"]
+                    .as_str()
+                    .ok_or("missing witness")?
+                    .to_owned(),
+            );
+        }
+        outcomes.push(replies);
+    }
+    assert_eq!(outcomes[0], outcomes[1]);
     Ok(())
 }

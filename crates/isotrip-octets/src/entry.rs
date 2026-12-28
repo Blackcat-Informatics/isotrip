@@ -137,9 +137,9 @@ fn apply<'a>(
 ) -> Result<Cow<'a, [u8]>, Error> {
     match operation {
         Algorithm::WholeExtent => Ok(match data {
-            Cow::Borrowed(octets) => Cow::Borrowed(whole_extent(octets, meter)?),
+            Cow::Borrowed(octets) => Cow::Borrowed(whole_extent(octets, reading, meter)?),
             Cow::Owned(octets) => {
-                whole_extent(&octets, meter)?;
+                whole_extent(&octets, reading, meter)?;
                 Cow::Owned(octets)
             }
         }),
