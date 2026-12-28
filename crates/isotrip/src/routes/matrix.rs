@@ -46,6 +46,20 @@ impl Context<'_> {
         })
     }
 
+    /// A supplied text definition can change cell boundaries without changing
+    /// either endpoint name. Installed mappings retain their standard reports.
+    pub(crate) fn matrix_commitment(&self, control: &Control) -> Result<Option<String>> {
+        if !matches!(
+            self.matrix_route(control)?,
+            Some(Flow::Project | Flow::Render)
+        ) {
+            return Ok(None);
+        }
+        let pin = self.selected_matrix()?.plan(Direction::Read)?.pin();
+        Ok((pin != &isotrip_matrix::installed().alias().pin)
+            .then(|| crate::commitment(&thin_rust_hex::encode(&pin.digest))))
+    }
+
     pub(crate) fn matrix_route(&self, c: &Control) -> Result<Option<Flow>> {
         let Some(m) = self.mapping() else {
             return Ok(None);

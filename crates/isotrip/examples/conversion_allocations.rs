@@ -78,6 +78,7 @@ fn infer(
 fn two_outputs(out: &mut std::fs::File, stop: &Cancellation) -> Result<(), Error> {
     let host = Physical::new(Amounts::PORTABLE)
         .trees(vec![isotrip_tree::installed().clone()])
+        .matrices(vec![isotrip_matrix::installed().clone()])
         .reading(Alias::lookup("parquet")?, read)
         .inferring(Alias::lookup("parquet")?, |codec, data, limits, stop| {
             infer(&codec, data, limits, stop)

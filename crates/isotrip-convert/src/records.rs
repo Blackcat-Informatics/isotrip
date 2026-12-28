@@ -13,12 +13,21 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 
 impl Engine<'_> {
+    fn requests_companion(&self, format: &Format) -> Result<bool> {
+        let companion = self.companion()?;
+        Ok(
+            matches!(format, Format::Matrix(alias) if alias == companion.alias())
+                && companion.controls().quote_empty
+                    == isotrip_matrix::installed().controls().quote_empty,
+        )
+    }
+
     /// Encode the human-readable companion of a typed physical source.
     pub(super) fn write_companion(&self, rows: &[Vec<impl AsRef<str>>]) -> Result<Vec<u8>> {
         let limits = portable_limits().0;
         Ok(self.companion()?.within(limits.bytes, limits.items).write(
             rows,
-            Render::Records,
+            Render::Companion,
             self.stop,
         )?)
     }
@@ -394,7 +403,7 @@ impl Engine<'_> {
                 return Err("typed record projection does not match the source file".into());
             }
             charges.assets(unit.assets().len());
-            if !matches!(format, Format::Matrix(alias) if alias == self.companion()?.alias()) {
+            if !self.requests_companion(format)? {
                 drop(verified);
                 return charges.write(self, step, &checked, format, portable_limits().0.bytes);
             }

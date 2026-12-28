@@ -285,6 +285,11 @@ impl Context<'_> {
         if let Some(asset) = &facts.asset {
             report.push("asset", asset.clone());
         }
+        if success.is_some()
+            && let Some(definition) = self.matrix_commitment(c)?
+        {
+            report.push("matrixDefinition", definition);
+        }
         Ok(report)
     }
 }

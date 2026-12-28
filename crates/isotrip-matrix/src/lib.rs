@@ -75,6 +75,8 @@ pub struct Spelling {
 pub enum Render<'a> {
     /// Named records, with the declared empty-field rule.
     Records,
+    /// Typed file companion with the installed asset spelling.
+    Companion,
     /// The canonical text of an ordered matrix.
     Matrix,
     /// Exactly one set of quoting choices for each source row.
@@ -276,14 +278,15 @@ impl Binding {
         &self.selected.controls
     }
 
-    /// Check that the source has the fixed grammar of the document asset.
+    /// Check that the source uses the registration and grammar of the document asset.
     /// # Errors
     /// Refuse changes to the meaning of an existing asset.
     pub fn asset(&self) -> Result<&Self, Code> {
         let candidate = self.controls();
         let fixed = installed().controls();
-        if (candidate.delimiter, candidate.quote, candidate.crlf)
-            != (fixed.delimiter, fixed.quote, fixed.crlf)
+        if self.alias() != installed().alias()
+            || (candidate.delimiter, candidate.quote, candidate.crlf)
+                != (fixed.delimiter, fixed.quote, fixed.crlf)
         {
             return Err(Code::Bind);
         }
@@ -322,6 +325,7 @@ impl Binding {
         stop: &Cancellation,
     ) -> Result<bool, Code> {
         self.plan(Direction::Write)?;
+        stop.check().map_err(|_cancelled| Code::Cancel)?;
         if self.controls().quote_all {
             return Ok(true);
         }
@@ -542,6 +546,14 @@ impl Binding {
         left.spend(Rows, matrix.len())
             .map_err(|_quantity| Code::Limit)?;
         let width = matrix.first().map_or(0, Vec::len);
+        let quote_empty = match render {
+            Render::Companion => {
+                self.asset()?;
+                installed().controls().quote_empty
+            }
+            Render::Records => self.controls().quote_empty,
+            Render::Matrix | Render::Recover(_) => false,
+        };
         if width > left[Fields] {
             return Err(Code::Limit);
         }
@@ -570,12 +582,7 @@ impl Binding {
                 let quote = match pattern {
                     Some(shape) if shape.quoted[j] => Quote::Always,
                     Some(_) => Quote::Bare,
-                    None if matches!(render, Render::Records)
-                        && text.is_empty()
-                        && self.controls().quote_empty =>
-                    {
-                        Quote::Always
-                    }
+                    None if quote_empty && text.is_empty() => Quote::Always,
                     None if matches!(render, Render::Matrix) && self.controls().quote_all => {
                         Quote::Always
                     }
