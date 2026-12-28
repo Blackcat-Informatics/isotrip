@@ -1345,6 +1345,54 @@ def typed_cbor(value):
     raise TypeError(type(value))
 
 
+def supplied_protocol(send, files, rows):
+    """Use one payload for delivery and for a restricted reader of past deliveries."""
+    def select(name):
+        pin = (files / f"{name}.pin").read_bytes().hex()
+        return {"protocol": pin, "store": {pin: (files / f"{name}.cbor").read_bytes().hex()}}
+
+    wide, narrow = select("protocol"), select("protocol-narrow")
+    info = send({"op": "discover", "authority": wide}, None)["profile"]
+    data = (files / "protocol.cbor").read_bytes()
+    equal(info["protocolDefinition"], ["urn:example:exchange-protocol", "1", digest(data)])
+    equal(info["actions"], ["plan", "deliver", "verify", "recover"])
+    limited = send({"op": "discover", "authority": narrow}, None)["profile"]
+    equal(limited["actions"], ["plan", "verify", "recover"])
+    contract = json.loads((LEDGERS / "climate.request.json").read_bytes())
+    contract["input"] = digest(rows)
+    request = command(contract, rows, [PARQUET[-1]])
+    installed = send(request, "committed")
+    del request["action"]
+    request.update(perform="deliver", inputBytes=request.pop("source"), authority=wide)
+    for operation in ("ClosedRecord", "WriteRecord"):
+        disabled = dict(wide, without=[operation])
+        discovery = send({"op": "discover", "authority": disabled}, None)
+        equal(discovery["profile"]["actions"], [])
+        equal(discovery["profile"]["directions"], {})
+        equal(send(dict(request, authority=disabled), "error")["error"]["code"], "E_CAPABILITY")
+    result = send(request, "committed")
+    equal(result.pop("product"), installed["primary"])
+    equal(result, {k: v for k, v in installed.items() if k != "primary"})
+    request["authority"] = narrow
+    equal(send(request, "error")["error"]["code"], "E_SCHEMA")
+    equal(send(dict(request, perform="plan"), "planned")["projection"], result["projection"])
+    request.update(product=installed["primary"], perform="verify")
+    for key in ("projection", "realization", "commitment", "witness"):
+        request[key] = result[key]
+    send(request, "verified")
+    del request["inputBytes"]
+    recovered = send(dict(request, perform="recover"), "recovered")
+    equal(json.loads(bytes.fromhex(recovered["inputBytes"])), json.loads(rows))
+    # A fresh pin cannot assign a payload role to a grant or another member.
+    for name in ("methods", "product"):
+        bad = data.replace(typed_cbor("inputBytes"), typed_cbor(name))
+        key = typed_cbor({"id": "urn:example:exchange-protocol", "revision": "3",
+                          "digest": list(hashlib.sha256(bad).digest())}).hex()
+        authority = {"protocol": key, "store": {key: bad.hex()}}
+        equal(send({"op": "discover", "authority": authority}, "error")["error"]["code"],
+              "E_SCHEMA")
+
+
 def supplied_contract(send, files, rows):
     """Interpret identical request bytes under independently selected contracts."""
     def select(name):
@@ -1544,6 +1592,7 @@ def qualify(executable, directory, files, registered):
         file_limits(send, executable, directory, expected)
     flatten(send, rows)
     supplied_contract(send, files, rows)
+    supplied_protocol(send, files, rows)
     fixture = registered[0] if registered else ROOT / "crates/isotrip/tests/list-v2.parquet"
     supplied_catalog(send, files, fixture.read_bytes(), rows)
 

@@ -356,9 +356,10 @@ id = 'selector:isotrip-exchange:execute'
 path = 'crates/isotrip-exchange/src/lib.rs'
 anchor = 'pub fn execute('
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:exchange:protocol-admission'
 kind = 'entry'
-note = 'The exchange exports the execution of the profile command for its three mappings.'
+note = 'Resolve the pinned protocol under the current receiver capabilities before dispatch.'
 
 [[selector]]
 id = 'selector:isotrip-exchange:refuse-contract-loss'

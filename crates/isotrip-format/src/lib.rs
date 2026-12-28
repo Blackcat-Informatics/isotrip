@@ -5,7 +5,9 @@
 //! An application supplies its own capabilities and authorized definitions.
 
 mod contract;
-pub use contract::{ContractFields, ContractPlan, ContractSpec};
+pub use contract::{
+    ContractFields, ContractPlan, ContractSpec, ExchangeAction, ProtocolSpec, RecordPlan,
+};
 mod catalog;
 pub use catalog::{
     Catalog, Distribution, Import, Method, ProjectionSpec, Registration, Selected, TimeDisplay,

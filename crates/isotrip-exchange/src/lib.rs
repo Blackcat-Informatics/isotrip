@@ -20,7 +20,8 @@ use isotrip_format::{Alias, Code, Directions, Registry, Tables};
 /// operations before discovery or execution.
 #[must_use]
 pub fn registry() -> Registry {
-    Registry::new([isotrip_format::Algorithm::ClosedRecord])
+    use isotrip_format::Algorithm::{ClosedRecord, WriteRecord};
+    Registry::new([ClosedRecord, WriteRecord])
 }
 
 /// Physical permissions of a semantic exchange. Only the receiving host sets them.
@@ -98,7 +99,7 @@ pub struct DocumentLimits {
     pub bytes: usize,
     /// Maximum nesting in each input document.
     pub depth: usize,
-    /// Maximum values in each input document.
+    /// Maximum values in each input document and successful reply.
     pub values: u64,
     /// Intermediate dataset reads, writes and comparisons. Input covers supplied
     /// verification evidence. The writer reopens its own output under the output allowance.
@@ -452,9 +453,10 @@ fn discovery(host: &Receiver<'_>) -> Value {
     let intermediate = host
         .intermediary()
         .and_then(|syntax| Ok(syntax.restrict(rdf)?));
+    let protocol = host.registry.exchange_protocol();
     let contract = host.registry.row_contract();
     for (import, _) in host.registry.imports() {
-        let Ok(plan) = contract else {
+        let (Ok(plan), Ok(_)) = (contract, protocol) else {
             break;
         };
         let mut methods = import
@@ -496,15 +498,18 @@ fn discovery(host: &Receiver<'_>) -> Value {
         .with("parserWork", rdf.parser_work);
     let mut record = Object::new();
     if let Ok(plan) = contract {
-        contract::identify(&mut record, &plan.pin);
+        contract::identify(&mut record, "contractDefinition", &plan.pin);
     }
+    let actions = if let Ok(plan) = protocol {
+        contract::identify(&mut record, "protocolDefinition", &plan.pin);
+        Value::array(plan.rules.actions.iter().map(|(name, _)| name.as_str()))
+    } else {
+        Value::array(Vec::<String>::new())
+    };
     let mut reply = Value::from(
         record
             .with("op", "profile")
-            .with(
-                "actions",
-                Value::array(["plan", "convert", "verify", "recover"]),
-            )
+            .with("actions", actions)
             .with("directions", directions)
             .with("limits", bounds),
     );
@@ -571,7 +576,11 @@ pub fn execute(command: &[u8], receiver: &Receiver<'_>, stop: &Cancellation) -> 
         ..*receiver
     };
     let response = exchange::run(command, &selected, stop).and_then(|reply| {
-        let bytes = encode(reply, receiver.documents.bytes)?;
+        // Each successful reply is a record of scalars. Count the object too.
+        if reply.len() as u64 >= selected.documents.values {
+            return Err(Error::Limit);
+        }
+        let bytes = encode(reply.into(), selected.documents.bytes)?;
         stop.check()?;
         Ok(bytes)
     });

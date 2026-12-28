@@ -177,6 +177,8 @@ pub enum Algorithm {
     DocumentBase,
     /// Admit a closed record with independently assigned member names.
     ClosedRecord,
+    /// Write a closed record under the reply byte ceiling.
+    WriteRecord,
 }
 
 /// Versioned operation interface. Bounds refer to the caller's account.
@@ -217,6 +219,7 @@ impl Algorithm {
                 (Values, Port::Cell, Quantity::Cells)
             }
             Self::ClosedRecord => (Bytes, Port::Record, Quantity::Values),
+            Self::WriteRecord => (Port::Record, Bytes, Quantity::Values),
             Self::Delimited => (Bytes, Rows, Quantity::Cells),
             Self::Lines | Self::FinalLine => (Bytes, Lines, Quantity::Rows),
             Self::LeadingMark => (Bytes, Lines, Quantity::Input),
@@ -266,6 +269,7 @@ impl Algorithm {
             bound,
             refusal: match self {
                 Self::ClosedRecord => Code::Schema,
+                Self::WriteRecord => Code::Limit,
                 _ => Code::Type,
             },
             extension: self.extension(),
@@ -1092,6 +1096,7 @@ pub(crate) fn load_format(
 #[derive(Debug, Clone, Default)]
 pub struct Registry {
     operations: BTreeSet<Algorithm>,
+    pub(crate) protocol: Option<Arc<super::RecordPlan<super::ProtocolSpec>>>,
     pub(crate) contract: Option<Arc<super::ContractPlan>>,
     pub(crate) library: Option<Arc<super::Library>>,
 }
@@ -1102,6 +1107,7 @@ impl Registry {
     pub fn new(operations: impl IntoIterator<Item = Algorithm>) -> Self {
         Self {
             operations: operations.into_iter().collect(),
+            protocol: None,
             contract: None,
             library: None,
         }
@@ -1114,9 +1120,10 @@ impl Registry {
 
     /// Combine the operations that two packages register.
     /// # Errors
-    /// Refuse an operation that both registries hold, and duplicate libraries or contract selections.
+    /// Refuse an operation that both registries hold, and duplicate libraries, protocols or contracts.
     pub fn join(mut self, other: Self) -> Result<Self, Code> {
         if self.library.is_some() && other.library.is_some()
+            || self.protocol.is_some() && other.protocol.is_some()
             || self.contract.is_some() && other.contract.is_some()
         {
             return Err(Code::Conflict);
@@ -1126,6 +1133,7 @@ impl Registry {
         }
         self.operations.extend(other.operations);
         self.library = self.library.or(other.library);
+        self.protocol = self.protocol.or(other.protocol);
         self.contract = self.contract.or(other.contract);
         Ok(self)
     }

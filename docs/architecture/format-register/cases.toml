@@ -98,3 +98,9 @@ id = 'case:exchange:contract-admission'
 state = 'met'
 fixture = 'profiles/climate/rows.json'
 note = 'Rename the source commitment and residual method, omit an empty waiver list and withdraw residual recovery on identical request bytes. Check independent host permissions and reject replay under another pin.'
+
+[[case]]
+id = 'case:exchange:protocol-admission'
+state = 'met'
+fixture = 'profiles/climate/rows.json'
+note = 'Change the delivery verb and payload names. Withdraw delivery on the same input and verify and recover existing products under the narrower declaration.'

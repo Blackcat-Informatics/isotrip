@@ -14,20 +14,7 @@ use super::{
 use isotrip_format::{Directions, Interpretation, Quantity};
 use purrdf_lex::json::Object;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Action {
-    Plan,
-    Convert,
-    Recover,
-    Verify,
-}
-
-const ACTIONS: [(&str, Action); 4] = [
-    ("plan", Action::Plan),
-    ("convert", Action::Convert),
-    ("recover", Action::Recover),
-    ("verify", Action::Verify),
-];
+use isotrip_format::{ExchangeAction as Action, ProtocolSpec};
 
 struct Command {
     op: String,
@@ -53,25 +40,25 @@ pub(super) fn entry(value: Value) -> Option<([String; 3], String)> {
 }
 
 impl Command {
-    fn read(value: Value) -> Option<Self> {
+    fn read(value: Value, protocol: &ProtocolSpec) -> Option<Self> {
         let mut fields = Fields::of(value)?;
         let command = Self {
             op: fields.required("op", string)?,
-            action: fields.required("action", |v| variant(&v, &ACTIONS))?,
+            action: fields.required(&protocol.action, |v| variant(&v, &protocol.actions))?,
             roots: fields.required("roots", |v| items(v, triple))?,
             methods: fields.required("methods", |v| {
                 items(v, |m| variant(&m, &Method::PERMISSIONS))
             })?,
             store: fields.required("store", |v| items(v, entry))?,
-            contract: fields.required("contract", string)?,
-            source: fields.optional("source", string)?,
-            primary: fields.optional("primary", string)?,
-            witness: fields.optional("witness", string)?,
-            projection: fields.optional("projection", string)?,
-            realization: fields.optional("realization", string)?,
-            commitment: fields.optional("commitment", string)?,
-            rdf: fields.optional("rdf", string)?,
-            rows: fields.optional("rows", string)?,
+            contract: fields.required(&protocol.contract, string)?,
+            source: fields.optional(&protocol.source, string)?,
+            primary: fields.optional(&protocol.primary, string)?,
+            witness: fields.optional(&protocol.witness, string)?,
+            projection: fields.optional(&protocol.projection, string)?,
+            realization: fields.optional(&protocol.realization, string)?,
+            commitment: fields.optional(&protocol.commitment, string)?,
+            rdf: fields.optional(&protocol.rdf, string)?,
+            rows: fields.optional(&protocol.rows, string)?,
         };
         fields.close()?;
         Some(command)
@@ -335,11 +322,17 @@ impl Mapping<'_> {
         }
     }
 
-    fn convert(&self, view: &Projection, source: &[u8], stop: &Cancellation) -> Result<Object> {
+    fn convert(
+        &self,
+        protocol: &ProtocolSpec,
+        view: &Projection,
+        source: &[u8],
+        stop: &Cancellation,
+    ) -> Result<Object> {
         let mut reply = Object::new()
             .with("status", "refused")
-            .with("primary", Value::Null)
-            .with("witness", Value::Null);
+            .with(protocol.primary.as_str(), Value::Null)
+            .with(protocol.witness.as_str(), Value::Null);
         let files = if self.method().is_some() {
             let (delivery, rdf) = self.produce(view, source, stop)?;
             let delivered = self.forward(view, &delivery.primary, stop)?;
@@ -347,13 +340,16 @@ impl Mapping<'_> {
             self.compare(view, &returned, stop)?;
             ensure(view.same_authority(&returned))?;
             reply.insert("status", "committed");
-            reply.insert("primary", hex::encode(&delivery.primary.bytes));
+            reply.insert(
+                protocol.primary.as_str(),
+                hex::encode(&delivery.primary.bytes),
+            );
             let witness = delivery.witness.as_ref().map(|w| hex::encode(&w.bytes));
-            reply.insert("witness", witness);
+            reply.insert(protocol.witness.as_str(), witness);
             if let Some(rdf) = rdf {
-                reply.insert("rdf", hex::encode(&rdf));
+                reply.insert(protocol.rdf.as_str(), hex::encode(&rdf));
                 reply.insert(
-                    "rows",
+                    protocol.rows.as_str(),
                     hex::encode(&super::logical::rows(
                         view,
                         self.host.limits[Quantity::Product],
@@ -368,9 +364,9 @@ impl Mapping<'_> {
         };
         let (primary, witness) = seals(files.as_ref());
         let (projection, realization) = self.documents(view, primary, witness, stop)?;
-        reply.insert("projection", hex::encode(&projection));
-        reply.insert("realization", hex::encode(&realization));
-        reply.insert("commitment", digest(&realization));
+        reply.insert(protocol.projection.as_str(), hex::encode(&projection));
+        reply.insert(protocol.realization.as_str(), hex::encode(&realization));
+        reply.insert(protocol.commitment.as_str(), digest(&realization));
         Ok(reply)
     }
 }
@@ -448,7 +444,7 @@ fn verify(
     map: &Mapping<'_>,
     view: &Projection,
     stop: &Cancellation,
-) -> Result<Value> {
+) -> Result<Object> {
     let docs = Documents::read(cmd, map, stop)?;
     docs.verify(map, view)?;
     if let Some(delivery) = &docs.delivery {
@@ -481,7 +477,7 @@ fn verify(
     } else {
         ensure(cmd.rows.is_none() && cmd.rdf.is_none())?;
     }
-    Ok(Object::new().with("status", "verified").into())
+    Ok(Object::new().with("status", "verified"))
 }
 
 fn evidence(error: Error) -> Error {
@@ -491,7 +487,12 @@ fn evidence(error: Error) -> Error {
     }
 }
 
-fn recover(cmd: &Command, map: &Mapping<'_>, stop: &Cancellation) -> Result<Value> {
+fn recover(
+    protocol: &ProtocolSpec,
+    cmd: &Command,
+    map: &Mapping<'_>,
+    stop: &Cancellation,
+) -> Result<Object> {
     ensure(cmd.source.is_none() && cmd.rows.is_none() && cmd.rdf.is_none())?;
     let docs = Documents::read(cmd, map, stop)?;
     let delivery = docs.delivery.as_ref().ok_or(Error::Evidence)?;
@@ -499,12 +500,13 @@ fn recover(cmd: &Command, map: &Mapping<'_>, stop: &Cancellation) -> Result<Valu
     docs.verify(map, &returned)?;
     Ok(Object::new()
         .with("status", "recovered")
-        .with("source", hex::encode(&source))
-        .into())
+        .with(protocol.source.as_str(), hex::encode(&source)))
 }
 
-pub(super) fn run(bytes: &[u8], host: &Receiver<'_>, stop: &Cancellation) -> Result<Value> {
-    let mut cmd = Command::read(host.documents.object(bytes, stop)?).ok_or(Error::Schema)?;
+pub(super) fn run(bytes: &[u8], host: &Receiver<'_>, stop: &Cancellation) -> Result<Object> {
+    let value = host.documents.object(bytes, stop)?;
+    let protocol = &host.registry.exchange_protocol()?.rules;
+    let mut cmd = Command::read(value, protocol).ok_or(Error::Schema)?;
     if cmd.op != "profile" {
         return Err(Error::Schema);
     }
@@ -516,7 +518,7 @@ pub(super) fn run(bytes: &[u8], host: &Receiver<'_>, stop: &Cancellation) -> Res
     };
     let map = authority.resolve(&contract, host, stop)?;
     if cmd.action == Action::Recover {
-        return recover(&cmd, &map, stop).map_err(evidence);
+        return recover(protocol, &cmd, &map, stop).map_err(evidence);
     }
     let source = required(cmd.source.as_deref(), host.limits[Quantity::Input])?;
     let view = map.source(&source, stop)?;
@@ -546,11 +548,11 @@ pub(super) fn run(bytes: &[u8], host: &Receiver<'_>, stop: &Cancellation) -> Res
                 },
             )
             .with("error", method.is_none().then_some("E_LOSS"))
-            .with("projection", hex::encode(&projected))
-            .with("method", method.map(Method::name))
+            .with(protocol.projection.as_str(), hex::encode(&projected))
+            .with(protocol.method.as_str(), method.map(Method::name))
     } else {
-        map.convert(&view, &source, stop)?
+        map.convert(protocol, &view, &source, stop)?
     };
-    reply.insert("contract", cmd.contract);
-    Ok(reply.into())
+    reply.insert(protocol.contract.as_str(), cmd.contract);
+    Ok(reply)
 }

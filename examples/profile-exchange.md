@@ -9,6 +9,30 @@ preserve this view. The two roots still confer different type identities.
 The [climate specialization](climate.md) uses the same physical exchange
 as any other compatible pair of profiles.
 
+## Select a command protocol
+
+The installed protocol uses the names below. To select another protocol
+in the [file host](format-exchange.md), put its hexadecimal pin in
+`authority.protocol` and the hexadecimal declaration under that pin in
+`authority.store`. In Rust call `Registry::select_protocol` on the
+receiver registry. Discovery gives the pin in `profile.protocolDefinition`
+and lists the accepted verbs in `profile.actions`. Withdrawing
+`ClosedRecord` or `WriteRecord` removes those actions and directions.
+
+A protocol assigns distinct names to the action selector and payload
+members in both directions. It assigns one verb per admitted action.
+The host reserves `op`, `authority`, `roots`, `methods`, `store`, `outer`,
+`steps`, `status` and `error`. The status values and diagnostics remain
+fixed. A protocol cannot grant a recovery method or change the
+[preservation request](format-exchange.md#select-a-preservation-request).
+
+For example, the published `protocol` uses `"perform":"deliver"`,
+`inputBytes` for the source and `product` for the primary. The
+`protocol-narrow` declaration accepts planning, verification and
+recovery with those member names and rejects delivery. Keep the exact
+contract and products. Changing only the command protocol preserves
+the bytes of the ledgers, so either protocol can verify that delivery.
+
 ## Portable command
 
 Send one UTF-8 JSON object to

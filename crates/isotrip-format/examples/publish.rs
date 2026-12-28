@@ -337,6 +337,21 @@ fn documents(path: &Path) -> Result<()> {
     publish(path, "request", id, "1", &request)?;
     request.methods.remove(&isotrip_format::Method::Residual);
     publish(path, "request-narrow", id, "2", &request)?;
+    let mut protocol = isotrip_format::ProtocolSpec::exchange();
+    protocol.source = "inputBytes".into();
+    protocol.primary = "product".into();
+    protocol.action = "perform".into();
+    let id = "urn:example:exchange-protocol";
+    for (name, action) in &mut protocol.actions {
+        if *action == isotrip_format::ExchangeAction::Convert {
+            *name = "deliver".into();
+        }
+    }
+    publish(path, "protocol", id, "1", &protocol)?;
+    protocol
+        .actions
+        .retain(|(_, a)| *a != isotrip_format::ExchangeAction::Convert);
+    publish(path, "protocol-narrow", id, "2", &protocol)?;
     Ok(())
 }
 
