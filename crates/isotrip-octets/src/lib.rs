@@ -10,11 +10,6 @@
 mod entry;
 mod lines;
 mod members;
-/// Operations over the bytes of a format. They name nothing of the declaration
-/// language or of this package outside their own module.
-mod operation {
-    pub(crate) mod framing;
-}
 #[cfg(test)]
 mod tests;
 

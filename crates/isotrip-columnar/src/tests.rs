@@ -4,6 +4,7 @@
 //! Acceptance boundaries shared by the independent native carriers.
 
 use super::*;
+use crate::operation::{number, short};
 use isotrip_profile::{Pin, Profile, Store};
 use thin_rust_sha2::Sha256;
 
@@ -117,6 +118,34 @@ fn complete_files_preserve_order_and_nested_nulls_and_reject_trailing_data() {
 }
 
 #[test]
+fn a_null_list_hides_its_children_but_the_reader_checks_and_charges_them() {
+    let mut bytes = *include_bytes!("../tests/files/nulls.arrow");
+    // Exchange the validity of rows 0 and 7. The null count stays the same
+    // and the offsets of the null list still span the child "yz".
+    assert_eq!(bytes[1176], 0xee);
+    bytes[1176] = 0x6f;
+    let stop = Cancellation::default();
+    let codec = Alias::lookup("arrow").expect("installed carrier");
+    let plan = shipped(&codec, Direction::Read).expect("array reader");
+    let mut limits = Amounts::default();
+    // Column names take 21 bytes, id and label take 29 and the children take 4.
+    limits.set(Quantity::Text, 54);
+    let (_, rows) = describe(plan, &bytes, limits, &stop).expect("valid hidden child");
+    assert_eq!(rows[0][4], Cell::List(Vec::new()));
+    assert_eq!(rows[7][4], Cell::Null);
+    bytes[1274] = 0xff;
+    assert!(matches!(
+        describe(plan, &bytes, limits, &stop),
+        Err(Error::Utf8(_))
+    ));
+    limits.set(Quantity::Text, 53);
+    assert!(matches!(
+        describe(plan, &bytes, limits, &stop),
+        Err(Error::Limit(Quantity::Text))
+    ));
+}
+
+#[test]
 fn a_profile_alias_requires_the_declared_position_of_both_markers() {
     let stop = Cancellation::default();
     let limits = Amounts::default();
@@ -167,6 +196,60 @@ fn caller_supplied_enum_labels_constrain_both_table_directions() {
             read_table(reader, &fields, &bytes, limits, &stop),
             Err(Error::Invalid(_))
         ));
+    }
+}
+
+#[test]
+fn records_keep_the_source_offset_and_require_the_declared_scale() {
+    use isotrip_format::{DecimalSpelling, Dialect, records};
+
+    let spec = records(
+        "urn:test:measurements".into(),
+        Dialect {
+            delimiter: b'|',
+            quote: b'\'',
+            crlf: false,
+            null: Some(b'~'),
+            allow_plus: true,
+            decimal: DecimalSpelling::Fixed,
+            utc_seconds: false,
+        },
+    );
+    let plan = registry().compile(spec, Direction::Read).expect("reader");
+    let fields = [
+        Field {
+            name: "label".into(),
+            nullable: true,
+            kind: Kind::Text,
+        },
+        Field {
+            name: "amount".into(),
+            nullable: false,
+            kind: Kind::Scaled {
+                scale: 2,
+                low: -999,
+                high: 999,
+            },
+        },
+    ];
+    let stop = Cancellation::default();
+    let read = |input: &[u8]| read_table(&plan, &fields, input, Amounts::PORTABLE, &stop);
+    assert!(matches!(
+        read(b"~|0.00\n'it''s\xff'|2.04\n"),
+        Err(Error::Utf8(source)) if source.valid_up_to() == 13
+    ));
+    assert_eq!(
+        read(b"'~'|+0.04\n'it''s'|-2.01\n").expect("typed records"),
+        [
+            vec![Cell::Text("~".into()), Cell::Scaled(4)],
+            vec![Cell::Text("it's".into()), Cell::Scaled(-201)],
+        ]
+    );
+    for bad in ["-0.00", "00.00", "0.0", "0.000", "0.1.2", "+-0.12"] {
+        assert_eq!(
+            read(format!("~|{bad}\n").as_bytes()).expect_err(bad).code(),
+            Code::Type
+        );
     }
 }
 

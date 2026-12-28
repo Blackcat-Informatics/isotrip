@@ -47,6 +47,13 @@
   `PageRefusal`, `PageAnnotation` and `PageUnion` for page metadata.
   A definition exclusion gives
   `E_EXCLUDED` and an unavailable operation gives `E_CAPABILITY`.
+- The [columnar adapters](adapters/columnar.md) separate byte operations
+  from definition bindings. The Arrow reader delivers list elements
+  directly to the destination table. It checks schema references and
+  field metadata, including list children, before reporting an unsupported
+  feature of that schema or field. A Parquet version 1 page with a level
+  encoding other than `RLE` or `BIT_PACKED` gives `E_TYPE`, even when the
+  column omits that level.
 - [`isotrip-octets`](crates/isotrip-octets/src/lib.rs) is a new package.
   Opaque octets, UTF-8 lines and gzip members are definitions that a name
   selects. The registrations `bytes`, `gzip`, which `gz` also spells, and
@@ -68,6 +75,13 @@
 - `isotrip-octets` uses the checked member headers and boundaries of
   `thin-rust-deflate` 0.1.2. The decoder reads each gzip header once and
   stops for the admission decision before it decodes the content.
+- `isotrip-octets` and `isotrip-columnar` use `thin-rust-delimited` 0.1.0
+  for line boundaries and delimited records. The reader borrows unescaped
+  fields, reuses space for doubled quotes and checks decimal spelling
+  without allocating a string. For delimited records, the Rust error
+  `isotrip_columnar::Error::Utf8` carries the byte offset in the record
+  stream through `valid_up_to()`. The reader validates a field's UTF-8
+  before charging its decoded text against the text limit.
 - A chain of rows that holds an operation of octets is refused as a missing
   capability. A writer of octets must have the same steps as its reader in
   the same order. A mismatch gives `E_CONFLICT`.

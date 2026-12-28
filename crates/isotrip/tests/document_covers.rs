@@ -1,0 +1,128 @@
+// SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
+// SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
+
+//! A source cover must preserve the bytes and agree with the document structure.
+
+use isotrip::convert::{Error, Preset, Refusal, Unit, portable_limits};
+use isotrip::{Cancellation, engine, format::Amounts};
+use purrdf_core::TermRef;
+use std::sync::Arc;
+use thin_rust_sha2::Sha256;
+use {
+    isotrip_columnar as _, isotrip_convert as _, isotrip_exchange as _, isotrip_format as _,
+    isotrip_model as _, isotrip_octets as _, isotrip_profile as _, isotrip_rdf as _,
+    isotrip_wire as _, purrdf_lex as _, thin_rust_alloc_probe as _,
+};
+
+/// Return the subject and lexical form of each matching statement.
+fn literals<'a>(unit: &'a Unit, predicate: &str) -> Vec<(&'a str, &'a str)> {
+    let data = unit.explicit();
+    data.quads()
+        .filter(|q| data.resolve(q.p) == TermRef::Iri(predicate))
+        .filter_map(|q| match (data.resolve(q.s), data.resolve(q.o)) {
+            (TermRef::Iri(subject), TermRef::Literal { lexical, .. }) => Some((subject, lexical)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn linked(unit: &Unit, subject: &str, predicate: &str, object: &str) -> bool {
+    let data = unit.explicit();
+    data.quads().any(|q| {
+        data.resolve(q.s) == TermRef::Iri(subject)
+            && data.resolve(q.p) == TermRef::Iri(predicate)
+            && data.resolve(q.o) == TermRef::Iri(object)
+    })
+}
+
+#[test]
+fn mime_recovers_opaque_bytes_and_identifies_only_the_decoded_part() -> Result<(), Error> {
+    // The binary bytes also break the enclosing part's default 7bit encoding.
+    let source = b"Content-Type: multipart/mixed; boundary=B\r\n\r\n\
+                  --B\r\nContent-Transfer-Encoding: base64\r\n\r\nYQ==\r\n\
+                  --B\r\nContent-Transfer-Encoding: x-unknown\r\n\r\n\x00\xff\r\n--B--\r\n";
+    let stop = Cancellation::default();
+    let engine = engine(&stop, Amounts::PORTABLE);
+    let message = engine.endpoint("eml")?;
+    let trig = engine.endpoint("trig")?;
+    let error = engine
+        .convert(&message, source, &trig, Preset::Strict)
+        .expect_err("TriG drops the original message");
+    let refusal = error.downcast::<Refusal>()?;
+    assert_eq!(refusal.code, "E_LOSS");
+    assert_eq!(refusal.loss, "source-cover-omitted");
+    assert_eq!(refusal.occurrence, "asset 1");
+
+    let product = engine.convert(&message, source, &trig, Preset::Sidecar)?;
+    let unit = engine.recover(&product, &trig)?;
+    let encodings = literals(&unit, "https://w3id.org/purrdf/mime#transferEncoding");
+    let digests = literals(&unit, "https://w3id.org/purrdf/mime#decodedDigest");
+    let [(part, digest)] = digests.as_slice() else {
+        return Err("expected a digest for the base64 part alone".into());
+    };
+    assert_eq!(*digest, thin_rust_hex::encode(&Sha256::digest(b"a")));
+    assert!(encodings.contains(&(*part, "base64")));
+    let (unknown, _) = encodings
+        .iter()
+        .find(|&&(_, value)| value == "unknown")
+        .ok_or("missing opaque part")?;
+    assert_ne!(part, unknown);
+    let kinds = literals(&unit, "https://w3id.org/purrdf/mime#kind");
+    assert!(kinds.iter().any(|&(id, kind)| {
+        kind == "invalidTransferEncoding"
+            && linked(&unit, id, "https://w3id.org/purrdf/mime#part", unknown)
+    }));
+    let recovered = engine.export(&unit, &engine.endpoint("mime")?, Preset::Strict)?;
+    assert_eq!(recovered.primary, source);
+    Ok(())
+}
+
+#[test]
+fn markdown_and_org_need_distinct_covers_for_identical_bytes() -> Result<(), Error> {
+    let source = b"# Heading\r\n\r\n* TODO Take note\n* LATER Read more\r\n";
+    let stop = Cancellation::default();
+    let engine = engine(&stop, Amounts::PORTABLE);
+    let markdown = engine.read(engine.endpoint("md")?.format, source)?;
+    let org = engine.read(engine.endpoint("org")?.format, source)?;
+    let titles = literals(&markdown, "https://w3id.org/purrdf/markdown#title");
+    assert!(matches!(titles.as_slice(), [(_, "Heading")]));
+    let values = literals(&org, "urn:isotrip:org#value");
+    for (class, value) in [
+        ("urn:isotrip:org#Todo", "TODO"),
+        ("urn:isotrip:org#Title", "Take note"),
+        ("urn:isotrip:org#Title", "LATER Read more"),
+    ] {
+        assert!(
+            values.iter().any(|&(id, text)| {
+                text == value
+                    && linked(
+                        &org,
+                        id,
+                        "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+                        class,
+                    )
+            }),
+            "missing {class} for {value}"
+        );
+    }
+
+    for (name, matching, other) in [("markdown", &markdown, &org), ("org", &org, &markdown)] {
+        let target = engine.endpoint(name)?;
+        assert_eq!(
+            engine.export(matching, &target, Preset::Strict)?.primary,
+            source
+        );
+        // Keep the right media type and bytes but exchange the explicit datasets.
+        let mixed = Unit::attach(
+            Arc::clone(other.explicit()),
+            matching.assets().to_vec(),
+            portable_limits().2.unit,
+            &stop,
+        )?;
+        let error = engine
+            .export(&mixed, &target, Preset::Strict)
+            .expect_err("the source describes a different document");
+        assert!(error.to_string().contains("source cover"), "{error}");
+    }
+    Ok(())
+}

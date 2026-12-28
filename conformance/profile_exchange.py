@@ -179,17 +179,21 @@ def file_limits(send, executable, directory, expected):
     print("File and profile input limits verified across the portable ceiling")
 
 
+def carrier_contract(src, dst, left, right, data):
+    return {"language": "isotrip-ledger-1", "stage": "stageContract",
+            "mapping": f"{src}-{dst}-1", "scope": "rows", "input": digest(data),
+            "context": left + right, "methods": ["intrinsic"], "allowLoss": [],
+            "exclusions": ["Physical", "Lexical"], "control": None,
+            "forward": ["isotrip-profile-1"], "recover": "isotrip-profile-1"}
+
+
 def carriers(send, directory, expected, files):
     produce(directory, expected, "native")
     for src, dst, left, right in (
             ("arrow", "parquet", ARROW, PARQUET),
             ("parquet", "arrow", PARQUET, ARROW)):
         data = (directory / f"native.{src}").read_bytes()
-        contract = {"language": "isotrip-ledger-1", "stage": "stageContract",
-                    "mapping": f"{src}-{dst}-1", "scope": "rows", "input": digest(data),
-                    "context": left + right, "methods": ["intrinsic"], "allowLoss": [],
-                    "exclusions": ["Physical", "Lexical"], "control": None,
-                    "forward": ["isotrip-profile-1"], "recover": "isotrip-profile-1"}
+        contract = carrier_contract(src, dst, left, right, data)
         if src == "parquet":
             profiled_pages(send, files, contract, expected)
         cmd = command(contract, data, [left[-1], right[-1]])
@@ -474,6 +478,19 @@ def array_faults(send, spec, identity, stream, table, batch, gap, empty, pages):
     def corrupt(data):
         declare(send, spec, identity, data, "E_TYPE")
 
+    # Give the schema explicit byte order and two empty vectors. Keep the
+    # writer's fields and omit the batch, whose buffers are little-endian.
+    equal(batch[32:52], struct.pack("<I4HII", 12, 8, 8, 0, 4, 8, 4))
+    vtable = struct.pack("<6H", 12, 20, 4, 8, 12, 16)
+    schema = struct.pack("<Ih2xIII", 12, 1, 20, 12, 4)
+    fields = batch[52:8 + value(batch, 4)]
+    big = batch[:32] + struct.pack("<I", 16) + vtable + schema + bytes(8) + fields
+    big = alter(big, 4, "I", len(big) - 8) + batch[-8:]
+    equal(pa.ipc.open_stream(big).schema, table.schema)
+    declare(send, spec, identity, big, "E_EXCLUDED")
+    for index in (2, 3):
+        corrupt(alter(big, slot(big, header(big), index), "I", len(big)))
+
     # Earlier metadata versions still require a header and a bounded body.
     start = 8 + value(batch, 4)
     message = follow(batch, start + 8)
@@ -521,6 +538,8 @@ def array_faults(send, spec, identity, stream, table, batch, gap, empty, pages):
     fields = follow(data, slot(data, header(data), 1))
     field = follow(data, fields + 4)
     corrupt(alter(data, slot(data, field, 6), "I", len(data)))
+    metadata = follow(data, slot(data, field, 6))
+    corrupt(alter(data, metadata + 4, "I", len(data)))
 
     # A dictionary cannot supply a missing type. A list cannot have two children.
     for values, dictionary in [(table.column(0).dictionary_encode(), True),
@@ -534,6 +553,46 @@ def array_faults(send, spec, identity, stream, table, batch, gap, empty, pages):
         else:
             corrupt(alter(data, follow(data, slot(data, field, 5)), "I", 2))
             corrupt(alter(data, slot(data, field, 2), "B", 10))
+
+    # A dictionary on the key and one on the list child each select a
+    # feature. Damage the dictionary reference or the child's name. Use
+    # the same schema in a stream and in a footer under declared columns.
+    expected = climate()
+    text = pa.dictionary(pa.int32(), pa.string())
+    element = pa.field("element", text, metadata={b"unit": b"flag"})
+    for name, kind in [("id", text), ("flags", pa.list_(element))]:
+        index = expected.schema.get_field_index(name)
+        column = expected.schema.field(index).with_type(kind)
+        source = expected.set_column(index, column, pa.array(expected[name].to_pylist(), kind))
+        data = stream(source)
+        schema = data[:8 + value(data, 4)]
+        fields = follow(schema, slot(schema, header(schema), 1))
+        field = follow(schema, fields + 4 + 4 * index)
+        if name == "flags":
+            children = follow(schema, slot(schema, field, 5))
+            child = follow(schema, children + 4)
+            metadata = follow(schema, slot(schema, child, 6))
+            corrupt(alter(data, metadata + 4, "I", len(data)))
+            reference = slot(schema, child, 0)
+        else:
+            reference = slot(schema, field, 4)
+        damaged = alter(schema, reference, "I", len(schema))
+        declare(send, spec, identity, data, "E_EXCLUDED")
+        corrupt(damaged + data[len(schema):])
+        with pa.BufferOutputStream() as output:
+            pq.write_table(source, output, compression="NONE", use_dictionary=False,
+                           store_decimal_as_integer=True)
+            stored = output.getvalue().to_pybytes()
+        encoded = base64.b64encode(schema)
+        equal(stored.count(encoded), 1)
+        for content, code in [(schema, "E_EXCLUDED"), (damaged, "E_TYPE")]:
+            for src, dst, left, right, raw in (
+                    ("arrow", "parquet", ARROW, PARQUET, content + data[len(schema):]),
+                    ("parquet", "arrow", PARQUET, ARROW,
+                     stored.replace(encoded, base64.b64encode(content)))):
+                contract = carrier_contract(src, dst, left, right, raw)
+                request = command(contract, raw, [left[-1], right[-1]])
+                equal(send(request, "error")["error"]["code"], code)
 
     # The embedded schema must carry a bounded vector of fields even
     # if its own metadata names an unsupported extension.
@@ -613,6 +672,12 @@ def page_faults(send, spec, identity, pages, older, signed):
     declare(send, spec, identity, packed, "E_EXCLUDED")
     corrupt(edit(packed, 12, 2, 1))
     corrupt(edit(older, 16, 6, 0))
+    # A flat column omits repetition levels. The required header member
+    # still admits RLE and BIT_PACKED alone. Reject DELTA_BINARY_PACKED
+    # and unassigned tags (1, -1 and 10 in the compact protocol).
+    send(describe_request(spec, identity, older), "described")
+    for encoded in (10, 2, 1, 20):
+        corrupt(edit(older, 18, 6, encoded))
     # A second-version header with a delta encoding still declares the
     # number of nulls and the extents of the level vectors.
     delta = edit(pages, 18, 0, 14)

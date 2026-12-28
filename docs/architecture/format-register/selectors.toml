@@ -30,8 +30,8 @@ note = 'The command line names the witness file by the archive suffix.'
 
 [[selector]]
 id = 'selector:isotrip-columnar:ipc-end-marker'
-path = 'crates/isotrip-columnar/src/ipc.rs'
-anchor = 'meter.feature(Feature::ImplicitEnd,'
+path = 'crates/isotrip-columnar/src/binding.rs'
+anchor = 'self.plan.feature(Feature::ImplicitEnd)'
 count = 1
 state = 'definition'
 case = 'case:columnar:table-exchange'
@@ -40,7 +40,7 @@ note = 'A clean end requires both admission by the definition and the BoundaryEn
 
 [[selector]]
 id = 'selector:isotrip-columnar:parquet-annotation'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
+path = 'crates/isotrip-columnar/src/operation/parquet/reader.rs'
 anchor = 'if let Some((union, field)) = unknown_member'
 count = 1
 state = 'definition'
@@ -50,8 +50,8 @@ note = 'The compact footer operation preserves the unknown union and column in t
 
 [[selector]]
 id = 'selector:isotrip-columnar:parquet-page-v2'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = 'if !meter.binding.read.contains(&levels)'
+path = 'crates/isotrip-columnar/src/binding.rs'
+anchor = 'if !self.binding.read.contains(&levels)'
 count = 1
 state = 'definition'
 case = 'case:parquet:page-version-admission'
@@ -60,7 +60,7 @@ note = 'The reader admits a second version data page only when its traversal inc
 
 [[selector]]
 id = 'selector:isotrip-columnar:parquet-schema-read'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
+path = 'crates/isotrip-columnar/src/operation/parquet/reader.rs'
 anchor = 'ensure(*actual == target, "Parquet schema or annotation mismatch")?;'
 count = 1
 state = 'definition'

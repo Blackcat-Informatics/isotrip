@@ -23,6 +23,33 @@ conclusions. Physical identity requires separate evidence.
 | `parquet-1` | One unencrypted file with contiguous column chunks in physical row group order, uncompressed V1 or V2 data pages, PLAIN values and hybrid RLE and packed levels | V1, one data page per column and one group for nonempty input |
 | `arrow-matrix-1` | The IPC subset above with the [matrix schema](../spec/fidelity/isotrip-fidelity-0.3.md#n2-other-matrix-and-typed-operations) | One batch or an empty schema with no batches |
 
+## Operations and bindings
+
+The [byte operations](../crates/isotrip-columnar/src/operation/mod.rs)
+check framing, extents, physical types and counts. The
+[binding](../crates/isotrip-columnar/src/binding.rs) supplies typed
+operands from a compiled definition. It interprets the physical fields,
+applies exclusions and attaches the definition and location to a refusal.
+Structural reads, profile reads and matrix reads use the same array
+schema traversal. The operation lends field names from the metadata and
+leaves the stream at the first batch or end marker.
+
+The page operation keeps the footer live while the binding checks the
+columns. It asks for admission before decoding an embedded schema and
+charges scratch before allocating the decoded bytes. The binding passes
+those bytes to the array schema operation and compares each field with
+the page columns before reading the row groups. Both operations use the
+same remaining allowance and cancellation request.
+
+The receiver owns the rows. A reader gives it each cell by row and field,
+and lends text for the duration of the call. A list starts with a list
+cell followed by its elements, including null elements. An empty list has
+no elements. A null list gives the receiver one null cell. The array
+reader still checks and charges any child values its offsets span.
+Writers borrow the columns and cell values from the source.
+
+## Physical layouts
+
 IPC buffers can retain unused capacity after slicing. Charge all declared
 bytes, and read only the slots described by the field nodes and offsets.
 Reject trailing bytes outside the stream.
@@ -46,8 +73,15 @@ page has been read as plain data, a positive count for any other kind or
 encoding contradicts those pages and gives `E_TYPE`.
 
 The chunk must list the plain value encoding when it holds plain pages.
-It can omit the level encoding. Version 1 states the level encodings in
-the page header and version 2 fixes them. Read exactly the declared number
+It can omit the level encoding. The version 1
+[page header](https://github.com/apache/parquet-format/blob/apache-parquet-format-2.10.0/src/main/thrift/parquet.thrift#L576-L588)
+requires an encoding for both definition and repetition levels.
+[Nested Encoding](https://github.com/apache/parquet-format/blob/apache-parquet-format-2.10.0/README.md#nested-encoding)
+permits only `RLE` and `BIT_PACKED`. Any other encoding gives `E_TYPE`,
+even when the column omits the corresponding
+[level data](https://github.com/apache/parquet-format/blob/apache-parquet-format-2.10.0/README.md#data-pages).
+The reader accepts `RLE` and reports `BIT_PACKED` through `LevelEncoding`.
+Version 2 fixes both encodings to `RLE`. Read exactly the declared number
 of levels. The last packed run can include whole padding groups. Its full
 extent must fit in the level stream and no run may follow the last level.
 A repeated run has no padding.
@@ -186,8 +220,13 @@ tag, the expected nodes and buffers and valid stored ranges. Its payload
 requires a decompressor. All supported types have fixed buffer counts,
 so a nonempty vector of variadic counts contradicts the schema.
 
-Check the type, name, nullability, dictionary reference and metadata
-vector of each field before reporting a feature of that field. Without
+Check the schema's references to the fields, metadata and features
+vectors before reporting an unsupported byte order. For each field,
+including a list child, check the type, name, nullability, dictionary
+reference and metadata vector before reporting a feature of that field.
+Checking a metadata vector includes checking every entry, its required
+key and its optional value. Charge each entry and its text once, even
+when the same field also requires a type or dictionary decision. Without
 declared columns, a missing, empty or repeated column name needs
 `FieldIdentity`. A page file without columns needs `EmptyPageSchema`.
 A valid microsecond instant between model milliseconds needs

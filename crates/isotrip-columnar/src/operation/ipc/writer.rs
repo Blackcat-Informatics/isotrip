@@ -3,30 +3,31 @@
 
 //! One schema, bounded batches and an explicit end marker.
 
-use super::{
-    CONTINUE,
-    format::{self, Buffer, FieldNode, FieldSpec, SchemaWriter, Type},
-    shape,
+use super::super::{
+    Budget, Columns, Cost, EncodeTime, Error, Kind, Quantity, Result, Source, Value, short,
 };
-use crate::{Cancellation, Cell, Columns, Error, Kind, Meter, Quantity, Result, Row, short};
+use super::{
+    CONTINUE, Layout,
+    format::{self, Buffer, FieldNode, FieldSpec, SchemaWriter, Type},
+};
 
 fn field<'a>(
     name: &'a str,
-    kind: &Kind,
+    kind: Kind,
     nullable: bool,
-    binding: &isotrip_format::StorageBinding,
+    binding: Layout<'a>,
     child: &'a FieldSpec<'a>,
 ) -> FieldSpec<'a> {
     let physical = match kind {
-        Kind::Text | Kind::Enum(_) => Type::Utf8,
+        Kind::Text => Type::Utf8,
         Kind::Scaled { scale, .. } => Type::Decimal {
             precision: i32::from(binding.precision),
-            scale: i32::from(*scale),
-            bit_width: 8 * i32::from(binding.array_decimal.bytes()),
+            scale: i32::from(scale),
+            bit_width: 8 * i32::from(binding.decimal_bytes),
         },
         Kind::Utc => Type::Timestamp {
             unit: super::time_unit(binding.epoch),
-            timezone: Some(binding.zone.name()),
+            timezone: Some(binding.zone),
         },
         Kind::List => Type::List,
     };
@@ -38,10 +39,10 @@ fn field<'a>(
     }
 }
 
-fn frame(meter: &mut Meter<'_>, out: &mut Vec<u8>, metadata: &[u8], body: &[u8]) -> Result<()> {
+fn frame(meter: &mut impl Budget, out: &mut Vec<u8>, metadata: &[u8], body: &[u8]) -> Result<()> {
     // The metadata is already padded to a multiple of eight.
     let n = metadata.len();
-    meter.charge(
+    meter.spend(
         Quantity::Product,
         n.saturating_add(8).saturating_add(body.len()),
     )?;
@@ -67,7 +68,7 @@ impl Batch {
     /// the body to a multiple of eight.
     fn seal(&mut self, start: usize) -> Result<()> {
         if self.bytes.len() > self.limit {
-            return Err(Error::Limit(Quantity::Product));
+            return Err(Error::Cost(Cost::Limit(Quantity::Product)));
         }
         self.buffers.push(Buffer {
             offset: i64::from(short(start)?),
@@ -77,7 +78,7 @@ impl Batch {
             self.bytes
                 .len()
                 .checked_next_multiple_of(8)
-                .ok_or(Error::Limit(Quantity::Scratch))?,
+                .ok_or(Error::Cost(Cost::Limit(Quantity::Scratch)))?,
             0,
         );
         Ok(())
@@ -109,7 +110,7 @@ impl Batch {
         &mut self,
         n: usize,
         strings: impl Iterator<Item = Option<&'a str>> + Clone,
-        stop: &Cancellation,
+        stop: &impl EncodeTime,
     ) -> Result<()> {
         self.validity(n, strings.clone().map(|item| item.is_some()))?;
         let start = self.bytes.len();
@@ -131,25 +132,25 @@ impl Batch {
     fn column(
         &mut self,
         i: usize,
-        kind: &Kind,
-        rows: &[Row],
-        binding: &isotrip_format::StorageBinding,
-        stop: &Cancellation,
+        kind: Kind,
+        rows: &[impl Source],
+        binding: Layout<'_>,
+        stop: &impl EncodeTime,
     ) -> Result<()> {
-        if matches!(kind, Kind::Text | Kind::Enum(_)) {
-            let strings = rows.iter().map(|row| match &row[i] {
-                Cell::Text(s) => Some(s.as_str()),
+        if matches!(kind, Kind::Text) {
+            let strings = rows.iter().map(|row| match row.value(i) {
+                Value::Text(s) => Some(s),
                 _ => None,
             });
             return self.strings(rows.len(), strings, stop);
         }
         self.validity(
             rows.len(),
-            rows.iter().map(|row| !matches!(row[i], Cell::Null)),
+            rows.iter().map(|row| !matches!(row.value(i), Value::Null)),
         )?;
         if matches!(kind, Kind::List) {
-            let lists = rows.iter().map(|row| match &row[i] {
-                Cell::List(values) => values.as_slice(),
+            let lists = rows.iter().map(|row| match row.value(i) {
+                Value::List(values) => values,
                 _ => &[],
             });
             let start = self.bytes.len();
@@ -167,24 +168,24 @@ impl Batch {
         let width = if matches!(kind, Kind::Utc) {
             size_of::<i64>()
         } else {
-            usize::from(binding.array_decimal.bytes())
+            usize::from(binding.decimal_bytes)
         };
         let extent = rows
             .len()
             .checked_mul(width)
-            .ok_or(Error::Limit(Quantity::Product))?;
+            .ok_or(Error::Cost(Cost::Limit(Quantity::Product)))?;
         if extent > self.limit.saturating_sub(start) {
-            return Err(Error::Limit(Quantity::Product));
+            return Err(Error::Cost(Cost::Limit(Quantity::Product)));
         }
         self.bytes.reserve(extent);
         for row in rows {
             stop.check()?;
-            match row[i] {
-                Cell::Scaled(v) => self
+            match row.value(i) {
+                Value::Scaled(v) => self
                     .bytes
                     .extend_from_slice(&i128::from(v).to_le_bytes()[..width]),
-                Cell::Utc(v) => self.bytes.extend(binding.epoch.write(v)?.to_le_bytes()),
-                Cell::Null => self.bytes.extend_from_slice(&[0; 16][..width]),
+                Value::Instant(v) => self.bytes.extend(stop.ticks(v)?.to_le_bytes()),
+                Value::Null => self.bytes.extend_from_slice(&[0; 16][..width]),
                 _ => return Err(Error::Invalid("numeric IPC value")),
             }
         }
@@ -192,64 +193,35 @@ impl Batch {
     }
 }
 
-pub(crate) fn write(columns: Columns<'_>, rows: &[Row], meter: &mut Meter<'_>) -> Result<Vec<u8>> {
-    let binding = meter.binding;
-    write_batch(columns, rows, meter, |batch, i, kind, rows, stop| {
-        batch.column(i, kind, rows, binding, stop)
-    })
-}
-
-pub(crate) fn write_matrix(
-    width: usize,
-    rows: &[Vec<String>],
-    meter: &mut Meter<'_>,
+pub(crate) fn write(
+    columns: &impl Columns,
+    rows: &[impl Source],
+    layout: Layout<'_>,
+    meter: &mut impl EncodeTime,
 ) -> Result<Vec<u8>> {
-    write_batch(
-        Columns::Matrix(width),
-        rows,
-        meter,
-        |batch, i, _, rows, stop| {
-            let strings = rows.iter().map(|row| Some(row[i].as_str()));
-            batch.strings(rows.len(), strings, stop)
-        },
-    )
-}
-
-fn write_batch<T>(
-    columns: Columns<'_>,
-    rows: &[T],
-    meter: &mut Meter<'_>,
-    write_column: impl Fn(&mut Batch, usize, &Kind, &[T], &Cancellation) -> Result<()>,
-) -> Result<Vec<u8>> {
-    meter.charge(Quantity::Product, 8)?;
+    meter.spend(Quantity::Product, 8)?;
     let element = FieldSpec {
-        name: &meter.binding.element,
+        name: layout.element,
         nullable: true,
         physical: Type::Utf8,
         child: None,
     };
     let mut schema = SchemaWriter::new(columns.len());
     for col in columns.iter() {
-        schema.field(&field(
-            &col.name,
-            col.kind,
-            col.nullable,
-            meter.binding,
-            &element,
-        ));
+        schema.field(&field(&col.name, col.kind, col.nullable, layout, &element));
     }
     let mut out = Vec::new();
     frame(meter, &mut out, &schema.finish(), &[])?;
-    for chunk in rows.chunks(meter.plan.chunk_size(rows.len())) {
-        meter.charge(Quantity::Work, 1)?;
+    for chunk in rows.chunks(layout.chunk_size) {
+        meter.spend(Quantity::Work, 1)?;
         let count = chunk.len();
         let mut batch = Batch {
-            limit: meter.left[Quantity::Product],
+            limit: meter.left(Quantity::Product),
             ..Batch::default()
         };
         for i in 0..columns.len() {
-            meter.at.field = Some(i);
-            write_column(&mut batch, i, shape(columns, i).0, chunk, meter.stop)?;
+            meter.field(Some(i));
+            batch.column(i, columns.shape(i).0, chunk, layout, meter)?;
         }
         let length = i64::from(short(count)?);
         let body_length = i64::from(short(batch.bytes.len())?);

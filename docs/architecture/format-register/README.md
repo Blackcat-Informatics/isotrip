@@ -144,12 +144,12 @@ octets and has no row.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `direction:isotrip-columnar:arrow-matrix-read` | `Arrow IPC matrix` | `V5` | `read` | matrix | `crates/isotrip-columnar/src/lib.rs` |  | `bypass` |
 | `direction:isotrip-columnar:arrow-matrix-write` | `Arrow IPC matrix` | `V5` | `write` | matrix | `crates/isotrip-columnar/src/lib.rs` |  | `bypass` |
-| `direction:isotrip-columnar:arrow-read` | `Arrow IPC` | `V5` | `read` | typed records | `crates/isotrip-columnar/src/ipc.rs` |  | `definition` |
-| `direction:isotrip-columnar:arrow-schema-read` | `Arrow IPC` | `V5` | `read` | typed records | `crates/isotrip-columnar/src/ipc.rs` |  | `definition` |
-| `direction:isotrip-columnar:arrow-write` | `Arrow IPC` | `V5` | `write` | typed records | `crates/isotrip-columnar/src/ipc/writer.rs` |  | `definition` |
-| `direction:isotrip-columnar:parquet-infer` | `Parquet` | `2.10.0` | `infer` | typed records | `crates/isotrip-columnar/src/parquet/reader.rs` |  | `definition` |
-| `direction:isotrip-columnar:parquet-read` | `Parquet` | `2.10.0` | `read` | typed records | `crates/isotrip-columnar/src/parquet/reader.rs` |  | `definition` |
-| `direction:isotrip-columnar:parquet-write` | `Parquet` | `2.10.0` | `write` | typed records | `crates/isotrip-columnar/src/parquet/writer.rs` |  | `definition` |
+| `direction:isotrip-columnar:arrow-read` | `Arrow IPC` | `V5` | `read` | typed records | `crates/isotrip-columnar/src/operation/ipc.rs` |  | `definition` |
+| `direction:isotrip-columnar:arrow-schema-read` | `Arrow IPC` | `V5` | `read` | typed records | `crates/isotrip-columnar/src/operation/ipc.rs` |  | `definition` |
+| `direction:isotrip-columnar:arrow-write` | `Arrow IPC` | `V5` | `write` | typed records | `crates/isotrip-columnar/src/operation/ipc/writer.rs` |  | `definition` |
+| `direction:isotrip-columnar:parquet-infer` | `Parquet` | `2.10.0` | `infer` | typed records | `crates/isotrip-columnar/src/operation/parquet/reader.rs` |  | `definition` |
+| `direction:isotrip-columnar:parquet-read` | `Parquet` | `2.10.0` | `read` | typed records | `crates/isotrip-columnar/src/operation/parquet/reader.rs` |  | `definition` |
+| `direction:isotrip-columnar:parquet-write` | `Parquet` | `2.10.0` | `write` | typed records | `crates/isotrip-columnar/src/operation/parquet/writer.rs` |  | `definition` |
 | `direction:isotrip-convert:arrow-cover` | `Arrow IPC` | `V5` | `cover` | source-bearing unit | `crates/isotrip-convert/src/columnar.rs` |  | `bypass` |
 | `direction:isotrip-convert:conversion-report-json-write` | `conversion report JSON` | `2` | `write` | typed records | `crates/isotrip-convert/src/report.rs` | `format` | `bypass` |
 | `direction:isotrip-convert:conversion-report-trig-write` | `conversion report TriG` | not stated | `write` | graph | `crates/isotrip-convert/src/rdf_report.rs` | `format` | `bypass` |

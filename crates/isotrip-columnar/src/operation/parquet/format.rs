@@ -137,9 +137,9 @@ impl Encoding {
     /// The earlier packed level encoding.
     pub(crate) const BIT_PACKED: Self = Self(4);
 
-    /// A level encoding or a tag from a later edition.
+    /// The two level encodings of a version 1 page, even for an unused level.
     pub(crate) fn level(self) -> bool {
-        !matches!(self.0, 0 | 2 | 5..=9)
+        matches!(self, Self::RLE | Self::BIT_PACKED)
     }
 
     /// Check known value encodings against the primitive types of this traversal.
@@ -1132,7 +1132,7 @@ mod tests {
     use super::super::thrift::written;
     use super::*;
 
-    const PYARROW: &[u8] = include_bytes!("../../../isotrip/tests/list-v2.parquet");
+    const PYARROW: &[u8] = include_bytes!("../../../../isotrip/tests/list-v2.parquet");
 
     fn leaf(name: &str, type_: Type, logical: LogicalType) -> SchemaElement<'_> {
         SchemaElement {

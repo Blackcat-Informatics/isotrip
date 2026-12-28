@@ -53,6 +53,7 @@ dependencies = [
  "isotrip-format",
  "isotrip-profile",
  "purrdf-xsd",
+ "thin-rust-delimited",
  "thin-rust-sha2",
 ]
 
@@ -205,6 +206,7 @@ dependencies = [
  "isotrip-core",
  "isotrip-format",
  "thin-rust-deflate",
+ "thin-rust-delimited",
 ]
 
 [[package]]
@@ -697,6 +699,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4e30e2af0d135823b03c56c84d9c4244b28871ce5ca067fb392bfc9c17bed29c"
 dependencies = [
  "thin-rust-crc32",
+ "thin-rust-error",
+]
+
+[[package]]
+name = "thin-rust-delimited"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ca226681323a12d9b854453a203240bda9d6aa636ee5e9965d3acda5888e6951"
+dependencies = [
  "thin-rust-error",
 ]
 
