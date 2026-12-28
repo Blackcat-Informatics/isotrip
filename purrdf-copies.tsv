@@ -324,7 +324,6 @@ crates/isotrip-ledger/src/lib.rs	isotrip_ledger::check_ledger_sound	body/83268f1
 crates/isotrip-ledger/src/lib.rs	isotrip_ledger::check_ledger_sound	shim/43fb6a2a30cd0eed1ae74368561bea7e65648caa9b861402d25ac2683e93161f	purrdf_core::loss::check_ledger_sound
 crates/isotrip-ledger/src/lib.rs	isotrip_ledger::check_ledger_sound_in	body/f27ec25132a6d6388d4f620dcfe2f05b4f0f382b006ebe68c8da527d34b8fa4c	purrdf_core::loss::check_ledger_sound_in
 crates/isotrip-ledger/src/lib.rs	isotrip_ledger::contract_profile	body/c49e30ef24e60fefb826fc347fefa3891734ca5b14e20ce130a938f27fcaab10	purrdf_core::loss::contract_profile
-crates/isotrip-ledger/src/lib.rs	isotrip_ledger::empty_named_graph_entries	body/e3a7d9b28caff9d296bed202177ea892d6608b9158804b327bd264d4361d3abc	purrdf_core::loss::empty_named_graph_entries
 crates/isotrip-ledger/src/lib.rs	isotrip_ledger::escape_json_into	body/31db4817622e9b950219988eb7328d9208293622d8cb54ead12f0e0f7d4ded92	purrdf_core::loss::escape_json_into
 crates/isotrip-ledger/src/lib.rs	isotrip_ledger::escape_json_into	shim/31db4817622e9b950219988eb7328d9208293622d8cb54ead12f0e0f7d4ded92	purrdf_core::loss::escape_json_into
 crates/isotrip-ledger/src/lib.rs	isotrip_ledger::gts_to_columnar_loss_ledger	body/a9f6845bbb7aaf443d30019347c54f43a1c806d2f4c21350e9bc3ba35f9ae861	purrdf_core::loss::gts_to_columnar_loss_ledger

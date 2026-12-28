@@ -107,9 +107,9 @@ jobs:
           curl -fsSL https://github.com/mozilla/cbindgen/releases/download/0.29.4/cbindgen-ubuntu22.04 -o generators/cbindgen
           echo '27ac237e2ad3ffaffc8ecce0c03e3caa1d1b09e691906c3cb0967367ff6d783d  generators/cbindgen' | sha256sum -c -
           chmod +x generators/cbindgen
-          archive=wasm-bindgen-0.2.130-x86_64-unknown-linux-musl
-          curl -fsSL "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.130/$archive.tar.gz" -o wasm.tar.gz
-          echo '9687f3bb551b9f66f37ed32a40d7913a00f7962db653054e56857bc306c3227f  wasm.tar.gz' | sha256sum -c -
+          archive=wasm-bindgen-0.2.131-x86_64-unknown-linux-musl
+          curl -fsSL "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.131/$archive.tar.gz" -o wasm.tar.gz
+          echo '98086fb6ceb07d67906c476c7d1ea86fa1a0c6b8ccf5d1023acdaf7088fec862  wasm.tar.gz' | sha256sum -c -
           tar -xzf wasm.tar.gz -C generators --strip-components=1 "$archive/wasm-bindgen"
           echo "$PWD/generators" >> "$GITHUB_PATH"
       - run: sh bindings/build.sh

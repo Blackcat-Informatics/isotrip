@@ -104,11 +104,11 @@ CARGO_BUILD_BUILD_DIR="${CARGO_BUILD_DIR_ROOT:?Set a Cargo cache root}/isotrip-r
   python3 -B tools/release.py rust
 ```
 
-The Rust workspace requires each PurRDF crate as `5.1.3`, which admits
+The Rust workspace requires each PurRDF crate as `5.1.5`, which admits
 every later 5.x release. The workspace lockfile and the bindings
-lockfile select one PurRDF release. Keep them in sync. The lockfile of the
+lockfile select one PurRDF release. Keep them in sync. The
 [identity comparison](../conformance/README.md#compare-document-identities)
-stays on PurRDF 5.1.3.
+also selects one PurRDF release and pins its reference codecs exactly.
 The dataset comparator requires `LabellingCapacity::with_credit` to
 share one comparison budget across both inputs.
 
@@ -365,5 +365,5 @@ requirements of the workspace to it, and build and test isotrip against it
 before the release.
 
 The [identity comparison](../conformance/README.md#compare-document-identities)
-runs the same inputs through isotrip crates and through PurRDF 5.1.3 crates
+runs the same inputs through isotrip crates and through PurRDF 5.1.5 crates
 from the registry, and requires equal identities.
