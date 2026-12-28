@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc. <paudley@blackcatinformatics.ca>
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
+use std::fmt;
+
 pub(crate) mod locate;
 
 pub(crate) const SCALAR_DOMAIN: &str = "non-temporal YAML Core scalar";
@@ -84,3 +86,48 @@ pub(crate) const ARRAY_OPEN: &str = "[";
 pub(crate) const MAP_OPEN: &str = "{";
 pub(crate) const ARRAY_CLOSE: &str = "]";
 pub(crate) const MAP_CLOSE: &str = "}";
+
+// Stable diagnostic names for callers inspecting stream failures.
+pub(crate) const STREAM: &str = "model-yaml";
+pub(crate) const SYNTAX: &str = "model-yaml-syntax";
+pub(crate) const VALUE: &str = "model-yaml-value";
+pub(crate) const MISSING: &str = "model-yaml-missing-document";
+pub(crate) const MULTIPLE: &str = "model-yaml-multiple-documents";
+pub(crate) const OUTPUT: &str = "model-yaml-output-documents";
+pub(crate) const CANCELLED: &str = "model-yaml-cancelled";
+
+#[derive(Debug)]
+pub(crate) enum Refusal {
+    Repeated { first: usize, repeated: usize },
+    CollectionKey,
+    NullOption,
+    Depth { limit: usize },
+    Output { attempted: u128, limit: usize },
+}
+
+impl fmt::Display for Refusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Repeated { first, repeated } => write!(
+                f,
+                "stream key at byte {repeated} repeats the key at byte {first}"
+            ),
+            Self::CollectionKey => f.write_str("a stream model key must be a scalar"),
+            Self::NullOption => f.write_str("a present stream option cannot encode as null"),
+            Self::Depth { limit } => write!(f, "stream output depth exceeds {limit}"),
+            Self::Output { limit, .. } => write!(f, "stream document output exceeds {limit} bytes"),
+        }
+    }
+}
+
+impl std::error::Error for Refusal {}
+
+impl purrdf_hash::error::StructuredError for Refusal {
+    purrdf_hash::error_visit! {
+        Repeated { first, repeated } => "yaml-model-duplicate-key" { "first" => ByteCount(*first as u128), "repeated" => ByteCount(*repeated as u128) },
+        CollectionKey => "yaml-model-collection-key" {},
+        NullOption => "yaml-model-null-option" {},
+        Depth { limit } => "yaml-model-depth" { "limit" => Unsigned(*limit as u128) },
+        Output { attempted, limit } => "yaml-model-output" { "attempted" => ByteCount(*attempted), "limit" => ByteCount(*limit as u128) },
+    }
+}

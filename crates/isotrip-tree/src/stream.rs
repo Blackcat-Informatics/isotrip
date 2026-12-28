@@ -29,7 +29,7 @@
 
 use std::{error::Error as _, fmt, num::NonZeroUsize};
 
-use crate::operation::flow::lex;
+use crate::operation::flow::{self, lex};
 use purrdf_lex::allocation::{Memory, Resident};
 
 use isotrip_value::{
@@ -107,13 +107,25 @@ pub enum ErrorKind {
 }
 
 impl purrdf_hash::error::StructuredError for ErrorKind {
-    purrdf_hash::error_visit! {
-        Syntax(error) => "model-stream-syntax" { "cause" => Cause(error) },
-        Model(error) => "model-stream-value" { "cause" => Cause(error) },
-        Cancelled => "model-stream-cancelled" {},
-        MissingDocument => "model-stream-missing-document" {},
-        MultipleDocuments => "model-stream-multiple-documents" {},
-        OutputDocuments { limit } => "model-stream-output-documents" { "limit" => Unsigned(*limit as u128) },
+    fn visit<'error>(&'error self, visitor: &mut dyn purrdf_hash::error::ErrorVisitor<'error>) {
+        use purrdf_hash::error::ErrorValue;
+        match self {
+            Self::Syntax(error) => {
+                visitor.variant(flow::SYNTAX);
+                visitor.value(Some("cause"), ErrorValue::Cause(error));
+            }
+            Self::Model(error) => {
+                visitor.variant(flow::VALUE);
+                visitor.value(Some("cause"), ErrorValue::Cause(error));
+            }
+            Self::Cancelled => visitor.variant(flow::CANCELLED),
+            Self::MissingDocument => visitor.variant(flow::MISSING),
+            Self::MultipleDocuments => visitor.variant(flow::MULTIPLE),
+            Self::OutputDocuments { limit } => {
+                visitor.variant(flow::OUTPUT);
+                visitor.value(Some("limit"), ErrorValue::Unsigned(*limit as u128));
+            }
+        }
     }
 }
 
@@ -249,7 +261,7 @@ impl std::error::Error for Error {
 impl purrdf_hash::error::StructuredError for Error {
     fn visit<'error>(&'error self, visitor: &mut dyn purrdf_hash::error::ErrorVisitor<'error>) {
         use purrdf_hash::error::ErrorValue;
-        visitor.variant("model-stream");
+        visitor.variant(flow::STREAM);
         if let Some(document) = self.document() {
             visitor.value(Some("document"), ErrorValue::Unsigned(document as u128));
         }

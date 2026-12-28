@@ -847,10 +847,10 @@ fn enum_map_and_width_refusals_keep_their_valid_neighbours() {
         Mode::Fixed(4)
     );
     expect(
-        match yaml
+        match &yaml
             .decode::<Mode>(r#"{"Fixed": 4, "Off": null}"#)
             .unwrap_err()
-            .kind()
+            .kind
         {
             isotrip_tree::stream::ErrorKind::Model(error) => error,
             other => panic!("expected a model error, found {other:?}"),

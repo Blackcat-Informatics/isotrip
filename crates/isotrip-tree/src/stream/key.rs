@@ -1,47 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Blackcat Informatics Inc. <paudley@blackcatinformatics.ca>
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
-use std::{borrow::Cow, fmt};
+use std::borrow::Cow;
 
 use purrdf_lex::allocation::{Admission, Memory, OrderedTable};
 
 use isotrip_value::{ModelError, ModelPath, Representation, Scalar};
 
-#[derive(Debug)]
-pub(crate) enum Refusal {
-    Repeated { first: usize, repeated: usize },
-    CollectionKey,
-    NullOption,
-    Depth { limit: usize },
-    Output { attempted: u128, limit: usize },
-}
-
-impl fmt::Display for Refusal {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Repeated { first, repeated } => write!(
-                f,
-                "stream key at byte {repeated} repeats the key at byte {first}"
-            ),
-            Self::CollectionKey => f.write_str("a stream model key must be a scalar"),
-            Self::NullOption => f.write_str("a present stream option cannot encode as null"),
-            Self::Depth { limit } => write!(f, "stream output depth exceeds {limit}"),
-            Self::Output { limit, .. } => write!(f, "stream document output exceeds {limit} bytes"),
-        }
-    }
-}
-
-impl std::error::Error for Refusal {}
-
-impl purrdf_hash::error::StructuredError for Refusal {
-    purrdf_hash::error_visit! {
-        Repeated { first, repeated } => "stream-model-duplicate-key" { "first" => ByteCount(*first as u128), "repeated" => ByteCount(*repeated as u128) },
-        CollectionKey => "stream-model-collection-key" {},
-        NullOption => "stream-model-null-option" {},
-        Depth { limit } => "stream-model-depth" { "limit" => Unsigned(*limit as u128) },
-        Output { attempted, limit } => "stream-model-output" { "attempted" => ByteCount(*attempted), "limit" => ByteCount(*limit as u128) },
-    }
-}
+pub(crate) use crate::operation::flow::Refusal;
 
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 enum Key {

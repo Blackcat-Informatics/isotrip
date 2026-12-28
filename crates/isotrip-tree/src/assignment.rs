@@ -156,7 +156,7 @@ impl std::error::Error for Limit {}
 
 impl StructuredError for Limit {
     fn visit<'error>(&'error self, visitor: &mut dyn ErrorVisitor<'error>) {
-        visitor.variant("assignment-typed-limit");
+        visitor.variant(crate::operation::assignment::TYPED_LIMIT);
         visitor.value(Some("resource"), ErrorValue::Code(self.resource));
         visitor.value(
             Some("maximum"),

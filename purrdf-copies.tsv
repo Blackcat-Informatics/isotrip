@@ -1243,6 +1243,7 @@ crates/isotrip-tree/src/lib.rs	isotrip_tree::Tree::values	body/5ccf9373c2ed26b2d
 crates/isotrip-tree/src/lib.rs	isotrip_tree::Tree::values	body/5ccf9373c2ed26b2dcd78d74f9c97f6c75dd9f8c3351f68429acacff8b924036	purrdf_sparql_eval::workspace::AdmittedVec::deref_mut
 crates/isotrip-tree/src/lib.rs	isotrip_tree::Tree::values	body/5ccf9373c2ed26b2dcd78d74f9c97f6c75dd9f8c3351f68429acacff8b924036	purrdf_sparql_eval::workspace::AdmittedVecIntoIter::as_slice
 crates/isotrip-tree/src/lib.rs	isotrip_tree::Tree::values	body/5ccf9373c2ed26b2dcd78d74f9c97f6c75dd9f8c3351f68429acacff8b924036	purrdf_sparql_eval::workspace::ConstructedCells::deref
+crates/isotrip-tree/src/operation/flow.rs	isotrip_tree::operation::flow::Refusal::fmt	body/0e84738093f39067d328e543d500355b06807a4520099842771c52283e21dea1	purrdf_model::yaml::key::Refusal::fmt
 crates/isotrip-tree/src/operation/locate.rs	isotrip_tree::operation::locate::newline	body/b6ad798f70ccd9d6393308abef82811fc97eee4d676e4423a898950b88e5ce13	purrdf_model::edit::newline
 crates/isotrip-tree/src/operation/mod.rs	isotrip_tree::operation::Kind::is_scalar	body/dee36ad4fa313eabbcdb628e5c27d57ec3a9a790ce1b2532942346e16d0b9a0d	purrdf_lex::json::read::Kind::is_scalar
 crates/isotrip-tree/src/operation/mod.rs	isotrip_tree::operation::Value::path	body/a0e436985fa191b6b98daa239358c216e0b5a826959d29553154dc21315deed1	purrdf_core::distance::Resolved::path
@@ -1257,7 +1258,6 @@ crates/isotrip-tree/src/stream.rs	isotrip_tree::stream::Error::progress	body/0bd
 crates/isotrip-tree/src/stream.rs	isotrip_tree::stream::Error::read	body/ca2fc48a38b458ddcd1eef5fbc813c9418b0a492148cf5759f871bd600559537	purrdf_model::yaml::Error::read
 crates/isotrip-tree/src/stream.rs	isotrip_tree::stream::Error::source	body/dcc0244ddab6e2ee45b0095149382f29c47ef61f6db65f3981535dd980447694	purrdf_model::yaml::Error::source
 crates/isotrip-tree/src/stream.rs	isotrip_tree::stream::Error::syntax	body/f53f348f650aa4090d2d873a013cae7cf6c326f6340e2726a4fdf7dc99f8c624	purrdf_model::yaml::Error::syntax
-crates/isotrip-tree/src/stream.rs	isotrip_tree::stream::Error::visit	body/a89ba4020db2908052c54644d71c8a839f2279fb84dc7cc751f24e6e57c4e90f	purrdf_model::yaml::Error::visit
 crates/isotrip-tree/src/stream.rs	isotrip_tree::stream::Error::write	body/e498253d6780bf6673b83370e931e562a5f43162b772ec03eda567bf8d252f3f	purrdf_model::yaml::Error::write
 crates/isotrip-tree/src/stream.rs	isotrip_tree::stream::Stream::core	body/d3401ec6b0100d4a23b00d74d9b4788362ffe8a63e4b2f8370002bd4dd3a8076	purrdf_model::yaml::Yaml::core
 crates/isotrip-tree/src/stream.rs	isotrip_tree::stream::Stream::encode	body/9c1e9c972e09c657f148d37b8ee144e4ce46130d2d106bf15fd00dd83cc1b95b	purrdf_model::yaml::Yaml::encode
@@ -1266,7 +1266,6 @@ crates/isotrip-tree/src/stream.rs	isotrip_tree::stream::Stream::syntax	body/d466
 crates/isotrip-tree/src/stream.rs	isotrip_tree::stream::decode_document	body/aed7775f0ef3bb4a0068a17727e67ccfaf6e083e90096cdee312c539a8fc55b2	purrdf_model::yaml::decode_document
 crates/isotrip-tree/src/stream/key.rs	isotrip_tree::stream::key::Keys::field	body/c28fac5543b692638893c8f387f24bc768080d2b2257ee9c465571813d2e6ac9	purrdf_model::yaml::key::Keys::field
 crates/isotrip-tree/src/stream/key.rs	isotrip_tree::stream::key::Keys::release	body/dbcd0b8655436e8fb9d6aadeae2f769acb655b962f3110534c8fdd4bde753021	purrdf_model::yaml::key::Keys::release
-crates/isotrip-tree/src/stream/key.rs	isotrip_tree::stream::key::Refusal::fmt	body/0e84738093f39067d328e543d500355b06807a4520099842771c52283e21dea1	purrdf_model::yaml::key::Refusal::fmt
 crates/isotrip-tree/src/stream/key.rs	isotrip_tree::stream::key::float_key	body/b04b59a1cda79344667d81eb35daeb3426dd77e90480b8152ed684ad2b858645	purrdf_model::yaml::key::float_key
 crates/isotrip-tree/src/stream/key.rs	isotrip_tree::stream::key::float_key	shim/b04b59a1cda79344667d81eb35daeb3426dd77e90480b8152ed684ad2b858645	purrdf_model::yaml::key::float_key
 crates/isotrip-tree/src/stream/reader.rs	isotrip_tree::stream::reader::Reader::document_memory	body/4b86b27a954a7048125a874e0cd24f0a18acbbe364441c893a53c48e51f63ae1	purrdf_model::yaml::reader::Reader::document_memory
