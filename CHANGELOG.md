@@ -10,6 +10,12 @@
   packages. Layout pins, document identities and length-prefixed stream
   records keep their bytes.
 
+- The TOML reader refuses a decimal literal beyond the range of a 64-bit
+  float, which it read as infinity. The spellings `inf` and `nan` read as
+  before. `RelayoutReport` gains the public field `truncated`, which gives
+  each shortened field with the number of elements that the new layout
+  leaves out.
+
 - A fourth foundation states that a format is a definition and that code
   names no format. The companion [Format definitions](spec/formats/README.md)
   states what a definition declares. The
@@ -70,9 +76,19 @@
   `thin-rust-deflate` 0.1.2. The decoder reads each gzip header once and
   stops for the admission decision before it decodes the content.
 - A chain of rows that holds an operation of octets is refused as a missing
-  capability. A definition of octets whose reader and writer differ in the
-  number or the order of their steps publishes no writer and is refused as a
-  conflict.
+  capability. A writer of octets must have the same steps as its reader in
+  the same order. A mismatch gives `E_CONFLICT`.
+- Withdrawing the writer of the whole extent preserves the reader and
+  layers over other content. Writing the octets gives `E_CAPABILITY`.
+- Multiple names of one definition count once when selecting the whole
+  extent or the lines profile. Distinct qualifying definitions give
+  `E_CONFLICT`. Each direct endpoint keeps its name. Inside a layer an
+  installed name takes precedence, with ties decided in byte order.
+  Archive replay preserves the media type of the source across names.
+- `Prepared::retained_bytes` counts each target layer's registered name
+  along with its handle.
+- A read of the whole extent charges `Input` alone, and a write charges
+  `Input` and `Product`.
 - A mapping, an import and a projection relate definitions of rows. An
   endpoint of another model is refused as a missing capability when the
   mapping is resolved or the catalog is installed, and a definition of

@@ -209,6 +209,24 @@ fn joined_registries_refuse_an_operation_that_two_packages_claim() {
 /// wrote, so the stored form of a definition must not change them.
 #[test]
 fn every_published_definition_decodes_reencodes_and_matches_its_pin() {
+    use isotrip_value::{Describe, EnumTag, Shape};
+
+    // The model selects the stored payload. A consumer of the description
+    // must not look for an extra variant wrapper around that record.
+    let Shape::Record(fields) = FormatSpec::describe().shape else {
+        panic!("expected a definition record");
+    };
+    let storage = fields
+        .iter()
+        .find(|field| field.name == "storage")
+        .expect("storage field");
+    assert!(matches!(
+        (storage.value)().shape,
+        Shape::TaggedEnum {
+            tag: EnumTag::Untagged,
+            ..
+        }
+    ));
     let folder =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/definitions");
     let mut checked = 0;

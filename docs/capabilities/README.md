@@ -388,9 +388,12 @@ its declaration and one for each query that the evaluator prepared. A run
 prepares nothing. `Engine::preparations` counts the plans that an engine
 has prepared. `Prepared::retained_bytes` is the logical size of a plan: its
 own structure, the length of every text and list that it holds, such as
-fixed values, conversions, source predicates, target encodings and pins,
+fixed values, conversions, source predicates, target layers and pins,
 and the evaluator's account of each distinct prepared query, counted once
-when bindings share it. It counts no allocator overhead or spare capacity.
+when bindings share it. Each layer contributes a handle and the length of
+its registered name, even when selected by an alternate spelling. The
+remaining registration metadata belongs to the catalog. The count excludes
+allocator overhead and spare capacity.
 
 ### Supplied bindings
 
@@ -883,6 +886,20 @@ octets and no layer, and refuses a source of the lines profile as a missing
 operation. A caller of `Unit::attach`, `Unit::validate` or `Unit::lift` with
 such a source supplies the operation in `UnitOptions.lines`. The ceilings of
 an endpoint of octets and of each layer are the `Amounts` of the request.
+
+The whole extent has a reader that takes the extent alone. Its writer
+takes the same extent or is absent. Withdrawing the writer leaves the
+reader and layers over other content available. A read of the whole
+extent charges `Input`. A write charges both `Input` and `Product`.
+The member writer charges the content to `Input` before compression
+and the compressed member to `Product` as it writes.
+
+Multiple registrations of one definition qualify as one candidate for
+the whole extent or the lines profile. Distinct qualifying definitions
+give `E_CONFLICT`. Each direct endpoint keeps its registered name. Inside
+a layer the whole extent takes an installed name first, then the first
+name in byte order among ties. Archive replay uses the source registration
+identified by the asset's media type.
 
 ## Decision and commit boundaries
 

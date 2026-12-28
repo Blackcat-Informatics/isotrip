@@ -858,12 +858,18 @@ fn binding_bytes(binding: &Binding) -> usize {
         + templates.sum::<usize>()
 }
 
-/// The logical bytes of what a plan binds about its inputs and target.
+/// Each target layer binds its registered name in the plan identity.
+/// The other fields of the shared registration belong to the catalog.
 fn bound_bytes(bound: &Bound) -> usize {
     let pins = bound.pins.as_deref().unwrap_or_default().iter();
     list_bytes(bound.schema.predicates())
         + bound.dependencies.len() * size_of::<[u8; 32]>()
-        + bound.target.layers.len() * size_of::<super::Alias>()
+        + bound
+            .target
+            .layers
+            .iter()
+            .map(|layer| size_of::<super::Alias>() + layer.name.len())
+            .sum::<usize>()
         + pins
             .map(|pin| size_of::<Pin>() + pin.id.len() + pin.revision.len())
             .sum::<usize>()

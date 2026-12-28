@@ -343,8 +343,9 @@ and inline test modules. It fails when:
 - a listed path does not exist, an entry covers no source file, both lists
   cover a file or no entry covers a source file of a listed package;
 - an operation file names an `isotrip_` package, takes a `crate::` path
-  outside the operation modules or a braced `crate::{` import, or climbs with
-  `super::` above its operation entry;
+  outside the operation modules or a braced `crate::{` import, or gives
+  `crate` another name. The check also rejects `super` paths that climb
+  above the operation entry, including paths within grouped imports.
 - a binding file holds a byte literal, a byte string, a hexadecimal integer,
   an array of two or more integer literals, a left shift of an integer literal
   or a conversion between bytes and integers such as `from_le_bytes`.

@@ -13,7 +13,7 @@ use super::{
     StorageBinding,
 };
 use isotrip_value::{
-    Compound, Decode, Describe, Description, Encode, Event, FieldDescription, ModelError,
+    Compound, Decode, Describe, Description, Encode, EnumTag, Event, FieldDescription, ModelError,
     ModelPath, ReadHint, Shape, ValueReader, ValueWriter, VariantDescription, VariantPayload,
     conversion, read_field, read_record_fields, skip_value, unknown_field,
 };
@@ -205,24 +205,29 @@ impl<'de> Decode<'de> for FormatSpec {
     }
 }
 
-/// The alternatives of `storage`. The member `model` selects one of them.
+/// The alternatives of `storage`. The member `model` selects one of them, and
+/// the stored form holds the members of that alternative without a tag.
 fn storage_alternatives() -> Description {
     Description {
         name: Some("Storage"),
-        shape: Shape::Enum(&[
-            VariantDescription {
-                name: "Rows",
-                payload: VariantPayload::Newtype(StorageBinding::describe),
-            },
-            VariantDescription {
-                name: "Octets",
-                payload: VariantPayload::Newtype(OctetsBinding::describe),
-            },
-            VariantDescription {
-                name: "Lines",
-                payload: VariantPayload::Newtype(LinesBinding::describe),
-            },
-        ]),
+        shape: Shape::TaggedEnum {
+            variants: &[
+                VariantDescription {
+                    name: "Rows",
+                    payload: VariantPayload::Newtype(StorageBinding::describe),
+                },
+                VariantDescription {
+                    name: "Octets",
+                    payload: VariantPayload::Newtype(OctetsBinding::describe),
+                },
+                VariantDescription {
+                    name: "Lines",
+                    payload: VariantPayload::Newtype(LinesBinding::describe),
+                },
+            ],
+            aliases: &[],
+            tag: EnumTag::Untagged,
+        },
     }
 }
 

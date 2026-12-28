@@ -65,7 +65,7 @@ impl Local {
                 Storage::Rows(_) => (),
                 Storage::Octets(_) => {
                     if takes_whole_extent(&selected) {
-                        whole.push(alias.clone());
+                        whole.push((alias.clone(), Arc::clone(&selected)));
                     }
                     host = install_octets(&self.registry, host, alias, selected)?;
                     continue;
@@ -98,29 +98,50 @@ impl Local {
             }
         }
         let host = host.lines(compile_lines(&self.registry, lines)?);
-        Ok(host.whole_extent(match whole.as_slice() {
-            [only] => Ok(only.clone()),
-            [] => Err(Code::Capability),
-            _ => Err(Code::Conflict),
-        }))
+        Ok(host.whole_extent(octets_name(&whole)))
     }
+}
+
+/// The registration that names the octets among those whose definition takes
+/// the whole extent alone. Further registrations of one definition are one
+/// candidate. A registration of the build comes before a supplied one, and
+/// the names decide between supplied ones, so the order of a supplied catalog
+/// does not select the name that a report and an archive state.
+fn octets_name(candidates: &[(Alias, Arc<FormatSpec>)]) -> Result<Alias, Code> {
+    fn rank(alias: &Alias) -> (bool, &str) {
+        let installed = isotrip_format::catalog()
+            .carriers()
+            .any(|(known, _)| known == alias);
+        (!installed, &alias.name)
+    }
+    let (name, spec) = candidates
+        .iter()
+        .min_by_key(|(alias, _)| rank(alias))
+        .ok_or(Code::Capability)?;
+    if candidates.iter().any(|(_, other)| other != spec) {
+        return Err(Code::Conflict);
+    }
+    Ok(name.clone())
 }
 
 /// The plan of the one definition of the model of lines that offers a reader.
 /// A definition whose read traversal is withdrawn divides no source and is no
-/// candidate. The inner error says why the receiver has none: no definition
-/// or operation is available, or several definitions qualify.
+/// candidate, and two registrations of one definition are one candidate. The
+/// inner error says why the receiver has none: no definition or operation is
+/// available, or several definitions qualify.
 fn compile_lines(
     registry: &Registry,
-    mut definitions: Vec<Arc<FormatSpec>>,
+    definitions: Vec<Arc<FormatSpec>>,
 ) -> Result<Result<Plan, Code>, Code> {
-    definitions.retain(|spec| !spec.storage.read().is_empty());
-    if definitions.len() > 1 {
-        return Ok(Err(Code::Conflict));
-    }
-    let Some(spec) = definitions.pop() else {
+    let mut readers = definitions
+        .into_iter()
+        .filter(|spec| !spec.storage.read().is_empty());
+    let Some(spec) = readers.next() else {
         return Ok(Err(Code::Capability));
     };
+    if readers.any(|other| other != spec) {
+        return Ok(Err(Code::Conflict));
+    }
     match registry.compile(spec, Direction::Read) {
         Ok(plan) => Ok(Ok(plan)),
         Err(Code::Capability) => Ok(Err(Code::Capability)),
@@ -156,13 +177,16 @@ fn profile_framing() -> Result<LineFraming, Code> {
     }
 }
 
-/// Whether the definition is of opaque octets and both of its chains are the
-/// whole extent alone.
+/// Whether the definition is of opaque octets, reads the whole extent alone,
+/// and writes it alone or not at all. A definition that withdraws its writer
+/// still names the octets, so a layer over them reads, and the write of the
+/// octets finds no plan.
 fn takes_whole_extent(spec: &FormatSpec) -> bool {
     let chain = [Algorithm::WholeExtent];
     matches!(
         &spec.storage,
-        Storage::Octets(binding) if binding.read == chain && binding.write == chain
+        Storage::Octets(binding)
+            if binding.read == chain && (binding.write.is_empty() || binding.write == chain)
     )
 }
 

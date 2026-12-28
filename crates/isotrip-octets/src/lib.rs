@@ -197,11 +197,19 @@ fn append(out: &mut Vec<u8>, octets: &[u8], quantity: Quantity) -> Result<(), Er
     Ok(())
 }
 
-/// Pass a whole extent through unchanged, in either direction.
+/// Pass a whole extent through unchanged, in either direction. A read charges
+/// the extent as input. A write charges it as input and as product.
 /// # Errors
-/// Refuse an extent above the input or product ceiling, or a cancelled request.
-fn whole_extent<'a>(octets: &'a [u8], meter: &mut Meter<'_>) -> Result<&'a [u8], Error> {
+/// Refuse an extent above the input ceiling, a written extent above the
+/// product ceiling, or a cancelled request.
+fn whole_extent<'a>(
+    octets: &'a [u8],
+    reading: bool,
+    meter: &mut Meter<'_>,
+) -> Result<&'a [u8], Error> {
     meter.charge(Quantity::Input, octets.len())?;
-    meter.charge(Quantity::Product, octets.len())?;
+    if !reading {
+        meter.charge(Quantity::Product, octets.len())?;
+    }
     Ok(octets)
 }
