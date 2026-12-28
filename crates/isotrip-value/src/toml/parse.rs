@@ -34,8 +34,8 @@ pub enum Retain {
 /// # Errors
 /// Returns [`Error::Limit`] when the source or its model exceeds `bounds`,
 /// [`Error::Utf8`] for invalid UTF-8, [`Error::Syntax`] for a grammar or
-/// table-definition conflict, and [`Error::Storage`] when admission refuses
-/// the retained model.
+/// table-definition conflict or a decimal literal that overflows `f64`,
+/// and [`Error::Storage`] when admission refuses the retained model.
 pub fn parse_bytes(input: &[u8], bounds: Bounds, retain: Retain) -> Result<(&str, Parsed), Error> {
     if input.len() as u64 > bounds.max_source_bytes {
         return Err(Error::Limit {
@@ -822,13 +822,9 @@ fn atom(raw: &str) -> Option<Scalar> {
         return normalized.parse().ok().map(Scalar::Integer);
     }
     let value: f64 = normalized.parse().ok()?;
-    Some(Scalar::Float(if value.is_finite() {
-        Float::Finite(value)
-    } else {
-        Float::Infinity {
-            negative: value.is_sign_negative(),
-        }
-    }))
+    value
+        .is_finite()
+        .then_some(Scalar::Float(Float::Finite(value)))
 }
 
 pub(crate) fn temporal(

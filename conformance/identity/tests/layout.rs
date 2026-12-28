@@ -617,9 +617,9 @@ fn patches_are_bound_to_their_epoch_and_layout() {
     assert_eq!(next.as_bytes()[30], 46);
 }
 
-/// Moving to a layout with a longer array carries every value, starts the
-/// new elements absent and advances the epoch. A field that changes its
-/// domain is refused.
+/// A longer array keeps every value and advances the epoch. New temperature
+/// readings start absent. A shorter array reports the omitted positions of
+/// each data field. A change of domain is refused.
 #[test]
 fn a_layout_change_creates_the_next_epoch() {
     let layout = compile(pairs_spec(32));
@@ -631,7 +631,7 @@ fn a_layout_change_creates_the_next_epoch() {
     let wider = compile(pairs_spec(40));
     assert_eq!(wider.size(), 165);
     assert_ne!(wider.pins().schema, layout.pins().schema);
-    let (next, report) = image.relayout(&wider).expect("compatible");
+    let (mut next, report) = image.relayout(&wider).expect("compatible");
     assert_eq!(
         next.epoch(),
         Epoch {
@@ -649,6 +649,17 @@ fn a_layout_change_creates_the_next_epoch() {
         Some(Value::Signed(-7))
     );
     assert_eq!(next.read(moved, 39).expect("readable"), None);
+    assert!(report.truncated.is_empty());
+    next.write(moved, 39, Some(Value::Signed(12)))
+        .expect("in domain");
+    let (shorter, cut) = next.relayout(&layout).expect("compatible");
+    assert_eq!(cut.truncated, [(1, 8), (2, 8)]);
+    assert_eq!(cut.carried, [1, 2]);
+    assert!(cut.dropped.is_empty());
+    assert_eq!(
+        shorter.read(temperature, 31).expect("retained"),
+        Some(Value::Signed(-7))
+    );
     assert!(matches!(
         image.read(moved, 0),
         Err(AccessError::StaleLayout { .. })
