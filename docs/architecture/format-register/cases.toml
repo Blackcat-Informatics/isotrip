@@ -74,3 +74,15 @@ id = 'case:documents:stream-admission'
 state = 'met'
 fixture = 'crates/isotrip/tests/stream.yaml'
 note = 'Supply two stream declarations and exclude an alias under the second. Compare the exact cover, typed single and multiple roots, scalar replacement and flow pair insertion.'
+
+[[case]]
+id = 'case:events:element-admission'
+state = 'met'
+fixture = 'crates/isotrip/tests/event-elements.xml'
+note = 'A supplied layout selects a new expanded name. Exclude a run of mixed content on the same source, then withdraw the operation and check the output limit.'
+
+[[case]]
+id = 'case:events:item-admission'
+state = 'met'
+fixture = 'crates/isotrip/tests/event-items.cbor'
+note = 'Rewrite a map with integer and text keys. Preserve byte strings and null, then exclude binary scalars and withdraw the traversal.'

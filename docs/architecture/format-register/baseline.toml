@@ -583,16 +583,16 @@ count = 1
 
 [[row]]
 id = 'direction:isotrip-value:cbor-read'
-state = 'bypass'
-path = 'crates/isotrip-value/src/cbor.rs'
-anchor = "fn reader<'de>(&self, input: &'de [u8])"
+state = 'definition'
+path = 'crates/isotrip-tree/src/events.rs'
+anchor = 'pub fn decode<'
 count = 1
 
 [[row]]
 id = 'direction:isotrip-value:cbor-write'
-state = 'bypass'
-path = 'crates/isotrip-value/src/cbor.rs'
-anchor = "fn writer<'out, S: Sink + ?Sized + 'out>("
+state = 'definition'
+path = 'crates/isotrip-tree/src/events.rs'
+anchor = 'pub fn encode('
 count = 1
 
 [[row]]
@@ -681,16 +681,16 @@ count = 1
 
 [[row]]
 id = 'direction:isotrip-value:xml-read'
-state = 'bypass'
-path = 'crates/isotrip-value/src/xml.rs'
-anchor = "fn reader<'de>(&self, input: &'de [u8])"
+state = 'definition'
+path = 'crates/isotrip-tree/src/events.rs'
+anchor = 'pub fn decode<'
 count = 1
 
 [[row]]
 id = 'direction:isotrip-value:xml-write'
-state = 'bypass'
-path = 'crates/isotrip-value/src/xml.rs'
-anchor = "fn writer<'out, S: Sink + ?Sized + 'out>("
+state = 'definition'
+path = 'crates/isotrip-tree/src/events.rs'
+anchor = 'pub fn encode('
 count = 1
 
 [[row]]
@@ -1450,13 +1450,6 @@ anchor = "(size_of::<VerbatimSpan<'_>>() + 64) as u64"
 count = 1
 
 [[row]]
-id = 'limit:isotrip-value:cbor-default'
-state = 'bypass'
-path = 'crates/isotrip-value/src/cbor.rs'
-anchor = '#[derive(Clone, Copy, Debug, Default)]'
-count = 1
-
-[[row]]
 id = 'limit:isotrip-value:layout-candidates'
 state = 'bypass'
 path = 'crates/isotrip-value/src/layout/compile.rs'
@@ -1482,13 +1475,6 @@ id = 'limit:isotrip-value:toml-node-charge'
 state = 'annotation'
 path = 'crates/isotrip-tree/src/operation/assignment/cost.rs'
 anchor = 'total(&[size_of::<Node>() * 3, path_len, scalar_bytes, key])'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-value:xml-limits'
-state = 'bypass'
-path = 'crates/isotrip-value/src/xml.rs'
-anchor = 'impl Default for Limits'
 count = 1
 
 [[row]]
@@ -1684,7 +1670,7 @@ count = 1
 id = 'route:architecture:present-readers'
 state = 'bypass'
 path = 'docs/architecture/README.md'
-anchor = '**Present state.** The JSON, XML and CBOR codecs live in `isotrip-value`'
+anchor = '**Present state.** The typed JSON codec lives in `isotrip-value`'
 count = 1
 
 [[row]]
@@ -1699,13 +1685,6 @@ id = 'route:capabilities:typed-routes'
 state = 'bypass'
 path = 'docs/capabilities/README.md'
 anchor = '| The other typed format, or `mapped` to a typed target |'
-count = 1
-
-[[row]]
-id = 'route:crates:value-formats'
-state = 'bypass'
-path = 'crates/README.md'
-anchor = 'writes JSON, CBOR and XML without the RDF model'
 count = 1
 
 [[row]]
@@ -2535,69 +2514,6 @@ anchor = 'pub fn write('
 count = 1
 
 [[row]]
-id = 'selector:isotrip-value:refuse-cbor-enum'
-state = 'bypass'
-path = 'crates/isotrip-value/src/cbor.rs'
-anchor = 'return Err(ModelError::mismatch(path, "external enum representation"));'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-value:refuse-cbor-simple'
-state = 'bypass'
-path = 'crates/isotrip-value/src/cbor.rs'
-anchor = 'ProjectionKind::Simple('
-count = 2
-
-[[row]]
-id = 'selector:isotrip-value:refuse-cbor-tag'
-state = 'bypass'
-path = 'crates/isotrip-value/src/cbor.rs'
-anchor = 'ProjectionKind::Tag('
-count = 1
-
-[[row]]
-id = 'selector:isotrip-value:refuse-cbor-temporal'
-state = 'bypass'
-path = 'crates/isotrip-value/src/cbor.rs'
-anchor = '"explicit CBOR representation for temporal values",'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-value:refuse-xml-absent-record'
-state = 'bypass'
-path = 'crates/isotrip-value/src/xml/write/emit.rs'
-anchor = 'return Err(self.mismatch("an XML record value"));'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-value:refuse-xml-absent-text'
-state = 'bypass'
-path = 'crates/isotrip-value/src/xml/write/emit.rs'
-anchor = 'return Err(self.mismatch("one lexical scalar for the XML attribute or text"));'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-value:refuse-xml-compound'
-state = 'bypass'
-path = 'crates/isotrip-value/src/xml/write.rs'
-anchor = '"record, sequence or a one-value XML wrapper",'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-value:refuse-xml-doctype'
-state = 'bypass'
-path = 'crates/isotrip-value/src/xml/read.rs'
-anchor = '..Options::default()'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-value:refuse-xml-scalar'
-state = 'bypass'
-path = 'crates/isotrip-value/src/xml/write.rs'
-anchor = '"an XML lexical scalar"'
-count = 1
-
-[[row]]
 id = 'selector:isotrip-value:stream-drain'
 state = 'annotation'
 path = 'crates/isotrip-value/src/stream.rs'
@@ -3215,27 +3131,12 @@ count = 1
 bypass = 1
 
 [[name]]
-id = 'name:crates/isotrip-value/src/cbor.rs:json'
-count = 1
-bypass = 0
-
-[[name]]
 id = 'name:crates/isotrip-value/src/json.rs:yaml'
 count = 1
 bypass = 1
 
 [[name]]
-id = 'name:crates/isotrip-value/src/lib.rs:cbor'
-count = 1
-bypass = 1
-
-[[name]]
 id = 'name:crates/isotrip-value/src/lib.rs:json'
-count = 1
-bypass = 1
-
-[[name]]
-id = 'name:crates/isotrip-value/src/lib.rs:xml'
 count = 1
 bypass = 1
 

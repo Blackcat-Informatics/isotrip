@@ -13,21 +13,21 @@ apart from the row of a place that the register missed.
 
 | Kind | Bypass rows | Annotation rows | Definition rows |
 | --- | ---: | ---: | ---: |
-| direction | 72 | 0 | 63 |
-| limit | 54 | 49 | 0 |
-| route | 28 | 0 | 1 |
-| selector | 114 | 13 | 7 |
-| total | 268 | 62 | 71 |
+| direction | 68 | 0 | 67 |
+| limit | 52 | 49 | 0 |
+| route | 27 | 0 | 1 |
+| selector | 105 | 13 | 7 |
+| total | 252 | 62 | 75 |
 
-The figure of the register is 268 bypass rows. Name rows are counted
+The figure of the register is 252 bypass rows. Name rows are counted
 apart. Each states how often one source file names one format:
 
 | Name rows | Count |
 | --- | ---: |
-| rows that hold a bypass | 104 |
-| rows that hold none | 8 |
-| occurrences | 699 |
-| occurrences that are bypasses | 678 |
+| rows that hold a bypass | 102 |
+| rows that hold none | 7 |
+| occurrences | 696 |
+| occurrences that are bypasses | 676 |
 
 ## What the guard does not find
 
@@ -109,7 +109,7 @@ bounds it.
 
 | Class | Rows | State |
 | --- | ---: | --- |
-| `policy` | 54 | `bypass` |
+| `policy` | 52 | `bypass` |
 | `invariant` | 26 | `annotation` |
 | `accounting` | 23 | `annotation` |
 
@@ -129,7 +129,7 @@ and a refusal that an outside package raises.
 | `dispatch` | 10 | 0 | 1 |
 | `default` | 7 | 0 | 0 |
 | `entry` | 11 | 13 | 2 |
-| `refusal` | 29 | 0 | 3 |
+| `refusal` | 20 | 0 | 3 |
 | `policy` | 19 | 0 | 1 |
 
 ## Directions
@@ -224,8 +224,8 @@ octets and has no row.
 | `direction:isotrip-toml:toml-describe` | `TOML` | `1.1` | `describe` | graph | `crates/isotrip-toml/src/codec.rs` |  | `definition` |
 | `direction:isotrip-toml:toml-edit` | `TOML` | `1.1` | `edit` | ordered tree | `crates/isotrip-tree/src/documents/edit.rs` |  | `definition` |
 | `direction:isotrip-toml:toml-read` | `TOML` | `1.1` | `read` | ordered tree | `crates/isotrip-toml/src/lib.rs` |  | `definition` |
-| `direction:isotrip-value:cbor-read` | `CBOR` | `RFC 8949` | `read` | typed values | `crates/isotrip-value/src/cbor.rs` |  | `bypass` |
-| `direction:isotrip-value:cbor-write` | `CBOR` | `RFC 8949` | `write` | typed values | `crates/isotrip-value/src/cbor.rs` |  | `bypass` |
+| `direction:isotrip-value:cbor-read` | `CBOR` | `RFC 8949` | `read` | typed values | `crates/isotrip-tree/src/events.rs` |  | `definition` |
+| `direction:isotrip-value:cbor-write` | `CBOR` | `RFC 8949` | `write` | typed values | `crates/isotrip-tree/src/events.rs` |  | `definition` |
 | `direction:isotrip-value:frame-read` | `framed model stream` | not stated | `read` | typed values | `crates/isotrip-value/src/stream.rs` | `format` | `bypass` |
 | `direction:isotrip-value:frame-read-async` | `framed model stream` | not stated | `read-async` | typed values | `crates/isotrip-value/src/stream.rs` | `format` | `bypass` |
 | `direction:isotrip-value:frame-write` | `framed model stream` | not stated | `write` | typed values | `crates/isotrip-value/src/stream.rs` | `format` | `bypass` |
@@ -238,8 +238,8 @@ octets and has no row.
 | `direction:isotrip-value:toml-parse` | `TOML` | `1.1` | `parse` | ordered tree | `crates/isotrip-tree/src/operation/assignment/parse.rs` |  | `definition` |
 | `direction:isotrip-value:toml-typed-read` | `TOML` | `1.1` | `read` | typed values | `crates/isotrip-tree/src/documents/typed.rs` |  | `definition` |
 | `direction:isotrip-value:toml-typed-write` | `TOML` | `1.1` | `write` | typed values | `crates/isotrip-tree/src/documents/typed.rs` |  | `definition` |
-| `direction:isotrip-value:xml-read` | `XML` | `1.0` | `read` | typed values | `crates/isotrip-value/src/xml.rs` |  | `bypass` |
-| `direction:isotrip-value:xml-write` | `XML` | `1.0` | `write` | typed values | `crates/isotrip-value/src/xml.rs` |  | `bypass` |
+| `direction:isotrip-value:xml-read` | `XML` | `1.0` | `read` | typed values | `crates/isotrip-tree/src/events.rs` |  | `definition` |
+| `direction:isotrip-value:xml-write` | `XML` | `1.0` | `write` | typed values | `crates/isotrip-tree/src/events.rs` |  | `definition` |
 | `direction:isotrip-value:yaml-document-read` | `YAML` | `1.2` | `read` | typed values | `crates/isotrip-tree/src/documents/typed.rs` |  | `definition` |
 | `direction:isotrip-value:yaml-document-write` | `YAML` | `1.2` | `write` | typed values | `crates/isotrip-tree/src/documents/typed.rs` |  | `definition` |
 | `direction:isotrip-value:yaml-stream-read` | `YAML stream` | `1.2` | `read` | typed values | `crates/isotrip-tree/src/documents/typed.rs` |  | `definition` |

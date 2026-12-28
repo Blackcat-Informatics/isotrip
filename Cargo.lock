@@ -102,6 +102,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "isotrip-events"
+version = "0.1.0"
+dependencies = [
+ "isotrip-value",
+ "purrdf-hash",
+ "purrdf-lex",
+]
+
+[[package]]
 name = "isotrip-exchange"
 version = "0.1.0"
 dependencies = [
@@ -122,6 +131,7 @@ name = "isotrip-format"
 version = "0.1.0"
 dependencies = [
  "isotrip-core",
+ "isotrip-events",
  "isotrip-value",
  "purrdf-lex",
  "thin-rust-sha2",
@@ -316,6 +326,7 @@ dependencies = [
 name = "isotrip-toml"
 version = "0.1.0"
 dependencies = [
+ "isotrip-events",
  "isotrip-format",
  "isotrip-tree",
  "isotrip-value",
@@ -334,6 +345,7 @@ name = "isotrip-tree"
 version = "0.1.0"
 dependencies = [
  "isotrip-core",
+ "isotrip-events",
  "isotrip-format",
  "isotrip-value",
  "purrdf-hash",

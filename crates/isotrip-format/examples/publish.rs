@@ -250,6 +250,35 @@ fn outlines(path: &Path) -> Result<()> {
     Ok(())
 }
 
+fn event_mappings(path: &Path) -> Result<()> {
+    use isotrip_events::elements::Element;
+    for (name, feature) in [
+        ("xml", Feature::CharacterRun),
+        ("cbor", Feature::ByteString),
+    ] {
+        let mut spec = definition(&Alias::lookup(name)?).ok_or(Code::Capability)?;
+        spec.id = format!("urn:example:{name}");
+        let Storage::Events(binding) = &mut spec.storage else {
+            return Err(Code::Schema.into());
+        };
+        if let isotrip_format::EventRules::Elements(layout) = &mut binding.rules {
+            let Some(Element::Record { name, .. }) = layout.first_mut() else {
+                return Err(Code::Schema.into());
+            };
+            name.local = "note".into();
+            name.namespace = Some("urn:example:notes".into());
+        }
+        store(path, name, &spec)?;
+        spec.revision = "2".into();
+        let Storage::Events(binding) = &mut spec.storage else {
+            return Err(Code::Schema.into());
+        };
+        binding.exclusions.insert(feature);
+        store(path, &format!("{name}-narrow"), &spec)?;
+    }
+    Ok(())
+}
+
 fn configured_trees(path: &Path) -> Result<()> {
     for (name, feature) in [("toml", Feature::TemporalValue), ("yaml", Feature::Alias)] {
         let mut spec = definition(&Alias::lookup(name)?).ok_or(Code::Capability)?;
@@ -278,6 +307,7 @@ fn documents(path: &Path) -> Result<()> {
     parts(path)?;
     outlines(path)?;
     configured_trees(path)?;
+    event_mappings(path)?;
     Ok(())
 }
 

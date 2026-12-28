@@ -4,12 +4,19 @@
 //! Typed JSON, CBOR and YAML behavior at the model and wire boundaries.
 use std::{borrow::Cow, error::Error as _};
 
+use isotrip_events::items::{ItemCodec, Presence};
 use isotrip_value::{
     Codec, Compound, Describe, DocumentAccount, DocumentStorage, Encode, EnumTag, Event,
     InputLimits, ModelErrorKind, ModelPath, OrderedMap, PathSegment, ReadHint, Scalar, Shape,
-    ValueReader, ValueWriter, cbor::Cbor, decode, encode, json::Json,
+    ValueReader, ValueWriter, decode, encode, json::Json,
 };
 use purrdf_lex::allocation::{Ceiling, Memory};
+
+const ITEMS: ItemCodec = ItemCodec::new(
+    purrdf_lex::cbor::Limits::DEFAULT.max_depth,
+    1 << 26,
+    Presence::Array,
+);
 
 fn read<'de, T: isotrip_value::Decode<'de>>(
     codec: &impl Codec,
@@ -150,7 +157,7 @@ fn integer_endpoints_and_adjacent_overflow() {
         ($($ty:ty),+) => {$(
             for value in [<$ty>::MIN, <$ty>::MAX] {
                 check(&Json::default(), value);
-                check(&Cbor::default(), value);
+                check(&ITEMS, value);
             }
             let above = (i128::from(<$ty>::MAX) + 1).to_string();
             let below = (i128::from(<$ty>::MIN) - 1).to_string();
@@ -161,7 +168,7 @@ fn integer_endpoints_and_adjacent_overflow() {
     }
     widths!(i8, i16, i32, i64, u8, u16, u32, u64);
     check(&Json::default(), isize::MAX);
-    check(&Cbor::default(), isize::MAX);
+    check(&ITEMS, isize::MAX);
     let above = (isize::MAX as i128 + 1).to_string();
     assert!(read::<isize>(&Json::default(), above.as_bytes()).is_err());
 }
@@ -322,7 +329,7 @@ fn json_writer_refuses_duplicate_decoded_names_before_their_output() {
 
 #[test]
 fn cbor_wide_integers_use_bignums_only_beyond_the_native_heads() {
-    let cbor = Cbor::default();
+    let cbor = ITEMS;
     let mut bytes = Vec::new();
     encode(&cbor, &u64::MAX, &mut bytes).unwrap();
     assert_eq!(bytes, [0x1b, 255, 255, 255, 255, 255, 255, 255, 255]);
@@ -359,7 +366,7 @@ fn cbor_wide_integers_use_bignums_only_beyond_the_native_heads() {
 
 #[test]
 fn cbor_distinguishes_borrowed_text_and_bytes_and_preserves_nested_option() {
-    let cbor = Cbor::default();
+    let cbor = ITEMS;
     let text = [0x61, b'x'];
     let bytes = [0x41, b'x'];
     assert!(core::ptr::eq(
@@ -411,7 +418,7 @@ fn cbor_typed_float_preserves_bits_outside_ordinary_validator_contract() {
         value: f32,
     }
 
-    let codec = Cbor::default();
+    let codec = ITEMS;
     let nan = f32::from_bits(0xff81_0012);
     let json = Json::default();
     let refused = check_encoding(&json, &Reading { value: nan }).unwrap_err();
@@ -452,7 +459,7 @@ fn cbor_typed_float_preserves_bits_outside_ordinary_validator_contract() {
 
 #[test]
 fn cbor_map_order_uses_encoded_keys_and_never_stringifies_a_typed_key() {
-    let cbor = Cbor::default();
+    let cbor = ITEMS;
     let root = ModelPath::root();
     let mut out = Vec::new();
     let mut writer = cbor.writer(&mut out).unwrap();
@@ -517,7 +524,7 @@ fn cbor_map_order_uses_encoded_keys_and_never_stringifies_a_typed_key() {
 
 #[test]
 fn cbor_orders_compound_keys_by_their_complete_wire_bytes() {
-    let codec = Cbor::default();
+    let codec = ITEMS;
     let p = ModelPath::root();
     let mut bytes = Vec::new();
     let mut writer = codec.writer(&mut bytes).unwrap();
@@ -775,7 +782,7 @@ fn derived_enums_and_maps_round_trip_through_json_cbor_and_yaml() {
     let limits = InputLimits { max_bytes: 4096 };
     assert_eq!(decode::<Settings>(&json, &out, limits).unwrap(), value);
 
-    let cbor = Cbor::default();
+    let cbor = ITEMS;
     let mut out = Vec::new();
     encode(&cbor, &value, &mut out).unwrap();
     assert_eq!(decode::<Settings>(&cbor, &out, limits).unwrap(), value);
@@ -794,7 +801,7 @@ fn derived_enums_and_maps_round_trip_through_json_cbor_and_yaml() {
 #[expect(clippy::too_many_lines, reason = "one test states the whole scenario")]
 fn enum_map_and_width_refusals_keep_their_valid_neighbours() {
     let json = Json::default();
-    let cbor = Cbor::default();
+    let cbor = ITEMS;
     let refused = |input: &[u8]| read::<Mode>(&json, input).unwrap_err();
     for (bad, good, expected) in [
         (&br#""Of""#[..], &br#""Off""#[..], Mode::Off),
@@ -1299,7 +1306,7 @@ fn cbor_writer_and_reader_agree_on_item_depth_with_the_scalar_leaf() {
     let defaults = Limits::DEFAULT.max_depth;
     for limit in [8_usize, defaults] {
         let limits = Limits { max_depth: limit };
-        let codec = Cbor::new(limits);
+        let codec = ItemCodec::new(limits.max_depth, 1 << 24, Presence::Array);
         // `limit - 1` containers around a scalar is an item at depth `limit`.
         // A bignum leaf is a tag over a byte string: one level deeper.
         for (containers, bignum) in [(limit - 1, false), (limit - 2, true)] {
@@ -1312,9 +1319,7 @@ fn cbor_writer_and_reader_agree_on_item_depth_with_the_scalar_leaf() {
             assert!(matches!(refused.kind(), ModelErrorKind::Mismatch { .. }));
             let mut over = Vec::new();
             encode(
-                &Cbor::new(Limits {
-                    max_depth: limit + 1,
-                }),
+                &ItemCodec::new(limit + 1, 1 << 24, Presence::Array),
                 &Nest(containers + 1, bignum),
                 &mut over,
             )

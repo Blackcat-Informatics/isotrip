@@ -512,15 +512,22 @@ impl Context<'_> {
             .defaulted("stream", |v| v.as_bool())
             .ok_or(Code::Route)?;
         fields.close().ok_or(Code::Route)?;
-        let binding = local
-            .document_tree(&carrier)?
-            .ok_or(isotrip_format::Code::Capability)?;
-        if source.len() / 2 > binding.limits()[isotrip_format::Quantity::Input] {
-            return Err(Code::Limit.into());
+        let input = |limits: &isotrip_format::Amounts| {
+            if source.len() / 2 > limits[isotrip_format::Quantity::Input] {
+                return Err(Failure::from(Code::Limit));
+            }
+            decode(&source)
+        };
+        let product = if let Some(binding) = local.document_tree(&carrier)? {
+            binding.rewrite(&input(binding.limits())?, multiple, self.stop)
+        } else {
+            if multiple {
+                return Err(isotrip_format::Code::Capability.into());
+            }
+            let binding = local.events(&carrier)?;
+            binding.rewrite(&input(binding.limits())?, self.stop)
         }
-        let product = binding
-            .rewrite(&decode(&source)?, multiple, self.stop)
-            .map_err(|e| Failure::from(&e))?;
+        .map_err(|e| Failure::from(&e))?;
         self.reply(&[
             ("primary", Field::Hex(&product)),
             ("status", Field::Text("rewritten")),

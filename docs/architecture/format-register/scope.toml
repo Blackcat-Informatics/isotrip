@@ -146,11 +146,6 @@ names = ['yaml', 'yml']
 note = 'It holds the source-preserving YAML streams.'
 
 [[package]]
-prefix = 'crates/isotrip-value/src/cbor.rs'
-names = ['cbor']
-note = 'It is the CBOR operation of the typed model.'
-
-[[package]]
 prefix = 'crates/isotrip-value/src/json.rs'
 names = ['json']
 note = 'It is the JSON operation of the typed model.'
@@ -161,16 +156,16 @@ names = ['json']
 note = 'It is the JSON operation of the typed model.'
 
 [[package]]
-prefix = 'crates/isotrip-value/src/xml.rs'
-names = ['xml']
-note = 'It is the XML operation of the typed model.'
-
-[[package]]
-prefix = 'crates/isotrip-value/src/xml/'
-names = ['xml']
-note = 'It is the XML operation of the typed model.'
-
-[[package]]
 prefix = 'crates/isotrip-format/src/portable.rs'
 names = ['cbor']
 note = 'The bootstrap reads and writes the deterministic typed encoding of a declaration.'
+
+[[package]]
+prefix = 'crates/isotrip-events/src/operation/items.rs'
+names = ['cbor', 'json']
+note = 'The operation recognizes CBOR heads, scalars, tags and magnitudes. Record keys use the JSON member name set.'
+
+[[package]]
+prefix = 'crates/isotrip-events/src/operation/elements.rs'
+names = ['xml']
+note = 'The operation decodes source positions, expanded names and namespace spelling.'

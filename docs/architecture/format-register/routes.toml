@@ -14,7 +14,7 @@ note = 'A table lists the four RDF syntaxes of the adapter and their graph admis
 [[route]]
 id = 'route:architecture:present-readers'
 path = 'docs/architecture/README.md'
-anchor = '**Present state.** The JSON, XML and CBOR codecs live in `isotrip-value`'
+anchor = '**Present state.** The typed JSON codec lives in `isotrip-value`'
 count = 1
 state = 'bypass'
 note = 'The architecture lists the formats that have readers and writers of their own.'
@@ -34,14 +34,6 @@ anchor = '| The other typed format, or `mapped` to a typed target |'
 count = 1
 state = 'bypass'
 note = 'A table fixes the ledger operation and result for each kind of typed request.'
-
-[[route]]
-id = 'route:crates:value-formats'
-path = 'crates/README.md'
-anchor = 'writes JSON, CBOR and XML without the RDF model'
-count = 1
-state = 'bypass'
-note = 'A list fixes the formats of the typed model.'
 
 [[route]]
 id = 'route:fidelity:anchor-profiles'

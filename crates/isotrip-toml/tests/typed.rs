@@ -5,13 +5,14 @@
 
 use std::borrow::Cow;
 
+use isotrip_events::items::{ItemCodec, Presence};
 use isotrip_tree::assignment::{
     Assignment as Toml, Bounds, LocalDate, LocalDateTime, LocalTime, OffsetDateTime,
 };
 use isotrip_value::{
     Codec, Compound, Decode, Describe, Description, Encode, Event, InputLimits, Model, ModelError,
     ModelErrorKind, ModelPath, OrderedMap, PathSegment, ReadHint, Scalar, Shape, TemporalKind,
-    ValueReader, ValueWriter, cbor::Cbor, check_encoding, decode, encode, json::Json,
+    ValueReader, ValueWriter, check_encoding, decode, encode, json::Json,
 };
 use purrdf_hash::error::ErrorValue;
 use purrdf_testkit::error_capture::Capture;
@@ -154,7 +155,15 @@ fn json_and_cbor_require_an_explicit_temporal_representation() {
         local: native.local.as_str().to_owned(),
     };
     check(&Json::default(), &native, &text);
-    check(&Cbor::default(), &native, &text);
+    check(
+        &ItemCodec::new(
+            purrdf_lex::cbor::Limits::DEFAULT.max_depth,
+            1 << 26,
+            Presence::Array,
+        ),
+        &native,
+        &text,
+    );
 }
 
 #[test]

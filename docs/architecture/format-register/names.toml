@@ -494,13 +494,6 @@ count = 1
 bypass = 1
 
 [[name]]
-path = 'crates/isotrip-value/src/cbor.rs'
-token = 'json'
-count = 1
-bypass = 0
-note = 'It reuses the member name set of a shared package and selects no format.'
-
-[[name]]
 path = 'crates/isotrip-value/src/json.rs'
 token = 'yaml'
 count = 1
@@ -508,19 +501,7 @@ bypass = 1
 
 [[name]]
 path = 'crates/isotrip-value/src/lib.rs'
-token = 'cbor'
-count = 1
-bypass = 1
-
-[[name]]
-path = 'crates/isotrip-value/src/lib.rs'
 token = 'json'
-count = 1
-bypass = 1
-
-[[name]]
-path = 'crates/isotrip-value/src/lib.rs'
-token = 'xml'
 count = 1
 bypass = 1
 

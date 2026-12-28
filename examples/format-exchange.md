@@ -215,6 +215,21 @@ for `toml-narrow` or `yaml-narrow`. The table now excludes
 definitions, withdrawing `TemporalAssignment` or `AliasReference`
 instead returns `E_CAPABILITY`.
 
+## Supply an event mapping
+
+Send `rewrite` with the fixture bytes in hexadecimal `source`. Supply the
+definition and its pin through `authority.store` and select the pin in
+`authority.storage` under the carrier name.
+
+| Carrier | Source | Definition and result |
+| --- | --- | --- |
+| `xml` | [Ordered content](../crates/isotrip/tests/event-elements.xml) | `xml` maps the root to `note` in `urn:example:notes`. The rewrite keeps the text on either side of the child. `xml-narrow` excludes those runs. |
+| `cbor` | [Typed keys](../crates/isotrip/tests/event-items.cbor) | `cbor` orders the map by encoded key and preserves the byte string. `cbor-narrow` excludes that value. |
+
+The narrow definitions return `E_EXCLUDED` with their identifier in
+`record`. Withdrawing `OrderedText` or `BinaryScalar` from the corresponding
+wide definition returns `E_CAPABILITY`.
+
 ## Supply a layer or lines
 
 The installed catalog holds the definitions `bytes`, `gzip` and `lines`. A

@@ -1,23 +1,21 @@
-// SPDX-FileCopyrightText: 2026 Blackcat Informatics Inc. <paudley@blackcatinformatics.ca>
+// SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
-use std::fmt::{self, Write as _};
+use crate::operation::elements::diagnostic;
+use std::fmt;
 use std::io;
 
-use purrdf_lex::xml::{
-    XML_NAMESPACE,
-    escape::{self, Context},
-};
+use crate::operation::elements::{self as syntax, EmitError, Markup};
 
 use super::{Field, Id, Value};
-use crate::xml::{Account, Attribute, Child, Content, Element, Item, Name, Segment, Xml};
-use crate::{ModelError, ModelPath, Sink};
+use crate::elements::{Account, Attribute, Child, Content, Element, Elements, Item, Name, Segment};
+use isotrip_value::{ModelError, ModelPath, Sink};
 
 enum Task<'values> {
-    Open(Id, &'static Element, usize),
-    Close(Name),
+    Open(Id, &'values Element, usize),
+    Close(&'values Name),
     Text(&'values str),
-    Enter(Segment),
+    Enter(Segment<'values>),
     Leave,
 }
 
@@ -39,9 +37,9 @@ impl<S: Sink + ?Sized> fmt::Write for Output<'_, S> {
 }
 
 struct Emitter<'a, 'path, 'out, S: ?Sized> {
-    codec: Xml,
+    codec: Elements<'a>,
     base: &'a ModelPath<'path>,
-    at: Vec<Segment>,
+    at: Vec<Segment<'a>>,
     values: &'a [Value],
     pending: Vec<Task<'a>>,
     account: &'a mut Account,
@@ -49,7 +47,7 @@ struct Emitter<'a, 'path, 'out, S: ?Sized> {
 }
 
 pub(super) fn emit<S: Sink + ?Sized>(
-    codec: Xml,
+    codec: Elements<'_>,
     sink: &mut S,
     values: &[Value],
     account: &mut Account,
@@ -70,7 +68,7 @@ pub(super) fn emit<S: Sink + ?Sized>(
     };
     emitter
         .run(root)
-        .map_err(|error| crate::xml::locate(error, &emitter.at))
+        .map_err(|error| error.extend_path(&emitter.at))
 }
 
 impl<'a, S: Sink + ?Sized> Emitter<'a, '_, '_, S> {
@@ -83,22 +81,20 @@ impl<'a, S: Sink + ?Sized> Emitter<'a, '_, '_, S> {
             .admit(self.base, |mem| mem.push(&mut self.pending, task))
     }
 
-    fn enter(&mut self, segment: Segment) -> Result<(), ModelError> {
+    fn enter(&mut self, segment: Segment<'a>) -> Result<(), ModelError> {
         self.account
             .admit(self.base, |mem| mem.push(&mut self.at, segment))
     }
 
     fn run(&mut self, root: Id) -> Result<(), ModelError> {
-        self.task(Task::Open(root, self.codec.root, 1))?;
+        self.task(Task::Open(root, &self.codec.layout[0], 1))?;
         while let Some(task) = self.pending.pop() {
             match task {
                 Task::Open(value, element, depth) => self.open(value, element, depth)?,
                 Task::Close(name) => {
-                    self.write("</")?;
-                    self.element_name(name)?;
-                    self.write(">")?;
+                    self.emit(Markup::Close(name.namespace.as_deref(), &name.local))?;
                 }
-                Task::Text(text) => self.escaped(text, Context::Text)?,
+                Task::Text(text) => self.emit(Markup::Text(text))?,
                 Task::Enter(segment) => self.enter(segment)?,
                 Task::Leave => {
                     self.at.pop();
@@ -118,32 +114,28 @@ impl<'a, S: Sink + ?Sized> Emitter<'a, '_, '_, S> {
 
     fn lexical(&self, id: Id) -> Result<&'a str, ModelError> {
         let Value::Text(text) = self.value(id) else {
-            return Err(self.mismatch("one lexical scalar for the XML attribute or text"));
+            return Err(self.mismatch(diagnostic::ONE_LEXICAL_SCALAR_FOR_THE_ATTRIBUTE_OR_TEXT));
         };
         Ok(text)
     }
 
-    fn open(&mut self, id: Id, layout: &'static Element, depth: usize) -> Result<(), ModelError> {
+    fn open(&mut self, id: Id, layout: &'a Element, depth: usize) -> Result<(), ModelError> {
         if depth > self.codec.limits.max_depth {
-            return Err(ModelError::detailed(
+            return Err(ModelError::depth(
                 self.base,
-                "an XML element within the depth limit",
-                crate::Detail::Depth {
-                    limit: self.codec.limits.max_depth,
-                    attempted: depth as u128,
-                },
+                diagnostic::ELEMENT_WITHIN_THE_DEPTH_LIMIT,
+                self.codec.limits.max_depth,
+                depth as u128,
             ));
-        }
-        if !layout.valid() {
-            return Err(self.mismatch("an unambiguous and valid XML layout"));
         }
         let name = layout.name();
         self.task(Task::Close(name))?;
         let start = self.pending.len();
-        match *layout {
+        match layout {
             Element::Scalar(_) => {
                 let text = self.lexical(id)?;
-                self.start_tag(name)?;
+                self.emit(Markup::Start(name.namespace.as_deref(), &name.local))?;
+                self.emit(Markup::EndStart)?;
                 self.task(Task::Text(text))?;
             }
             Element::Record {
@@ -152,13 +144,22 @@ impl<'a, S: Sink + ?Sized> Emitter<'a, '_, '_, S> {
                 ..
             } => {
                 let Value::Record(fields) = self.value(id) else {
-                    return Err(self.mismatch("an XML record value"));
+                    return Err(self.mismatch(diagnostic::RECORD_VALUE));
                 };
+                // Each field looks up its declaration, then each declaration looks up its value.
+                let named = attributes.len().saturating_add(match content {
+                    Content::Children(groups) => groups.len(),
+                    _ => 1,
+                });
+                self.account.inspect(
+                    self.base,
+                    named.saturating_mul(fields.len().saturating_mul(2).saturating_add(1)),
+                )?;
                 if fields
                     .iter()
                     .any(|field| !mapped(&field.name, attributes, content))
                 {
-                    return Err(self.mismatch("XML layout entries for all model fields"));
+                    return Err(self.mismatch(diagnostic::LAYOUT_ENTRIES_FOR_ALL_MODEL_FIELDS));
                 }
                 self.schedule(fields, content, depth)?;
                 self.record_start(name, attributes, fields)?;
@@ -171,17 +172,17 @@ impl<'a, S: Sink + ?Sized> Emitter<'a, '_, '_, S> {
     fn schedule(
         &mut self,
         fields: &'a [Field],
-        content: Content,
+        content: &'a Content,
         depth: usize,
     ) -> Result<(), ModelError> {
         match content {
             Content::Text { field } => {
-                self.enter(Segment::Field(field))?;
+                self.enter(Segment::Key(field))?;
                 let id = record_field(fields, field)
-                    .ok_or_else(|| self.mismatch("a value for the XML text field"))?;
+                    .ok_or_else(|| self.mismatch(diagnostic::VALUE_FOR_THE_TEXT_FIELD))?;
                 let text = self.lexical(id)?;
                 self.at.pop();
-                self.task(Task::Enter(Segment::Field(field)))?;
+                self.task(Task::Enter(Segment::Key(field)))?;
                 self.task(Task::Text(text))?;
                 self.task(Task::Leave)
             }
@@ -193,26 +194,34 @@ impl<'a, S: Sink + ?Sized> Emitter<'a, '_, '_, S> {
     fn groups(
         &mut self,
         fields: &'a [Field],
-        groups: &'static [Child],
+        groups: &'a [Child],
         depth: usize,
     ) -> Result<(), ModelError> {
         for group in groups {
-            self.enter(Segment::Field(group.field))?;
-            let value = record_field(fields, group.field);
+            self.enter(Segment::Key(&group.field))?;
+            let value = record_field(fields, &group.field);
             if group.repeated {
                 let Some(Value::Sequence(items)) = value.map(|id| self.value(id)) else {
-                    return Err(self.mismatch("a sequence for the repeated XML child field"));
+                    return Err(self.mismatch(diagnostic::SEQUENCE_FOR_THE_REPEATED_CHILD_FIELD));
                 };
-                self.task(Task::Enter(Segment::Field(group.field)))?;
+                self.task(Task::Enter(Segment::Key(&group.field)))?;
                 for (index, &id) in items.iter().enumerate() {
                     self.task(Task::Enter(Segment::Index(index)))?;
-                    self.task(Task::Open(id, group.element, depth + 1))?;
+                    self.task(Task::Open(
+                        id,
+                        &self.codec.layout[group.element as usize],
+                        depth + 1,
+                    ))?;
                     self.task(Task::Leave)?;
                 }
                 self.task(Task::Leave)?;
             } else if let Some(id) = value.filter(|id| !matches!(self.values[*id], Value::Absent)) {
-                self.task(Task::Enter(Segment::Field(group.field)))?;
-                self.task(Task::Open(id, group.element, depth + 1))?;
+                self.task(Task::Enter(Segment::Key(&group.field)))?;
+                self.task(Task::Open(
+                    id,
+                    &self.codec.layout[group.element as usize],
+                    depth + 1,
+                ))?;
                 self.task(Task::Leave)?;
             }
             self.at.pop();
@@ -223,16 +232,16 @@ impl<'a, S: Sink + ?Sized> Emitter<'a, '_, '_, S> {
     fn ordered_field(
         &mut self,
         fields: &'a [Field],
-        field: &'static str,
-        items: &'static [Item],
+        field: &'a str,
+        items: &'a [Item],
         depth: usize,
     ) -> Result<(), ModelError> {
-        self.enter(Segment::Field(field))?;
+        self.enter(Segment::Key(field))?;
         let Some(Value::Sequence(values)) = record_field(fields, field).map(|id| self.value(id))
         else {
-            return Err(self.mismatch("one sequence for XML ordered content"));
+            return Err(self.mismatch(diagnostic::ONE_SEQUENCE_FOR_ORDERED_CONTENT));
         };
-        self.task(Task::Enter(Segment::Field(field)))?;
+        self.task(Task::Enter(Segment::Key(field)))?;
         let mut follows_text = false;
         for (index, &id) in values.iter().enumerate() {
             self.enter(Segment::Index(index))?;
@@ -248,119 +257,77 @@ impl<'a, S: Sink + ?Sized> Emitter<'a, '_, '_, S> {
     fn ordered_item(
         &mut self,
         id: Id,
-        items: &'static [Item],
+        items: &'a [Item],
         follows_text: bool,
         depth: usize,
     ) -> Result<bool, ModelError> {
         let Value::Variant { name, value } = self.value(id) else {
-            return Err(self.mismatch("a newtype variant in XML ordered content"));
+            return Err(self.mismatch(diagnostic::NEWTYPE_VARIANT_IN_ORDERED_CONTENT));
         };
+        self.account.inspect(self.base, items.len())?;
         let item = items
             .iter()
             .find(|item| item.variant() == name)
-            .ok_or_else(|| self.mismatch("an XML ordered-content variant in the layout"))?;
-        if let Some(layout) = item.child() {
+            .ok_or_else(|| self.mismatch(diagnostic::ORDERED_CONTENT_VARIANT_IN_THE_LAYOUT))?;
+        if let Some(layout) = item.child(self.codec.layout) {
             self.task(Task::Open(*value, layout, depth + 1))?;
             Ok(false)
         } else {
+            if !self.codec.runs {
+                return Err(ModelError::malformed(
+                    self.base,
+                    "ordered element content",
+                    crate::Refusal::Run,
+                ));
+            }
             let text = self.lexical(*value)?;
             if follows_text || text.is_empty() {
-                return Err(self.mismatch("one nonempty XML text run between elements"));
+                return Err(self.mismatch(diagnostic::ONE_NONEMPTY_TEXT_RUN_BETWEEN_ELEMENTS));
             }
             self.task(Task::Text(text))?;
             Ok(true)
         }
     }
 
-    fn sink_result(&mut self, result: fmt::Result) -> Result<(), ModelError> {
+    fn emit(&mut self, part: Markup<'_>) -> Result<(), ModelError> {
+        let result = syntax::emit(&mut self.output, part);
         if let Some(error) = self.output.failure.take() {
             return Err(ModelError::sink(self.base, error));
         }
-        result.map_err(|cause| {
-            ModelError::sink(
+        result.map_err(|error| match error {
+            EmitError::Character(cause) => {
+                ModelError::malformed(self.base, diagnostic::CHARACTER_VALUE, cause)
+            }
+            EmitError::Sink(cause) => ModelError::sink(
                 self.base,
                 purrdf_hash::error::io_error(io::ErrorKind::Other, cause),
-            )
+            ),
         })
-    }
-
-    fn write(&mut self, text: &str) -> Result<(), ModelError> {
-        let result = self.output.write_str(text);
-        self.sink_result(result)
-    }
-
-    fn escaped(&mut self, text: &str, context: Context) -> Result<(), ModelError> {
-        escape::push_into(text, context, &mut self.output)
-            .map_err(|cause| ModelError::malformed(self.base, "an XML character value", cause))?;
-        self.sink_result(Ok(()))
-    }
-
-    fn element_name(&mut self, name: Name) -> Result<(), ModelError> {
-        if let Some(namespace) = name.namespace {
-            self.write(if namespace == XML_NAMESPACE {
-                "xml:"
-            } else {
-                "e:"
-            })?;
-        }
-        self.write(name.local)
-    }
-
-    fn start_name(&mut self, name: Name) -> Result<(), ModelError> {
-        self.write("<")?;
-        self.element_name(name)?;
-        if let Some(namespace) = name
-            .namespace
-            .filter(|&namespace| namespace != XML_NAMESPACE)
-        {
-            self.write(" xmlns:e=\"")?;
-            self.escaped(namespace, Context::Attribute)?;
-            self.write("\"")?;
-        }
-        Ok(())
-    }
-
-    fn start_tag(&mut self, name: Name) -> Result<(), ModelError> {
-        self.start_name(name)?;
-        self.write(">")
     }
 
     fn record_start(
         &mut self,
-        name: Name,
-        attributes: &'static [Attribute],
+        name: &Name,
+        attributes: &'a [Attribute],
         fields: &'a [Field],
     ) -> Result<(), ModelError> {
-        self.start_name(name)?;
+        self.emit(Markup::Start(name.namespace.as_deref(), &name.local))?;
         for (index, attribute) in attributes.iter().enumerate() {
-            if let Some(id) = record_field(fields, attribute.field)
+            if let Some(id) = record_field(fields, &attribute.field)
                 .filter(|id| !matches!(self.values[*id], Value::Absent))
             {
-                self.enter(Segment::Field(attribute.field))?;
+                self.enter(Segment::Key(&attribute.field))?;
                 let value = self.lexical(id)?;
-                self.attribute(attribute.name, index, value)?;
+                self.emit(Markup::Attribute(
+                    attribute.name.namespace.as_deref(),
+                    &attribute.name.local,
+                    index,
+                    value,
+                ))?;
                 self.at.pop();
             }
         }
-        self.write(">")
-    }
-
-    fn attribute(&mut self, name: Name, index: usize, value: &str) -> Result<(), ModelError> {
-        match name.namespace {
-            Some(XML_NAMESPACE) => self.write(" xml:")?,
-            Some(namespace) => {
-                let result = write!(self.output, " xmlns:a{index}=\"");
-                self.sink_result(result)?;
-                self.escaped(namespace, Context::Attribute)?;
-                let result = write!(self.output, "\" a{index}:");
-                self.sink_result(result)?;
-            }
-            None => self.write(" ")?,
-        }
-        self.write(name.local)?;
-        self.write("=\"")?;
-        self.escaped(value, Context::Attribute)?;
-        self.write("\"")
+        self.emit(Markup::EndStart)
     }
 }
 
@@ -371,7 +338,7 @@ fn record_field(fields: &[Field], name: &str) -> Option<Id> {
         .map(|field| field.value)
 }
 
-fn mapped(field: &str, attributes: &[Attribute], content: Content) -> bool {
+fn mapped(field: &str, attributes: &[Attribute], content: &Content) -> bool {
     attributes.iter().any(|attribute| attribute.field == field)
         || match content {
             Content::Text { field: name } | Content::Ordered { field: name, .. } => field == name,
@@ -383,17 +350,12 @@ fn mapped(field: &str, attributes: &[Attribute], content: Content) -> bool {
 mod tests {
     use super::*;
 
-    static ROOT: Element = Element::Scalar(Name {
-        namespace: None,
-        local: "r",
-    });
-
     /// Accepts bytes until it is asked to take the escaped fragment.
     struct FailsOnEscape;
 
     impl Sink for FailsOnEscape {
         fn write_some(&mut self, bytes: &[u8]) -> io::Result<usize> {
-            if bytes == b"&amp;" {
+            if bytes == "&amp;".as_bytes() {
                 return Err(io::Error::other("closed on the escaped fragment"));
             }
             Ok(bytes.len())
@@ -401,13 +363,23 @@ mod tests {
     }
 
     /// A sink failure raised while escaped text is written is returned by
-    /// `escaped` itself, so the failing write is reported at the call that
+    /// the emitter, so the failing write is reported at the call that
     /// caused it and not at a later write.
     #[test]
     fn escaped_returns_the_sink_failure_of_its_own_write() {
-        let codec = Xml::new(&ROOT, crate::xml::Limits::default());
+        let root = [Element::Scalar(Name {
+            namespace: None,
+            local: "r".into(),
+        })];
+        let codec = Elements::new(
+            &root,
+            crate::elements::Limits {
+                max_depth: 1,
+                max_model_bytes: 1 << 20,
+            },
+        );
         let path = ModelPath::root();
-        let mut account = Account::new(1 << 20);
+        let mut account = Account::new(codec);
         let mut sink = FailsOnEscape;
         let mut emitter = Emitter {
             codec,
@@ -421,12 +393,12 @@ mod tests {
                 failure: None,
             },
         };
-        emitter.escaped("ok", Context::Text).unwrap();
-        let error = emitter.escaped("&", Context::Text).unwrap_err();
+        emitter.emit(Markup::Text("ok")).unwrap();
+        let error = emitter.emit(Markup::Text("&")).unwrap_err();
         assert!(
             matches!(
-                &error.kind,
-                crate::ModelErrorKind::Sink(cause) if cause.to_string() == "closed on the escaped fragment"
+                error.kind(),
+                isotrip_value::ModelErrorKind::Sink(cause) if cause.to_string() == "closed on the escaped fragment"
             ),
             "{error:?}"
         );

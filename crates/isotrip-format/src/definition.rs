@@ -6,9 +6,9 @@
 //! traverses its selected operations in reverse.
 
 use super::{
-    Amounts, Cancellation, Code, Column, DOCUMENTS, Direction, DocumentBinding, Kind, LINES,
-    LinesBinding, MATRIX, MatrixBinding, OCTETS, OUTLINE, OctetsBinding, OutlineBinding, PARTS,
-    PartBinding, Pin, Quantity, ROWS, Store, TREE,
+    Amounts, Cancellation, Code, Column, DOCUMENTS, Direction, DocumentBinding, EVENTS,
+    EventBinding, Kind, LINES, LinesBinding, MATRIX, MatrixBinding, OCTETS, OUTLINE, OctetsBinding,
+    OutlineBinding, PARTS, PartBinding, Pin, Quantity, ROWS, Store, TREE,
 };
 use super::{canonical, unpack_with};
 use isotrip_value::Model;
@@ -47,6 +47,8 @@ pub enum Port {
     Parts,
     /// Ordered document spans.
     Outline,
+    /// Typed model events of one structured root.
+    Events,
 }
 
 /// An algorithm identity. Operand values belong to individual uses.
@@ -148,6 +150,14 @@ pub enum Algorithm {
     InsertAssignment,
     /// Insert an entry into a mapping.
     InsertEntry,
+    /// Traverse typed scalars, arrays and key-value pairs.
+    TypedItems,
+    /// Admit a binary scalar distinct from text.
+    BinaryScalar,
+    /// Traverse expanded names, attributes and content in document order.
+    NamedElements,
+    /// Preserve a run of text in ordered content.
+    OrderedText,
 }
 
 /// Versioned operation interface. Bounds refer to the caller's account.
@@ -207,6 +217,9 @@ impl Algorithm {
             | Self::BinaryBody
             | Self::Base64Body
             | Self::PrintableBody => (Bytes, Bytes, Quantity::Decoded),
+            Self::TypedItems | Self::BinaryScalar | Self::NamedElements | Self::OrderedText => {
+                (Bytes, Port::Events, Quantity::Values)
+            }
             Self::TableAssignments
             | Self::TemporalAssignment
             | Self::DocumentStream
@@ -226,30 +239,36 @@ impl Algorithm {
             output,
             bound,
             refusal: Code::Type,
-            extension: match self {
-                Self::BoundaryEnd => Some((Self::Batches, Feature::ImplicitEnd)),
-                Self::FurtherMembers => Some((Self::Members, Feature::FurtherMember)),
-                Self::FinalLine => Some((Self::Lines, Feature::UnterminatedLine)),
-                Self::LeadingMark => Some((Self::Lines, Feature::ByteOrderMark)),
-                Self::RepeatedKeys => Some((Self::OrderedValues, Feature::RepeatedKey)),
-                Self::TemporalAssignment => Some((Self::TableAssignments, Feature::TemporalValue)),
-                Self::AliasReference => Some((Self::DocumentStream, Feature::Alias)),
-                Self::InsertAssignment => Some((Self::TableAssignments, Feature::Insertion)),
-                Self::InsertEntry => Some((Self::DocumentStream, Feature::Insertion)),
-                Self::NextDocument => Some((Self::DocumentStream, Feature::FurtherDocument)),
-                Self::MixedEndings => Some((Self::TextRecords, Feature::AlternateEnding)),
-                Self::AuthorBlocks => Some((Self::BlockSpans, Feature::Authoring)),
-                Self::MaskCode => Some((Self::BlockSpans, Feature::CodeSpans)),
-                Self::DraftLines => Some((Self::HeadingLines, Feature::Draft)),
-                Self::SevenBitBody => Some((Self::HeaderParts, Feature::SevenBit)),
-                Self::EightBitBody => Some((Self::HeaderParts, Feature::EightBit)),
-                Self::BinaryBody => Some((Self::HeaderParts, Feature::BinaryTransfer)),
-                Self::Base64Body => Some((Self::HeaderParts, Feature::Base64Transfer)),
-                Self::PrintableBody => Some((Self::HeaderParts, Feature::PrintableTransfer)),
-                Self::LastRecord => Some((Self::TextRecords, Feature::FinalRecord)),
-                Self::InsertMember => Some((Self::OrderedValues, Feature::Insertion)),
-                _ => None,
-            },
+            extension: self.extension(),
+        }
+    }
+
+    const fn extension(self) -> Option<(Self, Feature)> {
+        match self {
+            Self::BinaryScalar => Some((Self::TypedItems, Feature::ByteString)),
+            Self::OrderedText => Some((Self::NamedElements, Feature::CharacterRun)),
+            Self::BoundaryEnd => Some((Self::Batches, Feature::ImplicitEnd)),
+            Self::FurtherMembers => Some((Self::Members, Feature::FurtherMember)),
+            Self::FinalLine => Some((Self::Lines, Feature::UnterminatedLine)),
+            Self::LeadingMark => Some((Self::Lines, Feature::ByteOrderMark)),
+            Self::RepeatedKeys => Some((Self::OrderedValues, Feature::RepeatedKey)),
+            Self::TemporalAssignment => Some((Self::TableAssignments, Feature::TemporalValue)),
+            Self::AliasReference => Some((Self::DocumentStream, Feature::Alias)),
+            Self::InsertAssignment => Some((Self::TableAssignments, Feature::Insertion)),
+            Self::InsertEntry => Some((Self::DocumentStream, Feature::Insertion)),
+            Self::NextDocument => Some((Self::DocumentStream, Feature::FurtherDocument)),
+            Self::MixedEndings => Some((Self::TextRecords, Feature::AlternateEnding)),
+            Self::AuthorBlocks => Some((Self::BlockSpans, Feature::Authoring)),
+            Self::MaskCode => Some((Self::BlockSpans, Feature::CodeSpans)),
+            Self::DraftLines => Some((Self::HeadingLines, Feature::Draft)),
+            Self::SevenBitBody => Some((Self::HeaderParts, Feature::SevenBit)),
+            Self::EightBitBody => Some((Self::HeaderParts, Feature::EightBit)),
+            Self::BinaryBody => Some((Self::HeaderParts, Feature::BinaryTransfer)),
+            Self::Base64Body => Some((Self::HeaderParts, Feature::Base64Transfer)),
+            Self::PrintableBody => Some((Self::HeaderParts, Feature::PrintableTransfer)),
+            Self::LastRecord => Some((Self::TextRecords, Feature::FinalRecord)),
+            Self::InsertMember => Some((Self::OrderedValues, Feature::Insertion)),
+            _ => None,
         }
     }
 }
@@ -573,6 +592,14 @@ pub enum Feature {
     NonTableRoot,
     /// A unit or omitted value with no declared spelling.
     NullValue,
+    /// A run of text among ordered child elements.
+    CharacterRun,
+    /// A declaration of a document type.
+    DocumentType,
+    /// A simple item with no model value.
+    SimpleValue,
+    /// An optional typed projection onto the selected representation.
+    OptionalValue,
 }
 
 impl PageLayout {
@@ -708,6 +735,8 @@ pub enum Storage {
     Outline(OutlineBinding),
     /// Document trees with their original spelling.
     Documents(DocumentBinding),
+    /// Typed event mappings without a spelling cover.
+    Events(EventBinding),
 }
 
 impl Storage {
@@ -723,6 +752,7 @@ impl Storage {
             Self::Parts(_) => PARTS,
             Self::Outline(_) => OUTLINE,
             Self::Documents(_) => DOCUMENTS,
+            Self::Events(_) => EVENTS,
         }
     }
 
@@ -738,6 +768,7 @@ impl Storage {
             Self::Parts(binding) => &binding.read,
             Self::Outline(binding) => &binding.read,
             Self::Documents(binding) => &binding.read,
+            Self::Events(binding) => &binding.read,
         }
     }
 
@@ -753,6 +784,7 @@ impl Storage {
             Self::Parts(binding) => &binding.write,
             Self::Outline(binding) => &binding.write,
             Self::Documents(binding) => &binding.write,
+            Self::Events(binding) => &binding.write,
         }
     }
 
@@ -763,9 +795,12 @@ impl Storage {
             Self::Tree(binding) => &binding.edit,
             Self::Outline(binding) => &binding.edit,
             Self::Documents(binding) => &binding.edit,
-            Self::Rows(_) | Self::Octets(_) | Self::Lines(_) | Self::Matrix(_) | Self::Parts(_) => {
-                &[]
-            }
+            Self::Events(_)
+            | Self::Rows(_)
+            | Self::Octets(_)
+            | Self::Lines(_)
+            | Self::Matrix(_)
+            | Self::Parts(_) => &[],
         }
     }
 
@@ -789,6 +824,7 @@ impl Storage {
             Self::Parts(binding) => &binding.exclusions,
             Self::Outline(binding) => &binding.exclusions,
             Self::Documents(binding) => &binding.exclusions,
+            Self::Events(binding) => &binding.exclusions,
         }
     }
 
@@ -802,6 +838,7 @@ impl Storage {
             | Self::Tree(_)
             | Self::Matrix(_)
             | Self::Parts(_)
+            | Self::Events(_)
             | Self::Documents(_)
             | Self::Outline(_) => &[],
         }
@@ -817,6 +854,7 @@ impl Storage {
             | Self::Tree(_)
             | Self::Matrix(_)
             | Self::Parts(_)
+            | Self::Events(_)
             | Self::Documents(_)
             | Self::Outline(_) => None,
         }
@@ -1084,6 +1122,7 @@ impl Registry {
             Storage::Matrix(binding) => binding.check(),
             Storage::Parts(binding) => binding.check(),
             Storage::Documents(binding) => binding.check(),
+            Storage::Events(binding) => binding.check(),
             Storage::Outline(binding) => binding.check(),
             Storage::Tree(binding) => {
                 let extent = binding.extent;
@@ -1201,7 +1240,9 @@ impl Registry {
             Storage::Matrix(_) if steps == [Algorithm::TextRecords] => Port::Matrix,
             Storage::Outline(binding) if binding.admits(direction, steps) => Port::Outline,
             Storage::Documents(binding) if binding.admits(direction, steps) => Port::Tree,
-            Storage::Documents(_)
+            Storage::Events(binding) if binding.admits(steps) => Port::Events,
+            Storage::Events(_)
+            | Storage::Documents(_)
             | Storage::Outline(_)
             | Storage::Parts(_)
             | Storage::Matrix(_) => {
@@ -1273,8 +1314,10 @@ impl Registry {
         }
         // A model that this language edition does not state is one that the
         // receiver lacks, and the stored member list of its storage is unknown.
-        if ![ROWS, OCTETS, LINES, TREE, MATRIX, PARTS, OUTLINE, DOCUMENTS]
-            .contains(&spec.model.as_str())
+        if ![
+            ROWS, OCTETS, LINES, TREE, MATRIX, PARTS, OUTLINE, DOCUMENTS, EVENTS,
+        ]
+        .contains(&spec.model.as_str())
         {
             return Err(Code::Capability);
         }
@@ -1465,6 +1508,7 @@ impl Plan {
             | Storage::Lines(_)
             | Storage::Tree(_)
             | Storage::Matrix(_)
+            | Storage::Events(_)
             | Storage::Documents(_)
             | Storage::Outline(_)
             | Storage::Parts(_) => written == read,

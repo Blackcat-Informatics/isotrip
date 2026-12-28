@@ -17,6 +17,7 @@ members = [
     "crates/isotrip-json",
     "crates/isotrip-org",
     "crates/isotrip-markdown",
+    "crates/isotrip-events",
     "crates/isotrip-value",
     "crates/isotrip-derive",
     "crates/isotrip",
@@ -54,6 +55,7 @@ isotrip-tree = { path = "crates/isotrip-tree", version = "=0.1.0" }
 isotrip-json = { path = "crates/isotrip-json", version = "=0.1.0" }
 isotrip-org = { path = "crates/isotrip-org", version = "=0.1.0" }
 isotrip-markdown = { path = "crates/isotrip-markdown", version = "=0.1.0" }
+isotrip-events = { path = "crates/isotrip-events", version = "=0.1.0" }
 isotrip-value = { path = "crates/isotrip-value", version = "=0.1.0" }
 isotrip-derive = { path = "crates/isotrip-derive", version = "=0.1.0" }
 isotrip-exchange = { path = "crates/isotrip-exchange", version = "=0.1.0" }

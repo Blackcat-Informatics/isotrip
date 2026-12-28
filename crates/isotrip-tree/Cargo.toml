@@ -18,6 +18,7 @@ workspace = true
 [dependencies]
 isotrip-core.workspace = true
 isotrip-format.workspace = true
+isotrip-events.workspace = true
 isotrip-value.workspace = true
 purrdf-hash.workspace = true
 purrdf-lex.workspace = true

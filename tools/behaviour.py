@@ -35,7 +35,9 @@ PARTS = "case:parts:transfer-admission"
 OUTLINE = "case:outline:heading-admission"
 ASSIGNMENTS = "case:documents:assignment-admission"
 STREAM = "case:documents:stream-admission"
-REQUIRED = (ASSIGNMENTS, STREAM, OUTLINE, PAGE_VERSIONS, TABLES, CLIMATE, MEMBERS, LINES, EDIT, TREE, MATRIX, PARTS)
+ELEMENTS = "case:events:element-admission"
+ITEMS = "case:events:item-admission"
+REQUIRED = (ELEMENTS, ITEMS, ASSIGNMENTS, STREAM, OUTLINE, PAGE_VERSIONS, TABLES, CLIMATE, MEMBERS, LINES, EDIT, TREE, MATRIX, PARTS)
 JOINED = b"first member\nsecond member\n"
 PRODUCT = {"primary": b"AB\n\n~~\n".hex()}
 EXCLUDED = {
@@ -527,6 +529,29 @@ def observe_documents(root, binary, source, work, name, scan, feature, insert):
     expect(run(insertion, without=[insert]), WITHDRAWN)
 
 
+def observe_events(root, binary, source, work, name, traversal, extension, product):
+    """Change one feature of a pinned traversal on an unchanged structural root."""
+    def run(data, suffix="", **authority):
+        key = name + suffix
+        pin = artifact(root, key, "pin")
+        scope = dict(authority, storage={name: pin}, store={pin: artifact(root, key, "cbor")})
+        return invoke(binary, work, dict(op="rewrite", carrier=name, source=data.hex(), authority=scope))
+
+    fresh = {"status": "rewritten", "primary": product.hex()}
+    expect(run(source), fresh)
+    expect(run(product), fresh)
+    excluded = {"status": "error", "error": {
+        "code": "E_EXCLUDED", "record": "urn:example:" + name, "offset": None}}
+    expect(run(source, "-narrow"), excluded)
+    expect(run(source, "-narrow", without=[extension]), excluded)
+    for missing in (extension, traversal):
+        expect(run(source, without=[missing]), WITHDRAWN)
+    expect(run(source, limits={"Product": str(len(product) - 1)}), OVER_CEILING)
+    for withdrawn in ([], [traversal]):
+        info = invoke(binary, work, {"op": "format", "action": "discover", "without": withdrawn})
+        expect(info["definitions"][name], {"directions": [] if withdrawn else ["read", "write"]})
+
+
 def check(root: Path, binary: Path) -> list[str]:
     """Require the registered behaviour on the public command."""
     try:
@@ -554,6 +579,11 @@ def check(root: Path, binary: Path) -> list[str]:
             observe_matrix(root, binary, fixtures[MATRIX].read_bytes(), pages, Path(work))
             observe_parts(root, binary, fixtures[PARTS].read_bytes(), Path(work))
             observe_outline(root, binary, fixtures[OUTLINE].read_bytes(), Path(work))
+            observe_events(root, binary, fixtures[ITEMS].read_bytes(), Path(work),
+                           "cbor", "TypedItems", "BinaryScalar", bytes.fromhex("a2014200ff616182f6f5"))
+            observe_events(root, binary, fixtures[ELEMENTS].read_bytes(), Path(work),
+                           "xml", "NamedElements", "OrderedText",
+                           b'<e:note xmlns:e="urn:example:notes" id="x">before<item>1</item>after</e:note>')
             observe_documents(root, binary, fixtures[ASSIGNMENTS].read_bytes(), Path(work),
                               "toml", "TableAssignments", "TemporalAssignment", "InsertAssignment")
             observe_documents(root, binary, fixtures[STREAM].read_bytes(), Path(work),

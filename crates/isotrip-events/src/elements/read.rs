@@ -1,24 +1,16 @@
-// SPDX-FileCopyrightText: 2026 Blackcat Informatics Inc. <paudley@blackcatinformatics.ca>
+// SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
+use crate::operation::elements::diagnostic;
 use std::borrow::Cow;
 use std::fmt;
 
-use purrdf_hash::error::{ErrorValue, ErrorVisitor, NativeError, StructuredError};
-use purrdf_lex::terminals::is_ws;
-use purrdf_lex::xml::{self, Document, Node, Options};
-
-use super::{Account, Child, Content, Element, Item, MappingError, Name, Segment, Xml, locate};
-use crate::{
+use super::{Account, Child, Content, Element, Elements, Item, MappingError, Name, Segment};
+use crate::operation::elements::{self as syntax, Encoding, Node, decode, is_ws};
+use isotrip_value::{
     Compound, Event, ModelError, ModelPath, ReadHint, Scalar, Shape, ValueReader, VariantShape,
 };
-
-#[derive(Clone, Copy)]
-enum Encoding {
-    Utf8,
-    Utf16,
-    Latin1,
-}
+use purrdf_hash::error::{ErrorValue, ErrorVisitor, NativeError, StructuredError};
 
 struct Source<'de> {
     text: Cow<'de, str>,
@@ -27,20 +19,9 @@ struct Source<'de> {
 
 impl<'de> Source<'de> {
     fn read(input: &'de [u8]) -> Result<Self, ModelError> {
-        let text = xml::decode(input).map_err(|cause| {
-            ModelError::malformed(&ModelPath::root(), "XML document encoding", cause)
+        let (text, encoding) = decode(input).map_err(|cause| {
+            ModelError::malformed(&ModelPath::root(), diagnostic::DOCUMENT_ENCODING, cause)
         })?;
-        let encoding = match (&text, input) {
-            (Cow::Borrowed(_), _) => Encoding::Utf8,
-            (
-                _,
-                [0xfe, 0xff, ..]
-                | [0xff, 0xfe, ..]
-                | [0, b'<', 0, b'?', ..]
-                | [b'<', 0, b'?', 0, ..],
-            ) => Encoding::Utf16,
-            _ => Encoding::Latin1,
-        };
         Ok(Self { text, encoding })
     }
 
@@ -53,16 +34,11 @@ impl<'de> Source<'de> {
         // Native node and attribute offsets are UTF-8 boundaries in the text
         // the shared decoder supplied. A BOM is retained in either encoding.
         // An offset off a boundary is a broken invariant, never a position.
-        let Some(preceding) = self.text.get(..offset) else {
+        let Some(byte_offset) = syntax::byte_offset(&self.text, self.encoding, offset) else {
             return Err(ModelError::mismatch(
                 path,
-                "an XML offset on a character boundary",
+                diagnostic::OFFSET_ON_A_CHARACTER_BOUNDARY,
             ));
-        };
-        let byte_offset = match self.encoding {
-            Encoding::Utf8 => offset,
-            Encoding::Utf16 => preceding.encode_utf16().count() * 2,
-            Encoding::Latin1 => preceding.chars().count(),
         };
         Ok(MappingError {
             byte_offset,
@@ -72,7 +48,7 @@ impl<'de> Source<'de> {
 
     fn refusal(&self, path: &ModelPath<'_>, offset: usize, reason: &'static str) -> ModelError {
         match self.mapping(path, offset, reason) {
-            Ok(at) => ModelError::malformed(path, "XML model mapping", at),
+            Ok(at) => ModelError::malformed(path, diagnostic::MODEL_MAPPING, at),
             Err(error) => error,
         }
     }
@@ -88,7 +64,7 @@ impl<'de> Source<'de> {
         match self.mapping(path, offset, reason) {
             Ok(at) => ModelError::malformed(
                 path,
-                "XML model mapping",
+                diagnostic::MODEL_MAPPING,
                 RangeRefusal {
                     at,
                     value,
@@ -109,7 +85,9 @@ impl<'de> Source<'de> {
         cause: C,
     ) -> ModelError {
         match self.mapping(path, offset, reason) {
-            Ok(at) => ModelError::malformed(path, "XML model mapping", ScalarRefusal { at, cause }),
+            Ok(at) => {
+                ModelError::malformed(path, diagnostic::MODEL_MAPPING, ScalarRefusal { at, cause })
+            }
             Err(error) => error,
         }
     }
@@ -136,7 +114,7 @@ impl<C: std::error::Error + 'static> std::error::Error for ScalarRefusal<C> {
 
 impl<C: StructuredError> StructuredError for ScalarRefusal<C> {
     fn visit<'error>(&'error self, visitor: &mut dyn ErrorVisitor<'error>) {
-        visitor.variant("xml-model-scalar");
+        visitor.variant(diagnostic::MODEL_SCALAR);
         visitor.value(
             Some("byte_offset"),
             ErrorValue::ByteCount(self.at.byte_offset as u128),
@@ -181,7 +159,7 @@ impl std::error::Error for RangeRefusal {
 
 impl StructuredError for RangeRefusal {
     fn visit<'error>(&'error self, visitor: &mut dyn ErrorVisitor<'error>) {
-        visitor.variant("xml-model-integer-width");
+        visitor.variant(diagnostic::MODEL_INTEGER_WIDTH);
         visitor.value(
             Some("byte_offset"),
             ErrorValue::ByteCount(self.at.byte_offset as u128),
@@ -199,21 +177,20 @@ impl StructuredError for RangeRefusal {
     }
 }
 
-#[derive(Clone, Copy)]
 enum Kind {
     Record,
     Sequence,
-    Variant(&'static str),
+    Variant(String),
 }
 
 enum Token<'de> {
     Begin { kind: Kind, after: usize },
     End,
-    Field(&'static str),
+    Field(String),
     Text(Cow<'de, str>, usize),
 }
 
-/// The model event reader opened by [`Xml`].
+/// The model event reader opened by [`Elements`].
 pub struct Reader<'de> {
     source: Source<'de>,
     events: std::iter::Peekable<std::vec::IntoIter<Token<'de>>>,
@@ -231,20 +208,13 @@ impl fmt::Debug for Reader<'_> {
 }
 
 impl<'de> Reader<'de> {
-    pub(super) fn open(codec: Xml, input: &'de [u8]) -> Result<Self, ModelError> {
+    pub(super) fn open(codec: Elements<'_>, input: &'de [u8]) -> Result<Self, ModelError> {
         let source = Source::read(input)?;
-        let native = Document::parse_with_options(
-            &source.text,
-            Options {
-                max_depth: codec.limits.max_depth,
-                ..Options::default()
-            },
-        )
-        .map_err(|cause| {
-            ModelError::malformed(&ModelPath::root(), "well-formed XML document", cause)
+        let native = syntax::parse(&source.text, codec.limits.max_depth).map_err(|cause| {
+            ModelError::malformed(&ModelPath::root(), diagnostic::WELL_FORMED_DOCUMENT, cause)
         })?;
         let mut project = Projector::new(&source, codec);
-        project.walk(native.root_element(), codec.root)?;
+        project.walk(native.root_element(), &codec.layout[0])?;
         let Projector {
             tokens,
             tasks,
@@ -301,6 +271,14 @@ impl<'de> Reader<'de> {
     ) -> Result<Scalar<'de>, ModelError> {
         let refusal = |reason| self.source.refusal(path, offset, reason);
         match hint {
+            ReadHint::Value(Shape::Bytes) => {
+                Err(ModelError::mismatch(path, diagnostic::LEXICAL_SCALAR)
+                    .unsupported(isotrip_value::Representation::Bytes))
+            }
+            ReadHint::Value(Shape::Temporal(_)) => {
+                Err(ModelError::mismatch(path, diagnostic::LEXICAL_SCALAR)
+                    .unsupported(isotrip_value::Representation::Temporal))
+            }
             ReadHint::Value(Shape::Bool) => text.parse().map(Scalar::Bool).map_err(|cause| {
                 self.source
                     .caused(path, offset, "expected true or false", cause)
@@ -398,7 +376,7 @@ impl<'de> ValueReader<'de> for Reader<'de> {
         };
         self.at += 1;
         let event = match token {
-            Token::Field(field) => Event::Field(Cow::Borrowed(field)),
+            Token::Field(field) => Event::Field(Cow::Owned(field)),
             Token::End => Event::End,
             Token::Text(text, offset) => Event::Scalar(self.scalar(path, hint, text, offset)?),
             Token::Begin { kind, .. } => Event::Begin {
@@ -406,7 +384,7 @@ impl<'de> ValueReader<'de> for Reader<'de> {
                     Kind::Record => Compound::Record,
                     Kind::Sequence => Compound::Sequence,
                     Kind::Variant(name) => Compound::Variant {
-                        name: Cow::Borrowed(name),
+                        name: Cow::Owned(name),
                         ordinal: None,
                         shape: VariantShape::Newtype,
                     },
@@ -419,39 +397,41 @@ impl<'de> ValueReader<'de> for Reader<'de> {
 }
 
 enum Task<'source, 'doc, 'de> {
-    Element(Node<'doc, 'source>, &'static Element),
+    Element(Node<'doc, 'source>, &'source Element),
     Attribute(&'doc str, usize),
     Token(Token<'de>),
-    Enter(Segment),
+    Enter(Segment<'source>),
     Leave,
 }
 
 struct Projector<'source, 'doc, 'de> {
     source: &'source Source<'de>,
     tokens: Vec<Token<'de>>,
-    last_layout: Option<&'static Element>,
+    layout: &'source [Element],
+    runs: bool,
     tasks: Vec<Task<'source, 'doc, 'de>>,
     open: Vec<usize>,
-    at: Vec<Segment>,
+    at: Vec<Segment<'source>>,
     account: Account,
     path: ModelPath<'static>,
 }
 
-fn has_name(node: Node<'_, '_>, name: Name) -> bool {
+fn has_name(node: Node<'_, '_>, name: &Name) -> bool {
     let actual = node.tag_name();
     name.matches(actual.namespace(), actual.name())
 }
 
 impl<'source, 'doc, 'de> Projector<'source, 'doc, 'de> {
-    fn new(source: &'source Source<'de>, codec: Xml) -> Self {
+    fn new(source: &'source Source<'de>, codec: Elements<'source>) -> Self {
         Self {
             source,
             tokens: Vec::new(),
-            last_layout: None,
+            layout: codec.layout,
+            runs: codec.runs,
             tasks: Vec::new(),
             open: Vec::new(),
             at: Vec::new(),
-            account: Account::new(codec.limits.max_model_bytes),
+            account: Account::new(codec),
             path: ModelPath::root(),
         }
     }
@@ -464,13 +444,13 @@ impl<'source, 'doc, 'de> Projector<'source, 'doc, 'de> {
     fn walk(
         &mut self,
         root: Node<'doc, 'source>,
-        layout: &'static Element,
+        layout: &'source Element,
     ) -> Result<(), ModelError> {
         let result = self.drain(root, layout);
-        result.map_err(|error| locate(error, &self.at))
+        result.map_err(|error| error.extend_path(&self.at))
     }
 
-    fn enter(&mut self, segment: Segment) -> Result<(), ModelError> {
+    fn enter(&mut self, segment: Segment<'source>) -> Result<(), ModelError> {
         self.account
             .admit(&self.path, |mem| mem.push(&mut self.at, segment))
     }
@@ -478,7 +458,7 @@ impl<'source, 'doc, 'de> Projector<'source, 'doc, 'de> {
     fn drain(
         &mut self,
         root: Node<'doc, 'source>,
-        layout: &'static Element,
+        layout: &'source Element,
     ) -> Result<(), ModelError> {
         self.task(Task::Element(root, layout))?;
         while let Some(task) = self.tasks.pop() {
@@ -523,15 +503,14 @@ impl<'source, 'doc, 'de> Projector<'source, 'doc, 'de> {
                 })?;
             }
             Token::End => {
-                let index = self
-                    .open
-                    .pop()
-                    .ok_or_else(|| ModelError::mismatch(&self.path, "a complete XML projection"))?;
+                let index = self.open.pop().ok_or_else(|| {
+                    ModelError::mismatch(&self.path, diagnostic::COMPLETE_PROJECTION)
+                })?;
                 let after = self.tokens.len() + 1;
                 let Token::Begin { after: end, .. } = &mut self.tokens[index] else {
                     return Err(ModelError::mismatch(
                         &self.path,
-                        "an open XML projection event",
+                        diagnostic::OPEN_PROJECTION_EVENT,
                     ));
                 };
                 *end = after;
@@ -542,7 +521,8 @@ impl<'source, 'doc, 'de> Projector<'source, 'doc, 'de> {
             .admit(&self.path, |mem| mem.push(&mut self.tokens, token))
     }
 
-    fn field(&mut self, field: &'static str) -> Result<(), ModelError> {
+    fn field(&mut self, field: &str) -> Result<(), ModelError> {
+        let field = self.account.admit(&self.path, |mem| mem.string(field))?;
         self.task(Task::Token(Token::Field(field)))
     }
 
@@ -566,22 +546,13 @@ impl<'source, 'doc, 'de> Projector<'source, 'doc, 'de> {
     fn element(
         &mut self,
         node: Node<'doc, 'source>,
-        layout: &'static Element,
+        layout: &'source Element,
     ) -> Result<(), ModelError> {
-        if self
-            .last_layout
-            .is_none_or(|prior| !std::ptr::eq(prior, layout))
-        {
-            if !layout.valid() {
-                return Err(self.refuse(node.offset(), "ambiguous or invalid XML layout"));
-            }
-            self.last_layout = Some(layout);
-        }
         if !has_name(node, layout.name()) {
             return Err(self.refuse(node.offset(), "unexpected expanded element name"));
         }
         let start = self.tasks.len();
-        match *layout {
+        match layout {
             Element::Scalar(_) => {
                 if let Some(attribute) = node.attributes().first() {
                     return Err(self.refuse(attribute.offset(), "an attribute has no model field"));
@@ -595,6 +566,7 @@ impl<'source, 'doc, 'de> Projector<'source, 'doc, 'de> {
             } => {
                 self.begin(Kind::Record)?;
                 for attribute in node.attributes() {
+                    self.account.inspect(&self.path, attributes.len())?;
                     let entry = attributes
                         .iter()
                         .find(|item| item.name.matches(attribute.namespace(), attribute.name()));
@@ -603,7 +575,7 @@ impl<'source, 'doc, 'de> Projector<'source, 'doc, 'de> {
                             self.refuse(attribute.offset(), "an attribute has no model field")
                         );
                     };
-                    self.field(entry.field)?;
+                    self.field(&entry.field)?;
                     self.task(Task::Attribute(attribute.value(), attribute.offset()))?;
                 }
                 self.content(node, content)?;
@@ -614,11 +586,15 @@ impl<'source, 'doc, 'de> Projector<'source, 'doc, 'de> {
         Ok(())
     }
 
-    fn content(&mut self, node: Node<'doc, 'source>, content: Content) -> Result<(), ModelError> {
+    fn content(
+        &mut self,
+        node: Node<'doc, 'source>,
+        content: &'source Content,
+    ) -> Result<(), ModelError> {
         match content {
             Content::Text { field } => {
                 self.field(field)?;
-                self.enter(Segment::Field(field))?;
+                self.enter(Segment::Key(field))?;
                 self.scalar_text(node)?;
                 self.at.pop();
                 Ok(())
@@ -627,8 +603,8 @@ impl<'source, 'doc, 'de> Projector<'source, 'doc, 'de> {
             Content::Ordered { field, items } => {
                 self.field(field)?;
                 self.begin(Kind::Sequence)?;
-                self.enter(Segment::Field(field))?;
-                self.task(Task::Enter(Segment::Field(field)))?;
+                self.enter(Segment::Key(field))?;
+                self.task(Task::Enter(Segment::Key(field)))?;
                 self.ordered(node, items)?;
                 self.at.pop();
                 self.task(Task::Leave)?;
@@ -663,7 +639,7 @@ impl<'source, 'doc, 'de> Projector<'source, 'doc, 'de> {
     fn groups(
         &mut self,
         node: Node<'doc, 'source>,
-        groups: &'static [Child],
+        groups: &'source [Child],
     ) -> Result<(), ModelError> {
         for child in node.children().filter(Node::is_text) {
             // XML 1.0 production [3] uses the same four bytes as this terminal.
@@ -675,28 +651,33 @@ impl<'source, 'doc, 'de> Projector<'source, 'doc, 'de> {
             }
         }
         let mut children = node.children().filter(Node::is_element).peekable();
+        self.account.inspect(&self.path, groups.len())?;
         for group in groups {
             if group.repeated {
-                self.field(group.field)?;
+                self.field(&group.field)?;
                 self.begin(Kind::Sequence)?;
-                self.task(Task::Enter(Segment::Field(group.field)))?;
+                self.task(Task::Enter(Segment::Key(&group.field)))?;
                 let mut index = 0;
-                while let Some(child) =
-                    children.next_if(|child| has_name(*child, group.element.name()))
+                while let Some(child) = children
+                    .next_if(|child| has_name(*child, self.layout[group.element as usize].name()))
                 {
                     self.task(Task::Enter(Segment::Index(index)))?;
-                    self.task(Task::Element(child, group.element))?;
+                    self.task(Task::Element(child, &self.layout[group.element as usize]))?;
                     self.task(Task::Leave)?;
                     index += 1;
+                    // The first lookup belongs to the group. Each further child needs another.
+                    if children.peek().is_some() {
+                        self.account.inspect(&self.path, 1)?;
+                    }
                 }
                 self.task(Task::Leave)?;
                 self.end()?;
-            } else if let Some(child) =
-                children.next_if(|child| has_name(*child, group.element.name()))
+            } else if let Some(child) = children
+                .next_if(|child| has_name(*child, self.layout[group.element as usize].name()))
             {
-                self.field(group.field)?;
-                self.task(Task::Enter(Segment::Field(group.field)))?;
-                self.task(Task::Element(child, group.element))?;
+                self.field(&group.field)?;
+                self.task(Task::Enter(Segment::Key(&group.field)))?;
+                self.task(Task::Element(child, &self.layout[group.element as usize]))?;
                 self.task(Task::Leave)?;
             }
         }
@@ -712,12 +693,13 @@ impl<'source, 'doc, 'de> Projector<'source, 'doc, 'de> {
     fn ordered(
         &mut self,
         node: Node<'doc, 'source>,
-        items: &'static [Item],
+        items: &'source [Item],
     ) -> Result<(), ModelError> {
+        self.account.inspect(&self.path, items.len())?;
         let text_variant = items
             .iter()
-            .find(|item| item.child().is_none())
-            .map(|item| item.variant());
+            .find(|item| item.child(self.layout).is_none())
+            .map(Item::variant);
         let mut value = String::new();
         let mut offset = 0;
         let mut index = 0;
@@ -731,8 +713,9 @@ impl<'source, 'doc, 'de> Projector<'source, 'doc, 'de> {
                 self.append(&mut value, text)?;
             } else if child.is_element() {
                 self.ordered_text(text_variant, std::mem::take(&mut value), offset, &mut index)?;
+                self.account.inspect(&self.path, items.len())?;
                 let matched = items.iter().find_map(|item| {
-                    item.child()
+                    item.child(self.layout)
                         .filter(|layout| has_name(child, layout.name()))
                         .map(|layout| (item.variant(), layout))
                 });
@@ -745,7 +728,8 @@ impl<'source, 'doc, 'de> Projector<'source, 'doc, 'de> {
                 };
                 self.at.pop();
                 self.task(Task::Enter(Segment::Index(index)))?;
-                self.begin(Kind::Variant(variant))?;
+                let name = self.account.admit(&self.path, |mem| mem.string(variant))?;
+                self.begin(Kind::Variant(name))?;
                 self.task(Task::Element(child, layout))?;
                 self.end()?;
                 self.task(Task::Leave)?;
@@ -757,7 +741,7 @@ impl<'source, 'doc, 'de> Projector<'source, 'doc, 'de> {
 
     fn ordered_text(
         &mut self,
-        variant: Option<&'static str>,
+        variant: Option<&str>,
         value: String,
         offset: usize,
         index: &mut usize,
@@ -765,12 +749,20 @@ impl<'source, 'doc, 'de> Projector<'source, 'doc, 'de> {
         if value.is_empty() {
             return Ok(());
         }
+        if !self.runs {
+            return Err(ModelError::malformed(
+                &self.path,
+                "ordered element content",
+                super::super::Refusal::Run,
+            ));
+        }
         let Some(variant) = variant else {
             self.enter(Segment::Index(*index))?;
             return Err(self.refuse(offset, "character data has no ordered-content variant"));
         };
         self.task(Task::Enter(Segment::Index(*index)))?;
-        self.begin(Kind::Variant(variant))?;
+        let name = self.account.admit(&self.path, |mem| mem.string(variant))?;
+        self.begin(Kind::Variant(name))?;
         self.task(Task::Token(Token::Text(Cow::Owned(value), offset)))?;
         self.end()?;
         self.task(Task::Leave)?;

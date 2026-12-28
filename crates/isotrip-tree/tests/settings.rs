@@ -9,15 +9,14 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::error::Error;
 use std::fmt::Debug;
 
+use isotrip_events::items::{ItemCodec, Presence};
 use isotrip_tree::assignment::Assignment as Toml;
 use isotrip_tree::stream::Stream as Yaml;
-use isotrip_value::cbor::Cbor;
 use isotrip_value::json::Json;
 use isotrip_value::{
     Compound, ConversionError, Decode, Encode, Event, InputLimits, Model, ModelError,
     ModelErrorKind, ModelPath, PathSegment, ValueReader, ValueWriter, decode, encode,
 };
-use purrdf_lex::cbor::Limits as CborLimits;
 use {
     isotrip_core as _, isotrip_format as _, purrdf_hash as _, purrdf_xsd as _,
     thin_rust_alloc_probe as _,
@@ -25,6 +24,11 @@ use {
 
 type Outcome<T> = Result<T, Box<dyn Error>>;
 
+const ITEMS: ItemCodec = ItemCodec::new(
+    purrdf_lex::cbor::Limits::DEFAULT.max_depth,
+    1 << 26,
+    Presence::Array,
+);
 const LIMITS: InputLimits = InputLimits { max_bytes: 4096 };
 
 /// The three text formats, each as a writer and a reader of one value.
@@ -383,9 +387,7 @@ fn read_tag_run(tags: usize) -> Outcome<Loose> {
     let mut run = vec![0xa2, 0x61, b'x'];
     run.resize(run.len() + tags, 0xc6);
     run.extend([0x00, 0x64, b'h', b'o', b's', b't', 0x61, b'h']);
-    let deep = Cbor::new(CborLimits {
-        max_depth: tags + 2,
-    });
+    let deep = ItemCodec::new(tags + 2, 1 << 26, Presence::Array);
     let limits = InputLimits {
         max_bytes: run.len(),
     };
@@ -440,12 +442,9 @@ fn ignored_fields_pass_over_any_well_formed_value() -> Outcome<()> {
     let text = Format::Yaml.write(&newer)?;
     assert_eq!(Format::Yaml.read::<Loose>(&text)?, loose, "{text}");
     let mut bytes = Vec::new();
-    encode(&Cbor::default(), &newer, &mut bytes)?;
-    assert_eq!(decode::<Loose>(&Cbor::default(), &bytes, LIMITS)?, loose);
-    assert_eq!(
-        decode::<Loose>(&Cbor::default(), &CBOR_UNREAD, LIMITS)?,
-        loose
-    );
+    encode(&ITEMS, &newer, &mut bytes)?;
+    assert_eq!(decode::<Loose>(&ITEMS, &bytes, LIMITS)?, loose);
+    assert_eq!(decode::<Loose>(&ITEMS, &CBOR_UNREAD, LIMITS)?, loose);
     assert_eq!(read_tag_run(1 << 16)?, loose);
 
     for (format, text) in [
@@ -840,8 +839,8 @@ fn repeated_map_keys_are_refused() -> Outcome<()> {
     // CBOR for {"a": 1, "a": 2}, which the CBOR reader leaves to the map.
     let twice = [0xa2, 0x61, b'a', 0x01, 0x61, b'a', 0x02];
     for refused in [
-        decode::<BTreeMap<String, u8>>(&Cbor::default(), &twice, LIMITS).err(),
-        decode::<HashMap<String, u8>>(&Cbor::default(), &twice, LIMITS).err(),
+        decode::<BTreeMap<String, u8>>(&ITEMS, &twice, LIMITS).err(),
+        decode::<HashMap<String, u8>>(&ITEMS, &twice, LIMITS).err(),
     ] {
         let words = refused.ok_or("CBOR accepted a repeated key")?.to_string();
         assert!(words.contains("map key supplied once"), "{words}");
@@ -920,4 +919,275 @@ fn selected_bindings_preserve_borrowed_scalars_and_present_null_refusals() -> Ou
         TreeError::Excluded(_, Feature::PresentNull)
     ));
     Ok(())
+}
+
+mod events {
+    use super::{ItemCodec, Loose, Model, ModelErrorKind, Outcome, encode};
+    use isotrip_format::{
+        Alias, Amounts, Cancellation, Code, EventRules, Feature, FormatSpec, Presence, Quantity,
+        Storage, definition,
+    };
+    use isotrip_tree::events::Binding;
+
+    fn compile(alias: Alias, spec: FormatSpec) -> Result<Binding, Code> {
+        Binding::compile(
+            &isotrip_tree::registry(),
+            alias,
+            spec.into(),
+            Amounts::PORTABLE,
+        )
+    }
+
+    #[test]
+    fn registered_events_enforce_presence_and_skipped_values() -> Outcome<()> {
+        #[derive(Model, Debug, PartialEq)]
+        struct Message<T> {
+            label: String,
+            state: Option<T>,
+        }
+        let stop = Cancellation::default();
+        let alias = Alias::lookup("cbor")?;
+        let mut spec = definition(&alias).ok_or("missing item definition")?;
+        let binding = compile(alias.clone(), spec.clone())?;
+        for state in [None, Some(None), Some(Some(()))] {
+            let message = Message {
+                label: "a".into(),
+                state,
+            };
+            let data = binding.encode(&message, &stop)?;
+            let fresh = binding.rewrite(&data, &stop)?;
+            assert_eq!(
+                binding.decode::<Message<Option<()>>>(&fresh, &stop)?,
+                message
+            );
+        }
+        spec.revision = "2".into();
+        let Storage::Events(binding) = &mut spec.storage else {
+            return Err("expected event mapping".into());
+        };
+        binding.rules = EventRules::Items(Presence::Required);
+        binding.exclusions.insert(Feature::ByteString);
+        let strict = compile(alias, spec)?;
+        for error in [
+            strict
+                .encode(&Some(1_u8), &stop)
+                .expect_err("option excluded"),
+            strict
+                .decode::<Option<u8>>(&[0x81, 1], &stop)
+                .expect_err("option excluded"),
+        ] {
+            assert!(
+                matches!(error, isotrip_tree::Error::Excluded(pin, Feature::OptionalValue)
+            if pin.as_ref() == strict.plan(isotrip_format::Direction::Read)?.pin())
+            );
+        }
+        let skipped = b"\xa2\x64host\x61h\x61x\x41a";
+        assert_eq!(
+            strict
+                .decode::<Loose>(skipped, &stop)
+                .expect_err("excluded skipped field")
+                .code(),
+            Code::Excluded
+        );
+        stop.cancel();
+        assert_eq!(
+            strict
+                .rewrite(skipped, &stop)
+                .expect_err("cancelled")
+                .code(),
+            Code::Cancel
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn expanded_name_layout_checks_all_references_and_preserves_order() -> Outcome<()> {
+        use isotrip_events::elements::{Content, Element, Item};
+        #[derive(Model, Debug, PartialEq)]
+        enum Part {
+            Text(String),
+            Entry(u32),
+        }
+        #[derive(Model, Debug, PartialEq)]
+        struct Document {
+            #[model(default, skip_if = Option::is_none)]
+            id: Option<u32>,
+            body: Vec<Part>,
+        }
+        let alias = Alias::lookup("xml")?;
+        let mut spec = definition(&alias).ok_or("missing element definition")?;
+        let binding = compile(alias.clone(), spec.clone())?;
+        let stop = Cancellation::default();
+        let data = b"<document>before<item>34</item>after</document>";
+        let doc = binding.decode::<Document>(data, &stop)?;
+        assert_eq!(
+            doc,
+            Document {
+                id: None,
+                body: vec![
+                    Part::Text("before".into()),
+                    Part::Entry(34),
+                    Part::Text("after".into())
+                ]
+            }
+        );
+        assert_eq!(binding.encode(&doc, &stop)?, data);
+        let doctype = b"<!DOCTYPE document><document/>";
+        assert_eq!(
+            binding
+                .rewrite(doctype, &stop)
+                .expect_err("doctype excluded")
+                .code(),
+            Code::Excluded
+        );
+        let Storage::Events(rules) = &mut spec.storage else {
+            return Err("missing event binding".into());
+        };
+        let EventRules::Elements(layout) = &mut rules.rules else {
+            return Err("missing layout".into());
+        };
+        let Some(Element::Record {
+            content: Content::Ordered { items, .. },
+            ..
+        }) = layout.first_mut()
+        else {
+            return Err("missing content".into());
+        };
+        items.push(Item::Child {
+            variant: "Missing".into(),
+            element: u32::MAX,
+        });
+        assert_eq!(
+            compile(alias, spec).expect_err("unresolved child"),
+            Code::Schema
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn event_limits_precede_native_scans_and_bound_writer_storage() -> Outcome<()> {
+        let stop = Cancellation::default();
+        let limited = |name: &str, quantity, allowance| -> Outcome<Binding> {
+            let alias = Alias::lookup(name)?;
+            let spec = definition(&alias).ok_or("missing declaration")?;
+            let mut limits = Amounts::PORTABLE;
+            limits.set(quantity, allowance);
+            Ok(Binding::compile(
+                &isotrip_tree::registry(),
+                alias,
+                spec.into(),
+                limits,
+            )?)
+        };
+        for name in ["xml", "cbor"] {
+            let reader = limited(name, Quantity::Work, 0)?;
+            assert_eq!(
+                reader
+                    .rewrite(&[0xff], &stop)
+                    .expect_err("work before syntax")
+                    .code(),
+                Code::Limit
+            );
+        }
+        let small = limited("cbor", Quantity::Scratch, 1)?;
+        assert_eq!(
+            small
+                .rewrite(&[0x81], &stop)
+                .expect_err("index before syntax")
+                .code(),
+            Code::Limit
+        );
+        let codec = ItemCodec::new(4, 64, Presence::Array);
+        let mut output = Vec::new();
+        let error = encode(&codec, &[1_u8, 2, 3], &mut output).expect_err("writer staging");
+        assert!(matches!(error.kind(), ModelErrorKind::Storage(_)));
+        assert_eq!(output, [] as [u8; 0]);
+        Ok(())
+    }
+
+    #[test]
+    fn item_scalar_admission_preserves_bytes_and_borrowed_text() -> Outcome<()> {
+        let alias = Alias::lookup("cbor")?;
+        let spec = definition(&alias).ok_or("missing item definition")?;
+        let binding = compile(alias, spec)?;
+        let stop = Cancellation::default();
+        let binary = isotrip_value::Bytes(vec![b'a']);
+        assert_eq!(binding.encode(&binary, &stop)?, b"\x41a");
+        assert_eq!(binding.rewrite(b"\x41a", &stop)?, b"\x41a");
+        assert_eq!(
+            binding.decode::<isotrip_value::Bytes>(b"\x41a", &stop)?,
+            binary
+        );
+        assert_eq!(
+            binding
+                .decode::<Option<u8>>(&[0x82, 1, 2], &stop)
+                .expect_err("invalid option arity")
+                .code(),
+            Code::Type
+        );
+        let input = b"\x63cat";
+        assert_eq!(
+            binding
+                .decode::<isotrip_tree::assignment::LocalDate>(input, &stop)
+                .expect_err("date excluded")
+                .code(),
+            Code::Excluded
+        );
+        assert_eq!(
+            binding.decode::<&str>(input, &stop)?.as_ptr(),
+            input[1..].as_ptr()
+        );
+        for source in [&[0xc4, 1][..], &[0xf7][..]] {
+            assert_eq!(
+                binding
+                    .rewrite(source, &stop)
+                    .expect_err("excluded representation")
+                    .code(),
+                Code::Excluded
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn element_scalar_exclusions_precede_missing_operations() -> Outcome<()> {
+        let stop = Cancellation::default();
+        let alias = Alias::lookup("xml")?;
+        let mut scalar = definition(&alias).ok_or("missing element definition")?;
+        let Storage::Events(rules) = &mut scalar.storage else {
+            return Err("missing scalar binding".into());
+        };
+        let EventRules::Elements(layout) = &mut rules.rules else {
+            return Err("missing scalar layout".into());
+        };
+        layout.remove(0);
+        let leaf = compile(alias.clone(), scalar.clone())?;
+        let value = b"<item>x</item>";
+        assert_eq!(
+            leaf.decode::<isotrip_value::Bytes>(value, &stop)
+                .expect_err("bytes excluded")
+                .code(),
+            Code::Excluded
+        );
+        assert_eq!(
+            leaf.decode::<isotrip_tree::assignment::LocalDate>(value, &stop)
+                .expect_err("date excluded")
+                .code(),
+            Code::Excluded
+        );
+        let Storage::Events(rules) = &mut scalar.storage else {
+            return Err("missing exclusions".into());
+        };
+        rules
+            .exclusions
+            .remove(&isotrip_format::Feature::ByteString);
+        assert_eq!(
+            compile(alias, scalar)?
+                .decode::<isotrip_value::Bytes>(value, &stop)
+                .expect_err("no byte operation")
+                .code(),
+            Code::Capability
+        );
+        Ok(())
+    }
 }
