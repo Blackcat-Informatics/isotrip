@@ -14,20 +14,20 @@ apart from the row of a place that the register missed.
 | Kind | Bypass rows | Annotation rows | Definition rows |
 | --- | ---: | ---: | ---: |
 | direction | 60 | 0 | 75 |
-| limit | 49 | 49 | 0 |
+| limit | 26 | 49 | 0 |
 | route | 23 | 0 | 1 |
 | selector | 90 | 13 | 8 |
-| total | 222 | 62 | 84 |
+| total | 199 | 62 | 84 |
 
-The figure of the register is 222 bypass rows. Name rows are counted
+The figure of the register is 199 bypass rows. Name rows are counted
 apart. Each states how often one source file names one format:
 
 | Name rows | Count |
 | --- | ---: |
 | rows that hold a bypass | 89 |
 | rows that hold none | 7 |
-| occurrences | 660 |
-| occurrences that are bypasses | 640 |
+| occurrences | 658 |
+| occurrences that are bypasses | 638 |
 
 ## What the guard does not find
 
@@ -109,7 +109,7 @@ bounds it.
 
 | Class | Rows | State |
 | --- | ---: | --- |
-| `policy` | 49 | `bypass` |
+| `policy` | 26 | `bypass` |
 | `invariant` | 26 | `annotation` |
 | `accounting` | 23 | `annotation` |
 

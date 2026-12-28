@@ -8,9 +8,7 @@ use super::prepared::{
     Prepared, Presented, Read, Schema, Source,
 };
 use super::records::{Assertions, Charges, mapped_text};
-use super::{
-    Carrier, Engine, Preset, Product, Result, Step, Unit, View, correspond, portable_limits, report,
-};
+use super::{Carrier, Engine, Preset, Product, Result, Step, Unit, View, correspond, report};
 use super::{Field, fields::MOST};
 use isotrip_model::Limits;
 use purrdf_core::{FallibleDatasetView, RdfDataset, TermRef};
@@ -488,7 +486,7 @@ impl Engine<'_> {
             dependencies: carrier.dependencies,
             target,
             preset,
-            limits: portable_limits().0,
+            limits: self.document,
             flow: Flow::Forward,
         })?;
         Ok(self.run(&plan, carrier, unit, &presented)?.product)

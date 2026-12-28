@@ -72,21 +72,33 @@ fn run() -> Result<(), Error> {
         interrupt::install(&stop)?;
         return convert(rest, &stop);
     }
-    let (source, target) = match args.as_slice() {
-        [source, target] => (source, target),
-        [option, source, target] if option == "--cancel" => {
-            stop.cancel();
-            (source, target)
+    let mut limits = isotrip::CommandLimits::portable();
+    let args = match args.as_slice() {
+        [option, size, rest @ ..] if option == "--command-bytes" => {
+            limits.bytes = size.to_str().ok_or("expected a byte count")?.parse()?;
+            rest
         }
-        _ => return Err("usage: isotrip --version | [--cancel] COMMAND.json REPLY.json".into()),
+        rest => rest,
     };
+    let (source, target) =
+        match args {
+            [source, target] => (source, target),
+            [option, source, target] if option == "--cancel" => {
+                stop.cancel();
+                (source, target)
+            }
+            _ => return Err(
+                "usage: isotrip --version | [--command-bytes N] [--cancel] COMMAND.json REPLY.json"
+                    .into(),
+            ),
+        };
     let pre_cancelled = stop.requested();
     interrupt::install(&stop)?;
     let mut bytes = Vec::new();
     File::open(source)?
-        .take(64 * 1024 * 1024 + 1)
+        .take((limits.bytes as u64).saturating_add(1))
         .read_to_end(&mut bytes)?;
-    let result = isotrip::execute(&bytes, &stop);
+    let result = limits.execute(&bytes, &stop);
     let stage = Staged::new(Path::new(target), &result)?;
     if !pre_cancelled {
         stop.check()?;

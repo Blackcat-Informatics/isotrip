@@ -6,8 +6,8 @@
 use super::Receiver;
 use super::document::{Fields, items, string, strings, tuple, variant};
 use super::{
-    Amounts, Cancellation, Digest, Error, Pin, Profile, Projection, Result, Value, bounded, decode,
-    digest, ensure, hex, object,
+    Amounts, Cancellation, Digest, Error, Pin, Profile, Projection, Result, Value, decode, digest,
+    ensure, hex,
 };
 use isotrip_format::{Binding, Directions, ProjectionSpec, Quantity};
 use isotrip_profile::Store;
@@ -255,7 +255,7 @@ impl Authority {
         host: &'a Receiver<'a>,
         stop: &Cancellation,
     ) -> Result<Mapping<'a>> {
-        let req = Contract::read(object(bytes, stop)?).ok_or(Error::Schema)?;
+        let req = Contract::read(host.documents.object(bytes, stop)?).ok_or(Error::Schema)?;
         req.validate(&self.methods)?;
         let (import, library) = host
             .registry
@@ -556,12 +556,11 @@ impl Mapping<'_> {
         view: &Projection,
         primary: Option<&Digest>,
         witness: Option<&Digest>,
+        stop: &Cancellation,
     ) -> Result<(Vec<u8>, Vec<u8>)> {
-        let forecast = bounded(self.projection(view)?, self.host.limits[Quantity::Product])?;
+        let documents = self.host.documents;
+        let forecast = documents.evidence(self.projection(view)?, stop)?;
         let realization = self.realization(view, &digest(&forecast), primary, witness)?;
-        Ok((
-            forecast,
-            bounded(realization, self.host.limits[Quantity::Product])?,
-        ))
+        Ok((forecast, documents.evidence(realization, stop)?))
     }
 }

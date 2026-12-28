@@ -36,6 +36,70 @@ fn columnar(stop: &Cancellation, local: &crate::host::Local) -> Result<Vec<Value
         .collect())
 }
 
+/// Local budgets for a host command. Supply these independently of the request.
+#[derive(Debug, Clone, Copy)]
+pub struct CommandLimits<'a> {
+    /// Maximum bytes per command and per successful reply.
+    pub bytes: usize,
+    /// Maximum nesting of the host command, control and evidence.
+    pub depth: usize,
+    /// Item and byte bounds for a control or evidence document.
+    /// The item bound also applies to the containing command.
+    pub document: super::Limits,
+    /// Local wire operation ceilings and schema pins.
+    pub file: crate::convert::ArchiveLimits<'a>,
+    /// Native dataset operation ceilings.
+    pub rdf: isotrip_rdf::RdfLimits,
+    /// Additional limits on the optional interpreted exchange.
+    pub exchange: super::DocumentLimits,
+}
+
+impl CommandLimits<'static> {
+    /// Select the portable host budgets. Adjust the public fields before execution.
+    #[must_use]
+    pub fn portable() -> Self {
+        let (document, rdf, file) = isotrip_convert::portable_limits();
+        Self {
+            bytes: 64 << 20,
+            depth: 64,
+            document,
+            rdf,
+            file: file.into(),
+            exchange: super::DocumentLimits::portable(),
+        }
+    }
+}
+
+impl<'a> CommandLimits<'a> {
+    pub(crate) fn context(
+        &self,
+        stop: &'a Cancellation,
+        store: &'a PriorStore,
+        methods: &'a [Method],
+        waivers: &'a [&'a str],
+    ) -> Context<'a> {
+        let mut exchange = self.exchange;
+        exchange.bytes = exchange.bytes.min(self.bytes);
+        let mut file = self.file.wire();
+        file.unit.tree = Some(isotrip_tree::installed());
+        file.unit.matrix = Some(isotrip_matrix::installed());
+        Context {
+            limits: self.document,
+            command_bytes: self.bytes,
+            depth: self.depth,
+            exchange,
+            file,
+            datasets: isotrip_rdf::installed(),
+            batches: Ok(isotrip_columnar::Matrices::installed()),
+            rdf: self.rdf,
+            store,
+            methods,
+            waivers,
+            stop,
+        }
+    }
+}
+
 impl<'a> Context<'a> {
     /// Select the portable preset with explicit caller permissions and prior store.
     /// Each document is limited to 8 MiB. Adjust the public limits before use.
@@ -46,18 +110,7 @@ impl<'a> Context<'a> {
         methods: &'a [Method],
         waivers: &'a [&'a str],
     ) -> Self {
-        let (limits, rdf, file) = isotrip_convert::portable_limits();
-        Self {
-            limits,
-            file,
-            datasets: isotrip_rdf::installed(),
-            batches: Ok(isotrip_columnar::Matrices::installed()),
-            rdf,
-            store,
-            methods,
-            waivers,
-            stop,
-        }
+        CommandLimits::portable().context(stop, store, methods, waivers)
     }
 
     /// Describe the current build, directed formats and receiver budget.
@@ -157,7 +210,7 @@ impl<'a> Context<'a> {
             .with("roles", Value::array(roles))
             .with("routes", routes)
             .with("columnar", Value::array(columnar(self.stop, local)?))
-            .with("profile", local.receiver().discover())
+            .with("profile", local.receiver(self.exchange).discover())
             .with(
                 "methods",
                 Value::array(self.methods.iter().map(|m| m.name())),

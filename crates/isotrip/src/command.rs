@@ -15,8 +15,6 @@ use purrdf_lex::json::{self, Object, Value, record};
 use std::collections::BTreeMap;
 use thin_rust_hex as hex;
 
-const COMMAND_BYTES: usize = 64 << 20;
-
 fn decode(text: &str) -> Result<Vec<u8>> {
     hex::decode_canonical(text).map_err(|_invalid| Code::Evidence.into())
 }
@@ -206,7 +204,7 @@ fn product(bytes: Option<&[u8]>) -> Field<'_> {
 impl Context<'_> {
     /// The compact reply object with `members`, given in name order.
     fn reply(&self, members: &[(&str, Field<'_>)]) -> Result<Vec<u8>> {
-        self.reply_within(COMMAND_BYTES, members)
+        self.reply_within(self.command_bytes, members)
     }
 
     /// The compact reply object with `members`, given in name order, of at
@@ -283,12 +281,13 @@ impl Context<'_> {
         text: std::result::Result<String, crate::convert::Error>,
     ) -> Result<Value> {
         let text = text.map_err(|_conflict| Code::Evidence)?;
-        let mut ledger = document::read(&text, json::Limits::DEFAULT, self.stop).map_err(
-            |refusal| match refusal {
-                document::Refusal::Cancelled => Code::Cancel,
-                _ => Code::Evidence,
-            },
-        )?;
+        if text.len() > self.command_bytes.min(self.limits.bytes) {
+            return Err(Code::Limit.into());
+        }
+        let mut limits = self.reading();
+        limits.unique_members = false;
+        let mut ledger = document::read(&text, limits, self.stop)
+            .map_err(|refusal| super::refused(refusal, Code::Evidence))?;
         record::sorted_last_wins(&mut ledger);
         Ok(ledger)
     }
@@ -299,7 +298,7 @@ impl Context<'_> {
     /// cannot be rendered, is `null`: the diagnostic is the part that the
     /// reply must keep.
     fn refusal(&self, refusal: &crate::convert::Refusal) -> Result<Vec<u8>> {
-        self.refusal_within(COMMAND_BYTES, refusal)
+        self.refusal_within(self.command_bytes, refusal)
     }
 
     /// [`Self::refusal`] with a reply of at most `limit` bytes.
@@ -369,7 +368,8 @@ impl Context<'_> {
         };
         let mut engine = crate::convert::Engine::new(self.stop).with_physical(local.physical()?);
         engine.rdf = self.rdf;
-        engine.body = self.file.rdf;
+        engine.file = self.file.into();
+        engine.document = self.limits;
         let converted =
             match crate::compound::transcode_with(engine, from, to, &decode(source)?, &bindings) {
                 Ok(converted) => converted,
@@ -672,10 +672,10 @@ fn authority(doc: &mut Value, stop: &Cancellation) -> Result<crate::host::Local>
     }
 }
 
-fn run(command: &[u8], stop: &Cancellation) -> Result<Vec<u8>> {
+fn run(command: &[u8], stop: &Cancellation, limits: &super::CommandLimits<'_>) -> Result<Vec<u8>> {
     let mut store = PriorStore::new();
-    let mut parser = Context::portable(stop, &store, &[], &[]);
-    parser.limits.bytes = COMMAND_BYTES;
+    let mut parser = limits.context(stop, &store, &[], &[]);
+    parser.limits.bytes = limits.bytes;
     let mut doc = parser.parse(command, Code::Route, Some)?;
     if doc.as_object().is_none()
         || doc
@@ -703,7 +703,7 @@ fn run(command: &[u8], stop: &Cancellation) -> Result<Vec<u8>> {
     if doc["op"] == "profile" {
         return Ok(isotrip_exchange::execute(
             &parser.written(&doc, false)?,
-            &local.receiver(),
+            &local.receiver(parser.exchange),
             stop,
         ));
     }
@@ -726,7 +726,7 @@ fn run(command: &[u8], stop: &Cancellation) -> Result<Vec<u8>> {
         }
     }
     let waivers = waivers.iter().map(String::as_str).collect::<Vec<_>>();
-    let mut context = Context::portable(stop, &store, &methods, &waivers);
+    let mut context = limits.context(stop, &store, &methods, &waivers);
     let command = Command::read(doc).ok_or(Code::Route)?;
     let datasets;
     if !matches!(command, Command::Transcode { .. }) {
@@ -754,13 +754,30 @@ fn run(command: &[u8], stop: &Cancellation) -> Result<Vec<u8>> {
 /// diagnostic with status `error` and no products.
 #[must_use]
 pub fn execute(command: &[u8], stop: &Cancellation) -> Vec<u8> {
-    match run(command, stop) {
-        Ok(bytes) => bytes,
-        Err(error) => compact(
-            Object::new()
-                .with("error", error.value())
-                .with("status", "error"),
-        ),
+    super::CommandLimits::portable().execute(command, stop)
+}
+
+impl super::CommandLimits<'_> {
+    /// Execute one locally authorized command under these budgets.
+    /// As with [`execute`], treat the command as trusted authority.
+    /// A refusal or cancellation returns a diagnostic without products.
+    /// Error diagnostics are independent of the product byte budget.
+    #[must_use]
+    pub fn execute(&self, command: &[u8], stop: &Cancellation) -> Vec<u8> {
+        match run(command, stop, self).and_then(|reply| {
+            if reply.len() > self.bytes {
+                Err(Code::Limit.into())
+            } else {
+                Ok(reply)
+            }
+        }) {
+            Ok(bytes) => bytes,
+            Err(error) => compact(
+                Object::new()
+                    .with("error", error.value())
+                    .with("status", "error"),
+            ),
+        }
     }
 }
 
@@ -769,6 +786,60 @@ mod tests {
     use super::*;
 
     type Check = std::result::Result<(), Box<dyn std::error::Error>>;
+
+    #[test]
+    fn local_command_limits_apply_before_dispatch_and_to_complete_replies() -> Check {
+        let stop = Cancellation::default();
+        let request = br#"{"op":"discover"}"#;
+        let mut limits = crate::CommandLimits::portable();
+        // Keep the advertised exchange ceiling stable as the outer budget changes.
+        limits.exchange.bytes = request.len();
+        let full = limits.execute(request, &stop);
+        assert!(full.len() > request.len());
+        let refused = |limits: &crate::CommandLimits<'_>| -> Check {
+            let reply = json::read_slice(&limits.execute(request, &stop), json::Limits::DEFAULT)?;
+            assert_eq!(reply["error"]["code"], "E_LIMIT");
+            assert!(reply.get("routes").is_none());
+            Ok(())
+        };
+        limits.bytes = request.len() - 1;
+        refused(&limits)?;
+        limits.bytes = full.len() - 1;
+        refused(&limits)?;
+        limits.bytes = full.len();
+        assert_eq!(limits.execute(request, &stop), full);
+        limits.depth = 0;
+        refused(&limits)
+    }
+
+    #[test]
+    fn transcode_applies_the_wire_allowance_to_both_archive_directions() -> Check {
+        let stop = Cancellation::default();
+        let mut limits = crate::CommandLimits::portable();
+        let run = |limits: &crate::CommandLimits<'_>, from: &str, to: &str, source: &str| {
+            let command = compact(
+                Object::new()
+                    .with("op", "transcode")
+                    .with("from", from)
+                    .with("to", to)
+                    .with("source", source),
+            );
+            json::read_slice(&limits.execute(&command, &stop), json::Limits::DEFAULT)
+        };
+        let text = hex::encode(b"<urn:a> <urn:p> <urn:b> .");
+        let product = run(&limits, "nt", "itp", &text)?;
+        let archive = product["primary"].as_str().ok_or("archive")?;
+        limits.file.frame.wire.bytes = 0;
+        assert_eq!(
+            run(&limits, "nt", "itp", &text)?["error"]["code"],
+            "E_LIMIT"
+        );
+        assert_eq!(
+            run(&limits, "itp", "nt", archive)?["error"]["code"],
+            "E_LIMIT"
+        );
+        Ok(())
+    }
 
     #[test]
     fn a_refusal_whose_evidence_exceeds_the_reply_bound_keeps_its_diagnostic() -> Check {

@@ -197,7 +197,7 @@ impl Engine<'_> {
     ) -> Result<Cow<'b, [u8]>> {
         let octets = matches!(endpoint.format, Format::Octets(_));
         if endpoint.layers.is_empty() && !octets && endpoint.format.codec().is_none() {
-            check_size(input)?;
+            check_size(input, self.document.bytes)?;
         }
         let mut data = Cow::Borrowed(input);
         for layer in endpoint.layers.iter().rev() {

@@ -76,3 +76,63 @@ pub fn portable_limits() -> (Limits, RdfLimits, FileLimits<'static>) {
     };
     (limits, rdf, file)
 }
+
+/// Archive budgets and required schema pins. The receiver selects asset readers
+/// separately from these limits.
+#[derive(Debug, Clone, Copy)]
+pub struct ArchiveLimits<'a> {
+    /// Combined reservation for staging, transport and verification.
+    pub workspace: u64,
+    /// Wire and decompression ceilings.
+    pub frame: FrameLimits,
+    /// Comparison allowance for the writer input and reopened product.
+    pub comparison: ComparisonLimits,
+    /// Dictionary, graph and assertion budgets.
+    pub rdf: BodyLimits,
+    /// Source, part and cell budgets.
+    pub assets: AssetLimits,
+    /// Cumulative model allowance.
+    pub input: Limits,
+    /// Numeric and structural bounds per component.
+    pub bounds: isotrip_model::ComponentBounds,
+    /// Required schema associations by asset index.
+    pub expected: &'a [(usize, &'a str)],
+}
+
+impl<'a> From<FileLimits<'a>> for ArchiveLimits<'a> {
+    fn from(file: FileLimits<'a>) -> Self {
+        Self {
+            workspace: file.workspace,
+            frame: file.frame,
+            comparison: file.comparison,
+            rdf: file.rdf,
+            assets: file.assets,
+            input: file.unit.input,
+            bounds: file.unit.bounds,
+            expected: file.unit.expected,
+        }
+    }
+}
+
+impl<'a> ArchiveLimits<'a> {
+    /// Assemble the wire budgets without granting asset readers.
+    /// Install the selected operations on the returned unit options before use.
+    #[must_use]
+    pub fn wire(self) -> FileLimits<'a> {
+        FileLimits {
+            workspace: self.workspace,
+            frame: self.frame,
+            comparison: self.comparison,
+            rdf: self.rdf,
+            assets: self.assets,
+            unit: isotrip_model::UnitOptions {
+                input: self.input,
+                bounds: self.bounds,
+                expected: self.expected,
+                lines: None,
+                tree: None,
+                matrix: None,
+            },
+        }
+    }
+}

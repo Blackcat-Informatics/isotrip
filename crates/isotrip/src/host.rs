@@ -51,8 +51,12 @@ impl Local {
         }
     }
 
-    pub(crate) fn receiver(&self) -> isotrip_exchange::Receiver<'_> {
+    pub(crate) fn receiver(
+        &self,
+        documents: crate::DocumentLimits,
+    ) -> isotrip_exchange::Receiver<'_> {
         isotrip_exchange::Receiver {
+            documents,
             tables: &isotrip_columnar::Operations,
             registry: &self.registry,
             limits: self.limits,

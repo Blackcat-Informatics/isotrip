@@ -10,6 +10,8 @@ mod command;
 mod compound;
 pub use command::execute;
 pub use compound::{transcode, transcode_with};
+pub use isotrip_exchange::DocumentLimits;
+pub use operations::CommandLimits;
 mod host;
 pub use host::{engine, physical, shared_engine};
 pub use isotrip_columnar as table;
@@ -180,6 +182,12 @@ pub type Result<T> = std::result::Result<T, Failure>;
 pub struct Context<'a> {
     /// Per-document logical limits including item counts and encoded bytes.
     pub limits: Limits,
+    /// Byte ceiling for each command and its successful reply.
+    pub command_bytes: usize,
+    /// Maximum open containers per command, control or evidence document.
+    pub depth: usize,
+    /// Additional profile exchange ceilings.
+    pub exchange: DocumentLimits,
     /// Complete reader and writer ceilings. Require schema pins independently.
     pub file: FileLimits<'a>,
     /// Selected batch traversals, or the reason they are unavailable.
@@ -408,7 +416,7 @@ impl Context<'_> {
     fn reading(&self) -> json::Limits {
         json::Limits {
             unique_members: true,
-            max_depth: 64,
+            max_depth: self.depth,
             max_values: self.limits.items as u64,
             ..json::Limits::DEFAULT
         }

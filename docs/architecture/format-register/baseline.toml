@@ -172,7 +172,7 @@ count = 1
 id = 'direction:isotrip-exchange:exchange-reply-write'
 state = 'bypass'
 path = 'crates/isotrip-exchange/src/lib.rs'
-anchor = 'let bytes = encode(reply, COMMAND)?;'
+anchor = 'let bytes = encode(reply, receiver.documents.bytes)?;'
 count = 1
 
 [[row]]
@@ -960,13 +960,6 @@ anchor = 'length > isize::MAX as usize'
 count = 1
 
 [[row]]
-id = 'limit:isotrip-cli:command-file'
-state = 'bypass'
-path = 'bindings/cli/src/main.rs'
-anchor = '.take(64 * 1024 * 1024 + 1)'
-count = 1
-
-[[row]]
 id = 'limit:isotrip-cli:stage-attempts'
 state = 'bypass'
 path = 'bindings/cli/src/publish.rs'
@@ -1114,122 +1107,17 @@ anchor = 'QueryGovernors::UNBOUNDED'
 count = 1
 
 [[row]]
-id = 'limit:isotrip-convert:use-carrier'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/carrier.rs'
-anchor = 'portable_limits()'
-count = 2
-
-[[row]]
-id = 'limit:isotrip-convert:use-columnar'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/columnar.rs'
-anchor = 'portable_limits()'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-convert:use-execute'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/execute.rs'
-anchor = 'portable_limits()'
-count = 1
-
-[[row]]
 id = 'limit:isotrip-convert:use-lib'
 state = 'bypass'
 path = 'crates/isotrip-convert/src/lib.rs'
 anchor = 'portable_limits()'
-count = 7
+count = 1
 
 [[row]]
 id = 'limit:isotrip-convert:use-rdf-report'
 state = 'bypass'
 path = 'crates/isotrip-convert/src/rdf_report.rs'
 anchor = 'portable_limits()'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-convert:use-records'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/records.rs'
-anchor = 'portable_limits()'
-count = 9
-
-[[row]]
-id = 'limit:isotrip-exchange:adapter-limits'
-state = 'bypass'
-path = 'crates/isotrip-exchange/src/exchange.rs'
-anchor = 'limits: rdf(limit),'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-exchange:command'
-state = 'bypass'
-path = 'crates/isotrip-exchange/src/lib.rs'
-anchor = 'const COMMAND: usize = 16 << 20'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-exchange:command-use'
-state = 'bypass'
-path = 'crates/isotrip-exchange/src/lib.rs'
-anchor = 'bytes.len() > COMMAND'
-count = 2
-
-[[row]]
-id = 'limit:isotrip-exchange:compare'
-state = 'bypass'
-path = 'crates/isotrip-exchange/src/lib.rs'
-anchor = 'credit: 16 << 20'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-exchange:compare-use'
-state = 'bypass'
-path = 'crates/isotrip-exchange/src/exchange.rs'
-anchor = 'left.view_equal(right, limits, stop)'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-exchange:json-reader'
-state = 'bypass'
-path = 'crates/isotrip-exchange/src/lib.rs'
-anchor = 'max_depth: 32,'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-exchange:json-report-depth'
-state = 'bypass'
-path = 'crates/isotrip-exchange/src/lib.rs'
-anchor = '.with("jsonDepth", 32)'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-exchange:json-report-values'
-state = 'bypass'
-path = 'crates/isotrip-exchange/src/lib.rs'
-anchor = '.with("jsonValues", 1 << 18)'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-exchange:model'
-state = 'bypass'
-path = 'crates/isotrip-exchange/src/lib.rs'
-anchor = 'const MODEL: Limits = Limits {'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-exchange:parser'
-state = 'bypass'
-path = 'crates/isotrip-exchange/src/lib.rs'
-anchor = 'parser_memory: 64 << 20'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-exchange:reply-cap'
-state = 'bypass'
-path = 'crates/isotrip-exchange/src/lib.rs'
-anchor = 'let bytes = encode(reply, COMMAND)?;'
 count = 1
 
 [[row]]
@@ -1580,55 +1468,6 @@ id = 'limit:isotrip-wire:window-slack'
 state = 'annotation'
 path = 'crates/isotrip-wire/src/payload.rs'
 anchor = 'n.checked_add(2 << 20)'
-count = 1
-
-[[row]]
-id = 'limit:isotrip:command-bytes'
-state = 'bypass'
-path = 'crates/isotrip/src/command.rs'
-anchor = 'const COMMAND_BYTES: usize = 64 << 20'
-count = 1
-
-[[row]]
-id = 'limit:isotrip:command-ledger-json'
-state = 'bypass'
-path = 'crates/isotrip/src/command.rs'
-anchor = 'document::read(&text, json::Limits::DEFAULT'
-count = 1
-
-[[row]]
-id = 'limit:isotrip:command-parse'
-state = 'bypass'
-path = 'crates/isotrip/src/command.rs'
-anchor = 'parser.limits.bytes = COMMAND_BYTES'
-count = 1
-
-[[row]]
-id = 'limit:isotrip:command-portable-parse'
-state = 'bypass'
-path = 'crates/isotrip/src/command.rs'
-anchor = 'Context::portable(stop, &store, &[], &[])'
-count = 1
-
-[[row]]
-id = 'limit:isotrip:command-portable-run'
-state = 'bypass'
-path = 'crates/isotrip/src/command.rs'
-anchor = 'Context::portable(stop, &store, &methods, &waivers)'
-count = 1
-
-[[row]]
-id = 'limit:isotrip:command-reply'
-state = 'bypass'
-path = 'crates/isotrip/src/command.rs'
-anchor = '_within(COMMAND_BYTES,'
-count = 2
-
-[[row]]
-id = 'limit:isotrip:control-json-depth'
-state = 'bypass'
-path = 'crates/isotrip/src/lib.rs'
-anchor = 'max_depth: 64,'
 count = 1
 
 [[row]]
@@ -2695,8 +2534,8 @@ bypass = 2
 
 [[name]]
 id = 'name:crates/isotrip-exchange/src/lib.rs:json'
-count = 8
-bypass = 8
+count = 7
+bypass = 7
 
 [[name]]
 id = 'name:crates/isotrip-exchange/src/logical.rs:json'
@@ -2975,8 +2814,8 @@ bypass = 2
 
 [[name]]
 id = 'name:crates/isotrip/src/command.rs:json'
-count = 5
-bypass = 5
+count = 4
+bypass = 4
 
 [[name]]
 id = 'name:crates/isotrip/src/control.rs:json'

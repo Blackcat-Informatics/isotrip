@@ -10,7 +10,7 @@ mod projection;
 mod rows;
 mod unit;
 
-pub use isotrip_gpd as gpd;
+pub use isotrip_gpd::{self as gpd, Bounds as ComponentBounds};
 pub use keys::{canonical_integer, datatype_is_implied, unit_blank_label};
 pub use lines::{Line, LineOperation, LinesCause, LinesError};
 pub use rows::ArchiveRows;

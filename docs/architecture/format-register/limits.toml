@@ -13,17 +13,6 @@ value = 'the largest isize'
 note = 'A slice longer than the largest isize cannot be formed and is refused.'
 
 [[limit]]
-id = 'limit:isotrip-cli:command-file'
-path = 'bindings/cli/src/main.rs'
-anchor = '.take(64 * 1024 * 1024 + 1)'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'bytes read from a command file'
-value = '64 MiB'
-note = 'The command line fixes the size of a command file and the caller cannot set it.'
-
-[[limit]]
 id = 'limit:isotrip-cli:stage-attempts'
 path = 'bindings/cli/src/publish.rs'
 anchor = 'const ATTEMPTS: u32 = 16'
@@ -186,7 +175,7 @@ state = 'bypass'
 class = 'policy'
 quantity = 'asset ceilings: parts, cells and scratch'
 value = '10,000 parts, 100,000 cells and 32 MiB'
-note = 'The engine fixes the ceilings of every asset body and the caller cannot set them.'
+note = 'The portable preset supplies this ceiling. The host can adjust it before conversion.'
 
 [[limit]]
 id = 'limit:isotrip-convert:portable-comparison'
@@ -197,7 +186,7 @@ state = 'bypass'
 class = 'policy'
 quantity = 'label bytes and credit of a dataset comparison'
 value = '32 MiB of label bytes and 50,000,000 credit'
-note = 'The engine fixes the cost of every comparison and the caller cannot set it.'
+note = 'The portable preset supplies this ceiling. The host can adjust it before conversion.'
 
 [[limit]]
 id = 'limit:isotrip-convert:portable-document'
@@ -208,7 +197,7 @@ state = 'bypass'
 class = 'policy'
 quantity = 'items and bytes of one document read or written by the engine'
 value = '250,000 items and 8 MiB'
-note = 'The engine fixes the item and byte ceiling of every document and the caller cannot set it.'
+note = 'The portable preset supplies this ceiling. The host can adjust it before conversion.'
 
 [[limit]]
 id = 'limit:isotrip-convert:portable-frame'
@@ -219,7 +208,7 @@ state = 'bypass'
 class = 'policy'
 quantity = 'wire frame ceilings: raw bytes of a record and of a unit, scratch, directory and Zstandard window'
 value = '8 MiB, 16 MiB, 32 MiB, 4 MiB and 8 MiB'
-note = 'The engine fixes the ceilings of every wire frame and the caller cannot set them.'
+note = 'The portable preset supplies this ceiling. The host can adjust it before conversion.'
 
 [[limit]]
 id = 'limit:isotrip-convert:portable-model'
@@ -230,7 +219,7 @@ state = 'bypass'
 class = 'policy'
 quantity = 'items and bytes of one resident dataset model'
 value = '1,000,000 items and 32 MiB'
-note = 'The engine fixes the size of every resident model and the caller cannot set it.'
+note = 'The portable preset supplies this ceiling. The host can adjust it before conversion.'
 
 [[limit]]
 id = 'limit:isotrip-convert:portable-workspace'
@@ -241,7 +230,7 @@ state = 'bypass'
 class = 'policy'
 quantity = 'reservation of one wire file operation'
 value = '1 GiB'
-note = 'The engine fixes the workspace of every wire file operation and the caller cannot set it.'
+note = 'The portable preset supplies this ceiling. The host can adjust it before conversion.'
 
 [[limit]]
 id = 'limit:isotrip-convert:query-governors'
@@ -255,48 +244,15 @@ value = 'no bound'
 note = 'A supplied query runs under the unbounded preset with the fuel, the answers and the cells of the caller set, and the caller cannot set another governor.'
 
 [[limit]]
-id = 'limit:isotrip-convert:use-carrier'
-path = 'crates/isotrip-convert/src/carrier.rs'
-anchor = 'portable_limits()'
-count = 2
-state = 'bypass'
-class = 'policy'
-quantity = 'a ceiling read from the fixed table of the engine'
-value = 'one table of ceilings'
-note = 'This file draws its ceilings from the fixed table and offers the caller no way to set them.'
-
-[[limit]]
-id = 'limit:isotrip-convert:use-columnar'
-path = 'crates/isotrip-convert/src/columnar.rs'
-anchor = 'portable_limits()'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'a ceiling read from the fixed table of the engine'
-value = 'one table of ceilings'
-note = 'Comparison of a typed cover still uses the portable unit comparison budget.'
-
-[[limit]]
-id = 'limit:isotrip-convert:use-execute'
-path = 'crates/isotrip-convert/src/execute.rs'
-anchor = 'portable_limits()'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'a ceiling read from the fixed table of the engine'
-value = 'one table of ceilings'
-note = 'This file draws its ceilings from the fixed table and offers the caller no way to set them.'
-
-[[limit]]
 id = 'limit:isotrip-convert:use-lib'
 path = 'crates/isotrip-convert/src/lib.rs'
 anchor = 'portable_limits()'
-count = 7
+count = 1
 state = 'bypass'
 class = 'policy'
 quantity = 'a ceiling read from the fixed table of the engine'
 value = 'one table of ceilings'
-note = 'This file draws its ceilings from the fixed table and offers the caller no way to set them.'
+note = 'The constructor selects the portable preset. The host can set the document, dataset and archive budgets before use.'
 
 [[limit]]
 id = 'limit:isotrip-convert:use-rdf-report'
@@ -308,138 +264,6 @@ class = 'policy'
 quantity = 'a ceiling read from the fixed table of the engine'
 value = 'one table of ceilings'
 note = 'This file draws its ceilings from the fixed table and offers the caller no way to set them.'
-
-[[limit]]
-id = 'limit:isotrip-convert:use-records'
-path = 'crates/isotrip-convert/src/records.rs'
-anchor = 'portable_limits()'
-count = 9
-state = 'bypass'
-class = 'policy'
-quantity = 'a ceiling read from the fixed table of the engine'
-value = 'one table of ceilings'
-note = 'This file draws its ceilings from the fixed table and offers the caller no way to set them.'
-
-[[limit]]
-id = 'limit:isotrip-exchange:adapter-limits'
-path = 'crates/isotrip-exchange/src/exchange.rs'
-anchor = 'limits: rdf(limit),'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'limits of the RDF adapter'
-value = 'the fixed RDF table of the exchange'
-note = 'The exchange fixes the model, parser and comparison limits. The receiver sets the extent for each graph.'
-
-[[limit]]
-id = 'limit:isotrip-exchange:command'
-path = 'crates/isotrip-exchange/src/lib.rs'
-anchor = 'const COMMAND: usize = 16 << 20'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'bytes of a command, of a reply and of a model'
-value = '16 MiB'
-note = 'The exchange fixes the size of every command and reply and the caller cannot set it.'
-
-[[limit]]
-id = 'limit:isotrip-exchange:command-use'
-path = 'crates/isotrip-exchange/src/lib.rs'
-anchor = 'bytes.len() > COMMAND'
-count = 2
-state = 'bypass'
-class = 'policy'
-quantity = 'bytes of a command document'
-value = '16 MiB'
-note = 'The reader refuses a command document above the fixed size.'
-
-[[limit]]
-id = 'limit:isotrip-exchange:compare'
-path = 'crates/isotrip-exchange/src/lib.rs'
-anchor = 'credit: 16 << 20'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'label bytes and credit of a comparison'
-value = '16 MiB each'
-note = 'The exchange fixes the cost of every comparison.'
-
-[[limit]]
-id = 'limit:isotrip-exchange:compare-use'
-path = 'crates/isotrip-exchange/src/exchange.rs'
-anchor = 'left.view_equal(right, limits, stop)'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'cost of a comparison of two views'
-value = 'the fixed comparison table of the exchange'
-note = 'The exchange uses the fixed comparison table for a projection without a dataset intermediary.'
-
-[[limit]]
-id = 'limit:isotrip-exchange:json-reader'
-path = 'crates/isotrip-exchange/src/lib.rs'
-anchor = 'max_depth: 32,'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'nesting depth and value count of a command document'
-value = 'depth 32 and 262,144 values'
-note = 'The exchange fixes the shape ceiling of every command document.'
-
-[[limit]]
-id = 'limit:isotrip-exchange:json-report-depth'
-path = 'crates/isotrip-exchange/src/lib.rs'
-anchor = '.with("jsonDepth", 32)'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'published depth ceiling'
-value = '32'
-note = 'Discovery repeats the depth ceiling as a literal beside the reader that enforces it.'
-
-[[limit]]
-id = 'limit:isotrip-exchange:json-report-values'
-path = 'crates/isotrip-exchange/src/lib.rs'
-anchor = '.with("jsonValues", 1 << 18)'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'published value ceiling'
-value = '262,144'
-note = 'Discovery repeats the value ceiling as a literal beside the reader that enforces it.'
-
-[[limit]]
-id = 'limit:isotrip-exchange:model'
-path = 'crates/isotrip-exchange/src/lib.rs'
-anchor = 'const MODEL: Limits = Limits {'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'items and bytes of a model'
-value = '1,048,576 items and 16 MiB'
-note = 'The exchange fixes the item count and uses the command ceiling for model bytes.'
-
-[[limit]]
-id = 'limit:isotrip-exchange:parser'
-path = 'crates/isotrip-exchange/src/lib.rs'
-anchor = 'parser_memory: 64 << 20'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'storage and progress units of the RDF parser'
-value = '64 MiB and 16,777,216 units'
-note = 'The exchange fixes the parser budget of its RDF adapter.'
-
-[[limit]]
-id = 'limit:isotrip-exchange:reply-cap'
-path = 'crates/isotrip-exchange/src/lib.rs'
-anchor = 'let bytes = encode(reply, COMMAND)?;'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'bytes of a reply document'
-value = '16 MiB'
-note = 'The exchange refuses a reply above the fixed size of a command document.'
 
 [[limit]]
 id = 'limit:isotrip-gpd:bounds-default'
@@ -990,83 +814,6 @@ class = 'accounting'
 quantity = 'workspace beyond three windows for blocks, entropy tables and transfer buffers'
 value = '2 MiB'
 note = 'The decoder charges a fixed slack against the scratch of the caller.'
-
-[[limit]]
-id = 'limit:isotrip:command-bytes'
-path = 'crates/isotrip/src/command.rs'
-anchor = 'const COMMAND_BYTES: usize = 64 << 20'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'bytes of a host command and of its reply'
-value = '64 MiB'
-note = 'The command interface fixes the size of a command and of a reply and the command cannot set it.'
-
-[[limit]]
-id = 'limit:isotrip:command-ledger-json'
-path = 'crates/isotrip/src/command.rs'
-anchor = 'document::read(&text, json::Limits::DEFAULT'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'limits of the JSON reader that parses a ledger'
-value = 'depth 128 and no other ceiling'
-note = 'The command interface reads a ledger report under the default limits of the lexer.'
-
-[[limit]]
-id = 'limit:isotrip:command-parse'
-path = 'crates/isotrip/src/command.rs'
-anchor = 'parser.limits.bytes = COMMAND_BYTES'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'bytes of the command document that is parsed'
-value = '64 MiB'
-note = 'The command interface parses the command under the fixed size.'
-
-[[limit]]
-id = 'limit:isotrip:command-portable-parse'
-path = 'crates/isotrip/src/command.rs'
-anchor = 'Context::portable(stop, &store, &[], &[])'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'every ceiling of the portable table'
-value = 'one table of ceilings'
-note = 'The command interface parses a command under the portable table and the command carries no limits.'
-
-[[limit]]
-id = 'limit:isotrip:command-portable-run'
-path = 'crates/isotrip/src/command.rs'
-anchor = 'Context::portable(stop, &store, &methods, &waivers)'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'every ceiling of the portable table'
-value = 'one table of ceilings'
-note = 'The command interface runs every operation under the portable table and the command carries no limits.'
-
-[[limit]]
-id = 'limit:isotrip:command-reply'
-path = 'crates/isotrip/src/command.rs'
-anchor = '_within(COMMAND_BYTES,'
-count = 2
-state = 'bypass'
-class = 'policy'
-quantity = 'bytes of a reply or of a refusal'
-value = '64 MiB'
-note = 'The command interface bounds every reply by the fixed size.'
-
-[[limit]]
-id = 'limit:isotrip:control-json-depth'
-path = 'crates/isotrip/src/lib.rs'
-anchor = 'max_depth: 64,'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'nesting depth of a control document'
-value = '64'
-note = 'The control reader fixes the nesting depth of a document and the caller sets only the item count.'
 
 [[limit]]
 id = 'limit:isotrip:portable-preset'

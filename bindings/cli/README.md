@@ -9,12 +9,17 @@ reports what each conversion loses. It reads and writes local files.
 ```sh
 isotrip --version
 isotrip convert FROM TO INPUT OUTPUT [LEDGER.json|LEDGER.trig] [--limit Quantity=COUNT]...
-isotrip [--cancel] COMMAND.json REPLY.json
+isotrip [--command-bytes N] [--cancel] COMMAND.json REPLY.json
 ```
 
 `convert` prints the losses to standard error. Add a ledger path to save
 them. The last form runs one JSON command and writes its complete reply.
 Every form refuses an output path that exists.
+
+Use `--command-bytes N` to bound the command file and the complete reply
+separately. The default is 64 MiB. The reader takes at most one extra
+byte to detect overflow. An oversized command or reply produces an
+`E_LIMIT` diagnostic without products. A diagnostic can exceed the limit.
 
 Use `--limit` once per quantity to set physical ceilings. For example,
 `--limit Input=2097152 --limit Decoded=2097152` allows up to 2 MiB for

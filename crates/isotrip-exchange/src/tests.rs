@@ -25,11 +25,15 @@ fn json_value(bytes: &[u8]) -> Value {
 }
 
 fn written(value: &Value) -> Vec<u8> {
-    encode(value.clone(), COMMAND).expect("document")
+    encode(value.clone(), DocumentLimits::portable().bytes).expect("document")
 }
 
 fn bytes(field: &Value) -> Vec<u8> {
-    decode(field.as_str().expect("hex"), COMMAND).expect("bytes")
+    decode(
+        field.as_str().expect("hex"),
+        DocumentLimits::portable().bytes,
+    )
+    .expect("bytes")
 }
 
 fn document(field: &Value) -> Value {
@@ -64,6 +68,7 @@ fn run(cmd: &Value, status: &str) -> Value {
     let reply = json_value(&execute(
         &written(cmd),
         &Receiver {
+            documents: DocumentLimits::portable(),
             tables: &isotrip_columnar::Operations,
             registry: &isotrip_columnar::registry()
                 .join(isotrip_rdf::registry())
@@ -75,6 +80,56 @@ fn run(cmd: &Value, status: &str) -> Value {
     ));
     assert_eq!(reply["status"], status, "{reply}");
     reply
+}
+
+#[test]
+fn discovery_and_execution_obey_the_same_receiver_ceilings() {
+    let registry = isotrip_columnar::registry()
+        .join(isotrip_rdf::registry())
+        .expect("operations");
+    let mut host = Receiver {
+        documents: DocumentLimits::portable(),
+        tables: &isotrip_columnar::Operations,
+        registry: &registry,
+        limits: Amounts::PORTABLE,
+        storage: &[],
+    };
+    let request = written(&physical(false));
+    let invoke = |receiver: &Receiver<'_>| {
+        json_value(&execute(&request, receiver, &Cancellation::default()))
+    };
+    let delivery = invoke(&host);
+    assert_eq!(delivery["status"], "committed");
+    let verify = written(&replay(&json_value(&request), &delivery, "verify"));
+    host.documents.rdf.input = 0;
+    assert_eq!(
+        json_value(&execute(&verify, &host, &Cancellation::default()))["error"]["code"],
+        "E_LIMIT"
+    );
+    host.documents = DocumentLimits::portable();
+    host.documents.bytes = request.len() - 1;
+    assert_eq!(
+        host.discover()["limits"]["command"],
+        Value::from(request.len() - 1)
+    );
+    assert_eq!(invoke(&host)["error"]["code"], "E_LIMIT");
+    host.documents = DocumentLimits::portable();
+    host.limits.set(Quantity::Depth, 1);
+    assert_eq!(host.discover()["limits"]["jsonDepth"], Value::from(1_usize));
+    assert_eq!(invoke(&host)["error"]["code"], "E_LIMIT");
+    host.limits = Amounts::PORTABLE;
+    host.documents.values = 100;
+    let refused = json_value(&execute(
+        &written(&command()),
+        &host,
+        &Cancellation::default(),
+    ));
+    assert_eq!(refused["error"]["code"], "E_LIMIT");
+    assert!(refused.get("primary").is_none());
+    host.documents = DocumentLimits::portable();
+    host.documents.rdf.parser_work = 0;
+    assert_eq!(host.discover()["limits"]["parserWork"], Value::from(0_u64));
+    assert_eq!(invoke(&host)["error"]["code"], "E_LIMIT");
 }
 
 fn replay(cmd: &Value, delivery: &Value, action: &str) -> Value {
@@ -315,6 +370,7 @@ fn source_free_recovery_requires_the_same_authorized_physical_pins() {
         json_value(&execute(
             &written(request),
             &Receiver {
+                documents: DocumentLimits::portable(),
                 tables: &isotrip_columnar::Operations,
                 registry: &registry,
                 limits: Amounts::PORTABLE,

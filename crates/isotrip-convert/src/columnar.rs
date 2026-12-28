@@ -10,8 +10,7 @@
 use super::records::Charges;
 use super::{
     Asset, Cancellation, Column as Declared, Engine, Error, Format, Ledger, LineReader, Operation,
-    Preset, Product, Read, Refusal, Result, Step, Unit, plan::Named, portable_limits, report,
-    units_equal,
+    Preset, Product, Read, Refusal, Result, Step, Unit, plan::Named, report, units_equal,
 };
 use isotrip_format::{Amounts, Cell, Code, Column, Interpretation, Kind, Plan, Row, Table};
 pub use isotrip_profile::{Alias, Direction, Pin, Profile, Quantity};
@@ -1110,7 +1109,7 @@ impl<'a> Engine<'a> {
         if &source == target {
             step.operation = Operation::Original;
             let admitted = self.read(source, &original.source)?;
-            if !units_equal(unit, &admitted, portable_limits().2.comparison, self.stop)? {
+            if !units_equal(unit, &admitted, self.file.comparison, self.stop)? {
                 return Err(format!(
                     "{} source file does not reproduce the unit; reopen the unit under the binding it was read with",
                     target.name()

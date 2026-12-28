@@ -305,7 +305,7 @@ note = 'The profile command is read as JSON with a closed set of actions and ans
 [[direction]]
 id = 'direction:isotrip-exchange:exchange-reply-write'
 path = 'crates/isotrip-exchange/src/lib.rs'
-anchor = 'let bytes = encode(reply, COMMAND)?;'
+anchor = 'let bytes = encode(reply, receiver.documents.bytes)?;'
 count = 1
 state = 'bypass'
 format = 'profile exchange reply'
