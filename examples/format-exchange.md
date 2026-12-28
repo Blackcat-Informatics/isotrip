@@ -260,3 +260,19 @@ work=$(mktemp -d)
 cargo run --locked --release -p isotrip-format --example distribute -- "$work/tables.cbor"
 cmp "$work/tables.cbor" crates/isotrip-format/tables.cbor
 ```
+
+## Select a preservation request
+
+The [row contract](../spec/loss-ledger/README.md#receiver-selection-for-interpreted-rows)
+governs the request bytes in a profile exchange. Set `authority.contract`
+to a hexadecimal pin and place the corresponding declaration under that
+pin in `authority.store`. Keep the profile declarations in the separate
+top-level `store`. Run `discover` with the same authority and read
+`profile.contractDefinition` and `profile.directions`.
+
+The publisher writes `request` and `request-narrow`. Both name the input
+digest `sourceDigest`, accept an omitted empty waiver list and spell the
+residual method `joinByRow`. The first admits that method. The second
+excludes it. Grant `residual` in the command to allow the first request.
+Keep the declaration and pin for replay. Withdrawing `ClosedRecord`
+removes the interpreted directions.

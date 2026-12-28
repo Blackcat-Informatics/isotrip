@@ -150,26 +150,25 @@ pub(super) fn local(doc: &mut Value, stop: &crate::Cancellation) -> Result<crate
         });
     };
     let mut fields = Fields::of(value).ok_or(Code::Schema)?;
-    let crate::host::Local {
-        mut registry,
-        mut limits,
-        mut tree_limits,
-        mut matrix_limits,
-        mut document_limits,
-        mut part_limits,
-        mut dataset_limits,
-        mut storage,
-    } = authority(&mut fields)?;
+    let mut local = authority(&mut fields)?;
+    let registry = &mut local.registry;
+    let storage = &mut local.storage;
+    let limits = &mut local.limits;
     let work = limits[Quantity::Work];
     let aliases = fields
         .defaulted("storage", |v| members(v, string))
         .ok_or(Code::Schema)?;
 
     let catalog = fields.optional("catalog", string).ok_or(Code::Schema)?;
-    if !aliases.is_empty() || catalog.is_some() {
-        let files = store(&mut fields, limits)?;
+    let contract = fields.optional("contract", string).ok_or(Code::Schema)?;
+    if !aliases.is_empty() || catalog.is_some() || contract.is_some() {
+        let files = store(&mut fields, *limits)?;
+        if let Some(key) = contract {
+            let root = pin(&key, limits[Quantity::DeclarationBytes])?;
+            registry.select_contract(&root, &files, limits, stop)?;
+        }
         if let Some(key) = catalog {
-            extend(&mut registry, &key, &files, &mut limits, stop)?;
+            extend(registry, &key, &files, limits, stop)?;
         }
         for (name, root) in aliases {
             let alias = registry
@@ -183,8 +182,9 @@ pub(super) fn local(doc: &mut Value, stop: &crate::Cancellation) -> Result<crate
             } else if let Some(spec) = registry.supplied(&root) {
                 registry.compile(spec, Direction::Read)?
             } else {
-                let (reader, left) = registry.open(&root, &files, Direction::Read, limits, stop)?;
-                limits = left;
+                let (reader, left) =
+                    registry.open(&root, &files, Direction::Read, *limits, stop)?;
+                *limits = left;
                 reader
             };
             plan.check_alias(&alias)?;
@@ -194,31 +194,18 @@ pub(super) fn local(doc: &mut Value, stop: &crate::Cancellation) -> Result<crate
     fields
         .close()
         .ok_or(if editing { Code::Route } else { Code::Schema })?;
-    document_limits
-        .spend(Quantity::Work, work - limits[Quantity::Work])
-        .map_err(|_q| Code::Limit)?;
-    dataset_limits
-        .spend(Quantity::Work, work - limits[Quantity::Work])
-        .map_err(|_q| Code::Limit)?;
-    part_limits
-        .spend(Quantity::Work, work - limits[Quantity::Work])
-        .map_err(|_q| Code::Limit)?;
-    matrix_limits
-        .spend(Quantity::Work, work - limits[Quantity::Work])
-        .map_err(|_limit| Code::Limit)?;
-    tree_limits
-        .spend(Quantity::Work, work - limits[Quantity::Work])
-        .map_err(|_limit| Code::Limit)?;
-    Ok(crate::host::Local {
-        registry,
-        limits,
-        tree_limits,
-        matrix_limits,
-        document_limits,
-        part_limits,
-        dataset_limits,
-        storage,
-    })
+    for budget in [
+        &mut local.document_limits,
+        &mut local.dataset_limits,
+        &mut local.part_limits,
+        &mut local.matrix_limits,
+        &mut local.tree_limits,
+    ] {
+        budget
+            .spend(Quantity::Work, work - limits[Quantity::Work])
+            .map_err(|_q| Code::Limit)?;
+    }
+    Ok(local)
 }
 
 fn extend(

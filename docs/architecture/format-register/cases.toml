@@ -92,3 +92,9 @@ id = 'case:datasets:direction-admission'
 state = 'met'
 fixture = 'vectors/rdf/1.0.0/source.nt'
 note = 'Exchange a directional literal inside a triple term. Narrow each endpoint independently and withdraw the grammar operation.'
+
+[[case]]
+id = 'case:exchange:contract-admission'
+state = 'met'
+fixture = 'profiles/climate/rows.json'
+note = 'Rename the source commitment and residual method, omit an empty waiver list and withdraw residual recovery on identical request bytes. Check independent host permissions and reject replay under another pin.'

@@ -9,11 +9,19 @@ mod contract;
 pub mod document;
 mod exchange;
 mod logical;
+mod operation;
 #[cfg(test)]
 mod tests;
 
 use document::Refusal;
 use isotrip_format::{Alias, Code, Directions, Registry, Tables};
+
+/// Operations implemented by this exchange. Join them with the physical
+/// operations before discovery or execution.
+#[must_use]
+pub fn registry() -> Registry {
+    Registry::new([isotrip_format::Algorithm::ClosedRecord])
+}
 
 /// Physical permissions of a semantic exchange. Only the receiving host sets them.
 pub struct Receiver<'a> {
@@ -101,15 +109,16 @@ impl DocumentLimits {
     /// Portable receiver preset. Adjust individual ceilings before execution.
     #[must_use]
     pub fn portable() -> Self {
+        let document = Amounts::EXCHANGE_DOCUMENT;
         let limits = Amounts::PORTABLE;
         let model = Limits {
             items: limits[Quantity::Values],
-            bytes: 16 << 20,
+            bytes: document.bytes,
         };
         Self {
-            bytes: 16 << 20,
+            bytes: document.bytes,
             depth: limits[Quantity::Depth],
-            values: 1 << 18,
+            values: document.items as u64,
             rdf: RdfLimits {
                 input: usize::MAX,
                 output: usize::MAX,
@@ -118,7 +127,7 @@ impl DocumentLimits {
                 model,
                 comparison: ComparisonLimits {
                     input: model,
-                    label_bytes: 16 << 20,
+                    label_bytes: document.bytes as u64,
                     credit: limits[Quantity::Work] as u64,
                 },
             },
@@ -375,7 +384,7 @@ impl DocumentLimits {
         if bytes.len() > self.bytes {
             return Err(Error::Limit);
         }
-        if bytes.iter().find(|b| !b.is_ascii_whitespace()) != Some(&b'{') {
+        if !operation::object_start(bytes) {
             return Err(Error::Schema);
         }
         self.parse(bytes, stop)
@@ -443,7 +452,18 @@ fn discovery(host: &Receiver<'_>) -> Value {
     let intermediate = host
         .intermediary()
         .and_then(|syntax| Ok(syntax.restrict(rdf)?));
+    let contract = host.registry.row_contract();
     for (import, _) in host.registry.imports() {
+        let Ok(plan) = contract else {
+            break;
+        };
+        let mut methods = import
+            .methods
+            .iter()
+            .copied()
+            .filter(|m| plan.rules.methods.contains(m))
+            .map(isotrip_format::Method::name)
+            .peekable();
         let available = if let Some(spec) = &import.projection {
             host.registry
                 .projection(&spec.target)
@@ -457,11 +477,8 @@ fn discovery(host: &Receiver<'_>) -> Value {
                         .is_some_and(|(alias, _)| host.directions(alias).is_ok())
                 })
         };
-        if available {
-            directions.insert(
-                import.name.as_str(),
-                Value::array(import.methods.iter().copied().map(contract::name)),
-            );
+        if available && methods.peek().is_some() {
+            directions.insert(import.name.as_str(), Value::array(methods));
         }
     }
     let rdf = intermediate.unwrap_or(rdf);
@@ -477,8 +494,12 @@ fn discovery(host: &Receiver<'_>) -> Value {
         .with("credit", rdf.comparison.credit)
         .with("parserMemory", rdf.parser_memory)
         .with("parserWork", rdf.parser_work);
+    let mut record = Object::new();
+    if let Ok(plan) = contract {
+        contract::identify(&mut record, &plan.pin);
+    }
     let mut reply = Value::from(
-        Object::new()
+        record
             .with("op", "profile")
             .with(
                 "actions",

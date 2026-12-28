@@ -243,6 +243,14 @@ fn every_published_definition_decodes_reencodes_and_matches_its_pin() {
         let written = if pin.id.starts_with("urn:example:mapping:") {
             let spec: MappingSpec = unpack(&bytes, bytes.len()).expect("a mapping");
             canonical(&spec)
+        } else if pin.id == "urn:example:preservation-request" {
+            let mut registry = Registry::new([Algorithm::ClosedRecord]);
+            let mut budget = Amounts::PORTABLE;
+            let files = crate::Store::from([(pin.clone(), bytes.clone())]);
+            registry
+                .select_contract(&pin, &files, &mut budget, &Cancellation::default())
+                .expect("contract declaration");
+            canonical(&registry.row_contract().expect("selected contract").rules)
         } else {
             let spec: FormatSpec = unpack(&bytes, bytes.len()).expect("a definition");
             canonical(&spec)

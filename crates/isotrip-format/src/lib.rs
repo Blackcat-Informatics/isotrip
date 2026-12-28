@@ -4,6 +4,8 @@
 //! Structural values, checked declarations and operation contracts.
 //! An application supplies its own capabilities and authorized definitions.
 
+mod contract;
+pub use contract::{ContractFields, ContractPlan, ContractSpec};
 mod catalog;
 pub use catalog::{
     Catalog, Distribution, Import, Method, ProjectionSpec, Registration, Selected, TimeDisplay,

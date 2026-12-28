@@ -8,7 +8,7 @@ use super::document::{Fields, items, string, tuple, variant};
 use super::{
     Cancellation, Digest, Error, Profile, Projection, RdfLimits, Result, Sha256, Source, Value,
     canonical, climate,
-    contract::{Authority, METHODS, Mapping, Method, pair, triple},
+    contract::{Authority, Mapping, Method, pair, triple},
     decode, digest, ensure, hex,
 };
 use isotrip_format::{Directions, Interpretation, Quantity};
@@ -59,7 +59,9 @@ impl Command {
             op: fields.required("op", string)?,
             action: fields.required("action", |v| variant(&v, &ACTIONS))?,
             roots: fields.required("roots", |v| items(v, triple))?,
-            methods: fields.required("methods", |v| items(v, |m| variant(&m, &METHODS)))?,
+            methods: fields.required("methods", |v| {
+                items(v, |m| variant(&m, &Method::PERMISSIONS))
+            })?,
             store: fields.required("store", |v| items(v, entry))?,
             contract: fields.required("contract", string)?,
             source: fields.optional("source", string)?,
@@ -545,7 +547,7 @@ pub(super) fn run(bytes: &[u8], host: &Receiver<'_>, stop: &Cancellation) -> Res
             )
             .with("error", method.is_none().then_some("E_LOSS"))
             .with("projection", hex::encode(&projected))
-            .with("method", method.map(super::contract::name))
+            .with("method", method.map(Method::name))
     } else {
         map.convert(&view, &source, stop)?
     };

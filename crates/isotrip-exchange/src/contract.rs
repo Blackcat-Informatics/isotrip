@@ -9,7 +9,7 @@ use super::{
     Amounts, Cancellation, Digest, Error, Pin, Profile, Projection, Result, Value, decode, digest,
     ensure, hex,
 };
-use isotrip_format::{Binding, Directions, ProjectionSpec, Quantity};
+use isotrip_format::{Binding, ContractSpec, Directions, ProjectionSpec, Quantity};
 use isotrip_profile::Store;
 use purrdf_lex::json::{self, Object};
 use purrdf_lex::json_escape::{JsonEscapes, push_string};
@@ -18,24 +18,22 @@ use std::fmt::Write as _;
 
 pub(super) use isotrip_format::Method;
 
-pub(super) const METHODS: [(&str, Method); 3] = [
-    (name(Method::Intrinsic), Method::Intrinsic),
-    (name(Method::Residual), Method::Residual),
-    (name(Method::Archival), Method::Archival),
-];
-
-pub(super) const fn name(method: Method) -> &'static str {
-    match method {
-        Method::Intrinsic => "intrinsic",
-        Method::Residual => "residual",
-        Method::Archival => "archival",
-    }
-}
-
 pub(super) struct Authority {
     pub(super) methods: Vec<Method>,
     pub(super) roots: Vec<[String; 3]>,
     pub(super) store: Vec<([String; 3], String)>,
+}
+
+/// Bind the exact request grammar to discovery or committed evidence.
+pub(super) fn identify(document: &mut Object, pin: &Pin) {
+    document.insert(
+        "contractDefinition",
+        Value::array([
+            pin.id.clone(),
+            pin.revision.clone(),
+            hex::encode(&pin.digest),
+        ]),
+    );
 }
 
 /// A `[id, revision, digest]` triple of strings.
@@ -149,36 +147,43 @@ fn terms(profile: &Profile, member: &str) -> Result<BTreeSet<String>> {
 
 impl Contract {
     /// The closed contract record; `control` must be present and `null`.
-    fn read(value: Value) -> Option<Self> {
+    fn read(value: Value, rules: &ContractSpec) -> Option<Self> {
+        let keys = &rules.fields;
         let mut fields = Fields::of(value)?;
         let contract = Self {
-            language: fields.required("language", string)?,
-            stage: fields.required("stage", string)?,
-            mapping: fields.required("mapping", string)?,
-            input: fields.required("input", string)?,
-            context: fields.required("context", |v| items(v, triple))?,
-            scope: fields.required("scope", string)?,
-            forward: fields.required("forward", strings)?,
-            recover: fields.required("recover", string)?,
-            methods: fields.required("methods", |v| items(v, |m| variant(&m, &METHODS)))?,
-            allow_loss: fields.required("allowLoss", strings)?,
-            exclusions: fields.required("exclusions", strings)?,
+            language: fields.required(&keys.language, string)?,
+            stage: fields.required(&keys.stage, string)?,
+            mapping: fields.required(&keys.mapping, string)?,
+            input: fields.required(&keys.input, string)?,
+            context: fields.required(&keys.context, |v| items(v, triple))?,
+            scope: fields.required(&keys.scope, string)?,
+            forward: fields.required(&keys.forward, strings)?,
+            recover: fields.required(&keys.recover, string)?,
+            methods: fields.required(&keys.methods, |v| {
+                items(v, |m| variant(&m, &rules.vocabulary))
+            })?,
+            allow_loss: if rules.omit_empty_waivers {
+                fields.defaulted(&keys.allow_loss, strings)?
+            } else {
+                fields.required(&keys.allow_loss, strings)?
+            },
+            exclusions: fields.required(&keys.exclusions, strings)?,
         };
-        fields.required("control", |v| v.is_null().then_some(()))?;
+        fields.required(&keys.control, |v| v.is_null().then_some(()))?;
         fields.close()?;
         Some(contract)
     }
 
-    fn validate(&self, permissions: &[Method]) -> Result<()> {
-        if self.language != "isotrip-ledger-1"
-            || self.stage != "stageContract"
-            || self.scope != "rows"
+    fn validate(&self, permissions: &[Method], rules: &ContractSpec) -> Result<()> {
+        if self.language != rules.discriminator
+            || self.stage != rules.stage
+            || self.scope != rules.scope
             || self.forward.is_empty()
             || !unique(&self.forward)
             || self.methods.is_empty()
             || !unique(&self.methods)
             || !self.allow_loss.is_empty()
-            || self.exclusions != ["Physical", "Lexical"]
+            || self.exclusions != rules.exclusions
             || !unique(permissions)
         {
             return Err(Error::Schema);
@@ -255,8 +260,14 @@ impl Authority {
         host: &'a Receiver<'a>,
         stop: &Cancellation,
     ) -> Result<Mapping<'a>> {
-        let req = Contract::read(host.documents.object(bytes, stop)?).ok_or(Error::Schema)?;
-        req.validate(&self.methods)?;
+        let plan = host.registry.row_contract()?;
+        let rules = &plan.rules;
+        let req =
+            Contract::read(host.documents.object(bytes, stop)?, rules).ok_or(Error::Schema)?;
+        req.validate(&self.methods, rules)?;
+        if req.methods.iter().any(|m| !rules.methods.contains(m)) {
+            return Err(Error::Excluded(Box::new(plan.pin.clone())));
+        }
         let (import, library) = host
             .registry
             .imports()
@@ -474,6 +485,9 @@ impl Mapping<'_> {
     /// The compact JSON of `document`, members in name order, with the ledger
     /// entries of `view` as its `entries` member.
     fn ledger(&self, mut document: Object, view: &Projection, verified: bool) -> Result<String> {
+        if let Some(pin) = self.host.registry.row_contract()?.explicit_pin()? {
+            identify(&mut document, pin);
+        }
         document.sort_keys();
         let mut out = String::from("{");
         for (name, value) in document.iter() {
@@ -510,7 +524,7 @@ impl Mapping<'_> {
                     "instance"
                 },
             )
-            .with("method", method.map(name))
+            .with("method", method.map(Method::name))
             .with("witness", method.and_then(|m| self.witness(m)))
             .with("entries", Value::Null);
         self.ledger(document, view, false)
@@ -544,7 +558,7 @@ impl Mapping<'_> {
             .with("status", if committed { "committed" } else { "refused" })
             .with("error", (!committed).then_some("E_LOSS"))
             .with("report", Value::Null)
-            .with("method", method.map(name))
+            .with("method", method.map(Method::name))
             .with("primary", primary.map(|sealed| hex::encode(sealed)))
             .with("witness", pair(format, witness))
             .with("entries", Value::Null);

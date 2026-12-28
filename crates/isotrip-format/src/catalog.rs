@@ -69,6 +69,26 @@ pub enum Method {
     Archival,
 }
 
+impl Method {
+    /// Permission names in the local authority envelope. A supplied contract
+    /// maps only the names inside the request.
+    pub const PERMISSIONS: [(&'static str, Self); 3] = [
+        (Self::Intrinsic.name(), Self::Intrinsic),
+        (Self::Residual.name(), Self::Residual),
+        (Self::Archival.name(), Self::Archival),
+    ];
+
+    /// Permission and evidence spelling in the installed exchange.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Intrinsic => "intrinsic",
+            Self::Residual => "residual",
+            Self::Archival => "archival",
+        }
+    }
+}
+
 /// A physical transfer or selected projection in the interpretation language.
 #[derive(Debug, Clone, PartialEq, Eq, Model)]
 pub struct Import {

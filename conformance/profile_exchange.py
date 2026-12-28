@@ -1345,6 +1345,61 @@ def typed_cbor(value):
     raise TypeError(type(value))
 
 
+def supplied_contract(send, files, rows):
+    """Interpret identical request bytes under independently selected contracts."""
+    def select(name):
+        pin = (files / f"{name}.pin").read_bytes().hex()
+        data = (files / f"{name}.cbor").read_bytes()
+        return {"contract": pin, "store": {pin: data.hex()}}
+
+    def issue(data):
+        key = typed_cbor({"id": "urn:example:preservation-request", "revision": "3",
+                          "digest": list(hashlib.sha256(data).digest())}).hex()
+        return {"contract": key, "store": {key: data.hex()}}
+
+    wide, narrow = select("request"), select("request-narrow")
+    operations = send({"op": "format", "action": "discover"}, None)["operations"]
+    equal([op["refusal"] for op in operations if op["operation"] == "ClosedRecord"], ["E_SCHEMA"])
+    available = send({"op": "discover", "authority": wide}, None)
+    withdrawn = dict(wide, without=["ClosedRecord"])
+    limited = send({"op": "discover", "authority": withdrawn}, None)
+    equal(limited["columnar"], available["columnar"])
+    equal(limited["profile"]["directions"], {})
+    info = available["profile"]
+    pin = info["contractDefinition"]
+    equal(pin, ["urn:example:preservation-request", "1",
+                digest((files / "request.cbor").read_bytes())])
+    contract = json.loads((LEDGERS / "climate.request.json").read_bytes())
+    contract["sourceDigest"] = digest(rows)
+    del contract["input"], contract["allowLoss"]
+    contract["methods"] = ["joinByRow"]
+    request = command(contract, rows, [PARQUET[-1]])
+    request.update(authority=wide, methods=["residual"])
+    result, _primary, returned = check_exchange(send, request)
+    equal(json.loads(returned), json.loads(rows))
+    for field in ("projection", "realization"):
+        equal(json.loads(bytes.fromhex(result[field]))["contractDefinition"], pin)
+    # A name inside the request grants no permission in the local envelope.
+    equal(send(dict(request, methods=["archival"]), "refused")["error"], "E_LOSS")
+    equal(send(dict(request, methods=["joinByRow"]), "error")["error"]["code"], "E_SCHEMA")
+    restricted = send({"op": "discover", "authority": narrow}, None)["profile"]
+    equal(restricted["directions"][contract["mapping"]], ["archival"])
+    excluded = send(dict(request, authority=narrow), "error")["error"]
+    equal((excluded["code"], excluded["record"]), ("E_EXCLUDED", pin[0]))
+    for authority, code in (({}, "E_SCHEMA"), ({"without": ["ClosedRecord"]}, "E_CAPABILITY"),
+                            (withdrawn, "E_CAPABILITY"),
+                            (dict(wide, limits={"Pins": "0"}), "E_LIMIT")):
+        equal(send(dict(request, authority=authority), "error")["error"]["code"], code)
+    # Identical rules at a distinct revision cannot replay committed evidence.
+    data = (files / "request.cbor").read_bytes()
+    collision = data.replace(typed_cbor("sourceDigest"), typed_cbor("context"))
+    equal(send(dict(request, authority=issue(collision)), "error")["error"]["code"], "E_SCHEMA")
+    changed = issue(data)
+    for action in ("verify", "recover"):
+        replayed = dict(replay(request, result, action), authority=changed)
+        equal(send(replayed, "error")["error"]["code"], "E_EVIDENCE")
+
+
 def supplied_catalog(send, files, pages, rows):
     """Issue new registrations and a reversed, quoted projection after the build."""
     import secrets
@@ -1488,6 +1543,7 @@ def qualify(executable, directory, files, registered):
         rows = carriers(send, directory, expected, files)
         file_limits(send, executable, directory, expected)
     flatten(send, rows)
+    supplied_contract(send, files, rows)
     fixture = registered[0] if registered else ROOT / "crates/isotrip/tests/list-v2.parquet"
     supplied_catalog(send, files, fixture.read_bytes(), rows)
 

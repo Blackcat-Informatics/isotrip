@@ -156,9 +156,9 @@ count = 1
 
 [[row]]
 id = 'direction:isotrip-exchange:contract-read'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-exchange/src/contract.rs'
-anchor = 'fn read(value: Value) -> Option<Self>'
+anchor = 'fn read(value: Value, rules: &ContractSpec)'
 count = 1
 
 [[row]]
@@ -1919,31 +1919,10 @@ anchor = 'pub fn execute('
 count = 1
 
 [[row]]
-id = 'selector:isotrip-exchange:method-table'
-state = 'bypass'
-path = 'crates/isotrip-exchange/src/contract.rs'
-anchor = 'pub(super) const METHODS: [(&str, Method); 3] = ['
-count = 1
-
-[[row]]
-id = 'selector:isotrip-exchange:refuse-contract-exclusions'
-state = 'bypass'
-path = 'crates/isotrip-exchange/src/contract.rs'
-anchor = '|| self.exclusions != ["Physical", "Lexical"]'
-count = 1
-
-[[row]]
 id = 'selector:isotrip-exchange:refuse-contract-loss'
 state = 'bypass'
 path = 'crates/isotrip-exchange/src/contract.rs'
 anchor = '|| !self.allow_loss.is_empty()'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-exchange:refuse-contract-scope'
-state = 'bypass'
-path = 'crates/isotrip-exchange/src/contract.rs'
-anchor = '|| self.scope != "rows"'
 count = 1
 
 [[row]]

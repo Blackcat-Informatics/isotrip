@@ -52,10 +52,37 @@ is bounded by the receiver's policy and the request. A loss requires both
 `irreversible` permission and its specific waiver. No waiver applies to the
 forward comparison. No ledger grants retrieval, execution or edit rights.
 
+### Receiver selection for interpreted rows
+
+The [request declaration](../../crates/isotrip-format/src/contract.rs)
+binds the twelve roles above to distinct member names. Each member is
+required. A declaration may allow an absent waiver list to mean an empty
+list. A present list must be empty because these directions require the
+entire interpreted view to return. The control is null.
+
+The declaration assigns the language and stage discriminators, the scope
+label and the names for the physical and lexical exclusions in that order.
+Its vocabulary pairs each request spelling with one recovery method. No
+two spellings denote the same method. A publisher can exclude methods
+while retaining their names so a reader can identify a refused request.
+Discovery lists the intersection of the admitted methods and each mapping
+in mapping preference order.
+
+The host selects a pin under [local authority](../../examples/format-exchange.md#select-a-preservation-request).
+The permission names in the command and the method names in evidence
+remain fixed. Apply the vocabulary only inside the request. Intersect
+the requested methods with the mapping and host permissions before
+selecting the first available method.
+
 ## 2. Projection and realization
 
 Each later document has `request` (request digest), `coverage`, `entries`,
 `method` and `witness` in addition to language and stage.
+For interpreted rows the installed request definition is implicit.
+For any other pin, include `contractDefinition` in both ledgers as
+`[id, revision, digest]`. Recompute both documents under the receiver's
+selected definition during verification and recovery. A different pin
+fails comparison even when the definitions assign identical meanings.
 
 * For `stageProjected`, inspect the source within the declared coverage.
   Use `shape` for schema and row count or `instance` for full inspection.

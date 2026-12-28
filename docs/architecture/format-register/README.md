@@ -13,13 +13,13 @@ apart from the row of a place that the register missed.
 
 | Kind | Bypass rows | Annotation rows | Definition rows |
 | --- | ---: | ---: | ---: |
-| direction | 60 | 0 | 75 |
+| direction | 59 | 0 | 76 |
 | limit | 26 | 49 | 0 |
 | route | 23 | 0 | 1 |
-| selector | 90 | 13 | 8 |
-| total | 199 | 62 | 84 |
+| selector | 87 | 13 | 8 |
+| total | 195 | 62 | 85 |
 
-The figure of the register is 199 bypass rows. Name rows are counted
+The figure of the register is 195 bypass rows. Name rows are counted
 apart. Each states how often one source file names one format:
 
 | Name rows | Count |
@@ -125,11 +125,11 @@ and a refusal that an outside package raises.
 
 | Kind | Bypass rows | Annotation rows | Definition rows |
 | --- | ---: | ---: | ---: |
-| `table` | 31 | 0 | 1 |
+| `table` | 30 | 0 | 1 |
 | `dispatch` | 10 | 0 | 1 |
 | `default` | 6 | 0 | 0 |
 | `entry` | 11 | 13 | 2 |
-| `refusal` | 15 | 0 | 3 |
+| `refusal` | 13 | 0 | 3 |
 | `policy` | 17 | 0 | 1 |
 
 ## Directions
@@ -163,7 +163,7 @@ octets and has no row.
 | `direction:isotrip-exchange:climate-context-write` | `climate-context-1` | `1` | `write` | typed records | `crates/isotrip-exchange/src/climate.rs` | `format` | `bypass` |
 | `direction:isotrip-exchange:climate-flat-read` | `climate flat CSV` | `climate-flat-1` | `read` | matrix | `crates/isotrip-exchange/src/climate.rs` |  | `definition` |
 | `direction:isotrip-exchange:climate-flat-write` | `climate flat CSV` | `climate-flat-1` | `write` | matrix | `crates/isotrip-exchange/src/climate.rs` |  | `definition` |
-| `direction:isotrip-exchange:contract-read` | `isotrip-ledger-1 contract` | `1` | `read` | typed records | `crates/isotrip-exchange/src/contract.rs` | `format` | `bypass` |
+| `direction:isotrip-exchange:contract-read` | `isotrip-ledger-1 contract` | `1` | `read` | typed records | `crates/isotrip-exchange/src/contract.rs` | `format` | `definition` |
 | `direction:isotrip-exchange:exchange-command-read` | `profile exchange command` | not stated | `read` | typed records | `crates/isotrip-exchange/src/lib.rs` | `format` | `bypass` |
 | `direction:isotrip-exchange:exchange-reply-write` | `profile exchange reply` | not stated | `write` | typed records | `crates/isotrip-exchange/src/lib.rs` | `format` | `bypass` |
 | `direction:isotrip-exchange:json-document-read` | `JSON` | `RFC 8259` | `read` | ordered tree | `crates/isotrip-exchange/src/document.rs` |  | `bypass` |

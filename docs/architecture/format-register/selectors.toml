@@ -361,24 +361,6 @@ kind = 'entry'
 note = 'The exchange exports the execution of the profile command for its three mappings.'
 
 [[selector]]
-id = 'selector:isotrip-exchange:method-table'
-path = 'crates/isotrip-exchange/src/contract.rs'
-anchor = 'pub(super) const METHODS: [(&str, Method); 3] = ['
-count = 1
-state = 'bypass'
-kind = 'table'
-note = 'The method names are a fixed list.'
-
-[[selector]]
-id = 'selector:isotrip-exchange:refuse-contract-exclusions'
-path = 'crates/isotrip-exchange/src/contract.rs'
-anchor = '|| self.exclusions != ["Physical", "Lexical"]'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The contract reader admits one list of exclusions only.'
-
-[[selector]]
 id = 'selector:isotrip-exchange:refuse-contract-loss'
 path = 'crates/isotrip-exchange/src/contract.rs'
 anchor = '|| !self.allow_loss.is_empty()'
@@ -386,15 +368,6 @@ count = 1
 state = 'bypass'
 kind = 'refusal'
 note = 'The contract reader refuses a contract that allows a loss.'
-
-[[selector]]
-id = 'selector:isotrip-exchange:refuse-contract-scope'
-path = 'crates/isotrip-exchange/src/contract.rs'
-anchor = '|| self.scope != "rows"'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The contract reader admits the scope `rows` only.'
 
 [[selector]]
 id = 'selector:isotrip-gpd:refuse-binding-mapping'

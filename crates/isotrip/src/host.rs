@@ -17,7 +17,8 @@ use std::sync::{Arc, LazyLock};
 )]
 pub(crate) fn operations() -> Registry {
     isotrip_columnar::registry()
-        .join(isotrip_octets::registry())
+        .join(isotrip_exchange::registry())
+        .and_then(|r| r.join(isotrip_octets::registry()))
         .and_then(|r| r.join(isotrip_rdf::registry()))
         .and_then(|r| r.join(isotrip_tree::registry()))
         .and_then(|r| r.join(isotrip_matrix::registry()))
