@@ -1360,7 +1360,12 @@ def supplied_contract(send, files, rows):
     wide, narrow = select("request"), select("request-narrow")
     operations = send({"op": "format", "action": "discover"}, None)["operations"]
     equal([op["refusal"] for op in operations if op["operation"] == "ClosedRecord"], ["E_SCHEMA"])
-    info = send({"op": "discover", "authority": wide}, None)["profile"]
+    available = send({"op": "discover", "authority": wide}, None)
+    withdrawn = dict(wide, without=["ClosedRecord"])
+    limited = send({"op": "discover", "authority": withdrawn}, None)
+    equal(limited["columnar"], available["columnar"])
+    equal(limited["profile"]["directions"], {})
+    info = available["profile"]
     pin = info["contractDefinition"]
     equal(pin, ["urn:example:preservation-request", "1",
                 digest((files / "request.cbor").read_bytes())])
@@ -1382,6 +1387,7 @@ def supplied_contract(send, files, rows):
     excluded = send(dict(request, authority=narrow), "error")["error"]
     equal((excluded["code"], excluded["record"]), ("E_EXCLUDED", pin[0]))
     for authority, code in (({}, "E_SCHEMA"), ({"without": ["ClosedRecord"]}, "E_CAPABILITY"),
+                            (withdrawn, "E_CAPABILITY"),
                             (dict(wide, limits={"Pins": "0"}), "E_LIMIT")):
         equal(send(dict(request, authority=authority), "error")["error"]["code"], code)
     # Identical rules at a distinct revision cannot replay committed evidence.

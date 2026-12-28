@@ -196,8 +196,10 @@ static INSTALLED: LazyLock<Result<ContractPlan, Code>> = LazyLock::new(|| {
 
 impl Registry {
     /// Select a receiver-authorized request grammar and charge the declaration.
+    /// Check operation availability when resolving [`Self::row_contract`] so
+    /// unrelated directions remain discoverable after capability withdrawal.
     /// # Errors
-    /// Refuse unavailable operations, conflicting selections, invalid pins,
+    /// Refuse conflicting selections, invalid pins,
     /// malformed records, exhausted budgets and cancellation.
     pub fn select_contract(
         &mut self,
@@ -210,7 +212,6 @@ impl Registry {
             return Err(Code::Conflict);
         }
         let plan = ContractPlan::open(pin, store, left, stop)?;
-        self.require_contract(&plan)?;
         self.contract = Some(Arc::new(plan));
         Ok(())
     }
