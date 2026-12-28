@@ -149,7 +149,7 @@ matches. Only after every check succeeds does the function return the bytes.
 ## Verification
 
 The [identity comparison](https://github.com/Blackcat-Informatics/isotrip/blob/main/conformance/identity/tests/identity.rs)
-runs this crate and `purrdf-json` 5.1.3 over one document. It requires the same
+runs this crate and `purrdf-json` 5.1.5 over one document. It requires the same
 profile identity, document identity, statements and recovered bytes. The
 [occurrence tests](../isotrip-tree/src/operation/mod.rs) cover a lone
 surrogate in a member name, the escapes of a path and the pointer budget.

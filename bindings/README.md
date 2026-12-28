@@ -15,7 +15,7 @@ unsafe code is in the C boundary and in the
 
 Use the repository Rust toolchain with the `wasm32-unknown-unknown`
 target, Python 3.11 or later, uv, Node 24 or later, npm, wasm-bindgen
-CLI 0.2.130, cbindgen 0.29.4, a C99 compiler and GNU binutils. Run
+CLI 0.2.131, cbindgen 0.29.4, a C99 compiler and GNU binutils. Run
 these commands from the repository root on Linux. The build uses
 maturin and the locked TypeScript compiler.
 
@@ -40,7 +40,7 @@ install -Dm755 target/release/isotrip "$HOME/.local/bin/isotrip"
 install -Dm644 bindings/c/isotrip_v1.h "$HOME/.local/include/isotrip_v1.h"
 install -Dm755 target/release/libisotrip_c.so "$HOME/.local/lib/libisotrip_c.so"
 uv pip install target/hosts/wheels/isotrip-*.whl
-npm install ./target/hosts/isotrip-0.1.0.tgz
+npm install ./target/hosts/isotrip-0.2.0.tgz
 ```
 
 ## Command and reply

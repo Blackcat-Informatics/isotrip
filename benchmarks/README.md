@@ -87,19 +87,19 @@ flags: -D warnings
 
 | Window | Allocation calls | Requested bytes | Retained bytes | Peak working bytes |
 | --- | ---: | ---: | ---: | ---: |
-| `rdf-csv export` | 15,446 | 3,248,647 | 1,505,000 | 1,987,776 |
+| `rdf-csv export` | 17,522 | 3,211,985 | 1,519,502 | 2,002,182 |
 | `rdf-csv ledger` | 137 | 8,747,782 | 2,482,060 | 3,669,428 |
-| `rdf-json export` | 23,645 | 4,923,802 | 1,605,354 | 2,088,130 |
+| `rdf-json export` | 32,928 | 7,097,446 | 1,621,914 | 2,104,594 |
 | `rdf-json ledger` | 137 | 8,760,110 | 2,490,274 | 3,673,535 |
-| `csv-json export` | 18,620 | 4,808,743 | 69,284 | 1,424,711 |
+| `csv-json export` | 18,636 | 6,624,781 | 69,412 | 1,424,588 |
 | `csv-json ledger` | 40 | 10,788 | 3,510 | 3,905 |
-| `parquet-csv export` | 235 | 47,518 | 9,234 | 10,914 |
+| `parquet-csv export` | 253 | 46,190 | 9,456 | 11,185 |
 | `parquet-csv ledger` | 108 | 45,158 | 14,538 | 16,755 |
-| `parquet-two-outputs export` | 667 | 127,080 | 192 | 27,947 |
-| `view-trig export` | 55,002 | 37,603,320 | 2,085,464 | 8,274,829 |
+| `parquet-two-outputs export` | 672 | 126,293 | 192 | 28,465 |
+| `view-trig export` | 30,120 | 27,823,530 | 2,085,580 | 8,274,849 |
 | `view-trig freeze` | 29 | 1,380,751 | 1,153,742 | 1,234,585 |
 | `view-trig reopen` | 17,665 | 16,034,745 | 1,153,742 | 6,190,029 |
-| `view-trig compare` | 35,248 | 15,777,280 | 0 | 5,000,900 |
+| `view-trig compare` | 10,358 | 5,997,354 | 0 | 5,000,900 |
 
 The windows exclude initial parsing, warm-up, probe output and digest
 comparison. Requested bytes include repeated allocations. Use the peak and
