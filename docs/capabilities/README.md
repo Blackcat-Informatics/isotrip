@@ -891,6 +891,8 @@ The whole extent has a reader that takes the extent alone. Its writer
 takes the same extent or is absent. Withdrawing the writer leaves the
 reader and layers over other content available. A read of the whole
 extent charges `Input`. A write charges both `Input` and `Product`.
+The member writer charges the content to `Input` before compression
+and the compressed member to `Product` as it writes.
 
 Multiple registrations of one definition qualify as one candidate for
 the whole extent or the lines profile. Distinct qualifying definitions

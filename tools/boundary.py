@@ -16,11 +16,13 @@ or a literal that arrives from the operation.
 
 from pathlib import Path
 import re
+import tomllib
 
 import formats
 
 ROOT = Path(__file__).resolve().parents[1]
 LIST = "docs/architecture/boundary.toml"
+PACKAGE_HEADER = re.compile(r"""\s*\[\[\s*(?:package|"package"|'package')\s*\]\]\s*(?:#.*)?""")
 
 # In comment-free Rust code: each string and character literal. A lifetime such as `'a` has no
 # closing quote after one character, so it is no match.
@@ -177,7 +179,7 @@ def covers(entry: str, name: str) -> bool:
 
 
 def check_package(root: Path, scan: dict, package: dict, place: str) -> list[str]:
-    """Return every failure of one package. `place` is the file and line of its table."""
+    """Return every failure of one package. `place` identifies its table in the list."""
     path = package["path"]
     directory = root / path
     if not directory.is_dir():
@@ -216,12 +218,22 @@ def check_package(root: Path, scan: dict, package: dict, place: str) -> list[str
 def check(root: Path) -> list[str]:
     """Return every failure of the listed packages of the tree at `root`."""
     scan = formats.read_toml(root / formats.REGISTER / "scope.toml")["scan"]
-    lines = (root / LIST).read_text(encoding="utf-8").splitlines()
-    tables = [number for number, line in enumerate(lines, 1) if line.strip() == "[[package]]"]
-    packages = formats.read_toml(root / LIST).get("package", [])
+    source = (root / LIST).read_text(encoding="utf-8")
+    packages = tomllib.loads(source).get("package", [])
+    # Only the parser determines which packages to check. Header lines locate
+    # diagnostics when the list uses one table per package.
+    tables = [
+        number
+        for number, line in enumerate(source.splitlines(), 1)
+        if PACKAGE_HEADER.fullmatch(line)
+    ]
     failures = []
-    for number, package in zip(tables, packages, strict=True):
-        failures += check_package(root, scan, package, f"{LIST}:{number}")
+    for index, package in enumerate(packages):
+        if len(tables) == len(packages):
+            place = f"{LIST}:{tables[index]}"
+        else:
+            place = f"{LIST} package {index + 1}"
+        failures += check_package(root, scan, package, place)
     return failures
 
 

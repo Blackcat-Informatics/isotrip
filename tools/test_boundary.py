@@ -90,6 +90,12 @@ class ListTest(Tree):
         }
         self.put(f"{PACKAGE}/src/tests.rs", "const A: u8 = 0x1f;\n")
         self.assertEqual(boundary.check(self.root), [])
+        # Comments and whitespace preserve both the checks and the source line.
+        missing, location = cases["package path"]
+        self.put(boundary.LIST, missing.replace("[[package]]", "[[ package ]] # adapter"))
+        self.assertEqual(boundary.check(self.root), [location])
+        self.put(boundary.LIST, "package = [{ path = 'crates/none' }]")
+        self.assertEqual(boundary.check(self.root), [location.replace(":3:", " package 1:")])
         for case, (text, failure) in cases.items():
             with self.subTest(case=case):
                 self.put(boundary.LIST, text)

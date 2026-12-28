@@ -113,8 +113,8 @@ impl Write for Product<'_, '_> {
 
 /// Encode the octets as one member at the declared level.
 /// # Errors
-/// Refuse a level out of range, a member above the product ceiling and a
-/// cancelled request.
+/// Refuse a level out of range, content above the input ceiling, a member
+/// above the product ceiling or a cancelled request.
 pub(crate) fn write_member(
     input: &[u8],
     operands: MemberSequence,
@@ -122,7 +122,7 @@ pub(crate) fn write_member(
 ) -> Result<Vec<u8>, Error> {
     operands.check().map_err(Error::Operand)?;
     let level = Level::new(operands.level).ok_or(Error::Operand(Code::Schema))?;
-    meter.check()?;
+    meter.charge(Quantity::Input, input.len())?;
     let stop = meter.stop;
     let mut product = Product {
         meter,

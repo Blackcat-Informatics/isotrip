@@ -376,9 +376,9 @@ fn each_ceiling_admits_its_bound_and_names_itself_beyond_it() {
     bounded(Quantity::Decoded, content.len(), &read);
     // One octet of buffer suffices, and none is refused.
     bounded(Quantity::Scratch, 1, &read);
-    bounded(Quantity::Product, packed.len(), &|limits| {
-        write_octets(&writer, &content, limits, &stop).map(drop)
-    });
+    let write = |limits: Amounts| write_octets(&writer, &content, limits, &stop).map(drop);
+    bounded(Quantity::Input, content.len(), &write);
+    bounded(Quantity::Product, packed.len(), &write);
     bounded(Quantity::Input, 4, &|limits| {
         write_octets(&extent, b"abcd", limits, &stop).map(drop)
     });
