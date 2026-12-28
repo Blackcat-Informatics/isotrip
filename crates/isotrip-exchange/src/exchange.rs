@@ -6,10 +6,10 @@
 use super::Receiver;
 use super::document::{Fields, items, string, tuple, variant};
 use super::{
-    Adapter, COMPARE, Cancellation, Digest, Error, Profile, Projection, Result, Sha256, Source,
-    Value, bounded, canonical, climate,
+    Cancellation, Digest, Error, Profile, Projection, RdfLimits, Result, Sha256, Source, Value,
+    canonical, climate,
     contract::{Authority, METHODS, Mapping, Method, pair, triple},
-    decode, digest, ensure, hex, parse, rdf,
+    decode, digest, ensure, hex,
 };
 use isotrip_format::{Directions, Interpretation, Quantity};
 use purrdf_lex::json::Object;
@@ -107,21 +107,12 @@ fn seals(delivery: Option<&Delivery>) -> (Option<&Digest>, Option<&Digest>) {
 
 impl Mapping<'_> {
     fn compare(&self, left: &Projection, right: &Projection, stop: &Cancellation) -> Result<()> {
-        let limits = if let Some(binding) = &self.intermediate {
-            binding
-                .restrict(rdf(self.host.limits[Quantity::Product]))?
-                .comparison
+        let comparison = if let Some(binding) = &self.intermediate {
+            binding.restrict(self.host.documents.rdf)?.comparison
         } else {
-            COMPARE
+            self.host.documents.rdf.comparison
         };
-        ensure(left.view_equal(right, limits, stop)?)
-    }
-}
-
-fn adapter(limit: usize, stop: &Cancellation) -> Adapter<'_> {
-    Adapter {
-        limits: rdf(limit),
-        stop,
+        ensure(left.view_equal(right, comparison, stop)?)
     }
 }
 
@@ -157,10 +148,10 @@ fn graph(
     syntax: &isotrip_rdf::Binding,
     profile: &Profile,
     bytes: &[u8],
-    limit: usize,
+    limits: RdfLimits,
     stop: &Cancellation,
 ) -> Result<Projection> {
-    let data = adapter(limit, stop).reopen(syntax, bytes)?;
+    let data = limits.adapter(stop).reopen(syntax, bytes)?;
     Ok(profile.recover(&data, false, stop)?)
 }
 
@@ -211,15 +202,13 @@ impl Mapping<'_> {
         stop: &Cancellation,
     ) -> Result<(Delivery, Option<Vec<u8>>)> {
         if let Some(to) = &self.to {
-            let rdf = adapter(self.host.limits[Quantity::Product], stop)
+            let rdf = self
+                .host
+                .documents
+                .rdf
+                .adapter(stop)
                 .write(view.dataset(), self.syntax()?)?;
-            let mapped = graph(
-                self.syntax()?,
-                to,
-                &rdf,
-                self.host.limits[Quantity::Product],
-                stop,
-            )?;
+            let mapped = graph(self.syntax()?, to, &rdf, self.host.documents.rdf, stop)?;
             self.compare(view, &mapped, stop)?;
             let primary = Hashed::new(self.write(to, &self.target_plan, &mapped, stop)?);
             Ok((
@@ -304,13 +293,17 @@ impl Mapping<'_> {
                 },
                 Ok,
             )?;
-            let rdf = adapter(self.host.limits[Quantity::Product], stop)
+            let rdf = self
+                .host
+                .documents
+                .rdf
+                .adapter(stop)
                 .write(delivered.dataset(), self.syntax()?)?;
             let inverse = graph(
                 self.syntax()?,
                 &self.from,
                 &rdf,
-                self.host.limits[Quantity::Product],
+                self.host.documents.rdf,
                 stop,
             )?;
             self.compare(&delivered, &inverse, stop)?;
@@ -372,7 +365,7 @@ impl Mapping<'_> {
             None
         };
         let (primary, witness) = seals(files.as_ref());
-        let (projection, realization) = self.documents(view, primary, witness)?;
+        let (projection, realization) = self.documents(view, primary, witness, stop)?;
         reply.insert("projection", hex::encode(&projection));
         reply.insert("realization", hex::encode(&realization));
         reply.insert("commitment", digest(&realization));
@@ -404,8 +397,8 @@ impl Documents {
         if cmd.action == Action::Recover || cmd.commitment.is_some() {
             ensure(cmd.commitment.as_deref() == Some(&digest(&report)))?;
         }
-        let projected = parse(&forecast, stop)?;
-        let realized = parse(&report, stop)?;
+        let projected = map.host.documents.parse(&forecast, stop)?;
+        let realized = map.host.documents.parse(&report, stop)?;
         let projection = digest(&forecast);
         ensure(
             realized["request"] == map.request
@@ -433,8 +426,8 @@ impl Documents {
         };
         Ok(Self {
             projection,
-            projected: canonical(projected),
-            realized: canonical(realized),
+            projected: canonical(projected, limit)?,
+            realized: canonical(realized, limit)?,
             delivery,
         })
     }
@@ -460,11 +453,18 @@ fn verify(
         let delivered = map.forward(view, &delivery.primary, stop)?;
         if map.to.is_some() {
             let limit = map.host.limits[Quantity::Product];
-            let rdf = required(cmd.rdf.as_deref(), limit)?;
-            ensure(rdf == adapter(limit, stop).write(view.dataset(), map.syntax()?)?)?;
+            let rdf = required(cmd.rdf.as_deref(), map.host.documents.rdf.input)?;
+            ensure(
+                rdf == map
+                    .host
+                    .documents
+                    .rdf
+                    .adapter(stop)
+                    .write(view.dataset(), map.syntax()?)?,
+            )?;
             map.compare(
                 view,
-                &graph(map.syntax()?, &map.from, &rdf, limit, stop)?,
+                &graph(map.syntax()?, &map.from, &rdf, map.host.documents.rdf, stop)?,
                 stop,
             )?;
             ensure(
@@ -502,7 +502,7 @@ fn recover(cmd: &Command, map: &Mapping<'_>, stop: &Cancellation) -> Result<Valu
 }
 
 pub(super) fn run(bytes: &[u8], host: &Receiver<'_>, stop: &Cancellation) -> Result<Value> {
-    let mut cmd = Command::read(super::object(bytes, stop)?).ok_or(Error::Schema)?;
+    let mut cmd = Command::read(host.documents.object(bytes, stop)?).ok_or(Error::Schema)?;
     if cmd.op != "profile" {
         return Err(Error::Schema);
     }
@@ -532,10 +532,7 @@ pub(super) fn run(bytes: &[u8], host: &Receiver<'_>, stop: &Cancellation) -> Res
         return Err(Error::Schema);
     }
     let mut reply = if cmd.action == Action::Plan {
-        let projected = bounded(
-            map.projection(&view)?,
-            host.limits[isotrip_format::Quantity::Product],
-        )?;
+        let projected = host.documents.evidence(map.projection(&view)?, stop)?;
         let method = map.method();
         Object::new()
             .with(

@@ -438,9 +438,11 @@ admission callback. The receiver refuses a line grammar that sets
 resident model limits still apply. Check each staged product under the output
 allowance and compare the complete dataset under one blank node bijection.
 The [fidelity contract](../fidelity/isotrip-fidelity-0.3.md#n3-native-rdf-bindings)
-defines the view and exclusions. Set `Engine.rdf` for native documents and
-`Engine.body` for binary archive bodies. The archive ceilings apply on both
-read and write.
+defines the view and exclusions. Set `Engine.document` for document size
+and record counts, `Engine.rdf` for native datasets and `Engine.file` for
+archive budgets and required schema pins. The archive ceilings apply on
+both read and write, including the binary dataset body in `Engine.file.rdf`.
+The physical registry supplies the asset readers.
 
 The installed distribution selects the exchange grammar and the grammar
 for embedded claims by role. A physical exchange between two profiles

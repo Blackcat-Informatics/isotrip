@@ -2,9 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
 use super::report::{Definition, Occurrence};
-use super::{
-    Cancellation, Engine, Error, Format, Result, Step, Unit, View, portable_limits, report,
-};
+use super::{Cancellation, Engine, Error, Format, Result, Step, Unit, View, report};
 use isotrip_ledger::LossGraphName;
 use isotrip_matrix::Render;
 use isotrip_model::{ArchiveRows, Limits};
@@ -24,7 +22,7 @@ impl Engine<'_> {
 
     /// Encode the human-readable companion of a typed physical source.
     pub(super) fn write_companion(&self, rows: &[Vec<impl AsRef<str>>]) -> Result<Vec<u8>> {
-        let limits = portable_limits().0;
+        let limits = self.document;
         Ok(self.companion()?.within(limits.bytes, limits.items).write(
             rows,
             Render::Companion,
@@ -217,9 +215,7 @@ impl Charges {
                 (written.bytes, written.lost)
             }
             Format::Matrix(alias) => {
-                let matrix = engine
-                    .matrix(alias)?
-                    .within(limit, portable_limits().0.items);
+                let matrix = engine.matrix(alias)?.within(limit, engine.document.items);
                 (
                     matrix.write(rows, Render::Records, engine.stop)?,
                     Vec::new(),
@@ -318,7 +314,7 @@ impl Engine<'_> {
             data,
             blanks: HashMap::new(),
             remaining: limits.bytes,
-            depth: portable_limits().2.rdf.depth,
+            depth: self.file.rdf.depth,
         };
         // A unit read from an Archive holds each row once, as an ordinary row,
         // in the order of a frozen dataset. Read every row family once in that
@@ -373,7 +369,7 @@ impl Engine<'_> {
             && isotrip_model::units_equal(
                 unit,
                 &self.read(Format::Tree(binding.alias().clone()), &document.source)?,
-                portable_limits().2.comparison,
+                self.file.comparison,
                 self.stop,
             )?
             && let Some(rows) = binding.records(&document.source, self.stop)?
@@ -381,7 +377,7 @@ impl Engine<'_> {
             step.permit(&[report::SCHEMA, report::ASSET]);
             charges.charge(report::SCHEMA, "schema", 1, None);
             charges.assets(1);
-            return charges.write(self, step, &rows, format, portable_limits().0.bytes);
+            return charges.write(self, step, &rows, format, self.document.bytes);
         }
         if let [original, records] = unit.assets()
             && original.profile == 0
@@ -405,7 +401,7 @@ impl Engine<'_> {
             charges.assets(unit.assets().len());
             if !self.requests_companion(format)? {
                 drop(verified);
-                return charges.write(self, step, &checked, format, portable_limits().0.bytes);
+                return charges.write(self, step, &checked, format, self.document.bytes);
             }
             charges.predict(step);
             charges.observe(step, &checked, &[])?;
@@ -418,7 +414,7 @@ impl Engine<'_> {
             step.permit(&[report::ASSET]);
             let (rows, _) = self.companion()?.read(&asset.source, false, self.stop)?;
             charges.assets(unit.assets().len());
-            charges.write(self, step, &rows, format, portable_limits().0.bytes)
+            charges.write(self, step, &rows, format, self.document.bytes)
         } else {
             step.permit(&[
                 report::ASSET,
@@ -430,19 +426,13 @@ impl Engine<'_> {
                 report::EMPTY,
             ]);
             let data = crate::carrier::selected(unit, selection);
-            let assertions = self.assertions(data, portable_limits().0)?;
+            let assertions = self.assertions(data, self.document)?;
             for (index, &(graph, object)) in assertions.sources.iter().enumerate() {
                 charges.carried(data, index + 1, graph, object);
             }
             charges.empty(data, &assertions.empty);
             charges.assets(unit.assets().len());
-            charges.write(
-                self,
-                step,
-                &assertions.rows,
-                format,
-                portable_limits().0.bytes,
-            )
+            charges.write(self, step, &assertions.rows, format, self.document.bytes)
         }
     }
 }

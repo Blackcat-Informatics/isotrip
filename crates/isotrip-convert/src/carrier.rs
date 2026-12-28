@@ -3,7 +3,7 @@
 
 //! A borrowed dataset view and the material that travels with it through one export.
 
-use super::{Engine, Result, portable_limits};
+use super::{Engine, Result};
 use isotrip_model::{Asset, Unit};
 use isotrip_rdf::View;
 use purrdf_core::{FallibleDatasetView, RdfDataset};
@@ -119,7 +119,7 @@ impl Engine<'_> {
     /// carrier. Every later call, and every later target of the carrier, reads
     /// the unit instead of the view. A carrier made from a unit already holds it.
     ///
-    /// The view is admitted and copied under the portable model limits, and its
+    /// The view is admitted and copied under the host model limits, and its
     /// status is sampled before the first read and after the last. The assets
     /// are validated, and an expanded selection is verified against them and
     /// expanded again from its explicit dataset, as [`Unit::lift`] states, so
@@ -137,7 +137,7 @@ impl Engine<'_> {
         }
         self.stop.check()?;
         let data = self.rdf.adapter(self.stop).freeze(carrier.view)?;
-        let mut limits = portable_limits().2.unit;
+        let mut limits = self.file.wire().unit;
         let lines = self.line_reader(limits.input);
         limits.lines = Some(&lines);
         limits.tree = self.tree_media(&isotrip_format::tree_definition().0.media);
@@ -159,7 +159,7 @@ impl Engine<'_> {
     /// are verified against it, and a view without assets needs no copy.
     pub(super) fn admit<V: FallibleDatasetView>(&self, carrier: &Carrier<'_, V>) -> Result<()> {
         if let Some(unit) = carrier.given {
-            let mut unit_limits = portable_limits().2.unit;
+            let mut unit_limits = self.file.wire().unit;
             let lines = self.line_reader(unit_limits.input);
             unit_limits.lines = Some(&lines);
             unit_limits.tree = self.tree_media(&isotrip_format::tree_definition().0.media);

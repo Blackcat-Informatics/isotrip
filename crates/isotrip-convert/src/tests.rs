@@ -351,7 +351,7 @@ fn host_dataset_ceilings_control_documents_and_both_archive_directions() -> Resu
     let archive = engine.archive(&unit)?;
     engine.rdf.parser_work = 0;
     assert!(engine.read(grammar, text).is_err());
-    engine.body.rows = 0;
+    engine.file.rdf.rows = 0;
     assert!(engine.archive(&unit).is_err());
     assert!(engine.read(Format::Itp, &archive).is_err());
     Ok(())

@@ -7,7 +7,7 @@ use super::document::{items, string, tuple};
 use super::logical::{array, tree};
 use super::{
     Cancellation, Digest, Error, Profile, Projection, Result, Sha256, Source, Value, bounded,
-    ensure, parse,
+    ensure,
 };
 use isotrip_format::{Column, Kind, ProjectionSpec, Quantity, Row, Table};
 use isotrip_profile::Field;
@@ -197,7 +197,7 @@ fn reassemble(
     witness: &[u8],
     stop: &Cancellation,
 ) -> Result<Vec<u8>> {
-    let (format, items) = context(parse(witness, stop)?).ok_or(Error::Schema)?;
+    let (format, items) = context(map.host.documents.parse(witness, stop)?).ok_or(Error::Schema)?;
     ensure(format == map.selection()?.residual && lines.len() == items.len())?;
     let mut out = String::new();
     array(

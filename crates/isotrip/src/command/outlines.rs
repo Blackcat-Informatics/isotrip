@@ -212,7 +212,7 @@ impl Context<'_> {
         fields.close().ok_or(Code::Route)?;
         let input = source(&bytes, binding)?;
         let controls = binding.controls()?;
-        let max = binding.limits()[Quantity::Product].min(super::COMMAND_BYTES);
+        let max = binding.limits()[Quantity::Product].min(self.command_bytes);
         match &controls.rules {
             OutlineRules::Headings(_) => {
                 let text = std::str::from_utf8(&input).map_err(|_cause| Code::Type)?;

@@ -33,7 +33,7 @@ use isotrip_rdf::Source;
 pub use isotrip_rdf::{Exclusion, View};
 pub use isotrip_value as value;
 use isotrip_wire::{Mode, PriorStore, Reader, write_unit};
-pub use limits::portable_limits;
+pub use limits::{ArchiveLimits, portable_limits};
 pub use lines::LineReader;
 pub use plan::{Endpoint, Format, Preset};
 pub use prepared::{
@@ -98,8 +98,10 @@ pub struct Engine<'a> {
     shared: Option<&'a Arc<Cancellation>>,
     /// Host ceilings for native documents, intersected with each selected grammar.
     pub rdf: isotrip_rdf::RdfLimits,
-    /// Host ceilings for binary dataset bodies on archive read and write.
-    pub body: isotrip_wire::BodyLimits,
+    /// Host budgets and required schema pins on both archive directions.
+    pub file: ArchiveLimits<'a>,
+    /// Per-document byte and item ceilings.
+    pub document: isotrip_model::Limits,
     physical: Physical,
     bindings: Vec<&'a Profile>,
     prepared: AtomicU64,
@@ -112,12 +114,13 @@ impl<'a> Engine<'a> {
     /// [`with_binding`](Self::with_binding) supply them.
     #[must_use]
     pub fn new(stop: &'a Cancellation) -> Self {
-        let (_, rdf, file) = portable_limits();
+        let (document, rdf, file) = portable_limits();
         Self {
             stop,
             shared: None,
             rdf,
-            body: file.rdf,
+            document,
+            file: file.into(),
             physical: Physical::portable_documents(),
             bindings: Vec::new(),
             prepared: AtomicU64::new(0),
@@ -145,7 +148,7 @@ impl<'a> Engine<'a> {
         Ok(Unit::attach(
             data,
             vec![],
-            portable_limits().2.unit,
+            self.file.wire().unit,
             self.stop,
         )?)
     }
@@ -158,10 +161,9 @@ impl<'a> Engine<'a> {
     pub fn read(&self, format: Format, bytes: &[u8]) -> Result<Unit> {
         self.stop.check()?;
         if format.codec().is_none() {
-            check_size(bytes)?;
+            check_size(bytes, self.document.bytes)?;
         }
-        let mut limits = portable_limits().2;
-        limits.rdf = self.body;
+        let mut limits = self.file.wire();
         let lines = self.line_reader(limits.unit.input);
         limits.unit.lines = Some(&lines);
         limits.unit.tree = self.tree_media(&isotrip_format::tree_definition().0.media);
@@ -226,7 +228,7 @@ impl<'a> Engine<'a> {
         assets: Vec<Asset>,
         matrix: Option<&isotrip_matrix::Binding>,
     ) -> Result<Unit> {
-        let mut options = portable_limits().2.unit;
+        let mut options = self.file.wire().unit;
         options.tree = self.tree_media(&isotrip_format::tree_definition().0.media);
         options.matrix = matrix;
         Ok(Unit::attach(data, assets, options, self.stop)?)
@@ -250,8 +252,7 @@ impl<'a> Engine<'a> {
     /// # Errors
     /// Reject invalid units, cancellation and resource exhaustion.
     pub fn archive(&self, unit: &Unit) -> Result<Vec<u8>> {
-        let mut limits = portable_limits().2;
-        limits.rdf = self.body;
+        let mut limits = self.file.wire();
         let lines = self.line_reader(limits.unit.input);
         limits.unit.lines = Some(&lines);
         limits.unit.tree = self.tree_media(&isotrip_format::tree_definition().0.media);
@@ -274,7 +275,7 @@ impl<'a> Engine<'a> {
     /// out. A native RDF target writes the unit the carrier already holds, or
     /// else reads the view directly. Every other target, the validation of
     /// declared assets and a witness that the preset requests freeze the view
-    /// once, under the portable limits. From then on no target of the same
+    /// once, under the host limits. From then on no target of the same
     /// carrier reads a row of the view. When a native RDF product carries a
     /// witness, the freeze precedes the text, and the text labels each blank
     /// node by its key in the witness, which archives the explicit dataset of
@@ -412,7 +413,7 @@ impl<'a> Engine<'a> {
         Ok(units_equal(
             unit,
             &self.read(format.clone(), &asset.source)?,
-            portable_limits().2.comparison,
+            self.file.comparison,
             self.stop,
         )?
         .then_some(asset))
@@ -449,7 +450,7 @@ impl<'a> Engine<'a> {
         if target.format.codec().is_some() {
             self.check_product(&primary)?;
         } else {
-            check_size(&primary)?;
+            check_size(&primary, self.document.bytes)?;
         }
         ledger.check(&step)?;
         let witness = if preset == Preset::Archive || (preset == Preset::Sidecar && step.lossy()) {
@@ -685,9 +686,9 @@ impl<'a> Engine<'a> {
     }
 }
 
-fn check_size(bytes: &[u8]) -> Result<()> {
-    if bytes.len() > portable_limits().0.bytes {
-        return Err("portable byte limit exceeded".into());
+fn check_size(bytes: &[u8], limit: usize) -> Result<()> {
+    if bytes.len() > limit {
+        return Err(isotrip_format::Code::Limit.into());
     }
     Ok(())
 }

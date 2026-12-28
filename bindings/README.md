@@ -63,7 +63,15 @@ error before consuming a product. A staging or output error returns nonzero.
 The CLI leaves existing paths intact and
 [publishes each file by a hard link](cli/README.md#publication). Interrupt
 the process to request cancellation; WASI delivers no interrupt. Use
-`--cancel` before the paths for a pre-cancelled command.
+`--cancel` before the paths for a pre-cancelled command. Set the
+[command byte ceiling](cli/README.md#isotrip-command) before that flag.
+
+In Rust, adjust `isotrip::CommandLimits::portable()` and call its
+`execute` method. The host budgets the outer command, controls, files,
+native datasets and interpreted exchange separately. The exchange
+intersects its document and dataset ceilings with the selected physical
+limits. Discovery reports the resulting upper bounds. A declaration
+can narrow admission further.
 
 The profile command uses `op` equal to `profile`, a separate `action`
 and a trusted store. The [parity runner](parity.py) shows how to

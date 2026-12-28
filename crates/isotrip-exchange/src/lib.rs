@@ -23,6 +23,8 @@ pub struct Receiver<'a> {
     pub registry: &'a Registry,
     /// Resource ceilings for each physical and logical operation.
     pub limits: Amounts,
+    /// Independent ceilings on the containing documents and intermediate dataset.
+    pub documents: DocumentLimits,
     /// Selected readers for local storage aliases. A reversible exchange also
     /// requires the corresponding writer under the current registry.
     pub storage: &'a [(Alias, isotrip_format::Plan)],
@@ -33,6 +35,7 @@ impl std::fmt::Debug for Receiver<'_> {
         f.debug_struct("Receiver")
             .field("registry", self.registry)
             .field("limits", &self.limits)
+            .field("documents", &self.documents)
             .field("storage", &self.storage)
             .finish_non_exhaustive()
     }
@@ -73,29 +76,76 @@ impl Receiver<'_> {
 use isotrip_core::{Cancellation, Interrupt, Limits};
 use isotrip_model::{ComparisonError, ComparisonLimits};
 use isotrip_profile::{Amounts, Digest, Pin, Profile, Projection, Quantity, Source};
-use isotrip_rdf::{Adapter, RdfLimits};
-use purrdf_lex::json::{self, Object, Value};
+use isotrip_rdf::RdfLimits;
+use purrdf_lex::allocation::{Memory, Resident};
+use purrdf_lex::json::{self, Limits as ReaderLimits, Object, Value};
 use thin_rust_hex as hex;
 use thin_rust_sha2::Sha256;
 
-const COMMAND: usize = 16 << 20;
-const MODEL: Limits = Limits {
-    items: 1 << 20,
-    bytes: COMMAND,
-};
-const COMPARE: ComparisonLimits = ComparisonLimits {
-    input: MODEL,
-    label_bytes: 16 << 20,
-    credit: 16 << 20,
-};
-const fn rdf(limit: usize) -> RdfLimits {
-    RdfLimits {
-        input: limit,
-        output: limit,
-        parser_memory: 64 << 20,
-        parser_work: 16 << 20,
-        model: MODEL,
-        comparison: COMPARE,
+/// Ceilings for the command, contract, residual witness and ledgers.
+/// Profile declarations and logical source rows use the separate physical account.
+#[derive(Debug, Clone, Copy)]
+pub struct DocumentLimits {
+    /// Command and successful reply bytes, each counted separately.
+    pub bytes: usize,
+    /// Maximum nesting in each input document.
+    pub depth: usize,
+    /// Maximum values in each input document.
+    pub values: u64,
+    /// Intermediate dataset reads, writes and comparisons. Input covers supplied
+    /// verification evidence. The writer reopens its own output under the output allowance.
+    pub rdf: RdfLimits,
+}
+
+impl DocumentLimits {
+    /// Portable receiver preset. Adjust individual ceilings before execution.
+    #[must_use]
+    pub fn portable() -> Self {
+        let limits = Amounts::PORTABLE;
+        let model = Limits {
+            items: limits[Quantity::Values],
+            bytes: 16 << 20,
+        };
+        Self {
+            bytes: 16 << 20,
+            depth: limits[Quantity::Depth],
+            values: 1 << 18,
+            rdf: RdfLimits {
+                input: usize::MAX,
+                output: usize::MAX,
+                parser_memory: limits[Quantity::Scratch],
+                parser_work: limits[Quantity::Work] as u64,
+                model,
+                comparison: ComparisonLimits {
+                    input: model,
+                    label_bytes: 16 << 20,
+                    credit: limits[Quantity::Work] as u64,
+                },
+            },
+        }
+    }
+}
+
+impl Receiver<'_> {
+    fn budget(&self) -> DocumentLimits {
+        let mut documents = self.documents;
+        documents.depth = documents.depth.min(self.limits[Quantity::Depth]);
+        documents.values = documents.values.min(self.limits[Quantity::Values] as u64);
+        let rdf = &mut documents.rdf;
+        let file = self.limits[Quantity::Product];
+        let scratch = self.limits[Quantity::Scratch];
+        let work = self.limits[Quantity::Work] as u64;
+        rdf.input = rdf.input.min(file);
+        rdf.output = rdf.output.min(file);
+        rdf.parser_memory = rdf.parser_memory.min(scratch);
+        rdf.parser_work = rdf.parser_work.min(work);
+        rdf.comparison.credit = rdf.comparison.credit.min(work);
+        rdf.comparison.label_bytes = rdf.comparison.label_bytes.min(scratch as u64);
+        for model in [&mut rdf.model, &mut rdf.comparison.input] {
+            model.items = model.items.min(self.limits[Quantity::Values]);
+            model.bytes = model.bytes.min(scratch);
+        }
+        documents
     }
 }
 
@@ -261,15 +311,24 @@ fn decode(text: &str, limit: usize) -> Result<Vec<u8>> {
 }
 
 fn encode(value: Value, limit: usize) -> Result<Vec<u8>> {
-    bounded(canonical(value), limit)
+    canonical(value, limit).map(String::into_bytes)
 }
 
 /// The compact text of `value` with every object's members in name order.
-fn canonical(mut value: Value) -> String {
+fn canonical(mut value: Value, limit: usize) -> Result<String> {
     value.sort_keys();
-    let mut text = String::with_capacity(extent(&value));
-    json::write_into(&mut text, &value, json::Format::COMPACT);
-    text
+    let mut text = String::with_capacity(extent(&value).min(limit));
+    let mut resident = Resident;
+    let mut memory = Memory::resume(&mut resident, text.capacity());
+    json::write_into_bounded_with_memory(
+        &mut text,
+        &value,
+        json::Format::COMPACT,
+        limit as u64,
+        &mut memory,
+    )
+    .map_err(|_bound| Error::Limit)?;
+    Ok(text)
 }
 
 /// The bytes of `text`, refused with [`Error::Limit`] past `limit`.
@@ -308,38 +367,56 @@ impl json::ReadObserver for Progress<'_> {
     }
 }
 
-// The command and ledger grammars require JSON objects with explicit member
-// names, never positional arrays.
-fn object(bytes: &[u8], stop: &Cancellation) -> Result<Value> {
-    stop.check()?;
-    if bytes.len() > COMMAND {
-        return Err(Error::Limit);
+impl DocumentLimits {
+    // The command and ledger grammars require JSON objects with explicit member
+    // names, never positional arrays.
+    fn object(&self, bytes: &[u8], stop: &Cancellation) -> Result<Value> {
+        stop.check()?;
+        if bytes.len() > self.bytes {
+            return Err(Error::Limit);
+        }
+        if bytes.iter().find(|b| !b.is_ascii_whitespace()) != Some(&b'{') {
+            return Err(Error::Schema);
+        }
+        self.parse(bytes, stop)
     }
-    if bytes.iter().find(|b| !b.is_ascii_whitespace()) != Some(&b'{') {
-        return Err(Error::Schema);
+
+    fn parse(&self, bytes: &[u8], stop: &Cancellation) -> Result<Value> {
+        stop.check()?;
+        if bytes.len() > self.bytes {
+            return Err(Error::Limit);
+        }
+        let text = str::from_utf8(bytes).map_err(|_utf8| Error::Schema)?;
+        document::read(text, self.reading(), stop).map_err(Error::from)
     }
-    parse(bytes, stop)
+
+    fn reading(&self) -> ReaderLimits {
+        ReaderLimits {
+            max_depth: self.depth,
+            max_values: self.values,
+            max_string_bytes: self.bytes,
+            unique_members: true,
+        }
+    }
+
+    fn evidence(&self, text: String, stop: &Cancellation) -> Result<Vec<u8>> {
+        if text.len() > self.bytes {
+            return Err(Error::Limit);
+        }
+        document::check(&text, self.reading(), stop)?;
+        Ok(text.into_bytes())
+    }
 }
 
-fn parse(bytes: &[u8], stop: &Cancellation) -> Result<Value> {
-    stop.check()?;
-    if bytes.len() > COMMAND {
-        return Err(Error::Limit);
+impl From<Refusal> for Error {
+    fn from(refusal: Refusal) -> Self {
+        match refusal {
+            Refusal::Limit => Self::Limit,
+            Refusal::Cancelled => Self::Interrupted(Interrupt::Cancelled),
+            Refusal::Invalid => Self::Schema,
+        }
     }
-    let text = str::from_utf8(bytes).map_err(|_utf8| Error::Schema)?;
-    let limits = json::Limits {
-        max_depth: 32,
-        max_values: 1 << 18,
-        max_string_bytes: COMMAND,
-        unique_members: true,
-    };
-    document::read(text, limits, stop).map_err(|refusal| match refusal {
-        Refusal::Limit => Error::Limit,
-        Refusal::Cancelled => Error::Interrupted(Interrupt::Cancelled),
-        Refusal::Invalid => Error::Schema,
-    })
 }
-
 impl Receiver<'_> {
     /// List the directions executable under the selected physical permissions.
     #[must_use]
@@ -349,55 +426,30 @@ impl Receiver<'_> {
 }
 
 fn advertised_limits(limits: Amounts) -> Object {
-    use Quantity::{
-        Additions, Assertions, Cells, Checks, DeclarationBytes, Decoded, Depth, Digits, Edges,
-        Evaluations, Facts, Fields, Input, Lookups, Path, Pins, Product, Quads, Rows, Scratch,
-        Text, Values, Work,
-    };
     let mut amounts = Object::new();
-    for key in [
-        DeclarationBytes,
-        Pins,
-        Edges,
-        Path,
-        Depth,
-        Values,
-        Text,
-        Fields,
-        Checks,
-        Facts,
-        Input,
-        Decoded,
-        Rows,
-        Cells,
-        Evaluations,
-        Assertions,
-        Lookups,
-        Additions,
-        Quads,
-        Digits,
-        Scratch,
-        Work,
-        Product,
-    ] {
+    for key in Quantity::ALL {
         amounts.insert(format!("{key:?}"), limits[key]);
     }
     amounts
 }
 
 fn discovery(host: &Receiver<'_>) -> Value {
-    use Quantity::{Input, Product};
+    use Quantity::Input;
+    let documents = host.budget();
+    let rdf = documents.rdf;
     let limits = host.limits;
     let mut directions = Object::new();
     let amounts = advertised_limits(limits);
-    let intermediate = host.intermediary().is_ok();
+    let intermediate = host
+        .intermediary()
+        .and_then(|syntax| Ok(syntax.restrict(rdf)?));
     for (import, _) in host.registry.imports() {
         let available = if let Some(spec) = &import.projection {
             host.registry
                 .projection(&spec.target)
                 .is_some_and(|layout| Directions::compile(host.registry, layout).is_ok())
         } else {
-            intermediate
+            intermediate.is_ok()
                 && import.roots.iter().all(|name| {
                     host.registry
                         .carriers()
@@ -412,18 +464,19 @@ fn discovery(host: &Receiver<'_>) -> Value {
             );
         }
     }
+    let rdf = intermediate.unwrap_or(rdf);
     let bounds = Object::new()
         .with("file", limits[Input])
-        .with("command", COMMAND)
+        .with("command", documents.bytes)
         .with("profile", amounts)
-        .with("jsonDepth", 32)
-        .with("jsonValues", 1 << 18)
-        .with("modelBytes", MODEL.bytes)
-        .with("modelItems", MODEL.items)
-        .with("labelBytes", COMPARE.label_bytes)
-        .with("credit", COMPARE.credit)
-        .with("parserMemory", rdf(limits[Product]).parser_memory)
-        .with("parserWork", rdf(limits[Product]).parser_work);
+        .with("jsonDepth", documents.depth)
+        .with("jsonValues", documents.values)
+        .with("modelBytes", rdf.model.bytes)
+        .with("modelItems", rdf.model.items)
+        .with("labelBytes", rdf.comparison.label_bytes)
+        .with("credit", rdf.comparison.credit)
+        .with("parserMemory", rdf.parser_memory)
+        .with("parserWork", rdf.parser_work);
     let mut reply = Value::from(
         Object::new()
             .with("op", "profile")
@@ -492,8 +545,12 @@ fn declared(
 /// An error returns only a diagnostic. A refused plan has no delivered files.
 #[must_use]
 pub fn execute(command: &[u8], receiver: &Receiver<'_>, stop: &Cancellation) -> Vec<u8> {
-    let response = exchange::run(command, receiver, stop).and_then(|reply| {
-        let bytes = encode(reply, COMMAND)?;
+    let selected = Receiver {
+        documents: receiver.budget(),
+        ..*receiver
+    };
+    let response = exchange::run(command, &selected, stop).and_then(|reply| {
+        let bytes = encode(reply, receiver.documents.bytes)?;
         stop.check()?;
         Ok(bytes)
     });
