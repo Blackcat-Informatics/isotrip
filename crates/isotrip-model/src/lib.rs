@@ -4,6 +4,7 @@
 //! Profile U logical units and dataset equality over stable `PurRDF` snapshots.
 
 mod keys;
+mod lines;
 mod profiles;
 mod projection;
 mod rows;
@@ -11,6 +12,7 @@ mod unit;
 
 pub use isotrip_gpd as gpd;
 pub use keys::{canonical_integer, datatype_is_implied, unit_blank_label};
+pub use lines::{Line, LineOperation, LinesCause, LinesError};
 pub use profiles::csv_reader;
 pub use rows::ArchiveRows;
 pub use unit::{

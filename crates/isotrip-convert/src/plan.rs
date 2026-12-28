@@ -1,21 +1,23 @@
 // SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
-use super::{Cancellation, Ledger, Result, check_size, portable_limits};
+use super::{Alias, Direction, Engine, Ledger, Result, check_size};
+use isotrip_octets::{read_octets, write_octets};
 use isotrip_rdf::Syntax;
-use thin_rust_deflate::{Level, gzip};
+use std::borrow::Cow;
 
 /// The interpretation of the innermost byte stream.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Format {
-    /// Uninterpreted octets.
-    Bytes,
+    /// Uninterpreted octets, under the registration whose definition takes
+    /// the whole extent alone.
+    Octets(Alias),
     /// Self-contained isotrip Archive.
     Itp,
     /// One RDF 1.2 grammar.
     Rdf(Syntax),
     /// A typed endpoint identified by a local storage binding.
-    Typed(super::Alias),
+    Typed(Alias),
     /// CSV records.
     Csv,
     /// Ordinary JSON.
@@ -38,9 +40,8 @@ impl Format {
     pub fn name(&self) -> &str {
         match self {
             Self::Rdf(s) => s.token(),
-            Self::Bytes => "bytes",
             Self::Itp => "itp",
-            Self::Typed(codec) => &codec.name,
+            Self::Octets(codec) | Self::Typed(codec) => &codec.name,
             Self::Csv => "csv",
             Self::Json => "json",
             Self::Toml => "toml",
@@ -52,7 +53,7 @@ impl Format {
     }
     pub(super) fn media(&self) -> &str {
         match self {
-            Self::Typed(codec) => &codec.media,
+            Self::Octets(codec) | Self::Typed(codec) => &codec.media,
             Self::Csv => "text/csv",
             Self::Json => "application/json",
             Self::Toml => "application/toml",
@@ -91,53 +92,45 @@ impl Preset {
     }
 }
 
-/// A reversible transformation of any byte stream.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Encoding {
-    /// RFC 1952 gzip members.
-    Gzip,
-}
-
-impl Encoding {
-    fn named(name: &str) -> Option<Self> {
-        matches!(name, "gz" | "gzip").then_some(Self::Gzip)
-    }
-}
-
-/// A format with ordered encodings, innermost first.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A format inside ordered layers, innermost first. Each layer is the
+/// registration of a definition of the model of opaque octets.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Endpoint {
     /// The content interpretation.
     pub format: Format,
-    /// Byte transformations in application order.
-    pub encodings: Vec<Encoding>,
+    /// The layers in application order.
+    pub layers: Vec<Alias>,
 }
 
 impl From<Format> for Endpoint {
     fn from(format: Format) -> Self {
         Self {
             format,
-            encodings: Vec::new(),
+            layers: Vec::new(),
         }
     }
 }
 
+/// What a registration names, by the model of its definition.
+pub(super) enum Named {
+    /// A typed file of the rows model.
+    Rows(Alias),
+    /// The model of opaque octets.
+    Octets(Alias),
+}
+
 impl Endpoint {
-    /// Check a carrier spelling against builtin document names, encodings and
-    /// the name of the shared unit in a loss record.
+    /// Check a carrier spelling against builtin document names and the name of
+    /// the shared unit in a loss record.
     #[must_use]
     pub fn reserved(name: &str) -> bool {
-        name == "unit" || Encoding::named(name).is_some() || Self::resolve(name, |_| None).is_ok()
+        name == "unit" || Self::resolve(name, |_| None).is_ok()
     }
 
-    pub(super) fn resolve(
-        name: &str,
-        lookup: impl FnOnce(&str) -> Option<super::Alias>,
-    ) -> Result<Self> {
+    pub(super) fn resolve(name: &str, lookup: impl Fn(&str) -> Option<Named>) -> Result<Self> {
         let mut parts = name.split('.');
         let format = match parts.next() {
             Some("itp") => Format::Itp,
-            Some("bytes") => Format::Bytes,
             Some("csv") => Format::Csv,
             Some("json") => Format::Json,
             Some("toml") => Format::Toml,
@@ -149,61 +142,89 @@ impl Endpoint {
             Some("ttl" | "turtle12") => Format::Rdf(Syntax::Turtle),
             Some("nq" | "nquads12") => Format::Rdf(Syntax::NQuads),
             Some("nt" | "ntriples12") => Format::Rdf(Syntax::NTriples),
-            Some(token) => {
-                Format::Typed(lookup(token).ok_or_else(|| format!("unknown format {name}"))?)
-            }
+            Some(token) => match lookup(token) {
+                Some(Named::Rows(codec)) => Format::Typed(codec),
+                Some(Named::Octets(codec)) => Format::Octets(codec),
+                None => return Err(format!("unknown format {name}").into()),
+            },
             None => return Err(format!("unknown format {name}").into()),
         };
         let mut endpoint = Self::from(format);
         for part in parts {
-            endpoint
-                .encodings
-                .push(Encoding::named(part).ok_or_else(|| format!("unknown encoding {part}"))?);
+            let Some(Named::Octets(layer)) = lookup(part) else {
+                return Err(format!("unknown encoding {part}").into());
+            };
+            endpoint.layers.push(layer);
         }
         Ok(endpoint)
     }
 }
 
-fn unzip(bytes: &[u8]) -> Result<Vec<u8>> {
-    Ok(gzip::decompress_with_limit(
-        bytes,
-        portable_limits().0.bytes as u64,
-    )?)
-}
+impl Engine<'_> {
+    /// Admit the content of an endpoint of octets in one direction. Its
+    /// definition takes the whole extent, so the content passes unchanged.
+    fn admit_octets(&self, codec: &Alias, content: &[u8], direction: Direction) -> Result<()> {
+        if !self.names_octets(codec, self.whole_extent()?) {
+            return Err(isotrip_format::Code::Capability.into());
+        }
+        let plan = self.octets_plan(codec, direction)?;
+        let limits = self.physical_limits();
+        match direction {
+            Direction::Read => read_octets(plan, content, limits, self.stop)?,
+            Direction::Write => write_octets(plan, content, limits, self.stop)?,
+        };
+        Ok(())
+    }
 
-impl Endpoint {
-    pub(super) fn decode<'a>(
+    /// Remove the layers of an endpoint, the outermost first.
+    pub(super) fn decode_layers<'b>(
         &self,
-        input: &'a [u8],
+        endpoint: &Endpoint,
+        input: &'b [u8],
         ledger: &mut Ledger,
-        stop: &Cancellation,
-    ) -> Result<std::borrow::Cow<'a, [u8]>> {
-        if self.format.codec().is_none() || !self.encodings.is_empty() {
+    ) -> Result<Cow<'b, [u8]>> {
+        let octets = matches!(endpoint.format, Format::Octets(_));
+        if endpoint.layers.is_empty() && !octets && endpoint.format.codec().is_none() {
             check_size(input)?;
         }
-        let mut data = std::borrow::Cow::Borrowed(input);
-        for &Encoding::Gzip in self.encodings.iter().rev() {
-            stop.check()?;
-            // The decompressor verified the length and checksum trailer of
-            // every member, so the decoded bytes are the ones that were packed.
-            data = std::borrow::Cow::Owned(unzip(&data)?);
-            ledger.exact("gzip", "bytes", &data, true)?;
+        let mut data = Cow::Borrowed(input);
+        for layer in endpoint.layers.iter().rev() {
+            self.stop.check()?;
+            let content = self.whole_extent()?;
+            let plan = self.octets_plan(layer, Direction::Read)?;
+            let decoded = read_octets(plan, &data, self.physical_limits(), self.stop)?.into_owned();
+            data = Cow::Owned(decoded);
+            // Nothing compares the layer with its content, and what the
+            // definition skips is not in the content, so the step states no
+            // observation.
+            ledger.unobserved(&layer.name, &content.name, &data);
+        }
+        if let Format::Octets(codec) = &endpoint.format {
+            self.admit_octets(codec, &data, Direction::Read)?;
         }
         Ok(data)
     }
 
-    pub(super) fn encode(
+    /// Apply the layers of an endpoint, the innermost first, and read each one
+    /// back under its definition.
+    pub(super) fn encode_layers(
         &self,
+        endpoint: &Endpoint,
         mut data: Vec<u8>,
         ledger: &mut Ledger,
-        stop: &Cancellation,
     ) -> Result<Vec<u8>> {
-        for &Encoding::Gzip in &self.encodings {
-            stop.check()?;
-            let encoded = gzip::compress(&data, Level::DEFAULT);
-            check_size(&encoded)?;
-            let reproduced = unzip(&encoded)? == data;
-            ledger.exact("bytes", "gzip", &encoded, reproduced)?;
+        if let Format::Octets(codec) = &endpoint.format {
+            self.admit_octets(codec, &data, Direction::Write)?;
+        }
+        for layer in &endpoint.layers {
+            self.stop.check()?;
+            let content = self.whole_extent()?;
+            let writer = self.octets_plan(layer, Direction::Write)?;
+            let reader = self.octets_plan(layer, Direction::Read)?;
+            let limits = self.physical_limits();
+            let encoded = write_octets(writer, &data, limits, self.stop)?.into_owned();
+            let reproduced = *read_octets(reader, &encoded, limits, self.stop)? == *data;
+            ledger.exact(&content.name, &layer.name, &encoded, reproduced)?;
             data = encoded;
         }
         Ok(data)

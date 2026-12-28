@@ -486,14 +486,14 @@ fn transcode_replies_with_a_refusal_and_its_evidence() -> Check {
         assert_eq!(refused["ledger"]["steps"][1]["realized"], Value::Null);
     }
     // Any other failure keeps the plain error reply: an unknown target, and
-    // a gzip layer that ends inside its header.
-    for (from, to, source) in [
-        ("nt", "nowhere", &typed[..]),
-        ("nt.gz", "nt", b"\x1f\x8b\x08\0"),
+    // a gzip layer that ends inside its header, which is corrupt.
+    for (from, to, source, code) in [
+        ("nt", "nowhere", &typed[..], "E_ROUTE"),
+        ("nt.gz", "nt", b"\x1f\x8b\x08\0", "E_TYPE"),
     ] {
         let failed = reply(from, to, source)?;
         assert_eq!(failed["status"], "error", "{from} to {to}");
-        assert_eq!(failed["error"]["code"], "E_ROUTE");
+        assert_eq!(failed["error"]["code"], code);
     }
     Ok(())
 }
@@ -559,4 +559,50 @@ fn supplied_bindings_run_forward_and_a_reverse_request_is_refused()
         Some(&MapRefusal::Reverse)
     );
     Ok(())
+}
+
+#[test]
+fn a_wire_error_takes_the_code_of_a_refusal_of_the_lines_operation() {
+    let wire = |source: Option<std::io::Error>| {
+        Failure::from(isotrip_wire::Error {
+            code: isotrip_wire::Code::Profile,
+            offset: 7,
+            record: Some(2),
+            source,
+        })
+    };
+    let refusal = isotrip_model::UnitError::Lines {
+        key: 1,
+        source: isotrip_model::LinesError::Excluded("excluded".into()),
+    };
+    // An exclusion of the operation itself names its definition.
+    let definition = isotrip_format::Pin {
+        id: "urn:example:lines".into(),
+        revision: "1".into(),
+        digest: [0; 32],
+    };
+    let named = isotrip_model::UnitError::Lines {
+        key: 1,
+        source: isotrip_model::LinesError::Excluded(Box::new(isotrip_octets::Error::Excluded {
+            definition: Box::new(definition),
+            reason: "a last line without a separator",
+        })),
+    };
+    for (failure, code, record) in [
+        (
+            wire(Some(std::io::Error::other(named))),
+            "E_EXCLUDED",
+            "urn:example:lines",
+        ),
+        (
+            wire(Some(std::io::Error::other(refusal))),
+            "E_EXCLUDED",
+            "2",
+        ),
+        (wire(None), "E_PROFILE", "2"),
+    ] {
+        assert_eq!(failure.code, code);
+        assert_eq!(failure.record.as_deref(), Some(record));
+        assert_eq!(failure.offset.as_deref(), Some("7"));
+    }
 }

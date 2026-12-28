@@ -51,7 +51,7 @@ note = 'The compact footer operation preserves the unknown union and column in t
 [[selector]]
 id = 'selector:isotrip-columnar:parquet-page-v2'
 path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = 'if !meter.plan.binding().read.contains(&levels)'
+anchor = 'if !meter.binding.read.contains(&levels)'
 count = 1
 state = 'definition'
 case = 'case:parquet:page-version-admission'
@@ -85,24 +85,6 @@ count = 1
 state = 'bypass'
 kind = 'entry'
 note = 'The columnar crate exports a writer of a matrix of strings in Arrow.'
-
-[[selector]]
-id = 'selector:isotrip-convert:bytes-path'
-path = 'crates/isotrip-convert/src/lib.rs'
-anchor = 'if source.format == Format::Bytes && target.format == Format::Bytes {'
-count = 1
-state = 'bypass'
-kind = 'dispatch'
-note = 'A conversion from bytes to bytes takes its own path.'
-
-[[selector]]
-id = 'selector:isotrip-convert:bytes-witness-asset'
-path = 'crates/isotrip-convert/src/lib.rs'
-anchor = 'media: "application/octet-stream".into(),'
-count = 1
-state = 'bypass'
-kind = 'default'
-note = 'The witness of a bytes conversion is a unit of one octet-stream asset.'
 
 [[selector]]
 id = 'selector:isotrip-convert:columnar-list'
@@ -186,24 +168,6 @@ kind = 'dispatch'
 note = 'The reader of a document sends each document format to its own adapter by name.'
 
 [[selector]]
-id = 'selector:isotrip-convert:encoding-enum'
-path = 'crates/isotrip-convert/src/plan.rs'
-anchor = 'pub enum Encoding {'
-count = 1
-state = 'bypass'
-kind = 'table'
-note = 'The closed enumeration of byte encodings holds gzip alone.'
-
-[[selector]]
-id = 'selector:isotrip-convert:encoding-parse'
-path = 'crates/isotrip-convert/src/plan.rs'
-anchor = 'matches!(name, "gz" | "gzip")'
-count = 1
-state = 'bypass'
-kind = 'table'
-note = 'The endpoint parser names the one encoding suffix that it admits.'
-
-[[selector]]
 id = 'selector:isotrip-convert:expanded'
 path = 'crates/isotrip-convert/src/lib.rs'
 anchor = 'pub fn expanded(unit: &Unit)'
@@ -256,33 +220,6 @@ count = 1
 state = 'bypass'
 kind = 'table'
 note = 'The endpoint parser maps each format name and alias to a variant of the closed enumeration.'
-
-[[selector]]
-id = 'selector:isotrip-convert:gzip-ledger-decode'
-path = 'crates/isotrip-convert/src/plan.rs'
-anchor = 'ledger.exact("gzip", "bytes", &data, true)?'
-count = 1
-state = 'bypass'
-kind = 'table'
-note = 'The ledger names the pair of the gzip decoding as a literal.'
-
-[[selector]]
-id = 'selector:isotrip-convert:gzip-ledger-encode'
-path = 'crates/isotrip-convert/src/plan.rs'
-anchor = 'ledger.exact("bytes", "gzip", &encoded, reproduced)?'
-count = 1
-state = 'bypass'
-kind = 'table'
-note = 'The ledger names the pair of the gzip encoding as a literal.'
-
-[[selector]]
-id = 'selector:isotrip-convert:gzip-level'
-path = 'crates/isotrip-convert/src/plan.rs'
-anchor = 'gzip::compress(&data, Level::DEFAULT)'
-count = 1
-state = 'bypass'
-kind = 'default'
-note = 'The gzip writer fixes the compression level.'
 
 [[selector]]
 id = 'selector:isotrip-convert:loss-profile'
@@ -357,15 +294,6 @@ kind = 'dispatch'
 note = 'A projection recognises a typed source by an original of profile 0 and records of profile 2.'
 
 [[selector]]
-id = 'selector:isotrip-convert:recover-bytes'
-path = 'crates/isotrip-convert/src/lib.rs'
-anchor = 'if target.format == Format::Bytes {'
-count = 1
-state = 'bypass'
-kind = 'dispatch'
-note = 'The recovery of a product replays a bytes target by its own path.'
-
-[[selector]]
 id = 'selector:isotrip-convert:refuse-blank-cell'
 path = 'crates/isotrip-convert/src/supplied.rs'
 anchor = '"a blank node has no stable spelling in a record"'
@@ -373,24 +301,6 @@ count = 1
 state = 'bypass'
 kind = 'refusal'
 note = 'The supplied plan refuses a blank node as a cell, while the record writer of the same package writes one as a numbered label under a registered loss.'
-
-[[selector]]
-id = 'selector:isotrip-convert:refuse-bytes-read'
-path = 'crates/isotrip-convert/src/lib.rs'
-anchor = 'Format::Bytes => Err("raw bytes require a byte target".into()),'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The reader refuses raw bytes as a source unit.'
-
-[[selector]]
-id = 'selector:isotrip-convert:refuse-bytes-write'
-path = 'crates/isotrip-convert/src/lib.rs'
-anchor = 'Format::Bytes => return Err("select a document format for a unit".into()),'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The writer refuses raw bytes as the target of a unit.'
 
 [[selector]]
 id = 'selector:isotrip-convert:refuse-cover'

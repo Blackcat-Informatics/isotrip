@@ -294,7 +294,10 @@ fn source_free_recovery_requires_the_same_authorized_physical_pins() {
     let mut spec =
         definition(&Alias::lookup("parquet").expect("installed carrier")).expect("shipped storage");
     spec.id = "urn:example:single-row-group".into();
-    spec.storage.group_rows = Some(1);
+    let isotrip_format::Storage::Rows(binding) = &mut spec.storage else {
+        panic!("rows definition");
+    };
+    binding.group_rows = Some(1);
     let plans = Directions::compile(&registry, spec).expect("reopenable");
     let pin = plans.reader().pin();
     let mut cmd = physical(false);

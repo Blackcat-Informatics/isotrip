@@ -9,10 +9,11 @@
 
 use super::records::Charges;
 use super::{
-    Asset, Cancellation, Column as Declared, Engine, Error, Format, Ledger, Operation, Preset,
-    Product, Read, Refusal, Result, Step, Unit, portable_limits, records, report, units_equal,
+    Asset, Cancellation, Column as Declared, Engine, Error, Format, Ledger, LineReader, Operation,
+    Preset, Product, Read, Refusal, Result, Step, Unit, plan::Named, portable_limits, records,
+    report, units_equal,
 };
-use isotrip_format::{Amounts, Cell, Column, Interpretation, Kind, Row, Table};
+use isotrip_format::{Amounts, Cell, Code, Column, Interpretation, Kind, Plan, Row, Table};
 pub use isotrip_profile::{Alias, Direction, Pin, Profile, Quantity};
 use purrdf_core::RdfDataset;
 use std::sync::Arc;
@@ -69,10 +70,22 @@ struct Functions {
     structural: Option<StructuralWriter>,
 }
 
-/// Locally authorized table operations. No direction is installed by default.
+/// The compiled plans of one registration of the model of opaque octets.
+#[derive(Clone)]
+struct Octets {
+    codec: Alias,
+    read: Option<Arc<Plan>>,
+    write: Option<Arc<Plan>>,
+}
+
+/// Locally authorized table and octet operations. No direction is installed by
+/// default.
 #[derive(Clone)]
 pub struct Physical {
     bindings: Vec<(Alias, Functions)>,
+    octets: Vec<Octets>,
+    whole_extent: std::result::Result<Alias, Code>,
+    lines: std::result::Result<Arc<Plan>, Code>,
     limits: Amounts,
 }
 
@@ -87,6 +100,16 @@ impl std::fmt::Debug for Physical {
                     .map(|(alias, _)| alias)
                     .collect::<Vec<_>>(),
             )
+            .field(
+                "octets",
+                &self
+                    .octets
+                    .iter()
+                    .map(|entry| &entry.codec)
+                    .collect::<Vec<_>>(),
+            )
+            .field("whole_extent", &self.whole_extent)
+            .field("lines", &self.lines.as_ref().map(|plan| plan.pin()))
             .field("limits", &self.limits)
             .finish()
     }
@@ -98,6 +121,9 @@ impl Physical {
     pub const fn new(limits: Amounts) -> Self {
         Self {
             bindings: Vec::new(),
+            octets: Vec::new(),
+            whole_extent: Err(Code::Capability),
+            lines: Err(Code::Capability),
             limits,
         }
     }
@@ -126,6 +152,46 @@ impl Physical {
     #[must_use]
     pub fn register(mut self, codec: Alias) -> Self {
         self.entry(codec);
+        self
+    }
+
+    /// Register a name of the model of opaque octets with the plans that the
+    /// receiver compiled from its definition. A direction without a plan is
+    /// refused with [`Code::Capability`] when a request needs it.
+    #[must_use]
+    pub fn octets(mut self, codec: Alias, read: Option<Plan>, write: Option<Plan>) -> Self {
+        self.octets.push(Octets {
+            codec,
+            read: read.map(Arc::new),
+            write: write.map(Arc::new),
+        });
+        self
+    }
+
+    /// State the registration whose definition takes the whole extent alone.
+    /// It names the octets inside a layer. A further registration of the same
+    /// definition names an endpoint of octets under its own name, and every
+    /// other definition of octets is a layer over them.
+    /// While the receiver has an error here, every such request is refused with
+    /// it: [`Code::Capability`] when no definition qualifies and
+    /// [`Code::Conflict`] when several do.
+    #[must_use]
+    pub fn whole_extent(mut self, codec: std::result::Result<Alias, Code>) -> Self {
+        self.whole_extent = codec;
+        self
+    }
+
+    /// State the plan that divides the sources of the lines profile, compiled
+    /// from the definition of the model of lines that the receiver selects.
+    /// The caller holds the plan to the framing of the profile, as
+    /// [`isotrip_model::LineOperation`] states: a plan with another framing
+    /// regenerates other statements for the same asset.
+    /// While the receiver has an error here, every such source is refused with
+    /// it: [`Code::Capability`] when no definition or operation is available
+    /// and [`Code::Conflict`] when several definitions qualify.
+    #[must_use]
+    pub fn lines(mut self, plan: std::result::Result<Plan, Code>) -> Self {
+        self.lines = plan.map(Arc::new);
         self
     }
 
@@ -394,21 +460,95 @@ fn fits(format: &Format, source: &[Column], target: &[Column]) -> Result<()> {
 
 impl Engine<'_> {
     /// Resolve an endpoint against the physical registrations of this engine.
+    /// An endpoint of octets under a definition other than the whole extent is
+    /// the whole extent inside one layer of that definition.
     /// # Errors
-    /// Reject unknown encodings and unavailable carrier names.
+    /// Reject unknown encodings and unavailable carrier names. An endpoint of
+    /// octets or a layer is refused with the error that
+    /// [`Physical::whole_extent`] states.
     pub fn endpoint(&self, name: &str) -> Result<super::Endpoint> {
-        super::Endpoint::resolve(name, |s| {
-            self.physical
-                .bindings
+        let mut endpoint = super::Endpoint::resolve(name, |token| {
+            let octets = self
+                .physical
+                .octets
                 .iter()
-                .find(|(a, _)| a.recognizes(s))
-                .map(|(a, _)| a.clone())
-        })
+                .find(|entry| entry.codec.recognizes(token))
+                .map(|entry| Named::Octets(entry.codec.clone()));
+            octets.or_else(|| {
+                self.physical
+                    .bindings
+                    .iter()
+                    .find(|(a, _)| a.recognizes(token))
+                    .map(|(a, _)| Named::Rows(a.clone()))
+            })
+        })?;
+        if matches!(endpoint.format, Format::Octets(_)) || !endpoint.layers.is_empty() {
+            let whole = self.whole_extent()?;
+            if let Format::Octets(codec) = &mut endpoint.format
+                && !self.names_octets(codec, whole)
+            {
+                endpoint
+                    .layers
+                    .insert(0, std::mem::replace(codec, whole.clone()));
+            }
+        }
+        Ok(endpoint)
+    }
+
+    /// The registration that names uninterpreted octets.
+    pub(super) fn whole_extent(&self) -> Result<&Alias> {
+        Ok(self.physical.whole_extent.as_ref().map_err(|code| *code)?)
+    }
+
+    /// Whether the two registrations select the same whole extent.
+    /// A supplied plan may replace the definition that the catalog names.
+    pub(super) fn names_octets(&self, codec: &Alias, whole: &Alias) -> bool {
+        if codec == whole {
+            return true;
+        }
+        let known = self.octets_plan(whole, Direction::Read);
+        let named = self.octets_plan(codec, Direction::Read);
+        matches!((known, named), (Ok(known), Ok(named)) if known.pin() == named.pin())
+    }
+
+    /// The archive retains the media of the source registration, which
+    /// can differ from the target even when the two name one definition.
+    pub(super) fn original_octets(&self, media: &str) -> Result<Format> {
+        self.physical
+            .octets
+            .iter()
+            .find(|entry| entry.codec.media == media)
+            .map(|entry| Format::Octets(entry.codec.clone()))
+            .ok_or_else(|| Code::Capability.into())
+    }
+
+    pub(super) fn octets_plan(&self, codec: &Alias, direction: Direction) -> Result<&Plan> {
+        self.physical
+            .octets
+            .iter()
+            .find(|entry| entry.codec == *codec)
+            .and_then(|entry| match direction {
+                Direction::Read => entry.read.as_deref(),
+                Direction::Write => entry.write.as_deref(),
+            })
+            .ok_or_else(|| Code::Capability.into())
+    }
+
+    /// The operation of lines for a unit under the input bounds `bounds`.
+    pub(super) fn line_reader(&self, bounds: isotrip_model::Limits) -> LineReader<'_> {
+        let plan = self.physical.lines.as_deref().map_err(|code| *code);
+        LineReader::new(plan, bounds, self.stop)
+    }
+
+    pub(super) const fn physical_limits(&self) -> Amounts {
+        self.physical.limits
     }
 
     pub(super) fn typed_format(&self, media: &str) -> Option<Format> {
         // Recognition of a retained source precedes the availability check.
         // A missing reader must never turn its records into an assertion export.
+        // A typed source is a table, so a registration of another model is
+        // none, whatever media type it holds.
         self.physical
             .bindings
             .iter()
@@ -423,7 +563,7 @@ impl Engine<'_> {
             .or_else(|| {
                 isotrip_format::catalog()
                     .carriers()
-                    .find(|(a, _)| a.media == media)
+                    .find(|(a, spec)| a.media == media && spec.storage.rows().is_some())
                     .map(|(a, _)| a.clone())
             })
             .map(Format::Typed)

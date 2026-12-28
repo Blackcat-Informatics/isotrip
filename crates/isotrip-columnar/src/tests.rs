@@ -126,7 +126,10 @@ fn a_profile_alias_requires_the_declared_position_of_both_markers() {
     let mut bytes = write(&profile, &[], false, &stop).expect("empty table");
     bytes.rotate_right(4);
     let mut spec = isotrip_format::definition(&codec).expect("shipped definition");
-    spec.storage.read[1] = Algorithm::Prefix;
+    let isotrip_format::Storage::Rows(binding) = &mut spec.storage else {
+        panic!("rows definition");
+    };
+    binding.read[1] = Algorithm::Prefix;
     let plan = registry()
         .compile(spec, Direction::Read)
         .expect("valid double prefix");
@@ -570,4 +573,51 @@ fn excluded_metadata_and_contradictory_page_headers_have_distinct_errors() {
             "{name}: {reported}"
         );
     }
+}
+
+/// A plan of a model other than the rows model is a missing capability at every
+/// entry that takes a plan, and no entry reaches the binding that it lacks.
+#[test]
+fn a_plan_of_another_model_is_a_missing_capability() {
+    use isotrip_format::Tables as _;
+    let stop = Cancellation::default();
+    let limits = Amounts::default();
+    let host = Registry::new([Algorithm::WholeExtent]);
+    let spec = isotrip_format::definition(&Alias::lookup("bytes").expect("installed carrier"))
+        .expect("shipped definition");
+    let pair = isotrip_format::Directions::compile(&host, spec).expect("a reopenable definition");
+    let (reader, writer) = (pair.reader(), pair.writer());
+    let code = |result: std::result::Result<(), Code>| result.expect_err("another model");
+    assert_eq!(
+        code(
+            describe(reader, b"x", limits, &stop)
+                .map(drop)
+                .map_err(|e| e.code())
+        ),
+        Code::Capability
+    );
+    assert_eq!(
+        code(
+            read_table(reader, &[], b"x", limits, &stop)
+                .map(drop)
+                .map_err(|e| e.code())
+        ),
+        Code::Capability
+    );
+    assert_eq!(
+        code(
+            write_table(writer, reader, &[], &[], limits, &stop)
+                .map(drop)
+                .map_err(|e| e.code())
+        ),
+        Code::Capability
+    );
+    assert_eq!(
+        code(Operations.read(reader, &[], b"x", limits, &stop).map(drop)),
+        Code::Capability
+    );
+    assert_eq!(
+        code(Operations.write(&pair, &[], &[], limits, &stop).map(drop)),
+        Code::Capability
+    );
 }

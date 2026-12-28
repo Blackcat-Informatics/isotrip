@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
+# SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
+
+# The adapter packages and the two parts of each: the files of its operations and the files of its
+# bindings. An entry that ends in `/` covers every source file below that directory, and any other
+# entry names one file. `python3 -B tools/check.py boundary` holds each file to its part.
+
+[[package]]
+path = 'crates/isotrip-octets'
+operation = ['src/operation/']
+binding = ['src/entry.rs', 'src/lib.rs', 'src/lines.rs', 'src/members.rs']

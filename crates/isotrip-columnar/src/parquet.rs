@@ -82,7 +82,7 @@ fn path<'a>(column: &Column<'a>, meter: &crate::Meter<'a>) -> Result<Vec<Cow<'a,
     if matches!(column.kind, Kind::List) {
         names.extend([
             Cow::Borrowed(meter.pages()?.repeated.as_str()),
-            Cow::Borrowed(meter.plan.binding().element.as_str()),
+            Cow::Borrowed(meter.binding.element.as_str()),
         ]);
     }
     Ok(names)
@@ -112,7 +112,7 @@ fn tuple_group(parent: &str, repeated: &str) -> bool {
 
 fn schema<'a>(columns: Columns<'a>, meter: &crate::Meter<'a>) -> Result<Vec<SchemaElement<'a>>> {
     let pages = meter.pages()?;
-    let precision = meter.plan.binding().precision;
+    let precision = meter.binding.precision;
     let mut root = element(Cow::Borrowed(&pages.root), Repetition::REQUIRED);
     root.num_children = Some(short(columns.len())?);
     let mut schema = vec![root];
@@ -136,10 +136,7 @@ fn schema<'a>(columns: Columns<'a>, meter: &crate::Meter<'a>) -> Result<Vec<Sche
             let mut items = element(Cow::Borrowed(&pages.repeated), Repetition::REPEATED);
             items.num_children = Some(1);
             schema.push(items);
-            entry = element(
-                Cow::Borrowed(&meter.plan.binding().element),
-                Repetition::OPTIONAL,
-            );
+            entry = element(Cow::Borrowed(&meter.binding.element), Repetition::OPTIONAL);
         }
         entry.type_ = Some(leaf(column.kind, pages));
         let (legacy, logical) = match *column.kind {
@@ -156,7 +153,7 @@ fn schema<'a>(columns: Columns<'a>, meter: &crate::Meter<'a>) -> Result<Vec<Sche
                 )
             }
             Kind::Utc => {
-                let (legacy, unit) = match meter.plan.binding().epoch {
+                let (legacy, unit) = match meter.binding.epoch {
                     Epoch::Milliseconds => (ConvertedType::TIMESTAMP_MILLIS, TimeUnit::Millis),
                     Epoch::Microseconds => (ConvertedType::TIMESTAMP_MICROS, TimeUnit::Micros),
                 };

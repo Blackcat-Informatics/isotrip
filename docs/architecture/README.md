@@ -75,9 +75,11 @@ moves into a package without RDF, or into the model.
 ### isotrip owns the model, the derive and the account of loss
 
 isotrip owns three things: the typed model, its derive and the account of
-what a conversion loses. The basic readers and writers of JSON, TOML and
-YAML belong in `thin-rust`, and isotrip uses them from there once they
-exist.
+what a conversion loses. The readers and writers of general formats belong
+in `thin-rust`, and those of the RDF syntaxes in PurRDF. isotrip adds no new
+general reader or writer and uses the `thin-rust` one once it exists. The
+code of a format that isotrip still holds is split into
+[operations and bindings](#operations-and-bindings).
 
 **Reason.** A reader of a format is a general part that many programs need
 without a model or a ledger. One home for it gives one implementation to
@@ -87,9 +89,16 @@ format kept.
 
 **Present state.** isotrip has its own readers and writers today: the JSON,
 YAML, TOML, XML and CBOR modules of `isotrip-value`, and the document
-packages `isotrip-json`, `isotrip-toml` and `isotrip-yaml`. isotrip adds no new
-general reader or writer of its own, and it moves to the `thin-rust` reader
-of a format when that reader is published.
+packages `isotrip-json`, `isotrip-toml` and `isotrip-yaml`. It moves to the
+`thin-rust` reader of a format when that reader is published. The gzip decoder in
+`thin-rust-deflate` checks each header and reports it before it decodes the
+member. The [binding](../../crates/isotrip-octets/src/members.rs) applies
+the definition to that header and decides whether to admit a further member.
+[`boundary.toml`](boundary.toml) lists the packages that are split so far.
+
+**Test.** `python3 -B tools/check.py boundary` holds each listed file to its
+part, as [operations and bindings](#operations-and-bindings) states. No check
+finds a new reader or writer. Review reads for it.
 
 ### Every outside crate needs approval
 
@@ -274,7 +283,14 @@ it admits can be read only in that code.
 **Present state.** The rule holds for part of the library.
 [Structural definitions](../../spec/formats/README.md#8-structural-language-1)
 drive the uncompressed Parquet and Arrow IPC table directions and a
-delimited projection. The registry compiles the physical directions
+delimited projection. Definitions of the models of opaque octets and of
+ordered lines drive the whole extent, a sequence of gzip members and the
+division of UTF-8 text into lines, with their operations in
+[`isotrip-octets`](../../crates/isotrip-octets/src/lib.rs). The host joins
+those operations to its registry, and a name of octets or a gzip layer in
+an endpoint selects its definition. The model divides no text into lines
+itself: a caller that admits a unit supplies the operation in
+`UnitOptions.lines`. The registry compiles the physical directions
 before opening the source. The ordered row model has no predicates.
 A [semantic profile](../../spec/profiles/README.md) can interpret those
 rows. The matrix schema and the readable document projections have
@@ -292,11 +308,51 @@ alters. The count of rows rises only by a place that the register missed,
 in a change that leaves the file of the place byte for byte as it was. A
 row on an operation that a declaration selects takes the state
 `definition` and names the behaviour case that shows it. The behaviour
-cases exercise page admission, both typed transfers, a supplied catalog
-and the inverse of a delimited climate projection.
+cases exercise page admission, both typed transfers, a supplied catalog,
+the inverse of a delimited climate projection, the admission of a second
+gzip member and the admission of a last line without a separator. The
+reader of a map of layout `02` in
+[`map.rs`](../../crates/isotrip-wire/src/assets/map.rs) counts lines at
+the line feed in its own code, and the register keeps its rows.
 
 The [programme check](format-programme.md) tests the boundaries of the
 rule on paper against the 48 formats of the planned programme.
+
+## Operations and bindings
+
+Every adapter of a format is two parts.
+
+- An **operation** knows the bytes and nothing of isotrip. It uses no type of
+  an isotrip package and no item of its own package outside the operation
+  modules. It has its own types for features, limits and errors.
+- A **binding** knows the contract and nothing of the bytes. It registers the
+  operation, passes the operands of the definition as parameters and maps the
+  events of the operation to the model. It holds no literal, offset or tag of
+  a format.
+
+**Reason.** An operation that depends on nothing of isotrip can move to the
+library that owns its format. A binding that holds nothing of the bytes
+keeps what a format admits in its definition.
+
+[`boundary.toml`](boundary.toml) lists the files of the two parts of each
+adapter package that is split. `python3 -B tools/check.py boundary` checks
+them, and `make policy` runs it. It reads the source files that the name scan
+of the [format register](format-register/README.md) reads, without comments
+and inline test modules. It fails when:
+
+- a listed path does not exist, an entry covers no source file, both lists
+  cover a file or no entry covers a source file of a listed package;
+- an operation file names an `isotrip_` package, takes a `crate::` path
+  outside the operation modules or a braced `crate::{` import, or gives
+  `crate` another name. The check also rejects `super` paths that climb
+  above the operation entry, including paths within grouped imports.
+- a binding file holds a byte literal, a byte string, a hexadecimal integer,
+  an array of two or more integer literals, a left shift of an integer literal
+  or a conversion between bytes and integers such as `from_le_bytes`.
+
+The check judges no content of a string or character literal. It does not see
+a decimal offset under a constant name, a spelling in a string literal, or a
+literal that arrives from the operation. A reviewer reads for these.
 
 ## From a declaration to an exchange
 

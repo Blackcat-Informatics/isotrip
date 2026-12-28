@@ -69,7 +69,7 @@ fn page(col: &Column<'_>, i: usize, rows: &[Row], meter: &mut Meter<'_>) -> Resu
             Cell::Utc(ms) => {
                 definitions.push(max);
                 meter.charge(Quantity::Product, size_of_val(ms))?;
-                body.extend(meter.plan.binding().epoch.write(*ms)?.to_le_bytes());
+                body.extend(meter.binding.epoch.write(*ms)?.to_le_bytes());
             }
         }
     }

@@ -58,11 +58,11 @@ fn metadata(values: &[KeyValue<'_>], columns: Columns<'_>, meter: &mut Meter<'_>
         if entry.key.starts_with("ARROW:extension:") {
             return Err(meter.unavailable(Feature::Extension, "Parquet extension metadata"));
         }
-        if entry.key != "ARROW:schema" && meter.plan.binding().metadata == Disposition::Refuse {
+        if entry.key != "ARROW:schema" && meter.binding.metadata == Disposition::Refuse {
             return Err(meter.excluded("undeclared metadata"));
         }
         if entry.key == "ARROW:schema" {
-            match meter.plan.binding().embedded {
+            match meter.binding.embedded {
                 Disposition::Refuse => return Err(meter.excluded("embedded schema excluded")),
                 Disposition::Skip => return Err(Error::Contract(isotrip_format::Code::Schema)),
                 Disposition::Read => (),
@@ -500,7 +500,7 @@ impl Sink<'_> {
         } else {
             Algorithm::LevelsV1
         };
-        if !meter.plan.binding().read.contains(&levels) {
+        if !meter.binding.read.contains(&levels) {
             return Err(meter.excluded("data page version excluded by definition"));
         }
         if n > meter.left[Quantity::Cells].saturating_add(self.count - self.next) {
@@ -1062,7 +1062,7 @@ fn list_kind(
     {
         return Err(meter.unavailable(Feature::ListChild, "list element type"));
     }
-    if repeated.name != meter.pages()?.repeated || child.name != meter.plan.binding().element {
+    if repeated.name != meter.pages()?.repeated || child.name != meter.binding.element {
         return Err(meter.excluded("list layout differs from the binding"));
     }
     let kind = meter.scalar(isotrip_format::Scalar::TextList, Kind::List)?;

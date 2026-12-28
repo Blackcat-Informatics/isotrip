@@ -1,0 +1,254 @@
+// SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
+// SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
+
+use crate::{
+    Algorithm, Alias, Amounts, Cancellation, Code, Column, Direction, Directions, Disposition,
+    FormatSpec, MappingSpec, MemberSequence, Part, Pin, Registry, Storage, artifact, canonical,
+    definition, unpack,
+};
+use isotrip_value::Model;
+use thin_rust_sha2::Sha256;
+
+fn shipped(name: &str) -> FormatSpec {
+    definition(&Alias::lookup(name).expect("shipped carrier")).expect("shipped definition")
+}
+
+fn octets_registry() -> Registry {
+    Registry::new([Algorithm::WholeExtent, Algorithm::Members, Algorithm::Lines])
+}
+
+/// A definition of a model that no edition of the language states, in the
+/// stored form that such a definition would have: the same members, and a
+/// member list of `storage` that nothing here knows.
+#[derive(Model)]
+struct Foreign {
+    language: u8,
+    id: String,
+    revision: String,
+    edition: String,
+    model: String,
+    parts: Vec<Part>,
+    columns: Vec<Column>,
+    storage: Vec<String>,
+}
+
+/// A receiver that lacks a model refuses its definition as a missing
+/// capability, from the stored form and from memory, and not as a malformed
+/// definition. A known model with another model's members is malformed.
+#[test]
+fn a_definition_of_a_model_the_receiver_lacks_is_a_missing_capability() {
+    let lines = shipped("lines");
+    let foreign = Foreign {
+        language: 1,
+        id: "urn:example:graph".into(),
+        revision: "1".into(),
+        edition: "graph-1".into(),
+        model: "https://example.org/model/graph/1".into(),
+        parts: lines.parts.clone(),
+        columns: Vec::new(),
+        storage: vec!["triples".into()],
+    };
+    let (pin, bytes) = artifact(&foreign.id, &foreign.revision, &foreign).expect("artifact");
+    let stop = Cancellation::default();
+    let store = [(pin.clone(), bytes.clone())].into();
+    let opened = octets_registry().open(&pin, &store, Direction::Read, Amounts::default(), &stop);
+    assert_eq!(opened.map(drop), Err(Code::Capability));
+    assert_eq!(
+        unpack::<FormatSpec>(&bytes, bytes.len()).map(drop),
+        Err(Code::Capability)
+    );
+    // From memory, whichever variant of the storage the definition holds.
+    for storage in [shipped("parquet").storage, lines.storage.clone()] {
+        let mut spec = lines.clone();
+        spec.model = foreign.model.clone();
+        spec.storage = storage;
+        let registry = Registry::default();
+        assert_eq!(
+            registry.compile(spec.clone(), Direction::Read).map(drop),
+            Err(Code::Capability)
+        );
+        assert_eq!(
+            Directions::compile(&registry, spec).map(drop),
+            Err(Code::Capability)
+        );
+    }
+    // A known model whose storage is another model's is malformed.
+    let mut disagreeing = lines;
+    disagreeing.model = crate::ROWS.into();
+    assert_eq!(
+        octets_registry()
+            .compile(disagreeing, Direction::Read)
+            .map(drop),
+        Err(Code::Schema)
+    );
+}
+
+/// The operands of each model are checked when the plan is compiled, and the
+/// operands of a member sequence belong exactly where the chain holds it. A
+/// chain of the lines model holds the framing alone.
+#[test]
+fn operands_out_of_range_and_stray_member_operands_are_refused_at_compilation() {
+    let registry = octets_registry();
+    let compress = |edit: &dyn Fn(&mut Option<MemberSequence>, &mut Vec<Algorithm>)| {
+        let mut spec = shipped("gzip");
+        if let Storage::Octets(binding) = &mut spec.storage {
+            edit(&mut binding.members, &mut binding.read);
+        }
+        registry.compile(spec, Direction::Read).map(drop)
+    };
+    assert_eq!(compress(&|_, _| ()), Ok(()));
+    assert_eq!(
+        compress(&|members, _| members.as_mut().expect("operands").level = 10),
+        Err(Code::Schema)
+    );
+    // No operation reads the values of an optional header field.
+    assert_eq!(
+        compress(&|members, _| members.as_mut().expect("operands").metadata = Disposition::Read),
+        Err(Code::Capability)
+    );
+    // Operands without the operation, and the operation without operands.
+    assert_eq!(
+        compress(&|_, read| *read = vec![Algorithm::WholeExtent]),
+        Err(Code::Schema)
+    );
+    assert_eq!(compress(&|members, _| *members = None), Err(Code::Schema));
+    let mut spec = shipped("lines");
+    if let Storage::Lines(binding) = &mut spec.storage {
+        binding.framing.separator = 0xe9;
+    }
+    assert_eq!(
+        registry.compile(spec, Direction::Read).map(drop),
+        Err(Code::Schema)
+    );
+    // The receiver lacks every composition of the lines model but the framing
+    // alone, and only the compiled direction is held to it.
+    let mut spec = shipped("lines");
+    if let Storage::Lines(binding) = &mut spec.storage {
+        binding.read = vec![Algorithm::WholeExtent, Algorithm::Lines];
+    }
+    assert_eq!(
+        registry.compile(spec.clone(), Direction::Read).map(drop),
+        Err(Code::Capability)
+    );
+    assert_eq!(registry.compile(spec, Direction::Write).map(drop), Ok(()));
+}
+
+/// A chain of rows holds no operation of octets, though the joined registry
+/// has it. The receiver runs no such composition, and the envelope operations
+/// stay paired with their literals.
+#[test]
+fn a_chain_of_rows_refuses_an_operation_of_octets() {
+    let spec = shipped("parquet");
+    let binding = spec.storage.rows().expect("a definition of rows");
+    let registry = Registry::new(
+        binding
+            .read
+            .iter()
+            .chain(&binding.write)
+            .copied()
+            .chain(binding.types.iter().map(|scalar| scalar.operation()))
+            .chain([
+                Algorithm::FlatSchema,
+                Algorithm::WholeExtent,
+                Algorithm::Members,
+            ]),
+    );
+    assert!(registry.compile(spec.clone(), Direction::Read).is_ok());
+    for operation in [Algorithm::Members, Algorithm::WholeExtent] {
+        for direction in [Direction::Read, Direction::Write] {
+            let mut layered = spec.clone();
+            if let Storage::Rows(binding) = &mut layered.storage {
+                binding.read.insert(0, operation);
+                binding.write.insert(0, operation);
+            }
+            assert_eq!(
+                registry.compile(layered, direction).map(drop),
+                Err(Code::Capability),
+                "{operation:?} {direction:?}"
+            );
+        }
+    }
+}
+
+/// A reader of octets undoes each step of its writer, so the two chains of a
+/// definition agree in number and order before a writer is published.
+#[test]
+fn chains_of_octets_that_differ_in_their_steps_publish_no_writer() {
+    let registry = octets_registry();
+    let pair = |read: usize, write: usize| {
+        let mut spec = shipped("gzip");
+        if let Storage::Octets(binding) = &mut spec.storage {
+            binding.read = vec![Algorithm::Members; read];
+            binding.write = vec![Algorithm::Members; write];
+        }
+        Directions::compile(&registry, spec).map(drop)
+    };
+    assert_eq!(pair(1, 1), Ok(()));
+    assert_eq!(pair(2, 2), Ok(()));
+    assert_eq!(pair(2, 1), Err(Code::Conflict));
+    assert_eq!(pair(1, 2), Err(Code::Conflict));
+}
+
+/// A registry joins the operations of the packages that hold them, and two
+/// packages cannot claim the same operation.
+#[test]
+fn joined_registries_refuse_an_operation_that_two_packages_claim() {
+    let joined = Registry::new([Algorithm::WholeExtent])
+        .join(Registry::new([Algorithm::Lines]))
+        .expect("disjoint registries");
+    for name in ["bytes", "lines"] {
+        let spec = shipped(name);
+        assert!(joined.compile(spec, Direction::Read).is_ok(), "{name}");
+    }
+    let claimed = Registry::new([Algorithm::Lines]).join(Registry::new([Algorithm::Lines]));
+    assert_eq!(claimed.map(drop), Err(Code::Conflict));
+}
+
+/// Every published definition and mapping decodes, writes the bytes that it was
+/// read from and matches its pin. The files are fixtures that the publisher
+/// wrote, so the stored form of a definition must not change them.
+#[test]
+fn every_published_definition_decodes_reencodes_and_matches_its_pin() {
+    use isotrip_value::{Describe, EnumTag, Shape};
+
+    // The model selects the stored payload. A consumer of the description
+    // must not look for an extra variant wrapper around that record.
+    let Shape::Record(fields) = FormatSpec::describe().shape else {
+        panic!("expected a definition record");
+    };
+    let storage = fields
+        .iter()
+        .find(|field| field.name == "storage")
+        .expect("storage field");
+    assert!(matches!(
+        (storage.value)().shape,
+        Shape::TaggedEnum {
+            tag: EnumTag::Untagged,
+            ..
+        }
+    ));
+    let folder =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/definitions");
+    let mut checked = 0;
+    for entry in std::fs::read_dir(&folder).expect("the published definitions") {
+        let path = entry.expect("a directory entry").path();
+        if path.extension().is_none_or(|extension| extension != "cbor") {
+            continue;
+        }
+        let bytes = std::fs::read(&path).expect("a definition");
+        let held = std::fs::read(path.with_extension("pin")).expect("its pin");
+        let pin: Pin = unpack(&held, held.len()).expect("a canonical pin");
+        assert_eq!(pin.digest, Sha256::digest(&bytes), "{path:?}");
+        let name = path.file_name().expect("a file name");
+        let written = if pin.id.starts_with("urn:example:mapping:") {
+            let spec: MappingSpec = unpack(&bytes, bytes.len()).expect("a mapping");
+            canonical(&spec)
+        } else {
+            let spec: FormatSpec = unpack(&bytes, bytes.len()).expect("a definition");
+            canonical(&spec)
+        };
+        assert_eq!(written.expect("a stored form"), bytes, "{name:?}");
+        checked += 1;
+    }
+    assert!(checked > 0, "no definition was found in {folder:?}");
+}

@@ -5,7 +5,10 @@
 //! traversal from the outermost bytes to the innermost values. A writer
 //! traverses its selected operations in reverse.
 
-use super::{Amounts, Cancellation, Code, Column, Kind, Pin, Quantity, Store};
+use super::{
+    Amounts, Cancellation, Code, Column, Kind, LINES, LinesBinding, OCTETS, OctetsBinding, Pin,
+    Quantity, ROWS, Store,
+};
 use super::{canonical, unpack_with};
 use isotrip_value::Model;
 use std::{
@@ -33,6 +36,8 @@ pub enum Port {
     Cell,
     /// Rows of structural cells in traversal order.
     Rows,
+    /// UTF-8 text divided into ordered lines.
+    Lines,
 }
 
 /// An algorithm identity. Operand values belong to individual uses.
@@ -70,6 +75,18 @@ pub enum Algorithm {
     TextList,
     /// Scan or render doubled-quote records.
     Delimited,
+    /// Pass a whole extent through unchanged.
+    WholeExtent,
+    /// Read or write a sequence of compressed members.
+    Members,
+    /// Continue past the first member of a sequence of members.
+    FurtherMembers,
+    /// Divide UTF-8 text into lines that keep their separators.
+    Lines,
+    /// Accept a last line that has no separator.
+    FinalLine,
+    /// Accept a byte order mark at the start of text.
+    LeadingMark,
 }
 
 /// Versioned operation interface. Bounds refer to the caller's account.
@@ -95,9 +112,9 @@ impl Algorithm {
     /// The contract checked against the local implementation before use.
     #[must_use]
     pub const fn contract(self) -> OperationContract {
-        use Port::{Buffers, Bytes, Chunks, Messages, Pages, Rows, Values};
+        use Port::{Buffers, Bytes, Chunks, Lines, Messages, Pages, Rows, Values};
         let (input, output, bound) = match self {
-            Self::Prefix | Self::Suffix => (Bytes, Bytes, Quantity::Input),
+            Self::Prefix | Self::Suffix | Self::WholeExtent => (Bytes, Bytes, Quantity::Input),
             Self::CompactFooter => (Bytes, Chunks, Quantity::Fields),
             Self::UncompressedChunks => (Chunks, Pages, Quantity::Rows),
             Self::LevelsV1 | Self::LevelsV2 => (Pages, Values, Quantity::Cells),
@@ -110,6 +127,9 @@ impl Algorithm {
                 (Values, Port::Cell, Quantity::Cells)
             }
             Self::Delimited => (Bytes, Rows, Quantity::Cells),
+            Self::Members | Self::FurtherMembers => (Bytes, Bytes, Quantity::Decoded),
+            Self::Lines | Self::FinalLine => (Bytes, Lines, Quantity::Rows),
+            Self::LeadingMark => (Bytes, Lines, Quantity::Input),
         };
         OperationContract {
             algorithm: self,
@@ -120,6 +140,9 @@ impl Algorithm {
             refusal: Code::Type,
             extension: match self {
                 Self::BoundaryEnd => Some((Self::Batches, Feature::ImplicitEnd)),
+                Self::FurtherMembers => Some((Self::Members, Feature::FurtherMember)),
+                Self::FinalLine => Some((Self::Lines, Feature::UnterminatedLine)),
+                Self::LeadingMark => Some((Self::Lines, Feature::ByteOrderMark)),
                 _ => None,
             },
         }
@@ -381,6 +404,12 @@ pub enum Feature {
     FieldIdentity,
     /// A page file with no physical columns.
     EmptyPageSchema,
+    /// More than one member in a sequence of members.
+    FurtherMember,
+    /// A last line without a separator.
+    UnterminatedLine,
+    /// A byte order mark at the start of text.
+    ByteOrderMark,
 }
 
 impl PageLayout {
@@ -453,6 +482,78 @@ pub struct StorageBinding {
     pub dialect: Option<Dialect>,
 }
 
+/// The physical representation of one model. The stored form of a definition
+/// writes the member list of the variant that its `model` member names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Storage {
+    /// Ordered, typed rows.
+    Rows(StorageBinding),
+    /// Opaque octets, with or without a sequence of compressed members.
+    Octets(OctetsBinding),
+    /// UTF-8 text as ordered lines.
+    Lines(LinesBinding),
+}
+
+impl Storage {
+    /// The identity of the model that this variant represents.
+    #[must_use]
+    pub const fn model(&self) -> &'static str {
+        match self {
+            Self::Rows(_) => ROWS,
+            Self::Octets(_) => OCTETS,
+            Self::Lines(_) => LINES,
+        }
+    }
+
+    /// Ordered traversal of a reader. An empty sequence withdraws the direction.
+    #[must_use]
+    pub fn read(&self) -> &[Algorithm] {
+        match self {
+            Self::Rows(binding) => &binding.read,
+            Self::Octets(binding) => &binding.read,
+            Self::Lines(binding) => &binding.read,
+        }
+    }
+
+    /// Outer to inner operations of a writer. An empty sequence withdraws the direction.
+    #[must_use]
+    pub fn write(&self) -> &[Algorithm] {
+        match self {
+            Self::Rows(binding) => &binding.write,
+            Self::Octets(binding) => &binding.write,
+            Self::Lines(binding) => &binding.write,
+        }
+    }
+
+    /// Features that the definition refuses before consulting the receiver.
+    #[must_use]
+    pub const fn exclusions(&self) -> &BTreeSet<Feature> {
+        match self {
+            Self::Rows(binding) => &binding.exclusions,
+            Self::Octets(binding) => &binding.exclusions,
+            Self::Lines(binding) => &binding.exclusions,
+        }
+    }
+
+    /// Literal operands of the envelope operations. Only the rows model has any.
+    #[must_use]
+    pub fn literals(&self) -> &[Vec<u8>] {
+        match self {
+            Self::Rows(binding) => &binding.literals,
+            Self::Octets(_) | Self::Lines(_) => &[],
+        }
+    }
+
+    /// The binding of the rows model, or none for another model.
+    #[must_use]
+    pub const fn rows(&self) -> Option<&StorageBinding> {
+        match self {
+            Self::Rows(binding) => Some(binding),
+            Self::Octets(_) | Self::Lines(_) => None,
+        }
+    }
+}
+
 /// Role of a named member of an exchange.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Model)]
 pub enum Role {
@@ -475,8 +576,10 @@ pub struct Part {
     pub role: Role,
 }
 
-/// One versioned format artifact, independent of host permissions.
-#[derive(Debug, Clone, PartialEq, Eq, Model)]
+/// One versioned format artifact, independent of host permissions. The stored
+/// form is a record of these members in this order, in which `model` selects the
+/// member list of `storage`.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FormatSpec {
     /// Declaration language version.
     pub language: u8,
@@ -486,14 +589,14 @@ pub struct FormatSpec {
     pub revision: String,
     /// Edition of the storage specification.
     pub edition: String,
-    /// Model identity. The operations in this edition produce ordered rows.
+    /// Model identity. It names the variant of `storage`.
     pub model: String,
     /// Required, uniquely named parts in traversal order.
     pub parts: Vec<Part>,
     /// Explicit schema for a source whose bytes do not supply it.
     pub columns: Vec<Column>,
     /// Physical representation and admitted values.
-    pub storage: StorageBinding,
+    pub storage: Storage,
 }
 
 /// A correspondence between two named fields.
@@ -647,6 +750,21 @@ impl Registry {
         self.operations.remove(&algorithm);
     }
 
+    /// Combine the operations that two packages register.
+    /// # Errors
+    /// Refuse an operation that both registries hold, and two additional libraries.
+    pub fn join(mut self, other: Self) -> Result<Self, Code> {
+        if self.library.is_some() && other.library.is_some() {
+            return Err(Code::Conflict);
+        }
+        if !self.operations.is_disjoint(&other.operations) {
+            return Err(Code::Conflict);
+        }
+        self.operations.extend(other.operations);
+        self.library = self.library.or(other.library);
+        Ok(self)
+    }
+
     /// Advertised contracts in stable identity order.
     pub fn contracts(&self) -> impl Iterator<Item = OperationContract> + '_ {
         self.operations.iter().map(|op| op.contract())
@@ -657,6 +775,7 @@ impl Registry {
         steps: &[Algorithm],
         literals: &[Vec<u8>],
         writing: bool,
+        end: Port,
     ) -> Result<(), Code> {
         let mut port = Port::Bytes;
         let mut operands = literals.iter();
@@ -683,10 +802,30 @@ impl Registry {
             }
             port = contract.output;
         }
-        if port != Port::Rows || operands.next().is_some() {
+        if port != end || operands.next().is_some() {
             return Err(Code::Schema);
         }
         Ok(())
+    }
+
+    /// Check the operands of the model beyond the rows model.
+    fn other_operands(storage: &Storage, steps: &[Algorithm]) -> Result<(), Code> {
+        match storage {
+            Storage::Rows(_) => Ok(()),
+            Storage::Octets(binding) => {
+                if let Some(members) = binding.members {
+                    members.check()?;
+                }
+                // The operands of a member sequence belong exactly where the
+                // chain holds the operation that reads them.
+                if binding.members.is_some() == steps.contains(&Algorithm::Members) {
+                    Ok(())
+                } else {
+                    Err(Code::Schema)
+                }
+            }
+            Storage::Lines(binding) => binding.framing.check(),
+        }
     }
 
     fn operands(
@@ -753,9 +892,60 @@ impl Registry {
         }
     }
 
+    /// Check the traversal and the operands of the model of a definition in one
+    /// direction, and return the operation that ends the traversal.
+    fn check_storage(&self, spec: &FormatSpec, writing: bool) -> Result<Algorithm, Code> {
+        let steps = if writing {
+            spec.storage.write()
+        } else {
+            spec.storage.read()
+        };
+        if steps.is_empty() {
+            return Err(Code::Capability);
+        }
+        // The receiver lacks every composition of the lines model but the framing
+        // alone, so a compiled plan of that model holds exactly that operation.
+        if matches!(spec.storage, Storage::Lines(_)) && steps != [Algorithm::Lines] {
+            return Err(Code::Capability);
+        }
+        let end = match spec.storage {
+            Storage::Rows(_) => Port::Rows,
+            Storage::Octets(_) => Port::Bytes,
+            Storage::Lines(_) => Port::Lines,
+        };
+        self.traversal(steps, spec.storage.literals(), writing, end)?;
+        let terminal = steps.last().copied().ok_or(Code::Schema)?;
+        if let Storage::Rows(binding) = &spec.storage {
+            // A chain of rows frames its extent with a prefix and a suffix and
+            // changes it in no other way. The receiver lacks the composition
+            // of any other operation from bytes to bytes with such a chain.
+            if steps.iter().any(|&op| {
+                let contract = op.contract();
+                contract.input == Port::Bytes
+                    && contract.output == Port::Bytes
+                    && !matches!(op, Algorithm::Prefix | Algorithm::Suffix)
+            }) {
+                return Err(Code::Capability);
+            }
+            self.operands(binding, terminal, writing)?;
+        } else {
+            // Only the rows model declares a schema.
+            if !spec.columns.is_empty() {
+                return Err(Code::Schema);
+            }
+            Self::other_operands(&spec.storage, steps)?;
+        }
+        Ok(terminal)
+    }
+
     /// Check the requested directions and typed operands before opening a file.
+    /// A plan of the lines model holds exactly the framing operation in its
+    /// direction. A plan of the rows model holds no operation from bytes to
+    /// bytes but its prefix and suffix.
     /// # Errors
     /// Refuse incomplete plans, unsupported operations or invalid parameters.
+    /// Refuse a lines chain of any other composition, and a rows chain that
+    /// holds an operation of octets, as [`Code::Capability`].
     pub fn compile(
         &self,
         spec: impl Into<Arc<FormatSpec>>,
@@ -772,31 +962,32 @@ impl Registry {
         {
             return Err(Code::Schema);
         }
-        // All current row traversals take exactly one primary extent.
-        if spec.model != super::ROWS
-            || !matches!(
-                spec.parts.as_slice(),
-                [Part {
-                    role: Role::Primary,
-                    ..
-                }]
-            )
-        {
+        // A model that this language edition does not state is one that the
+        // receiver lacks, and the stored member list of its storage is unknown.
+        if ![ROWS, OCTETS, LINES].contains(&spec.model.as_str()) {
             return Err(Code::Capability);
         }
-        let binding = &spec.storage;
+        // One selects the other: the stored form cannot say both.
+        if spec.model != spec.storage.model() {
+            return Err(Code::Schema);
+        }
+        // All current traversals take exactly one primary extent.
+        if !matches!(
+            spec.parts.as_slice(),
+            [Part {
+                role: Role::Primary,
+                ..
+            }]
+        ) {
+            return Err(Code::Capability);
+        }
         let writing = direction == super::Direction::Write;
+        let terminal = self.check_storage(&spec, writing)?;
         let steps = if writing {
-            &binding.write
+            spec.storage.write()
         } else {
-            &binding.read
+            spec.storage.read()
         };
-        if steps.is_empty() {
-            return Err(Code::Capability);
-        }
-        self.traversal(steps, &binding.literals, writing)?;
-        let terminal = steps.last().copied().ok_or(Code::Schema)?;
-        self.operands(binding, terminal, writing)?;
         let (pin, _) = artifact(&spec.id, &spec.revision, spec.as_ref())?;
         let extensions = self
             .contracts()
@@ -819,13 +1010,14 @@ impl Registry {
                 return Err(Code::Schema);
             }
             plan.admit(column)?;
+            let precision = plan.binding()?.precision;
             match &column.kind {
                 Kind::Enum(_) => return Err(Code::Schema),
                 Kind::List if terminal == Algorithm::Delimited => return Err(Code::Capability),
                 Kind::Scaled { low, high, .. }
                     if low > high
                         || low.unsigned_abs().max(high.unsigned_abs())
-                            >= 10_u32.pow(u32::from(plan.binding().precision)) =>
+                            >= 10_u32.pow(u32::from(precision)) =>
                 {
                     return Err(Code::Schema);
                 }
@@ -855,10 +1047,13 @@ impl Registry {
     }
 
     /// Resolve the complete authorized mapping and both physical definitions.
-    /// The target must also support reopening the emitted bytes.
+    /// The target must also support reopening the emitted bytes. A mapping
+    /// relates the columns of two tables, so both definitions hold the model
+    /// of rows.
     /// # Errors
     /// Reject conflicting identities, noncanonical bytes, unavailable capabilities
-    /// and exhausted receiver budgets before executing the plan.
+    /// and exhausted receiver budgets before executing the plan. An endpoint
+    /// of a model other than rows is an unavailable capability.
     pub fn resolve(
         &self,
         pin: &Pin,
@@ -897,6 +1092,8 @@ impl Registry {
         if input.pin != mapping.source || output.pin != mapping.target {
             return Err(Code::Bind);
         }
+        input.binding()?;
+        output.binding()?;
         if input.terminal == Algorithm::Delimited && input.columns().is_empty() {
             return Err(Code::Capability);
         }
@@ -933,22 +1130,32 @@ pub struct Plan {
 impl Plan {
     /// Require a reader of this exact definition that admits every generated representation.
     /// # Errors
-    /// Reject wrong pins, direction, envelope or generation operations.
+    /// Reject wrong pins, direction, envelope or generation operations. For
+    /// the models of octets and of lines, reject a reader whose steps differ
+    /// from those of the writer in number or in order.
     pub fn check_reopen(&self, reader: &Self) -> Result<(), Code> {
         if self.direction != super::Direction::Write
             || reader.direction != super::Direction::Read
             || self.pin != reader.pin
             || self.terminal != reader.terminal
             || self.envelope().ne(reader.envelope())
-            || !self
-                .binding()
-                .write
-                .iter()
-                .all(|op| reader.binding().read.contains(op))
+            || !self.reopened_by(reader)
         {
             return Err(Code::Conflict);
         }
         Ok(())
+    }
+
+    /// Whether the traversal of the reader takes what the traversal of this
+    /// writer generates. A reader of rows holds each step of the writer among
+    /// its alternatives. A reader of octets or of lines undoes each step of
+    /// the writer, so it holds the same steps in the same order.
+    fn reopened_by(&self, reader: &Self) -> bool {
+        let (written, read) = (self.storage().write(), reader.storage().read());
+        match self.storage() {
+            Storage::Rows(_) => written.iter().all(|op| read.contains(op)),
+            Storage::Octets(_) | Storage::Lines(_) => written == read,
+        }
     }
 
     /// The checked declaration with both direction descriptions.
@@ -972,20 +1179,28 @@ impl Plan {
             Err(Code::Capability)
         }
     }
-    /// Binding whose operands were checked during compilation.
+    /// The physical representation of the model of this definition.
     #[must_use]
-    pub fn binding(&self) -> &StorageBinding {
+    pub fn storage(&self) -> &Storage {
         &self.spec.storage
+    }
+    /// Binding whose operands were checked during compilation.
+    /// # Errors
+    /// Refuse a plan of a model other than the rows model with [`Code::Capability`].
+    pub fn binding(&self) -> Result<&StorageBinding, Code> {
+        self.spec.storage.rows().ok_or(Code::Capability)
     }
     /// The admitted interval for a signed coefficient at the given scale.
     /// # Errors
-    /// Refuse a negative scale or a scale above the declared precision.
+    /// Refuse a negative scale or a scale above the declared precision, and
+    /// a plan of a model other than the rows model.
     pub fn decimal(&self, scale: i32) -> Result<Kind, Code> {
+        let precision = self.binding()?.precision;
         let scale = u8::try_from(scale).map_err(|_range| Code::Excluded)?;
-        if scale > self.binding().precision {
+        if scale > precision {
             return Err(Code::Excluded);
         }
-        let high = 10_i32.pow(u32::from(self.binding().precision)) - 1;
+        let high = 10_i32.pow(u32::from(precision)) - 1;
         Ok(Kind::Scaled {
             scale,
             low: -high,
@@ -996,8 +1211,10 @@ impl Plan {
     /// The chunk length used to generate contiguous groups in row order.
     #[must_use]
     pub fn chunk_size(&self, count: usize) -> usize {
-        self.binding()
-            .group_rows
+        self.spec
+            .storage
+            .rows()
+            .and_then(|binding| binding.group_rows)
             .map_or(count.max(1), |rows| rows as usize)
     }
     /// Name of the bounded primary part.
@@ -1017,22 +1234,23 @@ impl Plan {
     }
     /// Literal envelope fragments, in traversal order.
     pub fn envelope(&self) -> impl DoubleEndedIterator<Item = (Algorithm, &[u8])> {
-        let binding = self.binding();
+        let storage = &self.spec.storage;
         let ops = if self.direction == super::Direction::Read {
-            &binding.read
+            storage.read()
         } else {
-            &binding.write
+            storage.write()
         };
         ops.iter()
             .copied()
-            .zip(binding.literals.iter().map(Vec::as_slice))
+            .zip(storage.literals().iter().map(Vec::as_slice))
     }
 
     /// Check that the declaration selects this operation before interpreting a field.
     /// # Errors
-    /// Refuse a scalar excluded by the definition.
+    /// Refuse a scalar excluded by the definition, and a plan of a model other
+    /// than the rows model.
     pub fn require_scalar(&self, scalar: Scalar) -> Result<(), Code> {
-        if self.binding().types.contains(&scalar) {
+        if self.binding()?.types.contains(&scalar) {
             Ok(())
         } else {
             Err(Code::Excluded)
@@ -1043,7 +1261,7 @@ impl Plan {
     /// # Errors
     /// An explicit exclusion takes precedence over a missing operation.
     pub fn feature(&self, feature: Feature) -> Result<Algorithm, Code> {
-        if self.binding().exclusions.contains(&feature) {
+        if self.spec.storage.exclusions().contains(&feature) {
             return Err(Code::Excluded);
         }
         self.extensions
@@ -1054,9 +1272,10 @@ impl Plan {
 
     /// Check a structural column against the declared type and presence rules.
     /// # Errors
-    /// Reject excluded types and precision loss.
+    /// Reject excluded types and precision loss, and a plan of a model other
+    /// than the rows model.
     pub fn admit(&self, field: &Column) -> Result<(), Code> {
-        let b = self.binding();
+        let b = self.binding()?;
         let scalar = match field.kind {
             Kind::Text | Kind::Enum(_) => Scalar::Text,
             Kind::List => Scalar::TextList,

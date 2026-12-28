@@ -71,20 +71,6 @@ anchor = 'pub(super) fn admit_file('
 count = 1
 
 [[row]]
-id = 'direction:isotrip-convert:bytes-copy'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/lib.rs'
-anchor = 'if source.format == Format::Bytes && target.format == Format::Bytes'
-count = 1
-
-[[row]]
-id = 'direction:isotrip-convert:bytes-read'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/lib.rs'
-anchor = 'Format::Bytes => Err("raw bytes require a byte target".into()),'
-count = 1
-
-[[row]]
 id = 'direction:isotrip-convert:conversion-report-json-write'
 state = 'bypass'
 path = 'crates/isotrip-convert/src/report.rs'
@@ -117,20 +103,6 @@ id = 'direction:isotrip-convert:csv-records-write'
 state = 'bypass'
 path = 'crates/isotrip-convert/src/records.rs'
 anchor = 'fn csv_within('
-count = 1
-
-[[row]]
-id = 'direction:isotrip-convert:gzip-read'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/plan.rs'
-anchor = "pub(super) fn decode<'a>("
-count = 1
-
-[[row]]
-id = 'direction:isotrip-convert:gzip-write'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/plan.rs'
-anchor = 'pub(super) fn encode('
 count = 1
 
 [[row]]
@@ -425,13 +397,6 @@ id = 'direction:isotrip-model:asset-json-describe'
 state = 'bypass'
 path = 'crates/isotrip-model/src/profiles.rs'
 anchor = 'fn json(&mut self, text: &str)'
-count = 1
-
-[[row]]
-id = 'direction:isotrip-model:asset-lines-describe'
-state = 'bypass'
-path = 'crates/isotrip-model/src/profiles.rs'
-anchor = 'fn lines(&mut self, text: &str)'
 count = 1
 
 [[row]]
@@ -1300,14 +1265,7 @@ id = 'limit:isotrip-convert:use-lib'
 state = 'bypass'
 path = 'crates/isotrip-convert/src/lib.rs'
 anchor = 'portable_limits()'
-count = 8
-
-[[row]]
-id = 'limit:isotrip-convert:use-plan'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/plan.rs'
-anchor = 'portable_limits()'
-count = 1
+count = 7
 
 [[row]]
 id = 'limit:isotrip-convert:use-rdf-report'
@@ -2263,7 +2221,7 @@ count = 1
 
 [[row]]
 id = 'route:integrations:gzip-suffix'
-state = 'bypass'
+state = 'definition'
 path = 'integrations/README.md'
 anchor = 'Append `.gz` once per gzip layer'
 count = 1
@@ -2412,7 +2370,7 @@ count = 1
 id = 'selector:isotrip-columnar:parquet-page-v2'
 state = 'definition'
 path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = 'if !meter.plan.binding().read.contains(&levels)'
+anchor = 'if !meter.binding.read.contains(&levels)'
 count = 1
 
 [[row]]
@@ -2434,20 +2392,6 @@ id = 'selector:isotrip-columnar:write-matrix'
 state = 'bypass'
 path = 'crates/isotrip-columnar/src/lib.rs'
 anchor = 'pub fn write_matrix('
-count = 1
-
-[[row]]
-id = 'selector:isotrip-convert:bytes-path'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/lib.rs'
-anchor = 'if source.format == Format::Bytes && target.format == Format::Bytes {'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-convert:bytes-witness-asset'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/lib.rs'
-anchor = 'media: "application/octet-stream".into(),'
 count = 1
 
 [[row]]
@@ -2514,20 +2458,6 @@ anchor = 'Format::Markdown => self.markdown(id, bytes)?,'
 count = 1
 
 [[row]]
-id = 'selector:isotrip-convert:encoding-enum'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/plan.rs'
-anchor = 'pub enum Encoding {'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-convert:encoding-parse'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/plan.rs'
-anchor = 'matches!(name, "gz" | "gzip")'
-count = 1
-
-[[row]]
 id = 'selector:isotrip-convert:expanded'
 state = 'bypass'
 path = 'crates/isotrip-convert/src/lib.rs'
@@ -2567,27 +2497,6 @@ id = 'selector:isotrip-convert:format-parse'
 state = 'bypass'
 path = 'crates/isotrip-convert/src/plan.rs'
 anchor = 'Some("itp") => Format::Itp,'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-convert:gzip-ledger-decode'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/plan.rs'
-anchor = 'ledger.exact("gzip", "bytes", &data, true)?'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-convert:gzip-ledger-encode'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/plan.rs'
-anchor = 'ledger.exact("bytes", "gzip", &encoded, reproduced)?'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-convert:gzip-level'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/plan.rs'
-anchor = 'gzip::compress(&data, Level::DEFAULT)'
 count = 1
 
 [[row]]
@@ -2647,31 +2556,10 @@ anchor = 'original.profile == 0'
 count = 1
 
 [[row]]
-id = 'selector:isotrip-convert:recover-bytes'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/lib.rs'
-anchor = 'if target.format == Format::Bytes {'
-count = 1
-
-[[row]]
 id = 'selector:isotrip-convert:refuse-blank-cell'
 state = 'bypass'
 path = 'crates/isotrip-convert/src/supplied.rs'
 anchor = '"a blank node has no stable spelling in a record"'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-convert:refuse-bytes-read'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/lib.rs'
-anchor = 'Format::Bytes => Err("raw bytes require a byte target".into()),'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-convert:refuse-bytes-write'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/lib.rs'
-anchor = 'Format::Bytes => return Err("select a document format for a unit".into()),'
 count = 1
 
 [[row]]
@@ -3944,16 +3832,6 @@ count = 1
 bypass = 1
 
 [[name]]
-id = 'name:crates/isotrip-convert/src/plan.rs:gz'
-count = 1
-bypass = 1
-
-[[name]]
-id = 'name:crates/isotrip-convert/src/plan.rs:gzip'
-count = 10
-bypass = 10
-
-[[name]]
 id = 'name:crates/isotrip-convert/src/plan.rs:itp'
 count = 5
 bypass = 5
@@ -4030,11 +3908,6 @@ bypass = 7
 
 [[name]]
 id = 'name:crates/isotrip-convert/src/plan.rs:yml'
-count = 1
-bypass = 1
-
-[[name]]
-id = 'name:crates/isotrip-convert/src/prepared.rs:gzip'
 count = 1
 bypass = 1
 

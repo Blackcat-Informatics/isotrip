@@ -200,11 +200,25 @@ selects it. The compiler records the receiver's available extensions
 for each read traversal. At the point where a feature occurs, reject an
 explicit exclusion first. Otherwise run the registered extension or
 report a missing capability. Withdrawing an extension leaves inputs
-that lack the feature readable.
+that lack the feature readable. A write traversal needs no extension: it
+refuses content that holds an excluded feature and carries every other
+feature itself.
 
-The current operations consume one named primary part and the ordered
-row model. Other sets of parts or model identities require operations
-that understand them. A self-describing input supplies its own names,
+The operations of the row model consume one named primary part and the
+ordered row model. The models of opaque octets and of ordered lines have
+operations of their own, and a receiver that holds no operation of a
+model refuses a definition of that model as a missing capability. A
+traversal of rows changes its extent by a prefix and a suffix alone, and
+one that holds an operation of octets is a composition that the receiver
+lacks. A definition can withdraw its writer with an empty traversal.
+Where it offers a writer of octets or lines, the reader must hold the same
+steps in the same order. A difference is a conflict before the write.
+A mapping, an import and a projection relate tables. Each of their
+endpoints is a definition of rows, and an
+endpoint of another model is refused as a missing capability before a
+plan is reported or a source is read. Other
+sets of parts or model identities require operations that understand
+them. A self-describing input supplies its own names,
 types, order and nullability. A declared schema constrains that input.
 A record source requires a schema. No physical direction supplies
 predicates, keys or facts.

@@ -19,7 +19,10 @@ See the [build instructions](../README.md#build-and-check-the-rust-library).
 [`isotrip-columnar`](isotrip-columnar/src/lib.rs) for Arrow IPC, Parquet
 and delimited operations. [`isotrip-format`](isotrip-format/src/lib.rs)
 compiles and pins the structural definitions and mappings. Neither package
-depends on the RDF model. [`isotrip-profile`](isotrip-profile/src/lib.rs)
+depends on the RDF model. [`isotrip-octets`](isotrip-octets/src/lib.rs) runs
+the operations of the models of opaque octets and of lines: the whole extent,
+a sequence of gzip members and UTF-8 text as ordered lines. It names nothing
+of the RDF model either. [`isotrip-profile`](isotrip-profile/src/lib.rs)
 checks optional interpretations. [`isotrip-exchange`](isotrip-exchange/src/lib.rs)
 compares profiled tables and verifies losses using the operations that
 the host supplies.
@@ -54,6 +57,7 @@ flowchart TD
     RDFS[isotrip-rdfs] --> Convert
     API --> Convert[isotrip-convert]
     Convert --> Ledger[isotrip-ledger]
+    Convert --> Octets[isotrip-octets]
     Convert --> Wire & RDF & Model & Value & Profile
     Convert --> JSON[isotrip-json]
     Convert --> TOML[isotrip-toml]
@@ -66,10 +70,12 @@ flowchart TD
     API --> Wire[isotrip-wire]
     API --> RDF[isotrip-rdf]
     API --> Columnar[isotrip-columnar]
+    API --> Octets
     API --> Profile[isotrip-profile]
     API --> Model[isotrip-model]
     API & Exchange & Convert & Ledger & Profile & Columnar --> Format[isotrip-format]
     Format --> Core & Value
+    Octets --> Format & Core
     Exchange --> Profile & RDF & Model & Core
     Columnar --> Core
     RDF --> Model & Value

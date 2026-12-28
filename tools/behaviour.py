@@ -20,23 +20,69 @@ PAGE_VERSIONS = "case:parquet:page-version-admission"
 FIXTURE_SHA256 = "19d185b4c68e62b09b5e3081a9a09caae06b4844936083a1d1329e6f100428af"
 TABLES = "case:columnar:table-exchange"
 CLIMATE = "case:climate:delimited-inverse"
-REQUIRED = (PAGE_VERSIONS, TABLES, CLIMATE)
+MEMBERS = "case:octets:member-admission"
+# Two gzip members with no name, comment or extra field and a time of zero.
+MEMBERS_SHA256 = "5667653777aeb7b20ded9da12b1bf3c2f5275f903f12243c7e8be331ecdd2c8d"
+LINES = "case:lines:final-line-admission"
+# An archive with one asset of lines, whose last line has no separator.
+LINES_SHA256 = "536e36c533a8c06d4d3e40eb25f55c0eee4a022133c981b6bbd44ceb820fd7be"
+# The N-Quads of that asset, divided into its two lines.
+LINES_PRODUCT_SHA256 = "e9e96755de6db57bd1a7257e23226200274748e8e9cf603a22b5b36db840680f"
+REQUIRED = (PAGE_VERSIONS, TABLES, CLIMATE, MEMBERS, LINES)
+JOINED = b"first member\nsecond member\n"
 PRODUCT = {"primary": b"AB\n\n~~\n".hex()}
 EXCLUDED = {
     "status": "error",
     "error": {"code": "E_EXCLUDED", "record": "urn:example:pages", "offset": None},
 }
+SINGLE_MEMBER = {
+    "status": "error",
+    "error": {"code": "E_EXCLUDED", "record": "urn:example:members", "offset": None},
+}
+ENDED_LINES = {
+    "status": "error",
+    # The offset is where the archive states the refused asset.
+    "error": {"code": "E_EXCLUDED", "record": "urn:example:lines", "offset": "13"},
+}
+WITHDRAWN = {
+    "status": "error",
+    "error": {"code": "E_CAPABILITY", "record": None, "offset": None},
+}
+OVER_CEILING = {
+    "status": "error",
+    "error": {"code": "E_LIMIT", "record": None, "offset": None},
+}
+
+
+def artifact(root, name, suffix):
+    """One published definition or its pin, in hexadecimal."""
+    return (root / "examples/definitions" / f"{name}.{suffix}").read_bytes().hex()
 
 
 def command(root, mapping, pages, fixture):
     """Supply the selected revision, a common target and exactly one mapping."""
-    def artifact(name, suffix):
-        return (root / "examples/definitions" / f"{name}.{suffix}").read_bytes().hex()
-
     return {
         "op": "format", "action": "convert", "source": {"primary": fixture.hex()},
-        "root": artifact(mapping, "pin"),
-        "store": {artifact(n, "pin"): artifact(n, "cbor") for n in (mapping, pages, "regions")},
+        "root": artifact(root, mapping, "pin"),
+        "store": {
+            artifact(root, n, "pin"): artifact(root, n, "cbor")
+            for n in (mapping, pages, "regions")
+        },
+    }
+
+
+def layered(root, definition, source, route=("gzip", "bytes"), **authority):
+    """Run a gzip layer under one supplied definition and the rest of `authority`.
+
+    The route names the source and the target. It reads the layer unless stated.
+    """
+    pin = artifact(root, definition, "pin")
+    return {
+        "op": "transcode", "from": route[0], "to": route[1], "source": source.hex(),
+        "authority": dict(
+            authority, storage={"gzip": pin},
+            store={pin: artifact(root, definition, "cbor")},
+        ),
     }
 
 
@@ -77,6 +123,70 @@ def observe(root, binary, fixture, work):
         raise ValueError("the product and its inverse did not verify")
 
 
+def observe_members(root, binary, fixture, work):
+    write = ("bytes", "bytes.gz")
+
+    def converted(definition, source, route=("gzip", "bytes"), **authority):
+        reply = invoke(binary, work, layered(root, definition, source, route, **authority))
+        product = reply.get("primary")
+        if reply.get("status") != "converted" or not isinstance(product, str):
+            raise ValueError(f"unexpected conversion under {definition} {reply!r}")
+        return bytes.fromhex(product)
+
+    def joined(**authority):
+        if converted("members", fixture, **authority) != JOINED:
+            raise ValueError("the conversion did not join both members")
+
+    def refused(expected, definition="members", source=fixture, route=("gzip", "bytes"),
+                **authority):
+        reply = invoke(binary, work, layered(root, definition, source, route, **authority))
+        if reply != expected:
+            raise ValueError(f"expected the refusal {expected!r} but read {reply!r}")
+
+    joined()
+    refused(SINGLE_MEMBER, "single-member")
+    refused(WITHDRAWN, without=["Members"])
+    refused(OVER_CEILING, limits={"Decoded": str(len(JOINED) - 1)})
+    joined(limits={"Decoded": str(len(JOINED))})
+    # Level 0 stores the source octets, and level 6 codes them.
+    for definition, verbatim in (("stored-members", True), ("members", False)):
+        product = converted(definition, JOINED, write)
+        if (JOINED in product) != verbatim:
+            raise ValueError(f"the layer of {definition} does not follow its level")
+        if converted(definition, product, ("bytes.gz", "bytes")) != JOINED:
+            raise ValueError(f"the layer of {definition} did not read back to the source")
+    refused(WITHDRAWN, source=JOINED, route=write, without=["Members"])
+
+
+def stored(root, definition, fixture, **authority):
+    """Admit an archive under one supplied definition of lines and the rest of `authority`."""
+    pin = artifact(root, definition, "pin")
+    return {
+        "op": "transcode", "from": "itp", "to": "nq", "source": fixture.hex(),
+        "authority": dict(
+            authority, storage={"lines": pin},
+            store={pin: artifact(root, definition, "cbor")},
+        ),
+    }
+
+
+def observe_lines(root, binary, fixture, work):
+    def run(definition, **authority):
+        return invoke(binary, work, stored(root, definition, fixture, **authority))
+
+    reply = run("text-lines")
+    product = reply.get("primary")
+    if (reply.get("status") != "converted" or not isinstance(product, str)
+            or hashlib.sha256(bytes.fromhex(product)).hexdigest() != LINES_PRODUCT_SHA256):
+        raise ValueError(f"unexpected conversion of the archive {reply!r}")
+    for expected, reply in [
+        (ENDED_LINES, run("ended-lines")),
+        (WITHDRAWN, run("text-lines", without=["Lines"])),
+    ]:
+        if reply != expected:
+            raise ValueError(f"expected the refusal {expected!r} but read {reply!r}")
+
+
 def check(root: Path, binary: Path) -> list[str]:
     """Require the registered behaviour on the public command."""
     try:
@@ -88,8 +198,16 @@ def check(root: Path, binary: Path) -> list[str]:
         pages = fixtures[PAGE_VERSIONS].read_bytes()
         if hashlib.sha256(pages).hexdigest() != FIXTURE_SHA256:
             return [f"{PAGE_VERSIONS} requires the pinned fixture with a version 2 data page"]
+        members = fixtures[MEMBERS].read_bytes()
+        if hashlib.sha256(members).hexdigest() != MEMBERS_SHA256:
+            return [f"{MEMBERS} requires the pinned fixture of two gzip members"]
+        lines = fixtures[LINES].read_bytes()
+        if hashlib.sha256(lines).hexdigest() != LINES_SHA256:
+            return [f"{LINES} requires the pinned archive with an unterminated line"]
         with tempfile.TemporaryDirectory() as work:
             observe(root, binary, pages, Path(work))
+            observe_members(root, binary, members, Path(work))
+            observe_lines(root, binary, lines, Path(work))
         subprocess.run([
             sys.executable, "-B", root / "conformance/profile_exchange.py", binary,
             "--registered", fixtures[TABLES], fixtures[CLIMATE],

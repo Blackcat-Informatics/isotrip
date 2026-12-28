@@ -13,7 +13,8 @@ use {thin_rust_hex as _, thin_rust_sha2 as _};
 
 type Check<T> = Result<T, Box<dyn std::error::Error>>;
 
-use isotrip_model::ComparisonLimits;
+use isotrip_format::{Alias, Amounts, Direction, definition};
+use isotrip_model::{ComparisonLimits, Line, LineOperation, LinesError, UnitOptions};
 use std::{
     io::Write,
     process::{Command, Stdio},
@@ -40,6 +41,34 @@ const COMPARE: ComparisonLimits = ComparisonLimits {
     credit: 100_000_000,
 };
 const OBSERVER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../conformance/binary.mjs");
+
+/// The operation of lines of the shipped definition, as a receiver binds it.
+#[derive(Debug)]
+struct Framing;
+
+impl LineOperation for Framing {
+    fn split<'t>(&self, text: &'t str) -> std::result::Result<Vec<Line<'t>>, LinesError> {
+        let failed = |error: Box<dyn std::error::Error + Send + Sync>| LinesError::Type(error);
+        let codec = Alias::lookup("lines").map_err(|code| failed(code.to_string().into()))?;
+        let spec = definition(&codec).ok_or_else(|| failed("no definition".into()))?;
+        let plan = isotrip_octets::registry()
+            .compile(std::sync::Arc::new(spec), Direction::Read)
+            .map_err(|code| failed(code.to_string().into()))?;
+        let stop = Cancellation::default();
+        let lines = isotrip_octets::read_lines(&plan, text.as_bytes(), Amounts::PORTABLE, &stop)
+            .map_err(|error| failed(error.into()))?;
+        Ok(lines
+            .into_iter()
+            .enumerate()
+            .map(|(index, line)| Line {
+                index,
+                start: line.range.start,
+                end: line.range.end,
+                value: line.value,
+            })
+            .collect())
+    }
+}
 
 fn reader(mode: Mode, store: &PriorStore) -> Reader<'_> {
     Reader {
@@ -68,7 +97,10 @@ fn reader(mode: Mode, store: &PriorStore) -> Reader<'_> {
                 cells: 250_000,
                 scratch: 64 << 20,
             },
-            unit: WORK.into(),
+            unit: UnitOptions {
+                lines: Some(&Framing),
+                ..WORK.into()
+            },
         },
     }
 }

@@ -137,7 +137,9 @@ impl Engine<'_> {
         }
         self.stop.check()?;
         let data = self.adapter().freeze(carrier.view)?;
-        let limits = portable_limits().2.unit;
+        let mut limits = portable_limits().2.unit;
+        let lines = self.line_reader(limits.input);
+        limits.lines = Some(&lines);
         let assets = carrier.assets.to_vec();
         let unit = if assets.is_empty() || carrier.selection == View::Explicit {
             Unit::attach(data, assets, limits, self.stop)?
@@ -155,7 +157,9 @@ impl Engine<'_> {
     /// are verified against it, and a view without assets needs no copy.
     pub(super) fn admit<V: FallibleDatasetView>(&self, carrier: &Carrier<'_, V>) -> Result<()> {
         if let Some(unit) = carrier.given {
-            let unit_limits = portable_limits().2.unit;
+            let mut unit_limits = portable_limits().2.unit;
+            let lines = self.line_reader(unit_limits.input);
+            unit_limits.lines = Some(&lines);
             Unit::validate(unit.explicit(), unit.assets(), unit_limits, self.stop)?;
         } else if !carrier.assets.is_empty() {
             self.freeze(carrier)?;

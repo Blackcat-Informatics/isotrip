@@ -55,7 +55,7 @@ fn entries<'a>(
         let key = key.ok_or(Error::Invalid("metadata key"))?;
         let value = value.unwrap_or_default();
         meter.charge(Quantity::Work, key.len().saturating_add(value.len()))?;
-        if meter.plan.binding().metadata == isotrip_format::Disposition::Refuse {
+        if meter.binding.metadata == isotrip_format::Disposition::Refuse {
             return Err(meter.excluded("undeclared metadata"));
         }
         if key.starts_with("ARROW:extension:") {
@@ -163,7 +163,7 @@ fn physical_kind(item: format::Field<'_>, meter: &mut Meter<'_>) -> Result<Kind>
         Type::Timestamp {
             unit,
             timezone: Some(zone),
-        } if zone == meter.plan.binding().zone.name() => meter.timestamp(match unit {
+        } if zone == meter.binding.zone.name() => meter.timestamp(match unit {
             format::MILLISECOND => Epoch::Milliseconds,
             format::MICROSECOND => Epoch::Microseconds,
             _ => return Err(meter.unavailable(Feature::TimeResolution, "timestamp resolution")),
@@ -190,7 +190,7 @@ fn physical_kind(item: format::Field<'_>, meter: &mut Meter<'_>) -> Result<Kind>
             if physical != Type::Utf8 || !nullable {
                 return Err(meter.unavailable(Feature::ListChild, "list element type"));
             }
-            if name != Some(&meter.plan.binding().element) {
+            if name != Some(&meter.binding.element) {
                 return Err(meter.excluded("list element name differs from the binding"));
             }
             if dictionary {
@@ -204,7 +204,7 @@ fn physical_kind(item: format::Field<'_>, meter: &mut Meter<'_>) -> Result<Kind>
             scale,
             bit_width,
         } => {
-            let binding = meter.plan.binding();
+            let binding = meter.binding;
             if binding.pages.is_some() {
                 // An embedded schema describes the page coefficient already read.
                 ensure(
@@ -531,7 +531,7 @@ impl<'a> Batch<'a> {
                     Kind::Utc => whole(primary, 8, n, start, meter)?,
                     Kind::Scaled { .. } => whole(
                         primary,
-                        usize::from(meter.plan.binding().array_decimal.bytes()),
+                        usize::from(meter.binding.array_decimal.bytes()),
                         n,
                         start,
                         meter,
@@ -735,12 +735,12 @@ impl<'a> Batch<'a> {
                     m.instant(raw)
                 })?;
             }
-            Kind::Scaled { .. } if meter.plan.binding().array_decimal == Width::I32 => {
+            Kind::Scaled { .. } if meter.binding.array_decimal == Width::I32 => {
                 fixed(self.buffer()?, bits, rows, start, meter, |raw, _| {
                     Ok(Cell::Scaled(i32::from_le_bytes(raw)))
                 })?;
             }
-            Kind::Scaled { .. } if meter.plan.binding().array_decimal == Width::I64 => {
+            Kind::Scaled { .. } if meter.binding.array_decimal == Width::I64 => {
                 fixed(self.buffer()?, bits, rows, start, meter, |raw, _| {
                     i32::try_from(i64::from_le_bytes(raw))
                         .map(Cell::Scaled)

@@ -7,6 +7,7 @@
 //! read from its source and the unit read from its Archive write the same
 //! bytes, and recovery can compare the primary with a replay.
 
+use super::octets_engine;
 use super::*;
 use isotrip_model::datasets_equal;
 use isotrip_wire::Hex;
@@ -84,12 +85,17 @@ fn targets(case: &Case) -> impl Iterator<Item = &'static str> {
         .filter(|name| !case.2 || matches!(*name, "trig" | "nq" | "trig.gz"))
 }
 
-/// The dataset of RDF text, after the gzip layer of its endpoint.
+/// The dataset of RDF text, inside the layer of its endpoint.
 fn parsed(engine: &Engine<'_>, target: &Endpoint, bytes: &[u8]) -> Result<Arc<RdfDataset>> {
-    let text = if target.encodings.is_empty() {
-        bytes.to_vec()
-    } else {
-        thin_rust_deflate::gzip::decompress_with_limit(bytes, portable_limits().0.bytes as u64)?
+    let text = match target.layers.first() {
+        Some(layer) => isotrip_octets::read_octets(
+            engine.octets_plan(layer, Direction::Read)?,
+            bytes,
+            isotrip_format::Amounts::PORTABLE,
+            engine.stop,
+        )?
+        .into_owned(),
+        None => bytes.to_vec(),
     };
     let Format::Rdf(syntax) = target.format else {
         return Err("an RDF target".into());
@@ -135,7 +141,7 @@ fn recovers(engine: &Engine<'_>, target: &Endpoint, product: &Product) -> Result
 #[test]
 fn labelled_blank_nodes_recover_through_convert_and_export() -> Result<()> {
     let stop = Cancellation::default();
-    let engine = Engine::new(&stop);
+    let engine = octets_engine(&stop)?;
     for case in &CASES {
         let from: Endpoint = Format::Rdf(Syntax::TriG).into();
         let unit = engine.read(from.format.clone(), case.1.as_bytes())?;
@@ -159,7 +165,7 @@ fn labelled_blank_nodes_recover_through_convert_and_export() -> Result<()> {
 #[test]
 fn each_source_recovers_through_an_archive() -> Result<()> {
     let stop = Cancellation::default();
-    let engine = Engine::new(&stop);
+    let engine = octets_engine(&stop)?;
     let from: Endpoint = Format::Rdf(Syntax::TriG).into();
     let target: Endpoint = engine.endpoint("itp")?;
     for case in &CASES {
@@ -175,7 +181,7 @@ fn each_source_recovers_through_an_archive() -> Result<()> {
 #[test]
 fn a_lossy_sidecar_recovers_blank_nodes() -> Result<()> {
     let stop = Cancellation::default();
-    let engine = Engine::new(&stop);
+    let engine = octets_engine(&stop)?;
     let records = engine.read(Format::Csv, b"a,b\r\n1,2\r\n")?;
     let overlay = engine.read(Format::Rdf(Syntax::TriG), CASES[1].1.as_bytes())?;
     let unit = Unit::attach(
@@ -207,7 +213,7 @@ fn a_lossy_sidecar_recovers_blank_nodes() -> Result<()> {
 #[test]
 fn views_with_blank_nodes_recover_their_witnessed_products() -> Result<()> {
     let stop = Cancellation::default();
-    let engine = Engine::new(&stop);
+    let engine = octets_engine(&stop)?;
     let target: Endpoint = engine.endpoint("trig")?;
     let first = parsed(&engine, &target, CASES[4].1.as_bytes())?;
     let mut control = CanonicalizationControl::new(SearchPolicy::Finite(10_000), None);
@@ -334,7 +340,7 @@ fn an_expansion_recovers_through_each_carrier() -> Result<()> {
 #[test]
 fn a_unit_with_an_asset_read_from_an_archive_keeps_its_text() -> Result<()> {
     let stop = Cancellation::default();
-    let engine = Engine::new(&stop);
+    let engine = octets_engine(&stop)?;
     let records = engine.read(Format::Csv, b"a,b\r\n1,2\r\n")?;
     let source = engine.read(Format::Rdf(Syntax::TriG), b"_:1 <urn:p> _:3 .")?;
     let unit = Unit::attach(
@@ -369,7 +375,7 @@ fn a_unit_with_an_asset_read_from_an_archive_keeps_its_text() -> Result<()> {
 #[test]
 fn labelled_blank_subjects_recover_a_mapped_export() -> Result<()> {
     let stop = Cancellation::default();
-    let engine = Engine::new(&stop);
+    let engine = octets_engine(&stop)?;
     let unit = engine.read(
         Format::Rdf(Syntax::TriG),
         br#"_:z <urn:title> "first" . _:a <urn:title> "second" . _:10 <urn:title> "third" ."#,
@@ -397,7 +403,7 @@ fn labelled_blank_subjects_recover_a_mapped_export() -> Result<()> {
 #[test]
 fn reifier_rows_recover_mapped_and_assertion_exports() -> Result<()> {
     let stop = Cancellation::default();
-    let engine = Engine::new(&stop);
+    let engine = octets_engine(&stop)?;
     let fields = [field("f", "urn:p")];
     let resolution = Resolution::default();
     let records = engine.read(Format::Csv, b"a,b\r\n1,2\r\n")?;
@@ -440,7 +446,7 @@ fn reifier_rows_recover_mapped_and_assertion_exports() -> Result<()> {
 #[test]
 fn a_unit_read_from_an_archive_writes_its_own_labels() -> Result<()> {
     let stop = Cancellation::default();
-    let engine = Engine::new(&stop);
+    let engine = octets_engine(&stop)?;
     let target: Endpoint = engine.endpoint("nq")?;
     let from: Endpoint = Format::Rdf(Syntax::TriG).into();
     let product = engine.convert(&from, CASES[1].1.as_bytes(), &target, Preset::Archive)?;
@@ -469,7 +475,7 @@ fn a_unit_read_from_an_archive_writes_its_own_labels() -> Result<()> {
 #[test]
 fn an_archive_with_other_numbers_writes_ranks() -> Result<()> {
     let stop = Cancellation::default();
-    let engine = Engine::new(&stop);
+    let engine = octets_engine(&stop)?;
     let unit = engine.read(
         Format::Itp,
         include_bytes!("../../../../reference/isotrip-0.3/wire-00-02/vectors/a-rdf12.itp"),
@@ -487,7 +493,7 @@ fn an_archive_with_other_numbers_writes_ranks() -> Result<()> {
 #[test]
 fn a_changed_blank_label_is_refused() -> Result<()> {
     let stop = Cancellation::default();
-    let engine = Engine::new(&stop);
+    let engine = octets_engine(&stop)?;
     let target: Endpoint = engine.endpoint("nq")?;
     let from: Endpoint = Format::Rdf(Syntax::TriG).into();
     let product = engine.convert(&from, CASES[2].1.as_bytes(), &target, Preset::Archive)?;

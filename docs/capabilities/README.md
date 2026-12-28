@@ -53,8 +53,8 @@ Each kind of step observes its target in its own way:
 | A typed source file in its own format | The engine reopens the file and compares its unit with the unit. |
 | A [new typed file](#typed-files) | The writer reopens the file and compares every cell before it returns the bytes. The file has lost each cause gathered for its source. |
 | A document, CSV or typed file input | The step is exact when the unit holds the input bytes as an asset. |
-| A gzip layer | The step is exact when the decoded bytes reproduce the input. |
-| RDF text or an archive as input | Nothing. The reading is not compared with the input bytes, so the step states no prediction, observation or recovery, and it claims nothing about what the reading kept. |
+| A layer that the target adds | The engine reads the product back under the definition of the layer. The step is exact when the bytes that it reads reproduce the content. |
+| RDF text, an archive or a layer as input | Nothing. The reading is not compared with the input bytes, so the step states no prediction, observation or recovery, and it claims nothing about what the reading kept. The operation of a layer checks the integrity fields of the layer. What the definition of the layer skips is not in its content. |
 
 `Engine::expanded` predicts nothing. A dataset holds no asset, so its
 ledger states one omitted cover for each asset of the unit.
@@ -112,7 +112,7 @@ name is left out, because its label is not stable across reads.
 ### Origins
 
 `Ledger::standing` lists every occurrence that remains after a step, with
-the ordinal of the step where it occurred. An exact gzip layer adds a step
+the ordinal of the step where it occurred. A layer adds a step
 and leaves the earlier losses standing. `Engine::convert_after` continues a
 ledger: its input must be the product whose digest the last step records,
 and the earlier steps open the new ledger. A later repack therefore keeps
@@ -179,7 +179,7 @@ observed counts takes only the entries whose two steps agree. The RDF
 report aggregates by code. The subjects, graphs and permissions of single
 occurrences are in the JSON report only, and the RDF report states no
 `lossLocation`. A step without a contract, such as the admission of RDF text
-or of an archive, has no entry of its own, as an exact step has none, so
+or of an archive or the removal of a layer, has no entry of its own, as an exact step has none, so
 only the JSON
 report tells them apart: it states `null` for a record that was never
 written and an empty record for an exact step. A step that its writer
@@ -388,9 +388,12 @@ its declaration and one for each query that the evaluator prepared. A run
 prepares nothing. `Engine::preparations` counts the plans that an engine
 has prepared. `Prepared::retained_bytes` is the logical size of a plan: its
 own structure, the length of every text and list that it holds, such as
-fixed values, conversions, source predicates, target encodings and pins,
+fixed values, conversions, source predicates, target layers and pins,
 and the evaluator's account of each distinct prepared query, counted once
-when bindings share it. It counts no allocator overhead or spare capacity.
+when bindings share it. Each layer contributes a handle and the length of
+its registered name, even when selected by an alternate spelling. The
+remaining registration metadata belongs to the catalog. The count excludes
+allocator overhead and spare capacity.
 
 ### Supplied bindings
 
@@ -865,6 +868,38 @@ return `Typed` rows and a `writing` function that takes rows and returns
 the bytes of the file, and passes it to `with_physical`.
 Admit a file with `Engine::read` and a typed format. A binding given to
 `with_binding` replaces the dataset previously passed to `parquet_records`.
+
+### Migrate callers of the byte and gzip endpoints
+
+The engine holds no `Format::Bytes`, `Encoding` or `Endpoint::encodings`. An
+endpoint of opaque octets is `Format::Octets`, and each entry of
+`Endpoint::layers` is the `Alias` of a registered definition of the model of
+opaque octets. `Engine::endpoint` resolves `bytes`, `gzip` and `gz` from the
+registrations, and the suffix `.bytes` names a layer that changes no octet. A
+host that embeds the standalone engine installs the plans of each name with
+`Physical::octets`, the one definition that takes the whole extent with
+`Physical::whole_extent` and the operation of lines with `Physical::lines`,
+and passes the result to `with_physical`. `isotrip::physical` does this from
+a `Registry`, which must hold the operations of `isotrip_octets::registry()`
+for the names to run. `Engine::new` without `with_physical` knows no name of
+octets and no layer, and refuses a source of the lines profile as a missing
+operation. A caller of `Unit::attach`, `Unit::validate` or `Unit::lift` with
+such a source supplies the operation in `UnitOptions.lines`. The ceilings of
+an endpoint of octets and of each layer are the `Amounts` of the request.
+
+The whole extent has a reader that takes the extent alone. Its writer
+takes the same extent or is absent. Withdrawing the writer leaves the
+reader and layers over other content available. A read of the whole
+extent charges `Input`. A write charges both `Input` and `Product`.
+The member writer charges the content to `Input` before compression
+and the compressed member to `Product` as it writes.
+
+Multiple registrations of one definition qualify as one candidate for
+the whole extent or the lines profile. Distinct qualifying definitions
+give `E_CONFLICT`. Each direct endpoint keeps its registered name. Inside
+a layer the whole extent takes an installed name first, then the first
+name in byte order among ties. Archive replay uses the source registration
+identified by the asset's media type.
 
 ## Decision and commit boundaries
 

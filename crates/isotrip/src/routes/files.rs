@@ -7,8 +7,9 @@ use super::{
     Code, Context, Control, Failure, Observations, Result, Side, equal, mode, once, profile,
 };
 use crate::control::{Feature, key};
-use isotrip_model::{Asset, Interrupt, Unit, UnitError, gpd, units_equal};
-use isotrip_wire::{Hex, Opened, PriorStore, Reader, write_unit};
+use crate::convert::LineReader;
+use isotrip_model::{Asset, Interrupt, LinesError, Unit, UnitError, gpd, units_equal};
+use isotrip_wire::{FileLimits, Hex, Opened, PriorStore, Reader, write_unit};
 use purrdf_core::RdfDatasetBuilder;
 use purrdf_lex::json::{Object, Value};
 use std::borrow::Cow;
@@ -47,10 +48,33 @@ impl From<UnitError> for Failure {
             UnitError::Allocation(_) | UnitError::Storage(_) => Code::Limit,
             UnitError::Ownership => Code::Ownership,
             UnitError::Utf8 { .. } => Code::Utf8,
+            UnitError::Lines { source, .. } => return Self::from(&source),
             UnitError::Invalid(_) | UnitError::Import(_) => Code::Term,
             _ => Code::Profile,
         }
         .into()
+    }
+}
+
+impl From<&LinesError> for Failure {
+    fn from(e: &LinesError) -> Self {
+        use isotrip_format::Code as Refusal;
+        match e {
+            LinesError::Interrupted(i) => (*i).into(),
+            LinesError::Type(_) => Refusal::Type.into(),
+            LinesError::Excluded(cause) => Self {
+                code: Refusal::Excluded.to_string(),
+                record: match cause.downcast_ref() {
+                    Some(isotrip_octets::Error::Excluded { definition, .. }) => {
+                        Some(definition.id.clone())
+                    }
+                    _ => None,
+                },
+                offset: None,
+            },
+            LinesError::Capability(_) => Refusal::Capability.into(),
+            LinesError::Conflict(_) => Refusal::Conflict.into(),
+        }
     }
 }
 
@@ -107,6 +131,13 @@ impl Observations {
             .with("profile", asset.profile.to_string());
         self.asset = Some(selected.into());
     }
+}
+
+/// The limits with the operation of lines of a unit. An operation that the
+/// caller of the context supplied stays.
+fn with_lines<'a>(mut limits: FileLimits<'a>, lines: &'a LineReader<'a>) -> FileLimits<'a> {
+    limits.unit.lines = limits.unit.lines.or(Some(lines));
+    limits
 }
 
 /// One declared type, members in name order.
@@ -186,12 +217,13 @@ impl Context<'_> {
             let owned = declared.into_iter().map(|(id, p)| (id, p.clone()));
             Cow::Owned(owned.collect::<PriorStore>())
         };
+        let lines = self.line_reader();
         Ok(Reader {
             mode: mode(format)?,
             store: &store,
             expected: None,
             predicate: false,
-            limits: self.file,
+            limits: with_lines(self.file, &lines),
         }
         .open(bytes, self.stop)?)
     }
@@ -231,7 +263,9 @@ impl Context<'_> {
     }
 
     pub(super) fn encode(&self, unit: &Unit, target: &str) -> Result<Vec<u8>> {
-        Ok(write_unit(unit, mode(target)?, self.file, self.stop)?)
+        let lines = self.line_reader();
+        let limits = with_lines(self.file, &lines);
+        Ok(write_unit(unit, mode(target)?, limits, self.stop)?)
     }
 
     fn lift(&self, c: &Control, bytes: &[u8]) -> Result<Unit> {
@@ -243,7 +277,19 @@ impl Context<'_> {
         let data = RdfDatasetBuilder::new()
             .freeze()
             .map_err(|_storage| Code::Limit)?;
-        Ok(Unit::attach(data, vec![asset], self.file.unit, self.stop)?)
+        let lines = self.line_reader();
+        let limits = with_lines(self.file, &lines);
+        Ok(Unit::attach(data, vec![asset], limits.unit, self.stop)?)
+    }
+
+    /// The operation of lines of the installed definition, under the bounds of
+    /// a unit of this context and its stop request.
+    fn line_reader(&self) -> LineReader<'_> {
+        LineReader::new(
+            crate::host::installed_lines(),
+            self.file.unit.input,
+            self.stop,
+        )
     }
 
     fn typed_document(&self, c: &Control, unit: &Unit) -> Result<Vec<u8>> {
@@ -376,12 +422,13 @@ impl Context<'_> {
         let mut limits = self.file;
         let pins = pin.map(|text| (1, text));
         limits.unit.expected = pins.as_slice();
+        let lines = self.line_reader();
         let inverse = Reader {
             mode: mode(&c.from)?,
             store: &PriorStore::new(),
             expected: None,
             predicate: false,
-            limits,
+            limits: with_lines(limits, &lines),
         }
         .open(other, self.stop)?;
         equal(inverse.unit.typed(1) == Some(value))

@@ -18,8 +18,10 @@ Every form refuses an output path that exists.
 
 Use `--limit` once per quantity to set physical ceilings. For example,
 `--limit Input=2097152 --limit Decoded=2097152` allows up to 2 MiB for
-the file read and for decoded bytes. Use `authority.limits` for the
-same settings in a command document. See the
+the file read and for decoded bytes. Unless a quantity is set, `Input`,
+`Decoded` and `Product` are 1 MiB, so a conversion of opaque octets or
+through a gzip layer refuses more than that with `E_LIMIT`. Use
+`authority.limits` for the same settings in a command document. See the
 [format exchange guide](../../examples/format-exchange.md) for details.
 
 List the formats and routes with a discovery command.

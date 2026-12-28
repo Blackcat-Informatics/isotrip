@@ -467,18 +467,7 @@ note = 'This file draws its ceilings from the fixed table and offers the caller 
 id = 'limit:isotrip-convert:use-lib'
 path = 'crates/isotrip-convert/src/lib.rs'
 anchor = 'portable_limits()'
-count = 8
-state = 'bypass'
-class = 'policy'
-quantity = 'a ceiling read from the fixed table of the engine'
-value = 'one table of ceilings'
-note = 'This file draws its ceilings from the fixed table and offers the caller no way to set them.'
-
-[[limit]]
-id = 'limit:isotrip-convert:use-plan'
-path = 'crates/isotrip-convert/src/plan.rs'
-anchor = 'portable_limits()'
-count = 1
+count = 7
 state = 'bypass'
 class = 'policy'
 quantity = 'a ceiling read from the fixed table of the engine'

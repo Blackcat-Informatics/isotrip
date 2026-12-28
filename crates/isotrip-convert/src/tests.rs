@@ -7,10 +7,71 @@ use isotrip_rdf::Syntax;
 use isotrip_value::Model;
 use purrdf_core::{RdfDataset, RdfDatasetBuilder};
 
+/// An engine with the shipped definitions of opaque octets and of the
+/// compression layer, compiled as a host compiles them.
+pub(super) fn octets_engine(stop: &Cancellation) -> Result<Engine<'_>> {
+    let registry = isotrip_octets::registry();
+    let mut physical = Physical::new(isotrip_format::Amounts::PORTABLE);
+    for name in ["bytes", "gzip"] {
+        let codec = Alias::lookup(name)?;
+        let spec = Arc::new(isotrip_format::definition(&codec).ok_or("missing definition")?);
+        let read = registry.compile(Arc::clone(&spec), Direction::Read)?;
+        let write = registry.compile(spec, Direction::Write)?;
+        physical = physical.octets(codec, Some(read), Some(write));
+    }
+    physical = physical.whole_extent(Ok(Alias::lookup("bytes")?));
+    Ok(Engine::new(stop).with_physical(physical))
+}
+
+/// The name and the alternate name of a layer select one definition, so the
+/// ledger words and the plan hash do not depend on the spelling.
+#[test]
+fn both_spellings_of_a_layer_give_one_ledger_and_one_plan() -> Result<()> {
+    let stop = Cancellation::default();
+    let engine = octets_engine(&stop)?;
+    let unit = engine.read(
+        Format::Rdf(Syntax::Turtle),
+        br#"<urn:a> <urn:title> "Alpha" ."#,
+    )?;
+    let columns = [Column::forward("title", "urn:title")];
+    let schema = Schema::of(unit.expanded());
+    let mut outcomes = Vec::new();
+    for name in ["csv.gz", "csv.gzip"] {
+        let target = engine.endpoint(name)?;
+        let plan = engine.prepare(&Mapping {
+            columns: &columns,
+            resolution: Resolution::default(),
+            schema: &schema,
+            selection: View::Expanded,
+            dependencies: &[],
+            target: &target,
+            preset: Preset::Useful,
+            limits: portable_limits().0,
+            flow: Flow::Forward,
+        })?;
+        let carrier = Carrier::unit(&unit, View::Expanded);
+        let run = engine.execute(&plan, &carrier, Preset::Useful)?;
+        let words: Vec<_> = run
+            .product
+            .ledger
+            .steps
+            .iter()
+            .map(|step| (step.from.clone(), step.to.clone()))
+            .collect();
+        assert_eq!(
+            words.last().map(|(from, to)| (from.as_str(), to.as_str())),
+            Some(("bytes", "gzip"))
+        );
+        outcomes.push((words, run.plan));
+    }
+    assert_eq!(outcomes[0], outcomes[1]);
+    Ok(())
+}
+
 #[test]
 fn losses_survive_stack_and_recovery() -> Result<()> {
     let stop = Cancellation::default();
-    let engine = Engine::new(&stop);
+    let engine = octets_engine(&stop)?;
     let from = Format::Rdf(Syntax::TriG).into();
     let to = engine.endpoint("csv.gz.gz")?;
     let bytes = br#"<urn:empty> {} <urn:g> { _:a <urn:p> "one, two"@en . _:a <urn:q> 1 . }"#;
@@ -177,7 +238,7 @@ fn a_parquet_overlay_numbers_its_losses_in_the_order_of_an_archive() -> Result<(
 #[test]
 fn documents_reopen_after_wire_transfer() -> Result<()> {
     let stop = Cancellation::default();
-    let engine = Engine::new(&stop);
+    let engine = octets_engine(&stop)?;
     for (format, source) in [
         (Format::Json, "{\"x\":2,\"x\":1}"),
         (Format::Toml, "key = 1\n"),
@@ -195,7 +256,7 @@ fn documents_reopen_after_wire_transfer() -> Result<()> {
         let delivered = output.ledger.steps.last().map(|step| step.operation);
         assert_eq!(delivered, Some(Operation::Original));
     }
-    let raw = Endpoint::from(Format::Bytes);
+    let raw = engine.endpoint("bytes")?;
     let output = engine.convert(&raw, b"raw", &raw, Preset::Strict)?;
     assert_eq!(output.ledger.steps[0].operation, Operation::Exact);
     for format in [Format::Json, Format::Toml, Format::Yaml] {
@@ -445,3 +506,49 @@ mod losses;
 mod prepared;
 mod supplied;
 mod views;
+
+/// Export a unit that holds an original of the given media type beside records.
+fn export_beside_records(engine: &Engine<'_>, media: &str, stop: &Cancellation) -> Result<()> {
+    let mut builder = RdfDatasetBuilder::new();
+    let subject = builder.intern_iri("urn:subject")?;
+    let predicate = builder.intern_iri("urn:predicate")?;
+    builder.push_quad(subject, predicate, subject, None)?;
+    let assets = vec![
+        Asset {
+            profile: 0,
+            media: media.into(),
+            source: b"a b\n".to_vec(),
+        },
+        Asset {
+            profile: 2,
+            media: Format::Csv.media().into(),
+            source: b"a,b\r\n1,2\r\n".to_vec(),
+        },
+    ];
+    let unit = Unit::attach(builder.freeze()?, assets, portable_limits().2.unit, stop)?;
+    engine.export(&unit, &Format::Csv.into(), Preset::Sidecar)?;
+    Ok(())
+}
+
+#[test]
+fn an_original_of_another_model_beside_records_is_no_typed_source() -> Result<()> {
+    let stop = Cancellation::default();
+    let engine = Engine::new(&stop);
+    for carrier in ["bytes", "gzip", "lines"] {
+        let media = Alias::lookup(carrier)?.media.clone();
+        export_beside_records(&engine, &media, &stop)
+            .map_err(|error| format!("{carrier}: {error}"))?;
+    }
+    // A registration of rows stays a typed source, and without its reader the
+    // records are not exported as assertions.
+    let pages = Alias::lookup("parquet")?;
+    let refusal = export_beside_records(&engine, &pages.media, &stop).err();
+    match refusal
+        .as_ref()
+        .and_then(|error| error.downcast_ref::<TypedRefusal>())
+    {
+        Some(TypedRefusal::Unsupplied { format, .. }) => assert_eq!(format.name(), pages.name),
+        other => return Err(format!("a typed source without its reader: {other:?}").into()),
+    }
+    Ok(())
+}

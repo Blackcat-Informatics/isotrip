@@ -20,8 +20,8 @@ pub use parquet::{
 use isotrip_core::{Cancellation, Interrupt};
 use isotrip_format::{
     Algorithm, Alias, Amounts, Binding, Cell, Code, Column as Field, Direction, Epoch,
-    Interpretation, Kind, Location, Phase, Plan, Quantity, Registry, Row, Source, Table,
-    TableBinding,
+    Interpretation, Kind, Location, Phase, Plan, Quantity, Registry, Row, Source, StorageBinding,
+    Table, TableBinding,
 };
 use std::borrow::Cow;
 
@@ -181,7 +181,11 @@ fn check_precision(precision: i32, bits: i32) -> Result<()> {
 }
 
 struct Meter<'a> {
+    /// The plan in use. Change it only through [`Meter::use_plan`], which keeps
+    /// `binding` the binding of this plan.
     plan: &'a Plan,
+    /// The binding of the plan, which only a plan of the rows model has.
+    binding: &'a StorageBinding,
     origin: usize,
     left: Amounts,
     stop: &'a Cancellation,
@@ -193,11 +197,19 @@ impl<'a> Meter<'a> {
         stop.check()?;
         Ok(Self {
             plan,
+            binding: plan.binding()?,
             origin: 0,
             left: limits,
             stop,
             at: Location::default(),
         })
+    }
+
+    /// Continue under another plan, which must also be of the rows model.
+    fn use_plan(&mut self, plan: &'a Plan) -> Result<()> {
+        self.binding = plan.binding()?;
+        self.plan = plan;
+        Ok(())
     }
 
     fn excluded(&self, reason: &'static str) -> Error {
@@ -221,8 +233,7 @@ impl<'a> Meter<'a> {
     }
 
     fn pages(&self) -> Result<&'a isotrip_format::PageLayout> {
-        self.plan
-            .binding()
+        self.binding
             .pages
             .as_ref()
             .ok_or(Error::Contract(Code::Schema))
@@ -236,15 +247,14 @@ impl<'a> Meter<'a> {
     }
 
     fn timestamp(&self, epoch: Epoch) -> Result<Kind> {
-        if self.plan.binding().epoch != epoch {
+        if self.binding.epoch != epoch {
             return Err(self.excluded("timestamp unit differs from the binding"));
         }
         self.scalar(isotrip_format::Scalar::Milliseconds, Kind::Utc)
     }
 
     fn instant(&self, raw: [u8; 8]) -> Result<Cell> {
-        self.plan
-            .binding()
+        self.binding
             .epoch
             .read(i64::from_le_bytes(raw))
             .map(Cell::Utc)
@@ -279,9 +289,7 @@ impl<'a> Meter<'a> {
         if bits == 256 {
             return Err(self.unavailable(isotrip_format::Feature::DecimalStorage, "decimal width"));
         }
-        if precision != i32::from(self.plan.binding().precision)
-            || bits != 8 * i32::from(width.bytes())
-        {
+        if precision != i32::from(self.binding.precision) || bits != 8 * i32::from(width.bytes()) {
             return Err(self.excluded("decimal layout differs from the binding"));
         }
         self.scalar(isotrip_format::Scalar::Decimal, self.plan.decimal(scale)?)
@@ -303,7 +311,7 @@ impl<'a> Meter<'a> {
 
     fn envelope<'b>(&mut self, mut bytes: &'b [u8]) -> Result<&'b [u8]> {
         self.origin = 0;
-        if let Some(pages) = &self.plan.binding().pages {
+        if let Some(pages) = &self.binding.pages {
             let marker = pages.protected_marker.as_slice();
             if let Some(inner) = bytes
                 .strip_prefix(marker)
@@ -436,7 +444,7 @@ fn domain(cell: &Cell, kind: &Kind, meter: &mut Meter<'_>) -> Result<()> {
         (Cell::Scaled(n), Kind::Scaled { low, high, .. }) => ensure(
             n >= low
                 && n <= high
-                && n.unsigned_abs() < 10u32.pow(u32::from(meter.plan.binding().precision)),
+                && n.unsigned_abs() < 10u32.pow(u32::from(meter.binding.precision)),
             "decimal coefficient outside declaration",
         ),
         (Cell::Text(label), Kind::Enum(labels)) => {
@@ -778,7 +786,7 @@ pub fn write_with(
         }
         let bytes = emit(binding.columns, rows, meter)?;
         meter.verify(&initial);
-        meter.plan = reader;
+        meter.use_plan(reader)?;
         let (_, check) = decode(Some(binding.columns), &bytes, meter)?;
         ensure(check == rows, "physical round trip changed a value")?;
         profile.verify_rows(check, bytes.len(), require_support, stop)?;
@@ -843,7 +851,7 @@ pub fn write_matrix(
     }
     let bytes = ipc::write_matrix(width, matrix, &mut meter)?;
     meter.verify(&limits);
-    meter.plan = shipped(&isotrip_format::matrix_binding(), Direction::Read)?;
+    meter.use_plan(shipped(&isotrip_format::matrix_binding(), Direction::Read)?)?;
     meter.input(bytes.len())?;
     let reopened = ipc::read(&bytes, None, &mut meter)?;
     ensure(
@@ -907,7 +915,7 @@ pub fn write_table(
     let mut meter = Meter::new(limits, stop, writer)?;
     let bytes = emit(fields, rows, &mut meter)?;
     meter.verify(&limits);
-    meter.plan = reader;
+    meter.use_plan(reader)?;
     let (_, check) = decode(Some(fields), &bytes, &mut meter)?;
     ensure(check == rows, "physical round trip changed a value")?;
     stop.check()?;

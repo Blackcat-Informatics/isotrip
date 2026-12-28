@@ -8,6 +8,15 @@ use thin_rust_hex as hex;
 use thin_rust_sha2::Sha256;
 
 type Check = Result<(), Box<dyn std::error::Error>>;
+
+/// The rows storage of a definition that holds the rows model.
+fn rows(spec: &mut FormatSpec) -> &mut isotrip_format::StorageBinding {
+    let isotrip_format::Storage::Rows(binding) = &mut spec.storage else {
+        panic!("a definition of the rows model");
+    };
+    binding
+}
+
 const DATA: &[u8] = include_bytes!("../tests/list-v2.parquet");
 
 fn run(request: &Value) -> Value {
@@ -87,7 +96,7 @@ fn admission_is_selected_by_offline_bytes_and_host_capabilities() {
     request["without"] = Value::array(["LevelsV2"]);
     assert_eq!(run(&request)["error"]["code"], "E_CAPABILITY");
     spec.revision = "2".into();
-    spec.storage.read.retain(|op| *op != Algorithm::LevelsV2);
+    rows(&mut spec).read.retain(|op| *op != Algorithm::LevelsV2);
     let narrow = add(&spec, &mut store);
     let mut request = command("describe", &narrow, &store);
     source(&mut request, DATA);
@@ -96,7 +105,7 @@ fn admission_is_selected_by_offline_bytes_and_host_capabilities() {
     assert_eq!(reply["error"]["record"], "urn:example:supplied");
     let mut required =
         definition(&Alias::lookup("parquet").expect("installed carrier")).expect("shipped");
-    required.storage.nullable = false;
+    rows(&mut required).nullable = false;
     let key = add(&required, &mut store);
     let mut request = command("describe", &key, &store);
     source(&mut request, DATA);
@@ -111,8 +120,8 @@ fn admission_is_selected_by_offline_bytes_and_host_capabilities() {
 fn native_directions_preserve_nulls_lists_and_order_without_semantic_authority() -> Check {
     let mut p = definition(&Alias::lookup("parquet")?).ok_or("missing definition")?;
     let mut a = definition(&Alias::lookup("arrow")?).ok_or("missing definition")?;
-    p.storage.group_rows = Some(2);
-    a.storage.group_rows = Some(1);
+    rows(&mut p).group_rows = Some(2);
+    rows(&mut a).group_rows = Some(1);
     let stop = Cancellation::default();
     let host = table::registry();
     let mut data = DATA.to_vec();
@@ -173,9 +182,10 @@ fn station_records() -> (FormatSpec, FormatSpec) {
         },
     ];
     let mut to = records("urn:example:target".into(), dialect(b';', b'~'));
-    to.storage.read = vec![Algorithm::Prefix, Algorithm::Suffix, Algorithm::Delimited];
-    to.storage.write.clone_from(&to.storage.read);
-    to.storage.literals = vec![b"#station\n".to_vec(), b"#end\n".to_vec()];
+    let layout = rows(&mut to);
+    layout.read = vec![Algorithm::Prefix, Algorithm::Suffix, Algorithm::Delimited];
+    layout.write.clone_from(&layout.read);
+    layout.literals = vec![b"#station\n".to_vec(), b"#end\n".to_vec()];
     (from, to)
 }
 
@@ -329,8 +339,10 @@ fn supplied_structure_selects_fields_and_recovers_only_omissions_by_ordinal() ->
 #[test]
 fn receiver_choices_apply_to_discovery_and_transcode() -> Check {
     let mut pages = definition(&Alias::lookup("parquet")?).ok_or("missing definition")?;
-    let full = pages.storage.read.clone();
-    pages.storage.read.retain(|op| *op != Algorithm::LevelsV2);
+    let full = rows(&mut pages).read.clone();
+    rows(&mut pages)
+        .read
+        .retain(|op| *op != Algorithm::LevelsV2);
     let mut store = Store::new();
     let narrow = add(&pages, &mut store);
     let definition = command("describe", &narrow, &store);
@@ -361,8 +373,8 @@ fn receiver_choices_apply_to_discovery_and_transcode() -> Check {
         .into();
     assert_eq!(run(&mismatched)["error"]["code"], "E_BIND");
 
-    pages.storage.read = full;
-    pages.storage.write.clear();
+    rows(&mut pages).read = full;
+    rows(&mut pages).write.clear();
     let mut store = Store::new();
     let read = add(&pages, &mut store);
     let selected = command("describe", &read, &store);
@@ -528,7 +540,7 @@ fn a_local_read_only_carrier_uses_the_hosts_account() -> Result<(), crate::conve
     let mut store = Store::new();
     let mut spec = definition(&Alias::lookup("parquet")?).ok_or("missing carrier")?;
     spec.id = "urn:example:read-only".into();
-    spec.storage.write.clear();
+    rows(&mut spec).write.clear();
     let mut publication = Catalog {
         language: 1,
         carriers: vec![Registration {
@@ -628,5 +640,433 @@ fn installed_engines_and_transcode_honor_the_receivers_row_limit()
             .map(table::Error::code),
         Some(Code::Limit)
     );
+    Ok(())
+}
+
+/// A definition supplied for the compression layer decides whether further
+/// members are read, and its refusal carries its identity. The shipped
+/// definition reads the same input.
+#[test]
+fn a_supplied_layer_definition_that_excludes_further_members_refuses_by_identity() -> Check {
+    let packed = run(&transcode("bytes", "bytes.gz", b"member"));
+    let member = hex::decode(packed["primary"].as_str().ok_or("primary")?)?;
+    let mut request = transcode("bytes.gz", "bytes", &[member.clone(), member].concat());
+    let reply = run(&request);
+    assert_eq!(reply["primary"], hex::encode(b"membermember"), "{reply}");
+
+    let mut spec = definition(&Alias::lookup("gzip")?).ok_or("missing definition")?;
+    spec.id = "urn:example:single-member".into();
+    let isotrip_format::Storage::Octets(binding) = &mut spec.storage else {
+        return Err("a definition of opaque octets".into());
+    };
+    binding.exclusions.insert(Feature::FurtherMember);
+    let mut store = Store::new();
+    let single = add(&spec, &mut store);
+    let supplied = command("describe", &single, &store);
+    request["authority"] = Object::new()
+        .with(
+            "storage",
+            Object::new().with("gzip", supplied["root"].clone()),
+        )
+        .with("store", supplied["store"].clone())
+        .into();
+    let reply = run(&request);
+    assert_eq!(reply["error"]["code"], "E_EXCLUDED", "{reply}");
+    assert_eq!(reply["error"]["record"], "urn:example:single-member");
+    Ok(())
+}
+
+/// The lines profile fixes where a line ends. A supplied definition of lines
+/// with another framing does not qualify for it, so the archive finds no
+/// operation of lines. The same definition with the framing of the profile
+/// reads the archive.
+#[test]
+fn a_supplied_definition_of_lines_with_another_framing_serves_no_profile_source() -> Check {
+    let archive = include_bytes!("../tests/unterminated-line.itp");
+    let supplied = |separator: Option<u8>| -> Result<Value, Box<dyn std::error::Error>> {
+        let mut spec = definition(&Alias::lookup("lines")?).ok_or("missing definition")?;
+        spec.id = "urn:example:other-lines".into();
+        let isotrip_format::Storage::Lines(binding) = &mut spec.storage else {
+            return Err("a definition of lines".into());
+        };
+        if let Some(separator) = separator {
+            binding.framing.separator = separator;
+        }
+        let mut store = Store::new();
+        let pin = add(&spec, &mut store);
+        let described = command("describe", &pin, &store);
+        let mut request: Value = Object::new()
+            .with("op", "transcode")
+            .with("from", "itp")
+            .with("to", "nq")
+            .with("source", hex::encode(archive))
+            .into();
+        request["authority"] = Object::new()
+            .with(
+                "storage",
+                Object::new().with("lines", described["root"].clone()),
+            )
+            .with("store", described["store"].clone())
+            .into();
+        Ok(run(&request))
+    };
+    let reply = supplied(None)?;
+    assert_eq!(reply["status"], "converted", "{reply}");
+    let reply = supplied(Some(b'\r'))?;
+    assert_eq!(reply["error"]["code"], "E_CAPABILITY", "{reply}");
+    Ok(())
+}
+
+/// The registrations decide which names are octets and layers: without them
+/// both spellings are unknown, and two definitions that take the whole extent
+/// leave no one name for the octets.
+#[test]
+fn octets_need_one_registered_definition_of_the_whole_extent() -> Check {
+    let stop = Cancellation::default();
+    let bare = crate::convert::Engine::new(&stop);
+    for (name, refusal) in [
+        ("csv.gz", "unknown encoding gz"),
+        ("csv.gzip", "unknown encoding gzip"),
+        ("bytes", "unknown format bytes"),
+    ] {
+        let error = bare.endpoint(name).expect_err("no registration");
+        assert_eq!(error.to_string(), refusal);
+    }
+
+    let mut spec = definition(&Alias::lookup("bytes")?).ok_or("missing definition")?;
+    spec.id = "urn:example:second-whole-extent".into();
+    let mut read_only = spec.clone();
+    let isotrip_format::Storage::Octets(binding) = &mut read_only.storage else {
+        return Err("a definition of opaque octets".into());
+    };
+    binding.write.clear();
+    for spec in [spec, read_only] {
+        let mut store = Store::new();
+        let root = octets_catalog(&[("opaque", &spec)], &mut store)?;
+        let mut account = Amounts::PORTABLE;
+        let mut registry = table::registry().join(isotrip_octets::registry())?;
+        registry.extend(Library::open(&root, &store, &mut account, &stop)?)?;
+        let engine = crate::convert::Engine::new(&stop)
+            .with_physical(crate::physical(registry, Amounts::PORTABLE)?);
+        for name in ["bytes", "opaque", "csv.gz"] {
+            let error = engine.endpoint(name).expect_err("two candidates");
+            assert_eq!(
+                error.downcast_ref::<isotrip_format::Code>(),
+                Some(&isotrip_format::Code::Conflict),
+                "{name}: {error}"
+            );
+        }
+    }
+    Ok(())
+}
+
+fn transcode(from: &str, to: &str, data: &[u8]) -> Value {
+    Object::new()
+        .with("op", "transcode")
+        .with("from", from)
+        .with("to", to)
+        .with("source", hex::encode(data))
+        .into()
+}
+
+/// The root of a catalog that registers each definition under its name.
+fn octets_catalog(entries: &[(&str, &FormatSpec)], store: &mut Store) -> Result<Pin, Code> {
+    let carriers = entries
+        .iter()
+        .map(|(name, spec)| Registration {
+            time: isotrip_format::TimeDisplay::Rfc3339,
+            name: (*name).into(),
+            alternate: None,
+            media: format!("application/x-{name}"),
+            token: format!("{name}-v1"),
+            pin: add(spec, store),
+        })
+        .collect();
+    let publication = Catalog {
+        language: 1,
+        carriers,
+        imports: vec![],
+    };
+    let (root, data) = artifact("urn:example:catalog", "1", &publication)?;
+    store.insert(root.clone(), data);
+    Ok(root)
+}
+
+#[test]
+fn a_mapping_and_a_logical_binding_need_definitions_of_rows() -> Check {
+    let stop = Cancellation::default();
+    let host = table::registry().join(isotrip_octets::registry())?;
+    let members = definition(&Alias::lookup("gzip")?).ok_or("missing definition")?;
+    let pages = definition(&Alias::lookup("parquet")?).ok_or("missing definition")?;
+    let batches = definition(&Alias::lookup("arrow")?).ok_or("missing definition")?;
+    host.compile(members.clone(), Direction::Read)?;
+    for (from, to) in [(&members, &members), (&pages, &members), (&members, &pages)] {
+        let (root, store) = bind(from, to, &[], Loss::Refuse, Inverse::Intrinsic);
+        assert_eq!(
+            host.resolve(&root, &store, Amounts::PORTABLE, &stop)
+                .expect_err("an endpoint without rows"),
+            Code::Capability
+        );
+    }
+    let (root, store) = bind(&pages, &batches, &[], Loss::Refuse, Inverse::Intrinsic);
+    host.resolve(&root, &store, Amounts::PORTABLE, &stop)?;
+
+    assert!(host.carriers().any(|(alias, _)| alias.name == "gzip"));
+    let bound = host.bindings();
+    assert!(bound.iter().any(|binding| binding.codec.name == "parquet"));
+    assert!(bound.iter().all(|binding| {
+        definition(&binding.codec).is_some_and(|spec| spec.storage.rows().is_some())
+    }));
+    Ok(())
+}
+
+#[test]
+fn a_supplied_import_relates_definitions_of_rows_alone() -> Check {
+    let stop = Cancellation::default();
+    let members = definition(&Alias::lookup("gzip")?).ok_or("missing definition")?;
+    let pages = definition(&Alias::lookup("parquet")?).ok_or("missing definition")?;
+    let install = |import: Import, mut store: Store| -> Result<(), Code> {
+        let publication = Catalog {
+            language: 1,
+            carriers: vec![],
+            imports: vec![import],
+        };
+        let (root, data) = artifact("urn:example:catalog", "1", &publication).expect("catalog");
+        store.insert(root.clone(), data);
+        let mut account = Amounts::PORTABLE;
+        let mut registry = table::registry().join(isotrip_octets::registry())?;
+        registry.extend(Library::open(&root, &store, &mut account, &stop)?)
+    };
+    for (from, expected) in [("gzip", Err(Code::Capability)), ("parquet", Ok(()))] {
+        let transfer = Import {
+            name: "example-transfer".into(),
+            roots: vec![from.into(), "arrow".into()],
+            methods: vec![Method::Intrinsic],
+            projection: None,
+        };
+        assert_eq!(install(transfer, Store::new()), expected, "{from}");
+    }
+    for (target, expected) in [(&members, Err(Code::Capability)), (&pages, Ok(()))] {
+        let mut store = Store::new();
+        let projection = Import {
+            name: "example-projection".into(),
+            roots: vec!["parquet".into()],
+            methods: vec![Method::Residual],
+            projection: Some(ProjectionSpec {
+                target: add(target, &mut store),
+                fields: vec![Selected {
+                    column: Column {
+                        name: "start".into(),
+                        nullable: false,
+                        kind: Kind::Utc,
+                    },
+                    predicate: "https://example.org/start".into(),
+                }],
+                property: "https://example.org/property".into(),
+                unit: "https://example.org/unit".into(),
+                residual: "https://example.org/residual".into(),
+                archive: "https://example.org/archive".into(),
+            }),
+        };
+        assert_eq!(install(projection, store), expected, "{}", target.id);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_definition_of_lines_without_a_reader_is_no_second_candidate() -> Check {
+    let archive = include_bytes!("../tests/unterminated-line.itp");
+    let added = |reads: bool| -> Result<Value, Box<dyn std::error::Error>> {
+        let mut spec = definition(&Alias::lookup("lines")?).ok_or("missing definition")?;
+        spec.id = "urn:example:second-lines".into();
+        let isotrip_format::Storage::Lines(binding) = &mut spec.storage else {
+            return Err("a definition of lines".into());
+        };
+        if !reads {
+            binding.read.clear();
+        }
+        let mut store = Store::new();
+        let publication = Catalog {
+            language: 1,
+            carriers: vec![Registration {
+                time: isotrip_format::TimeDisplay::Rfc3339,
+                name: "second".into(),
+                alternate: None,
+                media: "text/x-second".into(),
+                token: "second-v1".into(),
+                pin: add(&spec, &mut store),
+            }],
+            imports: vec![],
+        };
+        let (root, data) = artifact("urn:example:catalog", "1", &publication)?;
+        store.insert(root.clone(), data);
+        let supplied = command("describe", &root, &store);
+        let authority = Object::new()
+            .with("catalog", supplied["root"].clone())
+            .with("store", supplied["store"].clone());
+        Ok(run(&Value::from(
+            Object::new()
+                .with("op", "transcode")
+                .with("from", "itp")
+                .with("to", "nq")
+                .with("source", hex::encode(archive))
+                .with("authority", authority),
+        )))
+    };
+    let reply = added(false)?;
+    assert_eq!(reply["status"], "converted", "{reply}");
+    let reply = added(true)?;
+    assert_eq!(reply["error"]["code"], "E_CONFLICT", "{reply}");
+    Ok(())
+}
+
+/// A supplied definition of `bytes` that withdraws its writer still names the
+/// octets. A layer over other content reads, and the write of the octets
+/// themselves finds no plan.
+#[test]
+fn a_whole_extent_without_a_writer_still_names_the_octets() -> Check {
+    let triples = b"<urn:example:s> <urn:example:p> <urn:example:o> .\n";
+    let packed = run(&transcode("nt", "nt.gz", triples));
+    let member = hex::decode(
+        packed["primary"]
+            .as_str()
+            .ok_or_else(|| packed.to_string())?,
+    )?;
+
+    let mut spec = definition(&Alias::lookup("bytes")?).ok_or("missing definition")?;
+    spec.id = "urn:example:read-only-octets".into();
+    let isotrip_format::Storage::Octets(binding) = &mut spec.storage else {
+        return Err("a definition of opaque octets".into());
+    };
+    binding.write.clear();
+    let mut store = Store::new();
+    let pin = add(&spec, &mut store);
+    let supplied = command("describe", &pin, &store);
+    let authority: Value = Object::new()
+        .with(
+            "storage",
+            Object::new().with("bytes", supplied["root"].clone()),
+        )
+        .with("store", supplied["store"].clone())
+        .into();
+    let mut read = transcode("nt.gz", "nt", &member);
+    read["authority"] = authority.clone();
+    let reply = run(&read);
+    assert_eq!(reply["status"], "converted", "{reply}");
+    let mut layer = transcode("nt", "nt.gz", triples);
+    layer["authority"] = authority.clone();
+    assert_eq!(run(&layer)["primary"], packed["primary"]);
+    let mut write = transcode("bytes.gz", "bytes", &member);
+    write["authority"] = authority;
+    let reply = run(&write);
+    assert_eq!(reply["error"]["code"], "E_CAPABILITY", "{reply}");
+    Ok(())
+}
+
+/// A supplied catalog may give a definition of the build a second name. The
+/// two registrations are one definition, so the lines profile and the octets
+/// keep their one candidate.
+#[test]
+fn a_second_name_for_one_definition_is_no_second_candidate() -> Result<(), crate::convert::Error> {
+    let shipped = |name: &str| -> Result<FormatSpec, crate::convert::Error> {
+        Ok(definition(&Alias::lookup(name)?).ok_or("missing definition")?)
+    };
+    let (lines, bytes) = (shipped("lines")?, shipped("bytes")?);
+    let mut store = Store::new();
+    let root = octets_catalog(&[("second", &lines), ("opaque", &bytes)], &mut store)?;
+    let supplied = command("describe", &root, &store);
+    let authority: Value = Object::new()
+        .with("catalog", supplied["root"].clone())
+        .with("store", supplied["store"].clone())
+        .into();
+    let convert = |from: &str, to: &str, data: &[u8]| {
+        let mut request = transcode(from, to, data);
+        request["authority"] = authority.clone();
+        run(&request)
+    };
+    let archive = include_bytes!("../tests/unterminated-line.itp");
+    let reply = convert("itp", "nq", archive);
+    assert_eq!(reply["status"], "converted", "{reply}");
+    let packed = convert("bytes", "bytes.gz", b"member");
+    let member = hex::decode(
+        packed["primary"]
+            .as_str()
+            .ok_or_else(|| packed.to_string())?,
+    )?;
+    let reply = convert("bytes.gz", "bytes", &member);
+    assert_eq!(reply["primary"], hex::encode(b"member"), "{reply}");
+    // The second name is direct: no layer stands between it and the octets.
+    let reply = convert("opaque", "opaque", b"member");
+    let steps = reply["ledger"]["steps"].as_array().ok_or("steps")?;
+    assert_eq!(steps.len(), 1, "{reply}");
+
+    // An archive made across names carries the source registration's media.
+    let stop = Cancellation::default();
+    let mut account = Amounts::PORTABLE;
+    let mut registry = isotrip_octets::registry();
+    registry.extend(Library::open(&root, &store, &mut account, &stop)?)?;
+    let engine = crate::convert::Engine::new(&stop)
+        .with_physical(crate::physical(registry, Amounts::PORTABLE)?);
+    let source = engine.endpoint("opaque")?;
+    let target = engine.endpoint("bytes.gz")?;
+    let product = engine.convert(&source, b"member", &target, crate::convert::Preset::Archive)?;
+    let original = engine.recover(&product, &target)?;
+    assert_eq!(original.assets()[0].media, "application/x-opaque");
+    assert_eq!(original.assets()[0].source, b"member");
+    Ok(())
+}
+
+/// The archive of octets holds the media type of a registration. The order in
+/// which a supplied catalog lists two names of one definition selects neither.
+#[test]
+fn the_order_of_a_catalog_does_not_name_the_octets() -> Check {
+    let bytes = definition(&Alias::lookup("bytes")?).ok_or("missing definition")?;
+    // Another definition takes the place of the installed one, so the two
+    // supplied names alone take the whole extent.
+    let mut other = bytes.clone();
+    other.id = "urn:example:whole-extent-twice".into();
+    let isotrip_format::Storage::Octets(binding) = &mut other.storage else {
+        return Err("a definition of opaque octets".into());
+    };
+    binding.read.push(isotrip_format::Algorithm::WholeExtent);
+    binding.write.clear();
+    let member = include_bytes!("../tests/two-members.gz");
+    let mut outcomes = Vec::new();
+    for names in [["first", "second"], ["second", "first"]] {
+        let mut store = Store::new();
+        let entries = names.map(|name| (name, &bytes));
+        let root = octets_catalog(&entries, &mut store)?;
+        let replaced = add(&other, &mut store);
+        let supplied = command("describe", &root, &store);
+        let mut replies = Vec::new();
+        for (from, to, data) in [
+            ("first", "first+archive", b"member".as_slice()),
+            ("second", "second+archive", b"member"),
+            ("gzip", "gzip+archive", member),
+        ] {
+            let mut request = transcode(from, to, data);
+            request["authority"] = Object::new()
+                .with("catalog", supplied["root"].clone())
+                .with(
+                    "storage",
+                    Object::new().with("bytes", hex::encode(&canonical(&replaced)?)),
+                )
+                .with("store", supplied["store"].clone())
+                .into();
+            let reply = run(&request);
+            assert_eq!(reply["status"], "converted", "{from}: {reply}");
+            if from == "gzip" {
+                assert_eq!(reply["ledger"]["steps"][0]["to"], "first", "{reply}");
+            }
+            replies.push(
+                reply["witness"]
+                    .as_str()
+                    .ok_or("missing witness")?
+                    .to_owned(),
+            );
+        }
+        outcomes.push(replies);
+    }
+    assert_eq!(outcomes[0], outcomes[1]);
     Ok(())
 }

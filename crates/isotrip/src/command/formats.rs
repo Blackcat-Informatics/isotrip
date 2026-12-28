@@ -7,7 +7,7 @@ use super::{
     Code, Context, Failure, Field, Fields, Object, Result, Value, decode, hex, members, product,
     string, strings,
 };
-use isotrip_columnar::{Delivery, Error, convert, describe, recover, registry, verify};
+use isotrip_columnar::{Delivery, Error, convert, describe, recover, verify};
 use isotrip_format::{
     Amounts, Direction, Pin, Quantity, Registry, Store, bounded, canonical, unpack,
 };
@@ -38,6 +38,20 @@ impl From<Error> for Failure {
     }
 }
 
+impl From<isotrip_octets::Error> for Failure {
+    fn from(error: isotrip_octets::Error) -> Self {
+        let record = match &error {
+            isotrip_octets::Error::Excluded { definition, .. } => Some(definition.id.clone()),
+            _ => None,
+        };
+        Self {
+            code: error.code().to_string(),
+            record,
+            offset: None,
+        }
+    }
+}
+
 fn pin(value: &str, limit: usize) -> Result<Pin> {
     if value.len() / 2 > limit {
         return Err(Code::Limit.into());
@@ -47,7 +61,7 @@ fn pin(value: &str, limit: usize) -> Result<Pin> {
 }
 
 fn authority(fields: &mut Fields) -> Result<(Registry, Amounts)> {
-    let mut host = registry();
+    let mut host = crate::host::operations();
     for name in fields.defaulted("without", strings).ok_or(Code::Schema)? {
         let op = host
             .contracts()

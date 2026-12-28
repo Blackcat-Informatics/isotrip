@@ -3,7 +3,9 @@
 
 //! The bootstrap encoding and exact byte commitments.
 use super::{Amounts, Cancellation, Code, Quantity};
-use isotrip_value::{Decode, Encode, InputLimits, cbor::Cbor, decode, encode};
+use isotrip_value::{
+    ConversionError, Decode, Encode, InputLimits, ModelError, cbor::Cbor, decode, encode,
+};
 use purrdf_lex::cbor::head;
 
 /// Decode the embedded bootstrap envelope with the exact length of the publication.
@@ -64,15 +66,25 @@ pub fn bounded(value: &(impl Encode + ?Sized), limit: usize) -> Result<Vec<u8>, 
     Ok(output.bytes)
 }
 
+/// The code of a value whose own decoder refused it with one, such as a
+/// definition of a model that the receiver lacks. Any other refusal is evidence
+/// that is not canonical.
+fn refusal(error: &ModelError) -> Code {
+    std::error::Error::source(error)
+        .and_then(|cause| cause.downcast_ref::<ConversionError<Code>>())
+        .map_or(Code::Evidence, |conversion| conversion.cause)
+}
+
 /// Decode a single canonical value with a byte bound.
 /// # Errors
-/// Reject oversized, malformed or noncanonical evidence.
+/// Reject oversized, malformed or noncanonical evidence, and a value that its
+/// own decoder refuses with a code, which this returns unchanged.
 pub fn unpack<'a, T: Decode<'a> + Encode>(bytes: &'a [u8], limit: usize) -> Result<T, Code> {
     if bytes.len() > limit {
         return Err(Code::Limit);
     }
     let result: T = decode(&Cbor::default(), bytes, InputLimits { max_bytes: limit })
-        .map_err(|_invalid| Code::Evidence)?;
+        .map_err(|invalid| refusal(&invalid))?;
     if bounded(&result, limit)? != bytes {
         return Err(Code::Evidence);
     }

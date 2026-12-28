@@ -5,6 +5,7 @@
 //! partition by cause, their origin across later steps and the two report
 //! forms.
 
+use super::octets_engine;
 use super::*;
 use crate::report::{Definition, E_EVIDENCE, E_LOSS, Occurrence};
 use isotrip_ledger::{LossGraphName, LossValue};
@@ -395,7 +396,7 @@ fn irreversible_losses_survive_gzip_and_a_later_repack() -> Result<()> {
             .collect()
     }
     let stop = Cancellation::default();
-    let engine = Engine::new(&stop);
+    let engine = octets_engine(&stop)?;
     let packed: Endpoint = engine.endpoint("json.gz")?;
     let first = engine.convert(
         &trig_source(),
@@ -429,6 +430,9 @@ fn irreversible_losses_survive_gzip_and_a_later_repack() -> Result<()> {
         pairs(&repacked.ledger)[3..],
         [("gzip", "bytes"), ("json", "unit"), ("unit", "itp")]
     );
+    // The read of a layer is not compared with its input and claims nothing.
+    let unpacked = &repacked.ledger.steps()[3];
+    assert!(unpacked.realized.is_none() && unpacked.returned.is_none());
     let standing = repacked.ledger.standing(5);
     assert_eq!(standing.len(), lost);
     assert!(standing.iter().all(|carried| carried.origin == 1));
@@ -473,7 +477,7 @@ fn irreversible_losses_survive_gzip_and_a_later_repack() -> Result<()> {
 #[test]
 fn a_repack_names_the_archive_of_the_earlier_operation() -> Result<()> {
     let stop = Cancellation::default();
-    let engine = Engine::new(&stop);
+    let engine = octets_engine(&stop)?;
     let packed: Endpoint = engine.endpoint("json.gz")?;
     let sidecar = engine.convert(
         &trig_source(),
@@ -523,7 +527,7 @@ fn a_repack_names_the_archive_of_the_earlier_operation() -> Result<()> {
 #[test]
 fn every_later_operation_states_the_losses_of_the_first() -> Result<()> {
     let stop = Cancellation::default();
-    let engine = Engine::new(&stop);
+    let engine = octets_engine(&stop)?;
     let packed: Endpoint = engine.endpoint("json.gz")?;
     let sidecar = engine.convert(
         &trig_source(),
@@ -727,7 +731,7 @@ fn a_writer_refusal_keeps_the_admission_the_contract_and_the_prediction() -> Res
 #[test]
 fn exact_routes_keep_the_full_report_and_refusals_deliver_nothing() -> Result<()> {
     let stop = Cancellation::default();
-    let engine = Engine::new(&stop);
+    let engine = octets_engine(&stop)?;
     // A document is admitted exactly, because the unit carries its bytes.
     let archived = engine.convert(
         &Format::Json.into(),

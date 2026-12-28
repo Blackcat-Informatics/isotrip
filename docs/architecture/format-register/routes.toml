@@ -208,8 +208,9 @@ id = 'route:integrations:gzip-suffix'
 path = 'integrations/README.md'
 anchor = 'Append `.gz` once per gzip layer'
 count = 1
-state = 'bypass'
-note = 'Gzip is the one encoding a target name can stack.'
+state = 'definition'
+case = 'case:octets:member-admission'
+note = 'The document names the suffix of gzip, and the suffix of any registered definition of octets stacks a layer the same way.'
 
 [[route]]
 id = 'route:integrations:json-to-csv'

@@ -118,30 +118,6 @@ model = 'source-bearing unit'
 note = 'An Arrow IPC stream is admitted as its original octets plus a generated CSV asset of its rows.'
 
 [[direction]]
-id = 'direction:isotrip-convert:bytes-copy'
-path = 'crates/isotrip-convert/src/lib.rs'
-anchor = 'if source.format == Format::Bytes && target.format == Format::Bytes'
-count = 1
-state = 'bypass'
-format = 'bytes'
-edition = ''
-direction = 'copy'
-model = 'octets'
-note = 'The engine copies opaque octets to a byte target and archives them as a profile 00 asset on request, which is a copy and no writer.'
-
-[[direction]]
-id = 'direction:isotrip-convert:bytes-read'
-path = 'crates/isotrip-convert/src/lib.rs'
-anchor = 'Format::Bytes => Err("raw bytes require a byte target".into()),'
-count = 1
-state = 'bypass'
-format = 'bytes'
-edition = ''
-direction = 'read'
-model = 'octets'
-note = 'The engine refuses to read opaque octets into a unit and admits them only on the byte path.'
-
-[[direction]]
 id = 'direction:isotrip-convert:conversion-report-json-write'
 path = 'crates/isotrip-convert/src/report.rs'
 anchor = 'fn render(ledger: &Ledger'
@@ -202,30 +178,6 @@ edition = 'RFC 4180'
 direction = 'write'
 model = 'typed records'
 note = 'The record writer quotes by the RFC 4180 dialect, ends rows with CRLF and reopens the table.'
-
-[[direction]]
-id = 'direction:isotrip-convert:gzip-read'
-path = 'crates/isotrip-convert/src/plan.rs'
-anchor = "pub(super) fn decode<'a>("
-count = 1
-state = 'bypass'
-format = 'gzip'
-edition = 'RFC 1952'
-direction = 'read'
-model = 'octets'
-note = 'Each gzip layer is decompressed under the byte ceiling of the portable preset.'
-
-[[direction]]
-id = 'direction:isotrip-convert:gzip-write'
-path = 'crates/isotrip-convert/src/plan.rs'
-anchor = 'pub(super) fn encode('
-count = 1
-state = 'bypass'
-format = 'gzip'
-edition = 'RFC 1952'
-direction = 'write'
-model = 'octets'
-note = 'Each gzip layer is compressed at the fixed default level and checked by decompression.'
 
 [[direction]]
 id = 'direction:isotrip-convert:json-records-read'
@@ -748,18 +700,6 @@ edition = '0.3'
 direction = 'describe'
 model = 'graph'
 note = 'Asset profile 01 turns a JSON source into the generated occurrence graph of the fidelity contract.'
-
-[[direction]]
-id = 'direction:isotrip-model:asset-lines-describe'
-path = 'crates/isotrip-model/src/profiles.rs'
-anchor = 'fn lines(&mut self, text: &str)'
-count = 1
-state = 'bypass'
-format = 'UTF-8 lines'
-edition = '0.3'
-direction = 'describe'
-model = 'graph'
-note = 'Asset profile 03 turns UTF-8 text into one generated statement set for each line split at LF.'
 
 [[direction]]
 id = 'direction:isotrip-model:csv-read'

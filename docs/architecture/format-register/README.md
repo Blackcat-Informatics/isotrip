@@ -13,21 +13,21 @@ apart from the row of a place that the register missed.
 
 | Kind | Bypass rows | Annotation rows | Definition rows |
 | --- | ---: | ---: | ---: |
-| direction | 134 | 0 | 8 |
-| limit | 106 | 49 | 0 |
-| route | 41 | 0 | 0 |
-| selector | 193 | 13 | 4 |
-| total | 474 | 62 | 12 |
+| direction | 129 | 0 | 8 |
+| limit | 105 | 49 | 0 |
+| route | 40 | 0 | 1 |
+| selector | 183 | 13 | 4 |
+| total | 457 | 62 | 13 |
 
-The figure of the register is 474 bypass rows. Name rows are counted
+The figure of the register is 457 bypass rows. Name rows are counted
 apart. Each states how often one source file names one format:
 
 | Name rows | Count |
 | --- | ---: |
-| rows that hold a bypass | 153 |
+| rows that hold a bypass | 150 |
 | rows that hold none | 7 |
-| occurrences | 981 |
-| occurrences that are bypasses | 962 |
+| occurrences | 969 |
+| occurrences that are bypasses | 950 |
 
 ## What the guard does not find
 
@@ -109,7 +109,7 @@ bounds it.
 
 | Class | Rows | State |
 | --- | ---: | --- |
-| `policy` | 106 | `bypass` |
+| `policy` | 105 | `bypass` |
 | `invariant` | 26 | `annotation` |
 | `accounting` | 23 | `annotation` |
 
@@ -125,11 +125,11 @@ and a refusal that an outside package raises.
 
 | Kind | Bypass rows | Annotation rows | Definition rows |
 | --- | ---: | ---: | ---: |
-| `table` | 54 | 0 | 0 |
-| `dispatch` | 21 | 0 | 0 |
-| `default` | 11 | 0 | 0 |
+| `table` | 50 | 0 | 0 |
+| `dispatch` | 19 | 0 | 0 |
+| `default` | 9 | 0 | 0 |
 | `entry` | 15 | 13 | 0 |
-| `refusal` | 72 | 0 | 3 |
+| `refusal` | 70 | 0 | 3 |
 | `policy` | 20 | 0 | 1 |
 
 ## Directions
@@ -151,15 +151,11 @@ octets and has no row.
 | `direction:isotrip-columnar:parquet-read` | `Parquet` | `2.10.0` | `read` | typed records | `crates/isotrip-columnar/src/parquet/reader.rs` |  | `definition` |
 | `direction:isotrip-columnar:parquet-write` | `Parquet` | `2.10.0` | `write` | typed records | `crates/isotrip-columnar/src/parquet/writer.rs` |  | `definition` |
 | `direction:isotrip-convert:arrow-cover` | `Arrow IPC` | `V5` | `cover` | source-bearing unit | `crates/isotrip-convert/src/columnar.rs` |  | `bypass` |
-| `direction:isotrip-convert:bytes-copy` | `bytes` | not stated | `copy` | octets | `crates/isotrip-convert/src/lib.rs` |  | `bypass` |
-| `direction:isotrip-convert:bytes-read` | `bytes` | not stated | `read` | octets | `crates/isotrip-convert/src/lib.rs` |  | `bypass` |
 | `direction:isotrip-convert:conversion-report-json-write` | `conversion report JSON` | `2` | `write` | typed records | `crates/isotrip-convert/src/report.rs` | `format` | `bypass` |
 | `direction:isotrip-convert:conversion-report-trig-write` | `conversion report TriG` | not stated | `write` | graph | `crates/isotrip-convert/src/rdf_report.rs` | `format` | `bypass` |
 | `direction:isotrip-convert:csv-cover` | `CSV` | not stated | `cover` | source-bearing unit | `crates/isotrip-convert/src/lib.rs` |  | `bypass` |
 | `direction:isotrip-convert:csv-records-read` | `CSV` | not stated | `read` | typed records | `crates/isotrip-convert/src/records.rs` |  | `bypass` |
 | `direction:isotrip-convert:csv-records-write` | `CSV` | `RFC 4180` | `write` | typed records | `crates/isotrip-convert/src/records.rs` |  | `bypass` |
-| `direction:isotrip-convert:gzip-read` | `gzip` | `RFC 1952` | `read` | octets | `crates/isotrip-convert/src/plan.rs` |  | `bypass` |
-| `direction:isotrip-convert:gzip-write` | `gzip` | `RFC 1952` | `write` | octets | `crates/isotrip-convert/src/plan.rs` |  | `bypass` |
 | `direction:isotrip-convert:json-records-read` | `JSON` | not stated | `read` | typed records | `crates/isotrip-convert/src/records.rs` |  | `bypass` |
 | `direction:isotrip-convert:json-records-write` | `JSON` | not stated | `write` | typed records | `crates/isotrip-convert/src/records.rs` |  | `bypass` |
 | `direction:isotrip-convert:parquet-cover` | `Parquet` | `2.10.0` | `cover` | source-bearing unit | `crates/isotrip-convert/src/columnar.rs` |  | `bypass` |
@@ -202,7 +198,6 @@ octets and has no row.
 | `direction:isotrip-mime:mime-transfer-read` | `MIME` | `RFC 2045` | `decode` | octets | `crates/isotrip-mime/src/model.rs` |  | `bypass` |
 | `direction:isotrip-model:asset-csv-describe` | `CSV` | `0.3` | `describe` | graph | `crates/isotrip-model/src/profiles.rs` |  | `bypass` |
 | `direction:isotrip-model:asset-json-describe` | `JSON` | `0.3` | `describe` | graph | `crates/isotrip-model/src/profiles.rs` |  | `bypass` |
-| `direction:isotrip-model:asset-lines-describe` | `UTF-8 lines` | `0.3` | `describe` | graph | `crates/isotrip-model/src/profiles.rs` |  | `bypass` |
 | `direction:isotrip-model:csv-read` | `CSV` | `0.3` | `read` | matrix | `crates/isotrip-model/src/profiles.rs` |  | `bypass` |
 | `direction:isotrip-org:org-author` | `Org` | not stated | `author` | source-bearing unit | `crates/isotrip-org/src/graph.rs` |  | `bypass` |
 | `direction:isotrip-org:org-cover` | `Org` | not stated | `cover` | source-bearing unit | `crates/isotrip-org/src/graph.rs` |  | `bypass` |

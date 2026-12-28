@@ -4,7 +4,7 @@
 .PHONY: build precommit check test conformance clippy clippy-all wasm policy portable documents census census-shrink allocations allocations-refresh limits
 
 build:
-	cargo build --locked --release -p isotrip -p isotrip-model -p isotrip-wire -p isotrip-radio -p isotrip-rdf -p isotrip-rdfs -p isotrip-profile -p isotrip-columnar
+	cargo build --locked --release -p isotrip -p isotrip-model -p isotrip-wire -p isotrip-radio -p isotrip-rdf -p isotrip-rdfs -p isotrip-profile -p isotrip-columnar -p isotrip-octets
 
 precommit: documents policy census
 
@@ -18,6 +18,7 @@ policy:
 	python3 -B tools/check.py workspace
 	python3 -B tools/check.py outside
 	python3 -B tools/check.py formats
+	python3 -B tools/check.py boundary
 	cargo fmt --all --check
 	cargo fmt --all --check --manifest-path bindings/Cargo.toml
 	cargo deny --locked check bans sources
