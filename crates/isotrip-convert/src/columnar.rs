@@ -86,6 +86,7 @@ pub struct Physical {
     octets: Vec<Octets>,
     trees: Option<Vec<isotrip_tree::Binding>>,
     parts: Option<Vec<isotrip_parts::Binding>>,
+    outlines: Option<Vec<isotrip_outline::Binding>>,
     matrices: Option<Vec<isotrip_matrix::Binding>>,
     matrix_limits: Amounts,
     whole_extent: std::result::Result<Alias, Code>,
@@ -112,6 +113,7 @@ impl std::fmt::Debug for Physical {
                     .map(|entry| &entry.codec)
                     .collect::<Vec<_>>(),
             )
+            .field("outlines", &self.outlines)
             .field("parts", &self.parts)
             .field("trees", &self.trees)
             .field("matrices", &self.matrices)
@@ -140,6 +142,7 @@ impl Physical {
         Self {
             bindings: Vec::new(),
             octets: Vec::new(),
+            outlines: if portable { None } else { Some(Vec::new()) },
             parts: if portable { None } else { Some(Vec::new()) },
             trees: if portable { None } else { Some(Vec::new()) },
             matrices: if portable { None } else { Some(Vec::new()) },
@@ -177,6 +180,19 @@ impl Physical {
     pub fn parts(mut self, bindings: Vec<isotrip_parts::Binding>) -> Self {
         self.parts = Some(bindings);
         self
+    }
+
+    /// Set the authorized outline registrations and their resource ceilings.
+    #[must_use]
+    pub fn outlines(mut self, sources: Vec<isotrip_outline::Binding>) -> Self {
+        self.outlines = Some(sources);
+        self
+    }
+
+    fn outline_sources(&self) -> &[isotrip_outline::Binding] {
+        self.outlines
+            .as_deref()
+            .unwrap_or_else(|| isotrip_outline::portable())
     }
 
     fn part_trees(&self) -> &[isotrip_parts::Binding] {
@@ -547,6 +563,13 @@ impl Engine<'_> {
             octets
                 .or_else(|| {
                     self.physical
+                        .outline_sources()
+                        .iter()
+                        .find(|b| b.alias().recognizes(token))
+                        .map(|b| Named::Outline(b.alias().clone()))
+                })
+                .or_else(|| {
+                    self.physical
                         .part_trees()
                         .iter()
                         .find(|binding| binding.alias().recognizes(token))
@@ -585,6 +608,26 @@ impl Engine<'_> {
             }
         }
         Ok(endpoint)
+    }
+
+    pub(super) fn outline(&self, alias: &Alias) -> Result<&isotrip_outline::Binding> {
+        self.physical
+            .outline_sources()
+            .iter()
+            .find(|binding| binding.alias() == alias)
+            .ok_or_else(|| Code::Capability.into())
+    }
+
+    pub(super) fn source_plan(
+        &self,
+        format: &Format,
+        direction: Direction,
+    ) -> Result<Option<&Plan>> {
+        Ok(match format {
+            Format::Parts(alias) => Some(self.parts(alias)?.plan(direction)?),
+            Format::Outline(alias) => Some(self.outline(alias)?.plan(direction)?),
+            _ => None,
+        })
     }
 
     pub(super) fn parts(&self, alias: &Alias) -> Result<&isotrip_parts::Binding> {
@@ -864,12 +907,8 @@ impl<'a> Engine<'a> {
     /// the target's write direction. Another source, such as an archive,
     /// decides its needs once its source asset is known.
     pub(super) fn preflight(&self, source: &Format, target: &Format) -> Result<()> {
-        if let Format::Parts(alias) = source {
-            self.parts(alias)?.plan(Direction::Read)?;
-        }
-        if let Format::Parts(alias) = target {
-            self.parts(alias)?.plan(Direction::Write)?;
-        }
+        self.source_plan(source, Direction::Read)?;
+        self.source_plan(target, Direction::Write)?;
         if let Format::Matrix(alias) = source {
             self.matrix(alias)?.plan(Direction::Read)?;
         }

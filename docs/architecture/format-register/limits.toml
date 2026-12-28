@@ -123,28 +123,6 @@ value = '32,767'
 note = 'The compact protocol carries a field identifier as an i16.'
 
 [[limit]]
-id = 'limit:isotrip-convert:documents-markdown'
-path = 'crates/isotrip-convert/src/documents.rs'
-anchor = 'md::slice_markdown('
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'syntax limits of the Markdown analysis'
-value = 'no ceiling beyond the byte size of the source'
-note = 'The engine reads Markdown through the entry that fixes unbounded syntax limits.'
-
-[[limit]]
-id = 'limit:isotrip-convert:documents-org'
-path = 'crates/isotrip-convert/src/documents.rs'
-anchor = 'nodes: 100_000'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'ceilings of the Org document profile'
-value = '8 MiB of source, 100,000 nodes and depth 64'
-note = 'The engine writes the Org ceilings as literals and the caller cannot set them.'
-
-[[limit]]
 id = 'limit:isotrip-convert:documents-toml'
 path = 'crates/isotrip-convert/src/documents.rs'
 anchor = 't::Profile::standard()'
@@ -596,19 +574,8 @@ value = 'twice the values of the profile plus two'
 note = 'The decoder derives its bound from the value ceiling of the profile.'
 
 [[limit]]
-id = 'limit:isotrip-markdown:analyze-unbounded'
-path = 'crates/isotrip-markdown/src/lib.rs'
-anchor = 'analyze_with_limits(doc, profile, SyntaxLimits::unbounded())'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'source bytes, storage, work, containers, nesting and link part bytes of the syntax scan'
-value = 'no ceiling'
-note = '`analyze` fixes unbounded syntax limits and the caller who needs a ceiling must leave it for `analyze_with_limits`.'
-
-[[limit]]
 id = 'limit:isotrip-markdown:authored-line-tick'
-path = 'crates/isotrip-markdown/src/syntax/inline.rs'
+path = 'crates/isotrip-outline/src/syntax/inline.rs'
 anchor = 'text.len().saturating_mul(4)'
 count = 1
 state = 'annotation'
@@ -618,19 +585,8 @@ value = 'four for each octet'
 note = 'The scan charges a fixed number of work units against the work ceiling of the caller.'
 
 [[limit]]
-id = 'limit:isotrip-markdown:context'
-path = 'crates/isotrip-markdown/src/model.rs'
-anchor = 'pub const CONTEXT_BYTES: usize = 32'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'bytes of context on each side of an anchor'
-value = '32'
-note = 'The anchor model fixes how much context it keeps, and the caller cannot set it.'
-
-[[limit]]
 id = 'limit:isotrip-markdown:html-tick'
-path = 'crates/isotrip-markdown/src/syntax/block.rs'
+path = 'crates/isotrip-outline/src/syntax/block.rs'
 anchor = 'text.len().min(12)'
 count = 1
 state = 'annotation'
@@ -641,7 +597,7 @@ note = 'The scan charges a fixed number of work units against the work ceiling o
 
 [[limit]]
 id = 'limit:isotrip-markdown:label'
-path = 'crates/isotrip-markdown/src/syntax/inline.rs'
+path = 'crates/isotrip-outline/src/syntax/inline.rs'
 anchor = 'count > 999'
 count = 1
 state = 'annotation'
@@ -652,7 +608,7 @@ note = 'The Markdown grammar bounds the label of a link.'
 
 [[limit]]
 id = 'limit:isotrip-markdown:line-tick'
-path = 'crates/isotrip-markdown/src/syntax/block.rs'
+path = 'crates/isotrip-outline/src/syntax/block.rs'
 anchor = '.saturating_mul(4).saturating_add(1)'
 count = 1
 state = 'annotation'
@@ -663,7 +619,7 @@ note = 'The scan charges a fixed number of work units against the work ceiling o
 
 [[limit]]
 id = 'limit:isotrip-markdown:link-tick'
-path = 'crates/isotrip-markdown/src/syntax/inline.rs'
+path = 'crates/isotrip-outline/src/syntax/inline.rs'
 anchor = '.checked_mul(3)'
 count = 1
 state = 'annotation'
@@ -674,36 +630,14 @@ note = 'The scan charges a fixed number of work units against the work ceiling o
 
 [[limit]]
 id = 'limit:isotrip-markdown:links-tick'
-path = 'crates/isotrip-markdown/src/syntax/authoring.rs'
-anchor = 'result.links.len().saturating_mul(usize::BITS as usize)'
+path = 'crates/isotrip-outline/src/syntax/authoring.rs'
+anchor = 'result.line_links.len().saturating_mul(usize::BITS as usize)'
 count = 1
 state = 'annotation'
 class = 'accounting'
 quantity = 'work units for the links of a result'
 value = 'one word of bits for each link'
 note = 'The scan charges a fixed number of work units against the work ceiling of the caller.'
-
-[[limit]]
-id = 'limit:isotrip-markdown:max-bytes'
-path = 'crates/isotrip-markdown/src/lib.rs'
-anchor = 'pub const DEFAULT_MAX_BYTES: usize = 2048'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'bytes of a unit before it splits'
-value = '2048'
-note = 'The code holds a default that a profile replaces with its own declaration.'
-
-[[limit]]
-id = 'limit:isotrip-markdown:max-bytes-use'
-path = 'crates/isotrip-markdown/src/profile.rs'
-anchor = 'max_bytes: crate::DEFAULT_MAX_BYTES,'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'bytes of a part that a new profile takes'
-value = 'the default of the package'
-note = 'A new profile takes the default bound of the package, and the caller replaces it afterwards.'
 
 [[limit]]
 id = 'limit:isotrip-markdown:min-bytes'
@@ -717,41 +651,8 @@ value = '4'
 note = 'The widest UTF-8 scalar is four bytes, so a smaller bound could not be honoured.'
 
 [[limit]]
-id = 'limit:isotrip-markdown:overlap'
-path = 'crates/isotrip-markdown/src/lib.rs'
-anchor = 'pub const DEFAULT_OVERLAP: usize = 128'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'bytes that the continuation of a split reaches back'
-value = '128'
-note = 'The code holds a default that a profile replaces with its own declaration.'
-
-[[limit]]
-id = 'limit:isotrip-markdown:overlap-use'
-path = 'crates/isotrip-markdown/src/profile.rs'
-anchor = 'overlap: crate::DEFAULT_OVERLAP,'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'overlap that a new profile takes'
-value = 'the default of the package'
-note = 'A new profile takes the default overlap of the package, and the caller replaces it afterwards.'
-
-[[limit]]
-id = 'limit:isotrip-markdown:unbounded-preset'
-path = 'crates/isotrip-markdown/src/syntax/mod.rs'
-anchor = 'pub const fn unbounded() -> Self'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'ceilings of the syntax scan'
-value = 'none'
-note = 'The code holds a preset that the caller selects and that admits by allocation alone.'
-
-[[limit]]
 id = 'limit:isotrip-markdown:visible-tick'
-path = 'crates/isotrip-markdown/src/syntax/authoring.rs'
+path = 'crates/isotrip-outline/src/syntax/authoring.rs'
 anchor = 'visible.text.len().saturating_mul(6)'
 count = 1
 state = 'annotation'
@@ -825,50 +726,6 @@ class = 'policy'
 quantity = 'bounds of the typed declarations of a unit'
 value = 'the default bounds of the type engine'
 note = 'Options made from limits alone take the default bounds.'
-
-[[limit]]
-id = 'limit:isotrip-org:namespace'
-path = 'crates/isotrip-org/src/lib.rs'
-anchor = 'base.len() > 2048'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'bytes of the namespace of a profile'
-value = '2048'
-note = 'The profile bounds its namespace. The specification of the package states the amount, and the caller cannot set it.'
-
-[[limit]]
-id = 'limit:isotrip-org:source-iri'
-path = 'crates/isotrip-org/src/lib.rs'
-anchor = 'source.len() > 8192'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'bytes of the identifier of a source'
-value = '8192'
-note = 'The analysis bounds the identifier that it writes into every statement. The specification of the package states the amount, and the caller cannot set it.'
-
-[[limit]]
-id = 'limit:isotrip-org:task-word'
-path = 'crates/isotrip-org/src/lib.rs'
-anchor = 'word.len() > 128'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'bytes of a task word'
-value = '128'
-note = 'The profile bounds each task word. The specification of the package states the amount, and the caller cannot set it.'
-
-[[limit]]
-id = 'limit:isotrip-org:tasks'
-path = 'crates/isotrip-org/src/lib.rs'
-anchor = 'tasks.len() > 256'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'task words of a profile'
-value = '256'
-note = 'The profile bounds its list of task words. The specification of the package states the amount, and the caller cannot set it.'
 
 [[limit]]
 id = 'limit:isotrip-profile:amounts-default'

@@ -4,7 +4,6 @@ use super::{
     BlockKind, HtmlAttribute, Inline, InlineKind, Link, LinkPart, ReferenceDefinition, Span,
     SyntaxDocument, SyntaxError, budget::Budget, span,
 };
-use purrdf_core::hash::{hash_table_retained_bound, reserve_table_with_memory, table::HashTable};
 use purrdf_hash::fixed::hash_one as hash_of;
 use purrdf_lex::html::{Mode, resolution_layout, resolve_preallocated};
 use std::borrow::Cow;
@@ -263,7 +262,7 @@ fn part<'a>(
     budget: &mut Budget<'_>,
 ) -> Result<LinkPart<'a>, SyntaxError> {
     decode(
-        doc.source,
+        doc.original,
         input.source(range.clone()),
         &input.text[range],
         if doc.policy == super::Policy::Authoring {
@@ -285,7 +284,7 @@ fn label_part<'a>(
     budget: &mut Budget<'_>,
 ) -> Result<LinkPart<'a>, SyntaxError> {
     decode(
-        doc.source,
+        doc.original,
         input.source(range.clone()),
         &input.text[range],
         if doc.policy == super::Policy::Authoring {
@@ -459,7 +458,7 @@ fn title(
     Ok(None)
 }
 fn lookup(
-    table: &HashTable<(u64, usize)>,
+    table: &[(u64, usize)],
     definitions: &[ReferenceDefinition<'_>],
     key: &str,
     budget: &mut Budget<'_>,
@@ -467,21 +466,22 @@ fn lookup(
 ) -> Result<Option<usize>, SyntaxError> {
     budget.tick(at, key.len())?;
     let hash = hash_of(&key);
-    budget.memory(|memory| {
-        table
-            .find_with_control(
-                hash,
-                |(_, id), memory| {
-                    use purrdf_lex::allocation::Admission as _;
-                    memory
-                        .admission_mut()
-                        .checkpoint(definitions[*id].key.len().max(key.len()) as u64)?;
-                    Ok(definitions[*id].key == key)
-                },
-                memory,
-            )
-            .map(|found| found.map(|(_, id)| *id))
-    })
+    budget.tick(
+        at,
+        table.len().checked_ilog2().map_or(0, |n| n as usize + 1),
+    )?;
+    let first = table.partition_point(|&(h, _)| h < hash);
+    for &(h, id) in &table[first..] {
+        if h != hash {
+            break;
+        }
+        let candidate = &definitions[id].key;
+        budget.tick(at, candidate.len().max(key.len()))?;
+        if candidate == key {
+            return Ok(Some(id));
+        }
+    }
+    Ok(None)
 }
 fn duplicate_part<'a>(
     value: &LinkPart<'a>,
@@ -562,7 +562,7 @@ fn definition(
             .map(|(range, _)| part(doc, input, range, budget))
             .transpose()?,
     };
-    budget.push(&mut doc.definitions, definition)?;
+    budget.occurrence(&mut doc.definitions, definition)?;
     while *consumed_line < doc.blocks[block].lines.end {
         let line = *consumed_line;
         budget.tick(doc.lines[line].source.start as usize, 1)?;
@@ -598,7 +598,7 @@ fn html(
         if let Some(value) = attr.value_source {
             let raw = input.source(at + value.start..at + value.end);
             let value = decode(
-                doc.source,
+                doc.original,
                 raw,
                 &input.text[at + value.start..at + value.end],
                 ValueSyntax::HtmlAttribute,
@@ -610,7 +610,7 @@ fn html(
         }
     }
     let end = at + tag.source.end;
-    budget.push(
+    budget.occurrence(
         &mut doc.inlines,
         Inline {
             source: input.source(at..end),
@@ -649,7 +649,7 @@ fn opaque_html(
             attributes: doc.attributes.len()..doc.attributes.len(),
         }
     };
-    budget.push(
+    budget.occurrence(
         &mut doc.inlines,
         Inline {
             source: input.source(at..end),
@@ -694,7 +694,7 @@ struct Bracket {
 pub(super) fn occurrences(
     doc: &mut SyntaxDocument<'_>,
     input: &Input,
-    table: &HashTable<(u64, usize)>,
+    table: &[(u64, usize)],
     budget: &mut Budget<'_>,
 ) -> Result<(), SyntaxError> {
     let text = &input.text;
@@ -735,7 +735,7 @@ pub(super) fn occurrences(
                 self::prose(doc, input, prose, at, budget)?;
             }
             if !recorded {
-                budget.push(
+                budget.occurrence(
                     &mut doc.inlines,
                     Inline {
                         source: input.source(at..end),
@@ -859,7 +859,7 @@ pub(super) fn occurrences(
                         }
                     }
                 }
-                budget.push(
+                budget.occurrence(
                     &mut doc.links,
                     Link {
                         source: input.source(if image { begin - 1 } else { begin }..end),
@@ -915,11 +915,7 @@ pub(super) fn definitions(
 )]
 #[expect(
     clippy::expect_used,
-    reason = "Invariant: existing reference index entry, HTML scalar, admitted native table layout."
-)]
-#[expect(
-    clippy::too_many_lines,
-    reason = "Keep the inline grammar together with their shared cursor and error positions."
+    reason = "The HTML cursor is at a nonempty scalar boundary."
 )]
 pub(super) fn read(
     doc: &mut SyntaxDocument<'_>,
@@ -931,41 +927,19 @@ pub(super) fn read(
         }
         definitions(doc, block, budget)?;
     }
-    let mut table = HashTable::new();
+    // Source order breaks ties between equal definitions, including
+    // references collected from blocks that close in a different order.
+    let mut table = Vec::new();
     for (id, definition) in doc.definitions.iter().enumerate() {
-        if let Some(existing) = lookup(
-            &table,
-            &doc.definitions,
-            &definition.key,
-            budget,
-            definition.source.start as usize,
-        )? {
-            if definition.source.start < doc.definitions[existing].source.start {
-                budget.tick(definition.source.start as usize, definition.key.len())?;
-                let hash = hash_of(&definition.key.as_str());
-                budget.memory(|memory| {
-                    let entry = table.find_mut_with_control(
-                        hash,
-                        |(_, candidate), _| Ok(*candidate == existing),
-                        memory,
-                    )?;
-                    entry.expect("existing reference index entry").1 = id;
-                    Ok(())
-                })?;
-            }
-            continue;
-        }
-        let table_entries = table.len() + 1;
-        budget.memory(|m| {
-            reserve_table_with_memory(&mut table, table_entries, |(hash, _)| *hash, m)
-        })?;
-        let hash = hash_of(&definition.key.as_str());
-        budget.memory(|memory| {
-            table
-                .try_insert_unique_with_control(hash, (hash, id), |(h, _), _| Ok(*h), memory)
-                .map(|_| ())
-                .map_err(|refusal| purrdf_core::hash::table_storage_error(&refusal.cause))
-        })?;
+        budget.tick(definition.source.start as usize, definition.key.len())?;
+        budget.push(&mut table, (hash_of(&definition.key.as_str()), id))?;
+    }
+    if table.len() > 1 {
+        budget.tick(
+            0,
+            table.len().saturating_mul(table.len().ilog2() as usize + 1),
+        )?;
+        table.sort_unstable_by_key(|&(hash, id)| (hash, doc.definitions[id].source.start, id));
     }
     for block in 0..doc.blocks.len() {
         match doc.blocks[block].kind {
@@ -1011,9 +985,7 @@ pub(super) fn read(
             _ => {}
         }
     }
-    let bytes = hash_table_retained_bound(&table).expect("admitted native table layout");
-    drop(table);
-    budget.memory(|m| m.release_bytes(bytes))
+    budget.release(table)
 }
 
 #[expect(
@@ -1039,7 +1011,7 @@ pub(super) fn authoring_attributes<'a>(
         let range = attr.value_source.expect("authoring target value");
         let raw = input.source(range);
         let destination = decode(
-            doc.source,
+            doc.original,
             raw,
             attr.value.expect("authoring target spelling"),
             ValueSyntax::Raw,
@@ -1075,7 +1047,7 @@ pub(super) fn authoring_definition<'a>(
     use super::authoring::{AuthoringLink, AuthoringLinkForm};
     let text = &input.text;
     budget.tick(input.map[0], text.len().saturating_mul(4))?;
-    let payload = super::payload_start(doc.source, input.map[0]) - input.map[0];
+    let payload = super::payload_start(doc.original, input.map[0]) - input.map[0];
     let from = text.len() - text[payload..].trim_start_matches(' ').len();
     if from - payload > 3 || text.as_bytes().get(from) != Some(&b'[') {
         return Ok(());

@@ -315,3 +315,31 @@ by `Quads` and the reconstructed source by `Input` and `Product`.
 Exact export requires a writer and one asset whose reread reproduces the
 whole unit. Sidecar recovery checks the selected definition pin and the
 same correspondence before replay.
+
+### Outlines
+
+The [outline definition](../../crates/isotrip-format/src/outline.rs)
+selects a source identifier, vocabulary base, grammar, operations and
+excluded heading levels. A forbidden level gives `E_EXCLUDED` with the
+definition identifier. A missing operation gives `E_CAPABILITY`. A
+ceiling below the required level gives `E_LIMIT`. Receiver ceilings
+do not enter document identity.
+
+| Traversal | Declared operands | Optional operations |
+| --- | --- | --- |
+| `BlockSpans` | Profile name and version, maximum unit bytes, overlap and anchor context | `AuthorBlocks` reads the authoring view. `MaskCode` transforms a decoded scalar. |
+| `HeadingLines` | Ordered task words, identifier and word bounds, source bytes, node count and maximum level | `DraftLines` writes fresh lines. The edit chain adds `ChangeLines` after `HeadingLines`. |
+
+The [Markdown reading](../../crates/isotrip-markdown/SPEC.md) splits a
+unit at a newline or a scalar boundary. Its maximum fits the widest
+UTF-8 scalar and exceeds its overlap. The context bound affects a
+stand-off anchor only. The [Org reading](../../crates/isotrip-org/SPEC.md)
+recognizes task words in headings. A word outside the vocabulary stays
+in the title.
+
+The reader charges `Work` and bounds source bytes, storage, occurrences,
+nesting, projection statements and reconstructed bytes. An exact writer
+requires the same scan as its reader. Its source asset must agree with
+the entire unit on reread. Recovery checks the source definition pin and
+repeats that comparison before replay. A native graph export accounts for
+each omitted source asset in the shared loss ledger.

@@ -4,6 +4,9 @@ use super::{Policy, SourcePosition, SyntaxError, SyntaxLimits, code_span::RunInd
 use purrdf_lex::allocation::{Admission, Memory, StorageError};
 pub(super) struct Budget<'a> {
     policy: Policy,
+    stopped: &'a dyn Fn() -> bool,
+    values: Option<usize>,
+    count: usize,
     pub source: &'a str,
     pub limits: SyntaxLimits,
     pub live: usize,
@@ -14,9 +17,18 @@ pub(super) struct Budget<'a> {
     failure: Option<SyntaxError>,
 }
 impl<'a> Budget<'a> {
-    pub(super) fn new(source: &'a str, limits: SyntaxLimits, policy: Policy) -> Self {
+    pub(super) fn new(
+        source: &'a str,
+        limits: SyntaxLimits,
+        policy: Policy,
+        values: Option<usize>,
+        stopped: &'a dyn Fn() -> bool,
+    ) -> Self {
         Self {
             policy,
+            values,
+            stopped,
+            count: 0,
             source,
             limits,
             live: 0,
@@ -49,6 +61,9 @@ impl<'a> Budget<'a> {
     }
     pub(super) fn tick(&mut self, at: usize, amount: usize) -> Result<(), SyntaxError> {
         self.at = at;
+        if (self.stopped)() {
+            return Err(SyntaxError::Cancelled);
+        }
         let next = self
             .work
             .checked_add(amount as u64)
@@ -79,6 +94,17 @@ impl<'a> Budget<'a> {
                 cause,
             })
         })
+    }
+    pub(super) fn occurrence<T>(
+        &mut self,
+        values: &mut Vec<T>,
+        value: T,
+    ) -> Result<(), SyntaxError> {
+        if let Some(max) = self.values {
+            self.count = self.count.saturating_add(1);
+            self.limit(self.at, "values", self.count, max)?;
+        }
+        self.push(values, value)
     }
     pub(super) fn push<T>(&mut self, values: &mut Vec<T>, value: T) -> Result<(), SyntaxError> {
         self.memory(|m| m.push(values, value))

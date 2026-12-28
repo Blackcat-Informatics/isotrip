@@ -21,6 +21,7 @@ pub(crate) fn operations() -> Registry {
         .and_then(|r| r.join(isotrip_tree::registry()))
         .and_then(|r| r.join(isotrip_matrix::registry()))
         .and_then(|r| r.join(isotrip_parts::registry()))
+        .and_then(|r| r.join(isotrip_outline::registry()))
         .expect("INVARIANT: no operation belongs to two packages")
 }
 
@@ -60,6 +61,27 @@ impl Local {
             .iter()
             .find(|(key, _)| key == alias)
             .map_or_else(|| Arc::clone(spec), |(_, reader)| reader.definition())
+    }
+
+    pub(crate) fn outline(&self, name: &str) -> Result<Option<isotrip_outline::Binding>, Code> {
+        let (alias, spec) = self
+            .registry
+            .carriers()
+            .find(|(a, _)| a.recognizes(name))
+            .ok_or(Code::Bind)?;
+        if !matches!(spec.storage, Storage::Outline(_)) {
+            return Ok(None);
+        }
+        self.compile_outline(alias, self.selected(alias, spec))
+            .map(Some)
+    }
+
+    fn compile_outline(
+        &self,
+        alias: &Alias,
+        spec: Arc<FormatSpec>,
+    ) -> Result<isotrip_outline::Binding, Code> {
+        isotrip_outline::Binding::compile(&self.registry, alias.clone(), spec, self.limits)
     }
 
     pub(crate) fn tree(&self, name: &str) -> Result<isotrip_tree::Binding, Code> {
@@ -113,10 +135,15 @@ impl Local {
         let mut trees = Vec::new();
         let mut matrices = Vec::new();
         let mut parts = Vec::new();
+        let mut outlines = Vec::new();
         for (alias, spec) in self.registry.carriers() {
             let selected = self.selected(alias, spec);
             match &selected.storage {
                 Storage::Rows(_) => (),
+                Storage::Outline(_) => {
+                    outlines.push(self.compile_outline(alias, selected)?);
+                    continue;
+                }
                 Storage::Parts(_) => {
                     parts.push(isotrip_parts::Binding::compile(
                         &self.registry,
@@ -181,6 +208,7 @@ impl Local {
         let host = host.lines(compile_lines(&self.registry, lines)?);
         Ok(host
             .trees(trees)
+            .outlines(outlines)
             .parts(parts)
             .matrices(matrices)
             .whole_extent(octets_name(&whole)))
@@ -262,6 +290,7 @@ fn profile_framing() -> Result<LineFraming, Code> {
         | Storage::Octets(_)
         | Storage::Tree(_)
         | Storage::Matrix(_)
+        | Storage::Outline(_)
         | Storage::Parts(_) => Err(Code::Capability),
     }
 }

@@ -123,15 +123,6 @@ kind = 'table'
 note = 'The report classifies each registered loss code by a hand-written table of fourteen rows.'
 
 [[selector]]
-id = 'selector:isotrip-convert:document-markdown'
-path = 'crates/isotrip-convert/src/documents.rs'
-anchor = 'Format::Markdown => self.markdown(id, bytes)?,'
-count = 1
-state = 'bypass'
-kind = 'dispatch'
-note = 'The reader of a document sends each document format to its own adapter by name.'
-
-[[selector]]
 id = 'selector:isotrip-convert:expanded'
 path = 'crates/isotrip-convert/src/lib.rs'
 anchor = 'pub fn expanded(unit: &Unit)'

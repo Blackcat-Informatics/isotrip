@@ -27,3 +27,6 @@ crates/isotrip-format/tables.cbor -text -diff
 examples/definitions/*.cbor -text -diff
 examples/definitions/*.pin -text -diff
 conformance/columnar-files/*.parquet -text -diff
+
+# An edit must preserve mixed endings and the unterminated final line.
+crates/isotrip/tests/outline.txt -text whitespace=cr-at-eol

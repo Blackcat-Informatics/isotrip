@@ -1,14 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Blackcat Informatics Inc.
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
-use super::{Kind, Node, OrgError, Profile, class};
-use purrdf_lex::allocation::{Memory, Resident};
+use super::{Error, Kind, Node, Profile, class};
+use purrdf_lex::allocation::{Ceiling, Memory};
 
 struct Arena<'a> {
     origin: &'a str,
     nodes: Vec<Node>,
     limit: usize,
-    memory: Memory<'a, Resident>,
+    memory: Memory<'a, Ceiling>,
 }
 
 impl Arena<'_> {
@@ -18,10 +18,10 @@ impl Arena<'_> {
         part: &str,
         parent: Option<usize>,
         line: bool,
-    ) -> Result<usize, OrgError> {
+    ) -> Result<usize, Error> {
         let index = self.nodes.len();
         if index >= self.limit {
-            return Err(OrgError::Limit("nodes", self.limit));
+            return Err(Error::Limit("nodes", self.limit));
         }
         // All parts are subslices of origin, including any empty title.
         let start = part.as_ptr().addr() - self.origin.as_ptr().addr();
@@ -37,7 +37,7 @@ impl Arena<'_> {
         Ok(index)
     }
 
-    fn detail(&mut self, kind: Kind, part: &str, parent: usize) -> Result<usize, OrgError> {
+    fn detail(&mut self, kind: Kind, part: &str, parent: usize) -> Result<usize, Error> {
         self.add(kind, part, Some(parent), false)
     }
 
@@ -49,14 +49,14 @@ impl Arena<'_> {
         &mut self,
         line: &str,
         level: usize,
-        tasks: &[&str],
+        profile: &Profile<'_>,
         parent: usize,
-    ) -> Result<(), OrgError> {
+    ) -> Result<(), Error> {
         self.detail(Kind::Level, &line[..level], parent)?;
         let mut title = line[level..].trim_start_matches(SPACE);
         // A task word is followed by a space or the line end, never a tab.
         let word = title.split_once(' ').map_or(title, |(word, _)| word);
-        if tasks.contains(&word) {
+        if profile.tasks.contains(&word) {
             self.detail(Kind::Todo, word, parent)?;
             title = title[word.len()..].trim_start_matches(SPACE);
         }
@@ -74,7 +74,7 @@ impl Arena<'_> {
         let tags = tag
             .strip_prefix(':')
             .and_then(|s| s.strip_suffix(':'))
-            .filter(|s| !s.is_empty() && s.chars().all(|c| c == ':' || class::is_tag(c)));
+            .filter(|s| !s.is_empty() && s.chars().all(|c| c == ':' || profile.tags.is_tag(c)));
         let title = if tags.is_some() {
             title[..title.len() - tag.len()].trim_end_matches(SPACE)
         } else {
@@ -94,7 +94,7 @@ impl Arena<'_> {
         clippy::string_slice,
         reason = "The scanner uses byte offsets of ASCII delimiters and complete UTF-8 line spans."
     )]
-    fn inline(&mut self, mut rest: &str, parent: usize) -> Result<(), OrgError> {
+    fn inline(&mut self, mut rest: &str, parent: usize) -> Result<(), Error> {
         // A failed search proves no later opener can close, which keeps a line
         // of unclosed brackets linear.
         let (mut no_bracket_end, mut no_angle_end, mut no_pair) = (false, false, false);
@@ -171,7 +171,7 @@ impl Arena<'_> {
         clippy::string_slice,
         reason = "The scanner uses byte offsets of ASCII delimiters and complete UTF-8 line spans."
     )]
-    fn details(&mut self, kind: Kind, line: &str, index: usize) -> Result<(), OrgError> {
+    fn details(&mut self, kind: Kind, line: &str, index: usize) -> Result<(), Error> {
         match kind {
             Kind::Property => {
                 if let Some((key, value)) = property(line) {
@@ -486,8 +486,10 @@ impl<'t> Section<'t> {
     fn scan(
         text: &'t str,
         from: usize,
-        memory: &mut Memory<'_, Resident>,
-    ) -> Result<Self, OrgError> {
+        memory: &mut Memory<'_, Ceiling>,
+        profile: &Profile<'_>,
+        mut remaining: usize,
+    ) -> Result<Self, Error> {
         let mut section = Self {
             blocks: Vec::new(),
             drawers: Vec::new(),
@@ -504,6 +506,10 @@ impl<'t> Section<'t> {
             if heading_level(raw).is_some() {
                 break;
             }
+            (profile.check)(whole.len(), None)?;
+            remaining = remaining
+                .checked_sub(1)
+                .ok_or(Error::Limit("nodes", profile.limits.nodes as usize))?;
             let line = raw.trim_matches(SPACE);
             if starts(line, "#+end_") {
                 let name = &line[6..];
@@ -557,13 +563,13 @@ impl<'t> Section<'t> {
     clippy::too_many_lines,
     reason = "Keep the scanner transitions together with their shared cursor and error positions."
 )]
-pub(super) fn parse(text: &str, profile: &Profile<'_>) -> Result<Vec<Node>, OrgError> {
-    let mut resident = Resident;
+pub(super) fn parse(text: &str, profile: &Profile<'_>) -> Result<Vec<Node>, Error> {
+    let mut scratch = Ceiling(profile.scratch);
     let mut arena = Arena {
         origin: text,
         nodes: Vec::new(),
         limit: profile.limits.nodes as usize,
-        memory: Memory::new(&mut resident),
+        memory: Memory::new(&mut scratch),
     };
     let mut headings: Vec<(usize, usize)> = Vec::new();
     // Owner line and the offset of the line that closes the open block.
@@ -582,6 +588,7 @@ pub(super) fn parse(text: &str, profile: &Profile<'_>) -> Result<Vec<Node>, OrgE
     let mut leading = true;
     let mut rest = text;
     while !rest.is_empty() {
+        (profile.check)(1, None)?;
         let pos = text.len() - rest.len();
         let (whole, raw) = take_line(rest);
         let raw = if pos == 0 {
@@ -603,16 +610,27 @@ pub(super) fn parse(text: &str, profile: &Profile<'_>) -> Result<Vec<Node>, OrgE
         }
         if let Some(level) = heading_level(raw) {
             if level > profile.limits.depth as usize {
-                return Err(OrgError::Limit("depth", profile.limits.depth as usize));
+                return Err(Error::Limit("depth", profile.limits.depth as usize));
             }
+            (profile.check)(
+                0,
+                Some(
+                    u32::try_from(level)
+                        .map_err(|_range| Error::Limit("depth", profile.limits.depth as usize))?,
+                ),
+            )?;
             while headings.last().is_some_and(|(depth, _)| *depth >= level) {
                 headings.pop();
             }
             let index = arena.add(Kind::Heading, whole, headings.last().map(|h| h.1), true)?;
             arena.memory.push(&mut headings, (level, index))?;
-            arena.heading(raw, level, profile.tasks, index)?;
+            arena.heading(raw, level, profile, index)?;
             drawer = None;
-            section = None;
+            if let Some(old) = section.take() {
+                arena.memory.release_vec(old.blocks)?;
+                arena.memory.release_vec(old.dynamic)?;
+                arena.memory.release_vec(old.drawers)?;
+            }
             table_el_end = 0;
             (props_ok, planning_ok) = (true, true);
             leading = false;
@@ -648,7 +666,13 @@ pub(super) fn parse(text: &str, profile: &Profile<'_>) -> Result<Vec<Node>, OrgE
                 .unwrap_or_default();
             if !name.is_empty() {
                 if section.is_none() {
-                    section = Some(Section::scan(text, pos, &mut arena.memory)?);
+                    section = Some(Section::scan(
+                        text,
+                        pos,
+                        &mut arena.memory,
+                        profile,
+                        arena.limit - arena.nodes.len(),
+                    )?);
                 }
                 let limit = drawer.map_or(usize::MAX, |d| d.2);
                 let end = section.as_ref().and_then(|s| s.block_end(name, pos, limit));
@@ -682,7 +706,13 @@ pub(super) fn parse(text: &str, profile: &Profile<'_>) -> Result<Vec<Node>, OrgE
                 }
             });
             if opener.is_some() && section.is_none() {
-                section = Some(Section::scan(text, pos, &mut arena.memory)?);
+                section = Some(Section::scan(
+                    text,
+                    pos,
+                    &mut arena.memory,
+                    profile,
+                    arena.limit - arena.nodes.len(),
+                )?);
             }
             let end = opener.and(section.as_ref()).and_then(|s| s.drawer_end(pos));
             if let (Some(open), Some(end)) = (opener, end) {
@@ -709,7 +739,13 @@ pub(super) fn parse(text: &str, profile: &Profile<'_>) -> Result<Vec<Node>, OrgE
                 .is_some_and(|c| !class::is_syntax_space(c));
         let kind = if dynamic_open && kind == Kind::Directive {
             if section.is_none() {
-                section = Some(Section::scan(text, pos, &mut arena.memory)?);
+                section = Some(Section::scan(
+                    text,
+                    pos,
+                    &mut arena.memory,
+                    profile,
+                    arena.limit - arena.nodes.len(),
+                )?);
             }
             match section.as_ref().and_then(|s| s.dynamic_end(pos)) {
                 Some(end) => {

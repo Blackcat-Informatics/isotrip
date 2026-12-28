@@ -560,87 +560,94 @@ note = 'The built-in registry of loss pairs is written as a JSON array.'
 
 [[direction]]
 id = 'direction:isotrip-markdown:markdown-author'
-path = 'crates/isotrip-markdown/src/syntax/authoring.rs'
+path = 'crates/isotrip-outline/src/syntax/authoring.rs'
 anchor = 'pub fn authoring(source: &str'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:outline:heading-admission'
 format = 'Markdown'
 edition = ''
 direction = 'author'
 model = 'ordered tree'
-note = 'The authoring reader applies a second fixed policy for headings, entities and references.'
+note = 'Read headings through the selected authoring feature.'
 
 [[direction]]
 id = 'direction:isotrip-markdown:markdown-code-span-edit'
-path = 'crates/isotrip-markdown/src/syntax/code_span.rs'
+path = 'crates/isotrip-outline/src/syntax/code_span.rs'
 anchor = 'pub fn replace_code_spans('
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:outline:heading-admission'
 format = 'Markdown'
 edition = ''
 direction = 'edit'
 model = 'source-bearing unit'
-note = 'Code spans are replaced by fixed delimiter matching rules and all other octets are kept.'
+note = 'The selected scalar operation masks complete code spans and preserves other text.'
 
 [[direction]]
 id = 'direction:isotrip-markdown:markdown-cover'
 path = 'crates/isotrip-markdown/src/decode.rs'
 anchor = 'pub fn decode_document('
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:outline:heading-admission'
 format = 'Markdown'
 edition = ''
 direction = 'cover'
 model = 'source-bearing unit'
-note = 'The original text is reconstructed from the claim graph.'
+note = 'Verify the selected projection against the exact source cover.'
 
 [[direction]]
 id = 'direction:isotrip-markdown:markdown-parse'
-path = 'crates/isotrip-markdown/src/syntax/mod.rs'
+path = 'crates/isotrip-outline/src/syntax/mod.rs'
 anchor = 'pub fn syntax(source: &str, limits: SyntaxLimits)'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:outline:heading-admission'
 format = 'Markdown'
 edition = ''
 direction = 'parse'
 model = 'ordered tree'
-note = 'The parser reads Markdown text into the shared syntax model by the fixed block and inline grammar.'
+note = 'Scan under the selected nesting, work and scratch ceilings.'
 
 [[direction]]
 id = 'direction:isotrip-markdown:markdown-read'
 path = 'crates/isotrip-markdown/src/lib.rs'
 anchor = "pub fn analyze<'a>("
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:outline:heading-admission'
 format = 'Markdown'
 edition = ''
 direction = 'read'
 model = 'ordered tree'
-note = 'The document reader splits Markdown into spans under the dialect of this package.'
+note = 'The declared split and overlap govern section and unit spans.'
 
 [[direction]]
 id = 'direction:isotrip-markdown:markdown-render'
 path = 'crates/isotrip-markdown/src/claims.rs'
 anchor = "pub fn render(document: &Document<'_>)"
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:outline:heading-admission'
 format = 'Markdown'
 edition = ''
 direction = 'render'
 model = 'graph'
-note = 'A read document is rendered as claims in Turtle text with the fixed vocabulary.'
+note = 'Emit claims under the declared namespace while charging the projection.'
 
 [[direction]]
 id = 'direction:isotrip-markdown:markdown-syntax-read'
 path = 'crates/isotrip-markdown/src/lib.rs'
 anchor = "pub fn analyze_syntax<'a>("
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:outline:heading-admission'
 format = 'Markdown'
 edition = ''
 direction = 'read-syntax'
 model = 'ordered tree'
-note = 'The syntax reader applies the fixed block and inline grammar.'
+note = 'Build the selected interpretation directly from the admitted syntax.'
 
 [[direction]]
 id = 'direction:isotrip-mime:mime-cover'
@@ -738,60 +745,65 @@ id = 'direction:isotrip-org:org-author'
 path = 'crates/isotrip-org/src/graph.rs'
 anchor = 'pub fn author('
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:outline:heading-admission'
 format = 'Org'
 edition = ''
 direction = 'author'
 model = 'source-bearing unit'
-note = 'Changes in the RDF carrier are written back as Org text by rules in Rust.'
+note = 'Write a fresh ordered draft with LF endings and verify its types.'
 
 [[direction]]
 id = 'direction:isotrip-org:org-cover'
 path = 'crates/isotrip-org/src/graph.rs'
 anchor = 'pub fn decode_document('
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:outline:heading-admission'
 format = 'Org'
 edition = ''
 direction = 'cover'
 model = 'source-bearing unit'
-note = 'The original text is reconstructed from the RDF carrier.'
+note = 'Reconstruct, scan again and compare the selected projection.'
 
 [[direction]]
 id = 'direction:isotrip-org:org-describe'
 path = 'crates/isotrip-org/src/graph.rs'
 anchor = 'pub fn project('
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:outline:heading-admission'
 format = 'Org'
 edition = ''
 direction = 'describe'
 model = 'graph'
-note = 'The outline is described as RDF with the fixed vocabulary of this package.'
+note = 'The definition selects the occurrence vocabulary and task interpretation.'
 
 [[direction]]
 id = 'direction:isotrip-org:org-edit'
-path = 'crates/isotrip-org/src/edit.rs'
+path = 'crates/isotrip-outline/src/heading/edit.rs'
 anchor = 'pub fn edit('
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:outline:heading-admission'
 format = 'Org'
 edition = ''
 direction = 'edit'
 model = 'source-bearing unit'
-note = 'A fixed set of edit operations is spliced into the source and checked.'
+note = 'The edit chain applies typed changes to original occurrences and checks unaffected spelling and structure.'
 
 [[direction]]
 id = 'direction:isotrip-org:org-read'
 path = 'crates/isotrip-org/src/lib.rs'
 anchor = "pub fn analyze<'a>("
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:outline:heading-admission'
 format = 'Org'
 edition = ''
 direction = 'read'
 model = 'ordered tree'
-note = 'The document reader applies the fixed line grammar with the task words of the profile.'
+note = 'The ordered task words and declared extent determine heading details and their identity.'
 
 [[direction]]
 id = 'direction:isotrip-profile:declaration-read'

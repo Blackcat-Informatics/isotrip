@@ -448,3 +448,27 @@ fn the_escape_law_answers_an_escaped_backslash_and_a_trailing_one() {
     );
     parses_whole(&slice_of(text, GUIDE_ID, &v1()).expect("slices"));
 }
+
+#[test]
+fn repeated_ranges_are_charged_for_each_matching_verse_before_rendering() {
+    use isotrip_markdown::{MarkdownError, SyntaxError, SyntaxLimits, analyze_syntax_with, syntax};
+    let mut text = String::from("# T\n\n1. One.\n\n2. Two.\n\n## Concordance\n\n");
+    text.push_str("| Verses | Canon source | Anchors |\n| --- | --- | --- |\n");
+    let row = "| 1–2 | `atlas/a.ttl` | `first`, `second` |\n";
+    text.push_str(&row.repeat(32));
+    let scan = syntax(&text, SyntaxLimits::portable()).unwrap();
+    let profile = v1();
+    let (doc, _) = analyze_syntax_with(GUIDE_ID, &scan, &profile, None, &|| false).unwrap();
+    assert_eq!(doc.citations().len(), 32);
+    assert!(doc.citations().iter().all(|r| r.lifted().len() == 2));
+    let result = analyze_syntax_with(GUIDE_ID, &scan, &profile, Some(128), &|| false);
+    let Err(MarkdownError::Syntax(SyntaxError::Limit {
+        resource: "quads",
+        position,
+        ..
+    })) = result
+    else {
+        panic!("wide concordance exceeded the statement ceiling");
+    };
+    assert!(text[position.byte..].starts_with(row));
+}

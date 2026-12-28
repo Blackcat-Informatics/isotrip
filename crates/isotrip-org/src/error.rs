@@ -1,23 +1,21 @@
 // SPDX-FileCopyrightText: 2026 Blackcat Informatics Inc.
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
-use super::Kind;
-
 /// Reason a [`Profile`](super::Profile) was refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ProfileFault {
-    /// The namespace exceeds 2048 bytes.
+    /// The namespace exceeds the namespace bound.
     NamespaceLength,
     /// The namespace does not end in a slash or a hash.
     NamespaceSuffix,
-    /// More than 256 task words.
+    /// Too many task words.
     TaskCount,
     /// A limit of zero; the name of the limit.
     ZeroLimit(&'static str),
     /// The task word at this position is empty.
     TaskEmpty(usize),
-    /// The task word at this position exceeds 128 bytes.
+    /// The task word at this position exceeds the word bound.
     TaskLength(usize),
     /// The task word at this position contains a space, tab or line ending.
     TaskWhitespace(usize),
@@ -37,41 +35,6 @@ pub enum IdentityFault {
     Unowned,
     /// More than one property carries the ID.
     Repeated,
-}
-
-/// Reason a typed edit was refused.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum EditFault {
-    /// The occurrence ordinal is past the end of the revision.
-    UnknownOccurrence,
-    /// The occurrence is not of the stated kind; the stated and the found kind.
-    WrongKind(Kind, Kind),
-    /// The occurrence is a line where only a detail applies, or a detail where
-    /// only a line applies.
-    LineMismatch,
-    /// The field is protected, or a heading replacement changes the level: an
-    /// ID, a heading level or a property key.
-    Protected(Kind),
-    /// A replacement or line contains a carriage return or line feed.
-    LineBreak,
-    /// The edit starts inside the range of an earlier edit.
-    Overlap,
-    /// The edit starts before an earlier edit.
-    Unordered,
-    /// The edit changes or removes the authored ID of a surviving heading or
-    /// of the zeroth-section drawer, which names the document.
-    IdentityChanged,
-    /// The edit makes an authored ID appear on more than one property.
-    RepeatedId,
-    /// The edit leaves a heading with more than one authored ID.
-    MultipleIds,
-    /// An untouched line or detail reparses with a different kind, parent or
-    /// spelling, or the line sequence differs from the expected one.
-    Restructured,
-    /// A replaced or inserted line or detail reparses with a different kind,
-    /// parent or spelling than the edit states.
-    Misparsed,
 }
 
 /// Reason a carrier graph or authored draft was refused.
@@ -130,12 +93,12 @@ use std::fmt;
 impl fmt::Display for ProfileFault {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NamespaceLength => f.write_str("namespace exceeds 2048 bytes"),
+            Self::NamespaceLength => f.write_str("namespace exceeds the namespace bound"),
             Self::NamespaceSuffix => f.write_str("namespace does not end in a slash or a hash"),
-            Self::TaskCount => f.write_str("more than 256 task words"),
+            Self::TaskCount => f.write_str("too many task words"),
             Self::ZeroLimit(name) => write!(f, "the {name} limit is zero"),
             Self::TaskEmpty(at) => write!(f, "task word {at} is empty"),
-            Self::TaskLength(at) => write!(f, "task word {at} exceeds 128 bytes"),
+            Self::TaskLength(at) => write!(f, "task word {at} exceeds the word bound"),
             Self::TaskWhitespace(at) => write!(f, "task word {at} contains whitespace"),
             Self::TaskDuplicate(at) => write!(f, "task word {at} repeats an earlier word"),
         }
@@ -172,54 +135,6 @@ impl StructuredError for IdentityFault {
         Missing => "missing" {},
         Repeated => "repeated" {},
         Unowned => "unowned" {},
-    }
-}
-
-impl fmt::Display for EditFault {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::UnknownOccurrence => f.write_str("the occurrence does not exist"),
-            Self::WrongKind(stated, found) => {
-                write!(
-                    f,
-                    "stated kind {} but the occurrence is {}",
-                    stated.name(),
-                    found.name()
-                )
-            }
-            Self::LineMismatch => {
-                f.write_str("a line was given where a detail applies, or the reverse")
-            }
-            Self::Protected(kind) => write!(f, "{} is protected", kind.name()),
-            Self::LineBreak => f.write_str("the value contains a line break"),
-            Self::Overlap => f.write_str("the edit overlaps an earlier edit"),
-            Self::Unordered => f.write_str("the edit precedes an earlier edit"),
-            Self::IdentityChanged => f.write_str("the edit changes or removes an authored ID"),
-            Self::RepeatedId => f.write_str("the edit repeats an authored ID"),
-            Self::MultipleIds => f.write_str("the edit gives a heading more than one ID"),
-            Self::Restructured => f.write_str("the edit changes untouched syntax"),
-            Self::Misparsed => f.write_str("the edited syntax parses differently than stated"),
-        }
-    }
-}
-
-impl StructuredError for EditFault {
-    purrdf_hash::error_visit! {
-        UnknownOccurrence => "unknown-occurrence" {},
-        WrongKind(stated, found) => "wrong-kind" {
-            "stated" => Code(stated.name()),
-            "found" => Code(found.name()),
-        },
-        LineMismatch => "line-mismatch" {},
-        Protected(kind) => "protected" { "kind" => Code(kind.name()) },
-        LineBreak => "line-break" {},
-        Overlap => "overlap" {},
-        Unordered => "unordered" {},
-        IdentityChanged => "identity-changed" {},
-        RepeatedId => "repeated-id" {},
-        MultipleIds => "multiple-ids" {},
-        Restructured => "restructured" {},
-        Misparsed => "misparsed" {},
     }
 }
 

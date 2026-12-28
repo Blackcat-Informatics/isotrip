@@ -13,6 +13,7 @@ pub(super) fn octets_engine(stop: &Cancellation) -> Result<Engine<'_>> {
     let registry = isotrip_octets::registry();
     let mut physical = Physical::new(isotrip_format::Amounts::PORTABLE)
         .trees(vec![isotrip_tree::installed().clone()])
+        .outlines(isotrip_outline::portable().to_vec())
         .parts(vec![isotrip_parts::installed().clone()])
         .matrices(vec![isotrip_matrix::installed().clone()]);
     for name in ["bytes", "gzip"] {
@@ -267,8 +268,8 @@ fn documents_reopen_after_wire_transfer() -> Result<()> {
         (Format::tree(), "{\"x\":2,\"x\":1}"),
         (Format::Toml, "key = 1\n"),
         (Format::Yaml, "x: 2\n"),
-        (Format::Markdown, "# Title\n\nSome text.\n"),
-        (Format::Org, "* Title\nText\n"),
+        (engine.endpoint("md")?.format, "# Title\n\nSome text.\n"),
+        (engine.endpoint("org")?.format, "* Title\nText\n"),
         (
             Format::Parts(isotrip_parts::installed().alias().clone()),
             "Subject: test\r\n\r\nHello\r\n",

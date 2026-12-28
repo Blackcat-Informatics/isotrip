@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Blackcat Informatics Inc.
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
-use super::{Document, GraphFault, Kind, OrgError, Profile, analyze, bounded_append};
+use super::{Document, GraphFault, Kind, OrgError, Profile, analyze};
 use purrdf_core::{
     ContentDigest, DatasetView, GraphMatch, TermRef,
     cover::{VerbatimSpan, reconstruct_with_memory},
@@ -121,9 +121,8 @@ fn namespaced(
     reason = "The scanner uses byte offsets of ASCII delimiters and complete UTF-8 line spans."
 )]
 pub fn project(doc: &Document<'_>, profile: &Profile<'_>) -> Result<Arc<RdfDataset>, OrgError> {
-    if doc.profile != profile.identity {
-        return Err(OrgError::Stale);
-    }
+    doc.admit(profile)?;
+    profile.check_quads(doc.nodes().len().saturating_mul(6).saturating_add(5))?;
     let mut builder = RdfDatasetBuilder::new();
     let mut resident = Resident;
     let mut memory = Memory::new(&mut resident);
@@ -150,12 +149,14 @@ pub fn project(doc: &Document<'_>, profile: &Profile<'_>) -> Result<Arc<RdfDatas
         memory.release_string(hex)?;
     }
     let mut scratch = Scratch::new();
-    let size = integer(&mut builder, doc.text.len(), &mut scratch, &mut memory)?;
+    let (text, nodes) = doc.scan.view();
+    let size = integer(&mut builder, text.len(), &mut scratch, &mut memory)?;
     builder.push_quad(root, length, size, None)?;
     let mut ids = Vec::new();
     // Each class is interned at its first use.
     let mut classes = [None; Kind::Blank as usize + 1];
-    for (index, node) in doc.nodes.iter().enumerate() {
+    for (index, node) in nodes.iter().enumerate() {
+        profile.charge(0)?;
         let subject = spelled(
             &mut scratch,
             &mut memory,
@@ -187,7 +188,7 @@ pub fn project(doc: &Document<'_>, profile: &Profile<'_>) -> Result<Arc<RdfDatas
             &mut builder,
             subject,
             if node.line { verbatim } else { value },
-            &doc.text[node.span.clone()],
+            &text[node.span.clone()],
             &mut memory,
         )?;
     }
@@ -202,8 +203,15 @@ struct Reader<'a> {
 impl<'a> Reader<'a> {
     fn open(data: &'a RdfDataset, profile: &Profile<'a>) -> Result<Self, OrgError> {
         let fault = |f| Err(OrgError::Graph(f));
-        if data.named_graphs().next().is_some() || data.quads().any(|q| q.g.is_some()) {
+        profile.check_quads(data.quad_count())?;
+        if data.named_graphs().next().is_some() {
             return fault(GraphFault::NamedGraph);
+        }
+        for q in data.quads() {
+            profile.charge(0)?;
+            if q.g.is_some() {
+                return fault(GraphFault::NamedGraph);
+            }
         }
         if data.reifier_quads().next().is_some() {
             return fault(GraphFault::Reifier);
@@ -320,7 +328,11 @@ fn canonical(text: &str, local: &'static str) -> Result<u32, OrgError> {
     Ok(value)
 }
 
-fn compare(data: &RdfDataset, expected: &RdfDataset) -> Result<(), OrgError> {
+fn compare(
+    data: &RdfDataset,
+    expected: &RdfDataset,
+    profile: &Profile<'_>,
+) -> Result<(), OrgError> {
     if data.quad_count() != expected.quad_count() {
         return Err(OrgError::Graph(GraphFault::StatementCount));
     }
@@ -344,6 +356,7 @@ fn compare(data: &RdfDataset, expected: &RdfDataset) -> Result<(), OrgError> {
         .ok_or(OrgError::Graph(GraphFault::MissingReparsedTerm))
     };
     for q in expected.quads() {
+        profile.charge(1)?;
         let mut rows = DatasetView::quads_for_pattern(
             data,
             Some(id(q.s)?),
@@ -383,8 +396,9 @@ pub fn decode_document(
         return Err(OrgError::Graph(GraphFault::ProfileMismatch));
     }
     let length = reader.number(&mut memory, root, "byteLength")?;
-    if length > profile.limits.bytes {
-        return Err(OrgError::Limit("bytes", profile.limits.bytes as usize));
+    let (bytes, nodes) = profile.graph_limits()?;
+    if length as usize > bytes {
+        return Err(OrgError::Limit("bytes", bytes));
     }
     let digest = ContentDigest::from_hex(reader.text(&mut memory, root, "digest", XSD_STRING)?)
         .ok_or(OrgError::Graph(GraphFault::InvalidDigest))?;
@@ -397,9 +411,13 @@ pub fn decode_document(
     let mut spans = Vec::new();
     let mut remaining = length as usize;
     let (mut starts, mut ends) = (None, None);
-    for q in data.quads().filter(|q| Some(q.p) == verbatim) {
-        if spans.len() >= profile.limits.nodes as usize {
-            return Err(OrgError::Limit("nodes", profile.limits.nodes as usize));
+    for q in data.quads() {
+        profile.charge(1)?;
+        if Some(q.p) != verbatim {
+            continue;
+        }
+        if spans.len() >= nodes {
+            return Err(OrgError::Limit("nodes", nodes));
         }
         let text = reader.lexical(reader.get(q.s, q.p, "verbatim")?, "verbatim", XSD_STRING)?;
         remaining = remaining
@@ -420,12 +438,13 @@ pub fn decode_document(
     if remaining != 0 {
         return Err(OrgError::Graph(GraphFault::IncompleteCover));
     }
+    profile.charge(length as usize)?;
     let text = reconstruct_with_memory(u64::from(length), &digest, &spans, &mut memory)?;
     let doc = analyze(source, text.as_bytes(), profile)?;
     if doc.id() != revision {
         return Err(OrgError::Graph(GraphFault::RevisionMismatch));
     }
-    compare(data, project(&doc, profile)?.as_ref())?;
+    compare(data, project(&doc, profile)?.as_ref(), profile)?;
     Ok(text)
 }
 
@@ -443,7 +462,8 @@ pub fn author(data: &RdfDataset, source: &str, profile: &Profile<'_>) -> Result<
     let mut resident = Resident;
     let mut memory = Memory::new(&mut resident);
     let mut lines = Vec::new();
-    let mut remaining = profile.limits.bytes as usize;
+    let (bytes, nodes) = profile.graph_limits()?;
+    let mut remaining = bytes;
     if data.quad_count() != 0 {
         let root = reader.iri(source)?;
         let line = reader.local(&mut memory, "line")?;
@@ -451,8 +471,9 @@ pub fn author(data: &RdfDataset, source: &str, profile: &Profile<'_>) -> Result<
         for q in
             DatasetView::quads_for_pattern(data, Some(root), Some(line), None, GraphMatch::Default)
         {
-            if lines.len() >= profile.limits.nodes as usize {
-                return Err(OrgError::Limit("nodes", profile.limits.nodes as usize));
+            profile.charge(1)?;
+            if lines.len() >= nodes {
+                return Err(OrgError::Limit("nodes", nodes));
             }
             let TermRef::Iri(kind) = reader.get(q.o, ty, "type")? else {
                 return Err(OrgError::Graph(GraphFault::LineTypeNotIri));
@@ -461,7 +482,7 @@ pub fn author(data: &RdfDataset, source: &str, profile: &Profile<'_>) -> Result<
             remaining = remaining
                 .checked_sub(1)
                 .and_then(|n| n.checked_sub(value.len()))
-                .ok_or(OrgError::Limit("bytes", profile.limits.bytes as usize))?;
+                .ok_or(OrgError::Limit("bytes", bytes))?;
             if value.contains(['\n', '\r']) {
                 return Err(OrgError::Graph(GraphFault::LineBreakInValue));
             }
@@ -473,25 +494,24 @@ pub fn author(data: &RdfDataset, source: &str, profile: &Profile<'_>) -> Result<
         }
     }
     lines.sort_unstable_by_key(|line| line.0);
-    let mut result = String::new();
-    for (i, &(position, _, value)) in lines.iter().enumerate() {
+    if source.len() > profile.source_id_bytes {
+        return Err(OrgError::Limit("source IRI", profile.source_id_bytes));
+    }
+    purrdf_core::BaseIri::parse(source)?;
+    let mut draft = Vec::new();
+    for (i, (position, iri, text)) in lines.into_iter().enumerate() {
+        profile.charge(1)?;
         if position as usize != i {
             return Err(OrgError::Graph(GraphFault::NoncontiguousOrdinals));
         }
-        bounded_append(&mut result, value, profile, &mut memory)?;
-        bounded_append(&mut result, "\n", profile, &mut memory)?;
+        let kind = iri
+            .strip_prefix(profile.base)
+            .and_then(Kind::named)
+            .ok_or(OrgError::Graph(GraphFault::RenderedTypeChanged))?;
+        memory.push(&mut draft, super::NewLine { kind, text })?;
     }
-    let model = analyze(source, result.as_bytes(), profile)?;
-    // Every value is free of line breaks and ends in one LF, so the rendered
-    // text has exactly one physical line per draft line, in order.
-    let actual = model.nodes.iter().filter(|n| n.line);
-    for ((_, kind, _), node) in lines.into_iter().zip(actual) {
-        let expected = memory.format(&format_args!("{}{}", profile.base, node.kind.name()))?;
-        let same = kind == expected;
-        memory.release_string(expected)?;
-        if !same {
-            return Err(OrgError::Graph(GraphFault::RenderedTypeChanged));
-        }
-    }
-    Ok(result)
+    super::author_lines(&draft, profile).map_err(|error| match error {
+        OrgError::Edit(..) => OrgError::Graph(GraphFault::RenderedTypeChanged),
+        other => other,
+    })
 }

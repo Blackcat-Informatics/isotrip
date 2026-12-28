@@ -1249,3 +1249,65 @@ fn a_hash_and_tab_is_not_a_comment() {
         assert_eq!(drawer, protected, "{lead:?}");
     }
 }
+
+#[test]
+fn selected_cover_keeps_its_definition_and_rechecks_receiver_limits() {
+    use isotrip_format::{Amounts, Cancellation, OutlineRules, Quantity, Storage};
+    use isotrip_outline::{Binding, portable, registry};
+
+    let stop = Cancellation::default();
+    let binding = portable()
+        .iter()
+        .find(|b| matches!(b.controls().unwrap().rules, OutlineRules::Headings(_)))
+        .unwrap();
+    let selected = Profile::selected(binding, &stop).unwrap();
+    let doc = analyze(SOURCE, b"** A\n", &selected).unwrap();
+    let graph = project(&doc, &selected).unwrap();
+    let compile = |limits, narrow| {
+        let mut spec = isotrip_format::definition(binding.alias()).unwrap();
+        if narrow {
+            let Storage::Outline(outline) = &mut spec.storage else {
+                unreachable!()
+            };
+            outline.excluded_levels.insert(2);
+        }
+        Binding::compile(&registry(), binding.alias().clone(), Arc::new(spec), limits).unwrap()
+    };
+    let narrow = compile(Amounts::PORTABLE, true);
+    let other = Profile::selected(&narrow, &stop).unwrap();
+    assert!(matches!(project(&doc, &other), Err(OrgError::Stale)));
+    let remove = Edit::Remove {
+        index: 0,
+        kind: Kind::Heading,
+    };
+    assert!(matches!(
+        doc.edit(doc.id(), &[remove], &other),
+        Err(OrgError::Stale)
+    ));
+
+    for quantity in [
+        Quantity::Product,
+        Quantity::Input,
+        Quantity::Quads,
+        Quantity::Values,
+        Quantity::Scratch,
+    ] {
+        let mut limits = Amounts::PORTABLE;
+        limits.set(quantity, 0);
+        let smaller = compile(limits, false);
+        let receiver = Profile::selected(&smaller, &stop).unwrap();
+        assert!(
+            matches!(
+                decode_document(&graph, doc.id(), &receiver),
+                Err(OrgError::Limit(..))
+            ),
+            "{quantity:?}"
+        );
+        if quantity != Quantity::Product {
+            assert!(
+                matches!(project(&doc, &receiver), Err(OrgError::Limit(..))),
+                "{quantity:?}"
+            );
+        }
+    }
+}

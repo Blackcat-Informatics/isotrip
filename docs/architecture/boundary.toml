@@ -32,3 +32,18 @@ binding = ['src/lib.rs']
 path = 'crates/isotrip-mime'
 operation = ['src/identity.rs']
 binding = ['src/lib.rs', 'src/decode.rs', 'src/error.rs', 'src/model.rs', 'src/parse.rs', 'src/profile.rs', 'src/project.rs']
+
+[[package]]
+path = 'crates/isotrip-outline'
+operation = ['src/heading/', 'src/syntax/', 'src/dialect/', 'src/span.rs', 'src/split.rs']
+binding = ['src/lib.rs']
+
+[[package]]
+path = 'crates/isotrip-org'
+operation = ['src/identity.rs']
+binding = ['src/lib.rs', 'src/graph.rs', 'src/error.rs']
+
+[[package]]
+path = 'crates/isotrip-markdown'
+operation = ['src/framing.rs']
+binding = ['src/lib.rs', 'src/profile.rs', 'src/error.rs', 'src/decode.rs', 'src/model.rs', 'src/claims.rs', 'src/identity.rs']

@@ -32,20 +32,23 @@ bypass = 4
 [[name]]
 path = 'crates/isotrip-convert/src/documents.rs'
 token = 'markdown'
-count = 5
-bypass = 5
+count = 2
+bypass = 0
+note = 'The block traversal supplies the projection and its error type.'
 
 [[name]]
 path = 'crates/isotrip-convert/src/documents.rs'
 token = 'md'
 count = 6
-bypass = 6
+bypass = 0
+note = 'The imported module projects an admitted block traversal and checks its cover.'
 
 [[name]]
 path = 'crates/isotrip-convert/src/documents.rs'
 token = 'mime'
 count = 2
-bypass = 2
+bypass = 0
+note = 'The part traversal supplies the projection and its error type.'
 
 [[name]]
 path = 'crates/isotrip-convert/src/documents.rs'
@@ -56,8 +59,9 @@ bypass = 1
 [[name]]
 path = 'crates/isotrip-convert/src/documents.rs'
 token = 'org'
-count = 3
-bypass = 3
+count = 2
+bypass = 0
+note = 'The heading traversal supplies the projection and its error type.'
 
 [[name]]
 path = 'crates/isotrip-convert/src/documents.rs'
@@ -91,18 +95,6 @@ bypass = 5
 
 [[name]]
 path = 'crates/isotrip-convert/src/plan.rs'
-token = 'markdown'
-count = 7
-bypass = 7
-
-[[name]]
-path = 'crates/isotrip-convert/src/plan.rs'
-token = 'md'
-count = 1
-bypass = 1
-
-[[name]]
-path = 'crates/isotrip-convert/src/plan.rs'
 token = 'nq'
 count = 1
 bypass = 1
@@ -124,12 +116,6 @@ path = 'crates/isotrip-convert/src/plan.rs'
 token = 'ntriples'
 count = 2
 bypass = 2
-
-[[name]]
-path = 'crates/isotrip-convert/src/plan.rs'
-token = 'org'
-count = 7
-bypass = 7
 
 [[name]]
 path = 'crates/isotrip-convert/src/plan.rs'

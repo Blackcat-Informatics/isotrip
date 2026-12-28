@@ -24,15 +24,7 @@ use thin_rust_frame::{Domain, frame_le};
 
 use crate::profile::Vocabulary;
 
-/// The node kind of a unit: the hash domain of its identity preimage (its
-/// first field) and the kind segment of its IRI.
-pub(crate) const UNIT_KIND: Domain = Domain::new(b"unit");
-/// The node kind of a section. See [`UNIT_KIND`].
-pub(crate) const SECTION_KIND: Domain = Domain::new(b"section");
-/// The node kind of a citation edge. See [`UNIT_KIND`].
-pub(crate) const CITATION_KIND: Domain = Domain::new(b"citation");
-/// The node kind of a structure node. See [`UNIT_KIND`].
-pub(crate) const STRUCTURE_KIND: Domain = Domain::new(b"structure");
+pub(crate) use crate::framing::{CITATION_KIND, SECTION_KIND, STRUCTURE_KIND, UNIT_KIND};
 
 /// The identity of a unit, with the digest algorithm inside both the
 /// preimage and the IRI. A consumer re-derives it from the bytes at a
@@ -248,21 +240,15 @@ pub(crate) fn node_iri_of_digest(
     byte_end: u64,
     digest: &ContentDigest,
 ) -> String {
-    let (start, end) = (byte_start.to_le_bytes(), byte_end.to_le_bytes());
-    let fields: [&[u8]; 7] = [
-        kind.as_bytes(),
-        source_id.as_bytes(),
+    let preimage = crate::framing::preimage(
+        kind,
+        source_id,
         contract.as_bytes(),
-        &start,
-        &end,
-        crate::DIGEST_ALGORITHM.as_bytes(),
+        byte_start,
+        byte_end,
+        crate::DIGEST_ALGORITHM,
         digest.as_bytes(),
-    ];
-    // Each field is framed behind its eight-byte length.
-    let mut preimage = Vec::with_capacity(fields.iter().map(|field| 8 + field.len()).sum());
-    for field in fields {
-        frame_le(&mut preimage, field);
-    }
+    );
     let hex = ContentDigest::of(&preimage).to_hex();
     let parts = [
         vocabulary.node_base.as_str(),

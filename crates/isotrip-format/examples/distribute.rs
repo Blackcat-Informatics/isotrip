@@ -198,6 +198,34 @@ fn lines() -> FormatSpec {
     spec
 }
 
+fn outline(name: &str, namespace: &str, rules: isotrip_format::OutlineRules) -> FormatSpec {
+    let (scan, edit) = match rules {
+        isotrip_format::OutlineRules::Blocks(_) => (A::BlockSpans, Vec::new()),
+        isotrip_format::OutlineRules::Headings(_) => {
+            (A::HeadingLines, vec![A::HeadingLines, A::ChangeLines])
+        }
+    };
+    FormatSpec {
+        language: 1,
+        id: format!("https://isotrip.dev/format/{name}-1"),
+        revision: "1".into(),
+        edition: format!("{name}-1"),
+        model: isotrip_format::OUTLINE.into(),
+        parts: part(),
+        columns: Vec::new(),
+        storage: Storage::Outline(isotrip_format::OutlineBinding {
+            source: "urn:isotrip:source".into(),
+            namespace: namespace.into(),
+            rules,
+            excluded_levels: BTreeSet::new(),
+            read: vec![scan],
+            write: vec![scan],
+            edit,
+            exclusions: BTreeSet::new(),
+        }),
+    }
+}
+
 fn parts() -> FormatSpec {
     use isotrip_format::{PartBinding, PartExtent, TransferRule};
     FormatSpec {
@@ -370,6 +398,37 @@ fn projection(store: &mut Store) -> Result<Import> {
     })
 }
 
+fn markdown() -> FormatSpec {
+    outline(
+        "markdown",
+        "https://w3id.org/purrdf/markdown#",
+        isotrip_format::OutlineRules::Blocks(isotrip_format::BlockRules {
+            profile: "isotrip".into(),
+            version: 1,
+            max_bytes: 2048,
+            overlap: 128,
+            context_bytes: 32,
+        }),
+    )
+}
+
+fn org() -> FormatSpec {
+    outline(
+        "org",
+        "urn:isotrip:org#",
+        isotrip_format::OutlineRules::Headings(isotrip_format::HeadingRules {
+            tasks: vec!["TODO".into(), "DONE".into()],
+            bytes: 8 << 20,
+            nodes: 100_000,
+            depth: 64,
+            namespace_bytes: 2048,
+            source_id_bytes: 8192,
+            task_count: 256,
+            task_bytes: 128,
+        }),
+    )
+}
+
 fn publication() -> Result<Vec<u8>> {
     let mut store = Store::new();
     let mut carriers = Vec::new();
@@ -386,6 +445,8 @@ fn publication() -> Result<Vec<u8>> {
         ("lines", None, "text/plain", lines()),
         ("json", None, "application/json", tree()),
         ("csv", None, "text/csv", matrix()),
+        ("markdown", Some("md"), "text/markdown", markdown()),
+        ("org", None, "text/org", org()),
         ("mime", Some("eml"), "message/rfc822", parts()),
     ] {
         carriers.push(Registration {

@@ -255,8 +255,15 @@ profile constants. All native scratch and retained storage is admitted
 before growth; native copies participate in work control. Exhaustion returns
 a typed resource, original position and limit, or original native cause.
 No partial syntax model is returned. `analyze_with_limits` selects those
-syntax controls; existing `analyze` explicitly retains allocator-only
-syntax admission. Both project the same native syntax implementation.
+syntax controls. `analyze` uses the portable receiver ceilings.
+`analyze_syntax` accepts an admitted structural scan. The selected
+[outline definition](../../spec/formats/README.md#outlines) supplies
+the chunking profile, namespace and heading exclusions.
+`analyze_syntax_with` charges each continuation and each match between a
+concordance row and a verse before retaining it. It checks cancellation
+and the minimum distinct statement count while building the model.
+The host charges the emitted statements after each claim removes duplicates.
+The returned work and storage charges supplement the original scan.
 
 ### 2.4 Physical-line authoring projection
 
@@ -954,8 +961,8 @@ the node IRI, or re-anchors on the unit's text (§8).
 A span is exact and cheap, and it dies at the next edit. This
 specification therefore also defines a **content anchor** for a unit: its
 exact text, a bounded prefix of the source immediately before it, and a
-bounded suffix immediately after it. The bound is a byte count
-(32 bytes in this version), and the prefix and suffix MUST be snapped to
+bounded suffix immediately after it. The profile sets the byte bound
+(32 bytes in the installed definition), and the prefix and suffix MUST be snapped to
 scalar boundaries — forward for the prefix, backward for the suffix — so
 that an anchor is always text and never a partial scalar. At the source's
 edges the context is short, or empty.

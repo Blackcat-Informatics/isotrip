@@ -10,27 +10,24 @@
 #![forbid(unsafe_code)]
 //! Lossless Org document cover, RDF 1.2 projection and checked authoring.
 
-mod class;
-mod edit;
+mod identity;
+const TAGS: heading::TagClasses = heading::TagClasses::new(purrdf_regex::unicode::CATEGORIES);
+pub use heading::{Edit, EditFault, Kind, Limits, NewLine, Node};
+use isotrip_format::{Cancellation, Code, Direction, HeadingRules, Quantity};
+use isotrip_outline::heading;
 mod error;
 mod graph;
-mod scan;
 
-pub use error::{EditFault, GraphFault, IdentityFault, ProfileFault};
+pub use error::{GraphFault, IdentityFault, ProfileFault};
 pub use graph::{author, decode_document, project};
 use purrdf_core::{BaseIri, ContentDigest};
 use purrdf_lex::allocation::{Memory, Resident};
-use std::ops::Range;
-use thin_rust_frame::{Domain, frame_le_with};
-use thin_rust_sha2::Sha256;
-
-const PROFILE_DOMAIN: Domain = Domain::new(b"purrdf-org-profile-v1");
-const DOCUMENT_DOMAIN: Domain = Domain::new(b"purrdf-org-document-v1");
-
 /// Original refusal and its context. No document text is included in diagnostics.
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum OrgError {
+    /// A bound source traversal refused the operation.
+    Binding(Code),
     /// An invalid absolute identifier.
     Iri(purrdf_core::IriError),
     /// The native dataset rejected a term or statement.
@@ -62,6 +59,7 @@ pub enum OrgError {
 impl std::fmt::Display for OrgError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::Binding(code) => code.fmt(f),
             Self::Iri(e) => e.fmt(f),
             Self::Rdf(e) => e.fmt(f),
             Self::Cover(e) => e.fmt(f),
@@ -94,6 +92,7 @@ purrdf_lex::variant_from!(OrgError {
 
 impl purrdf_hash::error::StructuredError for OrgError {
     purrdf_hash::error_visit! {
+        Binding(_code) => "org-binding" {},
         Iri(e) => "org-iri" { "cause" => Cause(e) },
         Rdf(e) => "org-rdf" { "cause" => Cause(e) },
         Cover(e) => "org-cover" { "cause" => Cause(e) },
@@ -109,24 +108,20 @@ impl purrdf_hash::error::StructuredError for OrgError {
     }
 }
 
-/// Inclusive admission limits for one document.
-#[derive(Clone, Copy, Debug)]
-pub struct Limits {
-    /// Total UTF-8 source bytes.
-    pub bytes: u32,
-    /// Physical lines and structural details combined.
-    pub nodes: u32,
-    /// Maximum heading star count.
-    pub depth: u32,
-}
-
 /// Version one binds the vocabulary, TODO vocabulary and resource limits.
 #[derive(Debug)]
 pub struct Profile<'a> {
     base: &'a str,
-    tasks: &'a [&'a str],
+    traversal: Traversal<'a>,
     limits: Limits,
     identity: ContentDigest,
+    source_id_bytes: usize,
+}
+
+#[derive(Debug)]
+enum Traversal<'a> {
+    Standalone(&'a [&'a str]),
+    Selected(isotrip_outline::Headings<'a>),
 }
 
 impl<'a> Profile<'a> {
@@ -138,14 +133,56 @@ impl<'a> Profile<'a> {
     /// empty, overlong, whitespace-bearing or repeated word. A namespace that
     /// is not an absolute IRI returns [`OrgError::Iri`].
     pub fn new(base: &'a str, tasks: &'a [&'a str], limits: Limits) -> Result<Self, OrgError> {
+        Self::checked(
+            base,
+            Traversal::Standalone(tasks),
+            limits,
+            isotrip_outline::heading_rules(),
+        )
+    }
+
+    /// Bind a projection to the selected heading traversal and its resource account.
+    /// # Errors
+    /// Refuse invalid vocabulary, cancellation or a missing heading reader.
+    pub fn selected(
+        binding: &'a isotrip_outline::Binding,
+        stop: &'a Cancellation,
+    ) -> Result<Self, OrgError> {
+        let controls = binding.controls().map_err(OrgError::Binding)?;
+        let isotrip_format::OutlineRules::Headings(h) = &controls.rules else {
+            return Err(OrgError::Binding(Code::Bind));
+        };
+        let pass = binding.headings(&TAGS, stop).map_err(OrgError::Binding)?;
+        Self::checked(
+            &controls.namespace,
+            Traversal::Selected(pass),
+            Limits {
+                bytes: h.bytes,
+                nodes: h.nodes,
+                depth: h.depth,
+            },
+            h,
+        )
+    }
+
+    fn checked(
+        base: &'a str,
+        traversal: Traversal<'a>,
+        limits: Limits,
+        h: &HeadingRules,
+    ) -> Result<Self, OrgError> {
+        let tasks = match &traversal {
+            Traversal::Standalone(words) => *words,
+            Traversal::Selected(pass) => pass.selection().1,
+        };
         let fault = |f| Err(OrgError::Profile(f));
-        if base.len() > 2048 {
+        if base.len() > h.namespace_bytes as usize {
             return fault(ProfileFault::NamespaceLength);
         }
         if !base.ends_with(['/', '#']) {
             return fault(ProfileFault::NamespaceSuffix);
         }
-        if tasks.len() > 256 {
+        if tasks.len() > h.task_count as usize {
             return fault(ProfileFault::TaskCount);
         }
         for (name, value) in [
@@ -158,14 +195,11 @@ impl<'a> Profile<'a> {
             }
         }
         BaseIri::parse(base)?;
-        let mut bytes = Sha256::new();
-        frame_le_with(PROFILE_DOMAIN.as_bytes(), &mut |part| bytes.update(part));
-        frame_le_with(base.as_bytes(), &mut |part| bytes.update(part));
         for (i, word) in tasks.iter().enumerate() {
             if word.is_empty() {
                 return fault(ProfileFault::TaskEmpty(i));
             }
-            if word.len() > 128 {
+            if word.len() > h.task_bytes as usize {
                 return fault(ProfileFault::TaskLength(i));
             }
             if word.contains([' ', '\t', '\r', '\n']) {
@@ -174,208 +208,30 @@ impl<'a> Profile<'a> {
             if tasks[..i].contains(word) {
                 return fault(ProfileFault::TaskDuplicate(i));
             }
-            frame_le_with(word.as_bytes(), &mut |part| bytes.update(part));
-        }
-        for value in [limits.bytes, limits.nodes, limits.depth] {
-            bytes.update(&value.to_le_bytes());
         }
         Ok(Self {
             base,
-            tasks,
             limits,
-            identity: ContentDigest::from_raw(bytes.finalize()),
+            identity: ContentDigest::from_raw(identity::profile(
+                base,
+                tasks,
+                [limits.bytes, limits.nodes, limits.depth],
+            )),
+            source_id_bytes: h.source_id_bytes as usize,
+            traversal,
         })
     }
-}
-
-/// Structural line or detail. Spelling in the graph is the variant name.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum Kind {
-    /// Heading line.
-    Heading,
-    /// Leading stars.
-    Level,
-    /// Configured task keyword.
-    Todo,
-    /// Priority cookie.
-    Priority,
-    /// Heading title.
-    Title,
-    /// Individual tag name.
-    Tag,
-    /// Planning line.
-    Planning,
-    /// Schedule keyword.
-    Scheduled,
-    /// Deadline keyword.
-    Deadline,
-    /// Completion keyword.
-    Closed,
-    /// Drawer opener.
-    Drawer,
-    /// Property drawer opener.
-    Properties,
-    /// Logbook opener.
-    Logbook,
-    /// Drawer terminator.
-    EndDrawer,
-    /// Property declaration.
-    Property,
-    /// Property key.
-    Key,
-    /// Property value.
-    Value,
-    /// Authored ID value.
-    Id,
-    /// Active or inactive timestamp.
-    Timestamp,
-    /// Repeater token.
-    Repeater,
-    /// Bracket link.
-    Link,
-    /// Attachment link.
-    Attachment,
-    /// Org citation.
-    Citation,
-    /// List item.
-    ListItem,
-    /// Checkbox cookie.
-    Checkbox,
-    /// Table row.
-    Table,
-    /// Source block opener.
-    Source,
-    /// Other block opener.
-    Block,
-    /// Opaque block body.
-    Body,
-    /// Matching block terminator.
-    EndBlock,
-    /// Comment line.
-    Comment,
-    /// Keyword or include.
-    Directive,
-    /// Diary expression.
-    Diary,
-    /// Unclassified line.
-    Text,
-    /// Blank line.
-    Blank,
-}
-
-impl Kind {
-    /// The variant name, which is also the local name of its RDF class.
-    #[must_use]
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Heading => "Heading",
-            Self::Level => "Level",
-            Self::Todo => "Todo",
-            Self::Priority => "Priority",
-            Self::Title => "Title",
-            Self::Tag => "Tag",
-            Self::Planning => "Planning",
-            Self::Scheduled => "Scheduled",
-            Self::Deadline => "Deadline",
-            Self::Closed => "Closed",
-            Self::Drawer => "Drawer",
-            Self::Properties => "Properties",
-            Self::Logbook => "Logbook",
-            Self::EndDrawer => "EndDrawer",
-            Self::Property => "Property",
-            Self::Key => "Key",
-            Self::Value => "Value",
-            Self::Id => "Id",
-            Self::Timestamp => "Timestamp",
-            Self::Repeater => "Repeater",
-            Self::Link => "Link",
-            Self::Attachment => "Attachment",
-            Self::Citation => "Citation",
-            Self::ListItem => "ListItem",
-            Self::Checkbox => "Checkbox",
-            Self::Table => "Table",
-            Self::Source => "Source",
-            Self::Block => "Block",
-            Self::Body => "Body",
-            Self::EndBlock => "EndBlock",
-            Self::Comment => "Comment",
-            Self::Directive => "Directive",
-            Self::Diary => "Diary",
-            Self::Text => "Text",
-            Self::Blank => "Blank",
-        }
-    }
-}
-
-/// A physical line covers its ending. Detail spans cover their exact lexical form.
-#[derive(Clone, Debug)]
-pub struct Node {
-    /// Recognized syntax.
-    pub kind: Kind,
-    /// Half-open byte offsets into the source.
-    pub span: Range<usize>,
-    /// Index of the containing occurrence, or none at document level.
-    pub parent: Option<usize>,
-    /// Whether this is a member of the disjoint line cover.
-    pub line: bool,
 }
 
 /// Immutable source and flat, ordered occurrence arena.
 #[derive(Debug)]
 pub struct Document<'a> {
     source: &'a str,
-    text: &'a str,
-    nodes: Vec<Node>,
+    scan: heading::Document<'a>,
     profile: ContentDigest,
+    binding: Option<isotrip_outline::Binding>,
     id: String,
     digest: ContentDigest,
-}
-
-/// One whole line to insert. The text carries no line ending; the document's
-/// own ending is appended.
-#[derive(Clone, Copy, Debug)]
-pub struct NewLine<'a> {
-    /// The kind the line must parse as.
-    pub kind: Kind,
-    /// Exact spelling without a line ending.
-    pub text: &'a str,
-}
-
-/// A localized change selected against one immutable document revision.
-#[derive(Clone, Copy, Debug)]
-#[non_exhaustive]
-pub enum Edit<'a> {
-    /// Replace the spelling of one detail, or the content of one line without
-    /// its ending, by `value`. The occurrence must be of `kind` and parse as
-    /// that kind afterwards.
-    Replace {
-        /// Zero-based node ordinal.
-        index: usize,
-        /// Required syntactic type.
-        kind: Kind,
-        /// Exact replacement spelling.
-        value: &'a str,
-    },
-    /// Insert whole lines before the line `before`, or at the end of the
-    /// document when `before` is the node count. Each inserted line parses as
-    /// its stated kind with parent `under` (a line ordinal, or none for the
-    /// document level) or an earlier line of the same insertion.
-    Insert {
-        /// Line ordinal to insert before, or the node count.
-        before: usize,
-        /// Line ordinal of the containing occurrence, or none.
-        under: Option<usize>,
-        /// Lines in order.
-        lines: &'a [NewLine<'a>],
-    },
-    /// Remove one whole line with its ending. The line must be of `kind`.
-    Remove {
-        /// Zero-based node ordinal of a line.
-        index: usize,
-        /// Required syntactic type.
-        kind: Kind,
-    },
 }
 
 impl Document<'_> {
@@ -387,7 +243,7 @@ impl Document<'_> {
     /// Ordered lines and details.
     #[must_use]
     pub fn nodes(&self) -> &[Node] {
-        &self.nodes
+        self.scan.view().1
     }
     /// Original spelling for an in-bounds ordinal.
     #[must_use]
@@ -396,9 +252,9 @@ impl Document<'_> {
         reason = "The scanner uses byte offsets of ASCII delimiters and complete UTF-8 line spans."
     )]
     pub fn spelling(&self, index: usize) -> Option<&str> {
-        self.nodes
+        self.nodes()
             .get(index)
-            .map(|node| &self.text[node.span.clone()])
+            .map(|node| &self.scan.view().0[node.span.clone()])
     }
     /// Resolve one authored ID to its heading.
     ///
@@ -416,9 +272,9 @@ impl Document<'_> {
             return fault(IdentityFault::Empty);
         }
         let mut hits = self
-            .nodes
+            .nodes()
             .iter()
-            .filter(|n| n.kind == Kind::Id && &self.text[n.span.clone()] == id);
+            .filter(|n| n.kind == Kind::Id && &self.scan.view().0[n.span.clone()] == id);
         let Some(first) = hits.next() else {
             return fault(IdentityFault::Missing);
         };
@@ -427,28 +283,14 @@ impl Document<'_> {
         }
         let mut index = first.parent;
         while let Some(i) = index {
-            if self.nodes[i].kind == Kind::Heading {
+            if self.nodes()[i].kind == Kind::Heading {
                 return Ok(i);
             }
-            index = self.nodes[i].parent;
+            index = self.nodes()[i].parent;
         }
         // The property sits in the zeroth section, above every heading.
         fault(IdentityFault::Unowned)
     }
-}
-
-fn bounded_append(
-    out: &mut String,
-    part: &str,
-    profile: &Profile<'_>,
-    memory: &mut Memory<'_, Resident>,
-) -> Result<(), OrgError> {
-    let max = profile.limits.bytes as usize;
-    if part.len() > max.saturating_sub(out.len()) {
-        return Err(OrgError::Limit("bytes", max));
-    }
-    memory.push_str(out, part)?;
-    Ok(())
 }
 
 /// Parse UTF-8 without executing Org constructs or reading external state.
@@ -461,29 +303,153 @@ pub fn analyze<'a>(
     bytes: &'a [u8],
     profile: &Profile<'_>,
 ) -> Result<Document<'a>, OrgError> {
-    if source.len() > 8192 {
-        return Err(OrgError::Limit("source IRI", 8192));
+    if source.len() > profile.source_id_bytes {
+        return Err(OrgError::Limit("source IRI", profile.source_id_bytes));
     }
     BaseIri::parse(source)?;
-    if bytes.len() > profile.limits.bytes as usize {
-        return Err(OrgError::Limit("bytes", profile.limits.bytes as usize));
+    let max = profile.with_scan(|p| Ok(p.limits.bytes as usize))?;
+    if bytes.len() > max {
+        return Err(OrgError::Limit("bytes", max));
     }
     let text = std::str::from_utf8(bytes).map_err(OrgError::Utf8)?;
-    let nodes = scan::parse(text, profile)?;
+    let scan = profile.with_scan(|rules| heading::analyze(text, rules))?;
     let digest = ContentDigest::of(bytes);
-    let mut key = Sha256::new();
-    frame_le_with(DOCUMENT_DOMAIN.as_bytes(), &mut |part| key.update(part));
-    frame_le_with(source.as_bytes(), &mut |part| key.update(part));
-    key.update(profile.identity.as_bytes());
-    key.update(digest.as_bytes());
-    let revision = ContentDigest::from_raw(key.finalize());
+    let revision = ContentDigest::from_raw(identity::document(
+        source,
+        profile.identity.as_bytes(),
+        digest.as_bytes(),
+    ));
     let id = Memory::new(&mut Resident).format(&format_args!("urn:purrdf:org:{revision}"))?;
     Ok(Document {
         source,
-        text,
-        nodes,
+        scan,
         digest,
         id,
         profile: profile.identity,
+        binding: profile.binding().cloned(),
     })
+}
+
+impl Profile<'_> {
+    fn binding(&self) -> Option<&isotrip_outline::Binding> {
+        match &self.traversal {
+            Traversal::Selected(pass) => Some(pass.selection().0),
+            Traversal::Standalone(_) => None,
+        }
+    }
+
+    fn charge(&self, work: usize) -> Result<(), OrgError> {
+        self.with_scan(|p| (p.check)(work, None))
+    }
+
+    fn graph_limits(&self) -> Result<(usize, usize), OrgError> {
+        self.with_scan(|p| {
+            Ok((
+                (p.limits.bytes as usize).min(p.product),
+                p.limits.nodes as usize,
+            ))
+        })
+    }
+
+    fn check_quads(&self, count: usize) -> Result<(), OrgError> {
+        if let Some(binding) = self.binding() {
+            let max = binding.limits()[Quantity::Quads];
+            if count > max {
+                return Err(OrgError::Limit("quads", max));
+            }
+        }
+        self.charge(count)
+    }
+
+    fn with_scan<T>(
+        &self,
+        run: impl FnOnce(&heading::Profile<'_>) -> Result<T, heading::Error>,
+    ) -> Result<T, OrgError> {
+        use heading::Error as E;
+        let result = match &self.traversal {
+            Traversal::Selected(pass) => pass.run(run),
+            Traversal::Standalone(tasks) => run(&heading::Profile {
+                limits: self.limits,
+                product: self.limits.bytes as usize,
+                tags: &TAGS,
+                scratch: usize::MAX,
+                tasks,
+                check: &|_, _| Ok(()),
+            }),
+        };
+        result.map_err(|e| match e {
+            E::Storage(cause) => OrgError::Storage(cause),
+            E::Limit(key, max) => OrgError::Limit(key, max),
+            E::Edit(i, fault) => OrgError::Edit(i, fault),
+            E::Cancel => OrgError::Binding(Code::Cancel),
+            E::Excluded => OrgError::Binding(Code::Excluded),
+        })
+    }
+}
+
+impl Document<'_> {
+    fn admit(&self, profile: &Profile<'_>) -> Result<(), OrgError> {
+        if self.profile != profile.identity {
+            return Err(OrgError::Stale);
+        }
+        match (&self.binding, profile.binding()) {
+            (None, None) => Ok(()),
+            (Some(original), Some(current)) => {
+                if original
+                    .plan(Direction::Read)
+                    .map_err(OrgError::Binding)?
+                    .pin()
+                    != current
+                        .plan(Direction::Read)
+                        .map_err(OrgError::Binding)?
+                        .pin()
+                {
+                    return Err(OrgError::Stale);
+                }
+                if original.limits() != current.limits() {
+                    profile.with_scan(|p| heading::analyze(self.scan.view().0, p).map(drop))?;
+                }
+                profile.charge(0)
+            }
+            _ => Err(OrgError::Stale),
+        }
+    }
+
+    /// Apply typed changes to an original revision and reparse the complete result.
+    /// # Errors
+    /// Reject a stale revision, protected or overlapping changes and altered
+    /// surrounding structure. Propagate traversal and resource refusals.
+    pub fn edit(
+        &self,
+        base: &str,
+        edits: &[Edit<'_>],
+        profile: &Profile<'_>,
+    ) -> Result<String, OrgError> {
+        if base != self.id {
+            return Err(OrgError::Stale);
+        }
+        self.admit(profile)?;
+        if let Some(binding) = profile.binding() {
+            binding
+                .plan(isotrip_format::Direction::Edit)
+                .map_err(OrgError::Binding)?;
+        }
+        profile.with_scan(|rules| self.scan.edit(edits, rules))
+    }
+}
+
+/// Render a fresh source from typed lines with LF endings.
+/// # Errors
+/// Refuse a withdrawn writer, invalid line text, changed line types or exhausted limits.
+pub fn author_lines(lines: &[NewLine<'_>], profile: &Profile<'_>) -> Result<String, OrgError> {
+    if let Some(binding) = profile.binding() {
+        binding
+            .plan(isotrip_format::Direction::Write)
+            .map_err(OrgError::Binding)?;
+        binding
+            .plan(isotrip_format::Direction::Read)
+            .and_then(|p| p.feature(isotrip_format::Feature::Draft))
+            .map_err(OrgError::Binding)?;
+    }
+    profile.with_scan(|rules| heading::author(lines, rules))
 }

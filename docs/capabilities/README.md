@@ -77,6 +77,40 @@ An error returns no product. Editing writes no ledger or report.
 | Missing, ambiguous or mistyped address, existing name, overlapping changes or two insertions at one place | `E_SELECTION` |
 | Exceeded ceiling | `E_LIMIT` |
 
+### Inspect and change outlines
+
+Use `outline` with `carrier` and the original hexadecimal `source`.
+For `markdown` or `md`, `headings` gives each authoring heading with
+its byte range, level and interpreted text. For `org`, `nodes` gives
+lines and details in occurrence order with `kind`, `start`, `end` and
+`parent`. Ranges are half open and include the ending of a physical
+line. Ordinals and byte offsets are decimal strings. A null parent
+denotes the document. The response also gives `base`, the hexadecimal
+SHA-256 digest of the binary definition digest followed by the original
+source bytes.
+
+For an Org `edit`, return that `base` with the original `source` and
+the same authority. Send changes in source order. This change replaces
+the title at occurrence three.
+
+```json
+{"change":"set","at":{"occurrence":"3","kind":"Title"},"value":{"text":"Revised"}}
+```
+
+A `remove` names a whole line by occurrence and kind. An `insert`
+takes the occurrence before which to insert, or the node count to
+append. Its optional `under` names the parent line. Its `value` holds
+`lines`, an array of objects with `kind` and `text`. Inserted lines use
+the surrounding line ending. A stale base, protected field, overlapping
+change or altered surrounding structure gives `E_SELECTION` without a
+product. `Product` bounds the edited bytes independently of the input.
+
+Use `author` with `carrier` and `lines` to create a fresh Org source.
+Each line must parse as the declared kind and receives one LF. For
+a decoded Markdown scalar use `mask` with `carrier` and `text`.
+Each complete code span becomes one space. The result is a text value.
+These operations take no base or occurrence address.
+
 ## Conversion reports
 
 Every conversion in [`isotrip-convert`](../../crates/isotrip-convert/src/report.rs)

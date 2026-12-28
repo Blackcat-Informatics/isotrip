@@ -11,9 +11,11 @@ pub use authoring::{
 };
 mod budget;
 mod code_span;
+pub(crate) use authoring::authoring_with;
+pub(crate) use code_span::replace_code_spans_with;
 pub use code_span::{CodeSpanLimits, replace_code_spans};
 mod inline;
-use crate::Span;
+use crate::span::Span;
 use budget::Budget;
 use std::borrow::Cow;
 use std::ops::Range;
@@ -36,20 +38,6 @@ pub struct SyntaxLimits {
     /// Raw and decoded UTF-8 bytes of each destination or title, including HTML href/src values.
     pub link_part_bytes: usize,
 }
-impl SyntaxLimits {
-    /// Preserve the original allocator-only admission policy for existing slicers.
-    #[must_use]
-    pub const fn unbounded() -> Self {
-        Self {
-            source_bytes: usize::MAX,
-            auxiliary_bytes: usize::MAX,
-            work: u64::MAX,
-            containers: usize::MAX,
-            nesting: usize::MAX,
-            link_part_bytes: usize::MAX,
-        }
-    }
-}
 /// A zero-based byte position and one-based line and Unicode-scalar column.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SourcePosition {
@@ -64,6 +52,8 @@ pub struct SourcePosition {
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SyntaxError {
+    /// The caller stopped the operation.
+    Cancelled,
     /// An inclusive caller resource ceiling was exceeded.
     Limit {
         /// Original source position.
@@ -93,6 +83,7 @@ pub enum SyntaxError {
 impl std::fmt::Display for SyntaxError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::Cancelled => f.write_str("source scan cancelled"),
             Self::Limit {
                 position,
                 resource,
@@ -127,6 +118,7 @@ impl std::error::Error for SyntaxError {
 }
 impl purrdf_hash::error::StructuredError for SyntaxError {
     purrdf_hash::error_visit! {
+        Cancelled => "markdown-syntax-cancelled" {},
         Limit { position, resource, actual, limit } => "markdown-syntax-limit" {
             "byte" => ByteCount(position.byte as u128), "line" => Unsigned(position.line as u128), "column" => Unsigned(position.column as u128),
             "resource" => Code(*resource), "actual" => Unsigned(u128::from(*actual)), "limit" => Unsigned(u128::from(*limit)),
@@ -300,8 +292,9 @@ pub struct HtmlAttribute<'a> {
 /// Fully admitted borrowed source syntax; construction publishes atomically.
 #[derive(Debug)]
 pub struct SyntaxDocument<'a> {
+    limits: SyntaxLimits,
     policy: Policy,
-    source: &'a str,
+    original: &'a str,
     pub(crate) blocks: Vec<Block>,
     pub(crate) lines: Vec<ContentLine>,
     pub(crate) links: Vec<Link<'a>>,
@@ -323,10 +316,52 @@ pub(crate) struct SliceLine {
     pub eligible: bool,
 }
 impl<'a> SyntaxDocument<'a> {
+    /// Admit cumulative projection costs and an optional receiver count ceiling.
+    /// # Errors
+    /// Refuse a charge beyond the remaining work or scratch capacity.
+    pub fn check_projection(
+        &self,
+        at: usize,
+        work: usize,
+        bytes: usize,
+        count: Option<(&'static str, usize, usize)>,
+    ) -> Result<(), SyntaxError> {
+        let count = count.map(|(name, actual, limit)| (name, actual as u64, limit as u64));
+        for (resource, actual, limit) in [
+            (
+                "work",
+                self.work.saturating_add(work as u64),
+                self.limits.work,
+            ),
+            (
+                "auxiliary bytes",
+                self.auxiliary_bytes.saturating_add(bytes) as u64,
+                self.limits.auxiliary_bytes as u64,
+            ),
+        ]
+        .into_iter()
+        .chain(count)
+        {
+            if actual > limit {
+                return Err(SyntaxError::Limit {
+                    position: position(
+                        self.original,
+                        self.original.floor_char_boundary(at),
+                        self.policy,
+                    ),
+                    resource,
+                    actual,
+                    limit,
+                });
+            }
+        }
+        Ok(())
+    }
+
     /// Original borrowed UTF-8 source.
     #[must_use]
     pub const fn source(&self) -> &'a str {
-        self.source
+        self.original
     }
     /// Exact spelling of a source span produced by this model.
     #[must_use]
@@ -335,7 +370,7 @@ impl<'a> SyntaxDocument<'a> {
         reason = "Token and line spans use UTF-8 boundaries in the original source."
     )]
     pub fn spelling(&self, span: Span) -> &'a str {
-        &self.source[span.range()]
+        &self.original[span.range()]
     }
     /// Blocks in native opening order, with container parents.
     #[must_use]
@@ -385,9 +420,9 @@ impl<'a> SyntaxDocument<'a> {
     /// Source position at an exact UTF-8 boundary, or None outside the source.
     #[must_use]
     pub fn position(&self, byte: usize) -> Option<SourcePosition> {
-        self.source
+        self.original
             .is_char_boundary(byte)
-            .then(|| position(self.source, byte, self.policy))
+            .then(|| position(self.original, byte, self.policy))
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -447,12 +482,22 @@ fn position(text: &str, byte: usize, policy: Policy) -> SourcePosition {
 /// # Errors
 /// Reject invalid syntax or resource exhaustion.
 pub fn syntax(source: &str, limits: SyntaxLimits) -> Result<SyntaxDocument<'_>, SyntaxError> {
-    let mut budget = Budget::new(source, limits, Policy::Standard);
+    syntax_with(source, limits, None, &|| false)
+}
+
+pub(crate) fn syntax_with<'a>(
+    source: &'a str,
+    limits: SyntaxLimits,
+    values: Option<usize>,
+    stopped: &dyn Fn() -> bool,
+) -> Result<SyntaxDocument<'a>, SyntaxError> {
+    let mut budget = Budget::new(source, limits, Policy::Standard, values, stopped);
     budget.limit(0, "source bytes", source.len(), limits.source_bytes)?;
     budget.tick(0, source.len())?;
     let mut document = SyntaxDocument {
+        limits,
         policy: Policy::Standard,
-        source,
+        original: source,
         blocks: Vec::new(),
         lines: Vec::new(),
         links: Vec::new(),

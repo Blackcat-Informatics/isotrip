@@ -179,6 +179,7 @@ def workspace() -> None:
     for package, checks in (
         ("isotrip-format", (check_reasoner_free, check_structural, check_codec_free)),
         ("isotrip-columnar", (check_reasoner_free, check_structural)),
+        ("isotrip-outline", (check_reasoner_free, check_structural, check_codec_free)),
         ("isotrip-parts", (check_reasoner_free, check_structural, check_codec_free)),
         ("isotrip-matrix", (check_reasoner_free, check_structural, check_codec_free)),
         ("isotrip-tree", (check_reasoner_free, check_structural, check_codec_free)),

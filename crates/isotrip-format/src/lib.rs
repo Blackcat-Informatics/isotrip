@@ -14,6 +14,8 @@ mod limits;
 mod matrix;
 pub use matrix::{MATRIX, MatrixBinding, MatrixMapping, Recovery};
 mod octets;
+mod outline;
+pub use outline::{BlockRules, HeadingRules, OUTLINE, OutlineBinding, OutlineRules};
 mod parts;
 pub use parts::{PARTS, PartBinding, PartExtent, TransferRule};
 mod portable;

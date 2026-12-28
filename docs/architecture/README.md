@@ -369,6 +369,13 @@ original bytes and visit decoded bodies. The binding selects the transfer
 operation for each declaration. The [MIME cover](../../crates/isotrip-mime/SPEC.md)
 projects these occurrences and verifies the reconstructed source.
 
+[`isotrip-outline`](../../crates/isotrip-outline/src/lib.rs) reads block
+spans and ordered lines without the RDF model. The [outline definition](../../spec/formats/README.md#outlines)
+selects a traversal and its operands. The host can inspect, edit and
+author sources directly. The [Markdown projection](../../crates/isotrip-markdown/SPEC.md)
+consumes the admitted block scan. The [Org projection](../../crates/isotrip-org/SPEC.md)
+verifies each occurrence against a fresh reading of the cover.
+
 [`boundary.toml`](boundary.toml) lists the files of the two parts of each
 adapter package that is split. `python3 -B tools/check.py boundary` checks
 them, and `make policy` runs it. It reads the source files that the name scan

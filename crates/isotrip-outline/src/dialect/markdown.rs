@@ -13,7 +13,7 @@
 use std::sync::Arc;
 
 use super::{DefectiveRow, RawRow, RawSection, RawUnit, Reading};
-use crate::model::RowDefect;
+use crate::span::RowDefect;
 
 /// The heading that opens a concordance table, matched without regard
 /// to case.
@@ -24,7 +24,8 @@ const CONCORDANCE: &str = "Concordance";
 const CONCORDANCE_CELLS: usize = 3;
 
 /// Reads a Markdown document into the structure the law then works on.
-pub(crate) fn read(syntax: &crate::syntax::SyntaxDocument<'_>) -> Reading {
+#[must_use]
+pub fn read(syntax: &crate::syntax::SyntaxDocument<'_>) -> Reading {
     let text = syntax.source();
     let mut w = Walker::default();
     for line in &syntax.sliced {
@@ -160,7 +161,7 @@ impl Walker {
     /// what is left on top is the nearest preceding shallower section.
     ///
     /// That pop rule is the same sentence
-    /// [`assemble_sections`](crate::model) reads when it closes a
+    /// `assemble_sections` reads when it closes a
     /// section's span and names its parent, and the repetition is the
     /// seam working rather than a duplication to be tidied away. This
     /// stack answers *what is in force at this line* — the section a unit
@@ -576,7 +577,7 @@ fn backticked(cell: &str) -> Vec<String> {
 mod tests {
     use super::*;
     fn read_text(text: &str) -> Reading {
-        read(&crate::syntax::syntax(text, crate::syntax::SyntaxLimits::unbounded()).unwrap())
+        read(&crate::syntax::syntax(text, crate::syntax::SyntaxLimits::portable()).unwrap())
     }
     fn atx_heading(text: &str) -> Option<(u32, String)> {
         read_text(text)
@@ -586,7 +587,7 @@ mod tests {
             .map(|s| (s.level, s.heading))
     }
     fn is_rule(text: &str) -> bool {
-        crate::syntax::syntax(text, crate::syntax::SyntaxLimits::unbounded())
+        crate::syntax::syntax(text, crate::syntax::SyntaxLimits::portable())
             .unwrap()
             .blocks()
             .iter()

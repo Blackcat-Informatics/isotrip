@@ -226,6 +226,44 @@ fn parts(path: &Path) -> Result<()> {
     Ok(())
 }
 
+fn outlines(path: &Path) -> Result<()> {
+    for name in ["markdown", "org"] {
+        let mut spec = definition(&Alias::lookup(name)?).ok_or(Code::Capability)?;
+        spec.id = format!("urn:example:{name}");
+        store(path, name, &spec)?;
+        spec.revision = "2".into();
+        let Storage::Outline(binding) = &mut spec.storage else {
+            return Err(Code::Schema.into());
+        };
+        binding.excluded_levels.insert(2);
+        store(path, &format!("{name}-narrow"), &spec)?;
+        if let Storage::Outline(binding) = &mut spec.storage
+            && let isotrip_format::OutlineRules::Headings(h) = &mut binding.rules
+        {
+            spec.revision = "3".into();
+            binding.excluded_levels.clear();
+            h.tasks = vec!["NEXT".into()];
+            store(path, "org-tasks", &spec)?;
+        }
+    }
+    Ok(())
+}
+
+fn documents(path: &Path) -> Result<()> {
+    // The shipped definitions of the models over octets.
+    for name in ["bytes", "gzip", "lines"] {
+        let shipped = definition(&Alias::lookup(name)?).ok_or(Code::Capability)?;
+        store(path, name, &shipped)?;
+    }
+    members(path)?;
+    text_lines(path)?;
+    trees(path)?;
+    matrices(path)?;
+    parts(path)?;
+    outlines(path)?;
+    Ok(())
+}
+
 fn main() -> Result<()> {
     let folder = env::args_os()
         .nth(1)
@@ -246,16 +284,7 @@ fn main() -> Result<()> {
     rows(&mut stream)?.group_rows = Some(1);
     let batches = store(path, "stream", &stream)?;
     timeseries(path, stream, pages)?;
-    // The shipped definitions of the models over octets.
-    for name in ["bytes", "gzip", "lines"] {
-        let shipped = definition(&Alias::lookup(name)?).ok_or(Code::Capability)?;
-        store(path, name, &shipped)?;
-    }
-    members(path)?;
-    text_lines(path)?;
-    trees(path)?;
-    matrices(path)?;
-    parts(path)?;
+    documents(path)?;
     mapping(
         path,
         "forward",

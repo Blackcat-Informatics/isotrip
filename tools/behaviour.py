@@ -32,7 +32,8 @@ EDIT = "case:tree:edit-admission"
 TREE = "case:tree:document-admission"
 MATRIX = "case:matrix:spelling-admission"
 PARTS = "case:parts:transfer-admission"
-REQUIRED = (PAGE_VERSIONS, TABLES, CLIMATE, MEMBERS, LINES, EDIT, TREE, MATRIX, PARTS)
+OUTLINE = "case:outline:heading-admission"
+REQUIRED = (OUTLINE, PAGE_VERSIONS, TABLES, CLIMATE, MEMBERS, LINES, EDIT, TREE, MATRIX, PARTS)
 JOINED = b"first member\nsecond member\n"
 PRODUCT = {"primary": b"AB\n\n~~\n".hex()}
 EXCLUDED = {
@@ -391,6 +392,74 @@ def observe_parts(root, binary, source, work):
         expect(bounded(**limits), OVER_CEILING)
 
 
+def observe_outline(root, binary, source, work):
+    """Exercise registered outlines, typed edits and independent authoring operations."""
+    def run(name, request, **authority):
+        pin = artifact(root, name, "pin")
+        scope = dict(authority, storage={name.split("-")[0]: pin},
+                     store={pin: artifact(root, name, "cbor")})
+        return invoke(binary, work, dict(request, authority=scope))
+
+    for name, alias, scan in [("markdown", "md", "BlockSpans"), ("org", "org", "HeadingLines")]:
+        request = {"op": "transcode", "from": alias, "to": name + "+strict", "source": source.hex()}
+        expect(run(name, request), {"status": "converted", "primary": source.hex()})
+        expect(run(name + "-narrow", request), {"status": "error", "error": {
+            "code": "E_EXCLUDED", "record": "urn:example:" + name, "offset": None}})
+        expect(run(name, request, without=[scan]), WITHDRAWN)
+        for q in ("Work", "Values", "Depth", "Product", "Quads"):
+            expect(invoke(binary, work, dict(request, authority={"limits": {q: "0"}})), OVER_CEILING)
+        for without in ([], [scan]):
+            discovered = invoke(binary, work, {"op": "format", "action": "discover", "without": without})
+            expected = ["read", "write"] + (["edit"] if name == "org" else [])
+            expect(discovered["definitions"][name], {"directions": [] if without else expected})
+
+    request = {"op": "outline", "carrier": "md", "source": source.hex()}
+    heading, = run("markdown", request)["headings"]
+    expect(heading, {"text": "Meeting", "level": "2", "start": "0"})
+    expect(run("markdown", request, without=["AuthorBlocks"]), WITHDRAWN)
+    scalar = {"op": "mask", "carrier": "md", "text": "a`hidden`b`unfinished"}
+    expect(run("markdown", scalar), {"status": "masked", "text": "a b`unfinished"})
+    expect(run("markdown", scalar, without=["MaskCode"]), WITHDRAWN)
+    expect(run("markdown", scalar, limits={"Product": "0"}), OVER_CEILING)
+    expect(run("markdown", scalar, limits={"Product": str(len("a b`unfinished"))}), {"status": "masked"})
+
+    request["carrier"] = "org"
+    doc = run("org", request)
+    alternative = run("org-tasks", request)
+
+    def select(model, kind):
+        (index, node), = [(i, n) for i, n in enumerate(model["nodes"]) if n["kind"] == kind]
+        return {"occurrence": str(index), "kind": kind}, source[int(node["start"]):int(node["end"])]
+
+    title, text = select(doc, "Title")
+    level, _ = select(doc, "Level")
+    title_parent = doc["nodes"][int(title["occurrence"])]["parent"]
+    if text != b"Take note" or select(alternative, "Title")[1] != b"TODO Take note":
+        raise ValueError("task vocabulary did not select the title")
+    draft = {"op": "author", "carrier": "org", "lines": [
+        {"kind": "Heading", "text": "** NEXT Plan"}, {"kind": "Text", "text": "Notes"}]}
+    expect(run("org-tasks", draft), {"status": "authored", "primary": b"** NEXT Plan\nNotes\n".hex()})
+    expect(run("org-tasks", draft, without=["DraftLines"]), WITHDRAWN)
+    change = {"change": "set", "at": title, "value": {"text": "Revised"}}
+    edit = dict(request, op="edit", changes=[change], base=doc["base"])
+    expect(run("org", edit), {"status": "edited", "primary": source.replace(text, b"Revised").hex()})
+    expect(run("org", edit, without=["ChangeLines"]), WITHDRAWN)
+    size = len(source.replace(text, b"Revised"))
+    expect(run("org", edit, limits={"Product": str(size)}), {"status": "edited"})
+    expect(run("org", edit, limits={"Product": str(size - 1)}), OVER_CEILING)
+    body, last = [str(i) for i, n in enumerate(doc["nodes"]) if n["kind"] == "Text" and n["parent"] == title_parent]
+    insert = {"change": "insert", "at": {"occurrence": body, "under": title_parent},
+              "value": {"lines": [{"kind": "Text", "text": "Start"}]}}
+    remove = {"change": "remove", "at": {"occurrence": last, "kind": "Text"}}
+    expect(run("org", dict(edit, changes=[change, insert, remove])), {
+        "status": "edited", "primary": source.replace(text, b"Revised").replace(
+            b"Body\r\nLast", b"Start\nBody\r\n").hex()})
+    for invalid in (dict(edit, base=alternative["base"]), dict(edit, changes=[change, change]),
+                    dict(edit, changes=[dict(change, at=level), change])):
+        expect(run("org", invalid), {"status": "error", "error": {
+            "code": "E_SELECTION", "record": None, "offset": None}})
+
+
 def check(root: Path, binary: Path) -> list[str]:
     """Require the registered behaviour on the public command."""
     try:
@@ -417,6 +486,7 @@ def check(root: Path, binary: Path) -> list[str]:
             observe_tree(root, binary, fixtures[TREE].read_bytes(), Path(work))
             observe_matrix(root, binary, fixtures[MATRIX].read_bytes(), pages, Path(work))
             observe_parts(root, binary, fixtures[PARTS].read_bytes(), Path(work))
+            observe_outline(root, binary, fixtures[OUTLINE].read_bytes(), Path(work))
         subprocess.run([
             sys.executable, "-B", root / "conformance/profile_exchange.py", binary,
             "--registered", fixtures[TABLES], fixtures[CLIMATE],
