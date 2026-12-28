@@ -3,13 +3,12 @@
 
 use std::borrow::Cow;
 
-use purrdf_lex::{
-    allocation::{Ceiling, Memory},
-    yaml as lex,
-};
+use crate::operation::flow::lex;
+use purrdf_lex::allocation::{Ceiling, Memory};
 
-use crate::{
-    Compound, DocumentStorage, Event, ModelError, ModelPath, ReadHint, Scalar, Shape, ValueReader,
+use isotrip_value::{
+    Compound, DocumentStorage, Event, ModelError, ModelPath, ReadHint, Representation, Scalar,
+    Shape, ValueReader,
 };
 
 use super::key::{Keys, Refusal};
@@ -57,12 +56,12 @@ enum Step {
     Finished,
 }
 
-pub(super) struct Reader<'arena, 'input, 'values> {
+pub(crate) struct Reader<'arena, 'input, 'values> {
     syntax: &'arena lex::SyntaxStream<'input>,
     core: &'values mut lex::CoreScalars<'arena, 'input>,
     pending: Option<Item>,
     frames: Vec<Frame<'arena>>,
-    pub(super) at: usize,
+    pub(crate) at: usize,
 }
 
 impl DocumentStorage for Reader<'_, '_, '_> {
@@ -77,7 +76,7 @@ impl DocumentStorage for Reader<'_, '_, '_> {
 }
 
 impl<'arena, 'input, 'values> Reader<'arena, 'input, 'values> {
-    pub(super) fn new(
+    pub(crate) fn new(
         syntax: &'arena lex::SyntaxStream<'input>,
         core: &'values mut lex::CoreScalars<'arena, 'input>,
         root: lex::NodeId,
@@ -158,7 +157,7 @@ impl<'arena, 'input, 'values> Reader<'arena, 'input, 'values> {
         spelling: &str,
     ) -> Result<Event<'input>, ModelError> {
         let Some(Frame::Map { keys, .. }) = self.frames.last_mut() else {
-            return Err(ModelError::mismatch(path, "YAML map key position"));
+            return Err(ModelError::mismatch(path, "stream map key position"));
         };
         let at = self.at;
         self.core
@@ -179,7 +178,7 @@ impl<'arena, 'input, 'values> Reader<'arena, 'input, 'values> {
         spelled: bool,
     ) -> Result<Event<'input>, ModelError> {
         let lex::NodeKind::Scalar(scalar) = &resolved.kind else {
-            return self.open(path, item, resolved, None, true);
+            return self.open(path, item, resolved, None);
         };
         if item.role == Role::MapKey && spelled {
             return self.unread_key(path, &scalar.text);
@@ -187,15 +186,13 @@ impl<'arena, 'input, 'values> Reader<'arena, 'input, 'values> {
         Ok(Event::Scalar(Scalar::Unit))
     }
 
-    /// Open the collection at `resolved`. A mapping is a map where the model
-    /// reads a map or the value is passed over, and a record otherwise.
+    /// Preserve scalar map keys when no application shape selects record fields.
     fn open(
         &mut self,
         path: &ModelPath<'_>,
         item: Item,
         resolved: &'arena lex::SyntaxNode,
         shape: Option<Shape>,
-        pass_over: bool,
     ) -> Result<Event<'input>, ModelError> {
         let location = Location {
             end: item.alias_at.unwrap_or(resolved.span.end),
@@ -216,7 +213,7 @@ impl<'arena, 'input, 'values> Reader<'arena, 'input, 'values> {
                 items.len(),
             ),
             lex::NodeKind::Mapping { entries, .. } => {
-                let typed = pass_over || matches!(shape, Some(Shape::Map { .. }));
+                let typed = matches!(shape, None | Some(Shape::Map { .. }));
                 (
                     Frame::Map {
                         entries,
@@ -234,7 +231,7 @@ impl<'arena, 'input, 'values> Reader<'arena, 'input, 'values> {
                     entries.len(),
                 )
             }
-            _ => return Err(ModelError::mismatch(path, "YAML collection")),
+            _ => return Err(ModelError::mismatch(path, "stream collection")),
         };
         self.push(path, frame)?;
         Ok(Event::Begin {
@@ -249,7 +246,7 @@ impl<'arena, 'input, 'values> Reader<'arena, 'input, 'values> {
             .map_err(|cause| ModelError::storage(path, cause))
     }
 
-    pub(super) fn release(&mut self, path: &ModelPath<'_>) -> Result<(), ModelError> {
+    pub(crate) fn release(&mut self, path: &ModelPath<'_>) -> Result<(), ModelError> {
         let frames = std::mem::take(&mut self.frames);
         self.core
             .with_memory(|memory| memory.release_vec(frames))
@@ -261,24 +258,13 @@ impl<'arena, 'input, 'values> Reader<'arena, 'input, 'values> {
         path: &ModelPath<'_>,
         scalar: &lex::SyntaxScalar,
     ) -> Result<Cow<'input, str>, ModelError> {
-        if let Some(raw) = self.syntax.raw(scalar.raw) {
-            if raw == scalar.text {
-                return Ok(Cow::Borrowed(raw));
-            }
-            // Borrow an unescaped quoted payload only when it equals the
-            // parser's normalized scalar byte for byte.
-            if let [quote @ (b'"' | b'\''), .., end] = raw.as_bytes()
-                && quote == end
-                && let Some(payload) = raw.get(1..raw.len() - 1)
-                && payload == scalar.text
-            {
-                return Ok(Cow::Borrowed(payload));
-            }
+        if let Some(payload) = crate::operation::flow::payload(self.syntax, scalar) {
+            return Ok(Cow::Borrowed(payload));
         }
         self.core
             .copy_text(&scalar.text, self.at)
             .map(Cow::Owned)
-            .map_err(|error| ModelError::malformed(path, "YAML text", error))
+            .map_err(|error| ModelError::malformed(path, "stream text", error))
     }
 
     #[expect(
@@ -294,13 +280,13 @@ impl<'arena, 'input, 'values> Reader<'arena, 'input, 'values> {
         let syntax = self.syntax;
         let occurrence = syntax
             .node(item.id)
-            .ok_or_else(|| ModelError::mismatch(path, "admitted YAML occurrence"))?;
+            .ok_or_else(|| ModelError::mismatch(path, "admitted stream occurrence"))?;
         let resolved = if matches!(occurrence.kind, lex::NodeKind::Alias { .. }) {
             item.alias_at = item.alias_at.or(Some(occurrence.span.start));
             syntax
                 .resolve_alias(item.id)
                 .and_then(|id| syntax.node(id))
-                .ok_or_else(|| ModelError::mismatch(path, "admitted YAML alias target"))?
+                .ok_or_else(|| ModelError::mismatch(path, "admitted stream alias target"))?
         } else {
             occurrence
         };
@@ -327,10 +313,25 @@ impl<'arena, 'input, 'values> Reader<'arena, 'input, 'values> {
                 let spelled = matches!(error.kind(), lex::ErrorKind::NonFinite);
                 return self.unresolved(path, item, resolved, spelled);
             }
-            Err(error) => return Err(ModelError::malformed(path, "YAML Core node", error)),
+            Err(error) => {
+                let feature = match error.kind() {
+                    lex::ErrorKind::NonFinite => Some(Representation::NonFinite),
+                    lex::ErrorKind::Tag => Some(Representation::OtherTag),
+                    _ => None,
+                };
+                let cause = ModelError::malformed(path, "Core node", error);
+                return Err(if let Some(kind) = feature {
+                    cause.unsupported(kind)
+                } else {
+                    cause
+                });
+            }
         };
         if matches!(shape, Some(Shape::Temporal(_))) {
-            return Err(ModelError::mismatch(path, "non-temporal YAML Core scalar"));
+            return Err(
+                ModelError::mismatch(path, crate::operation::flow::SCALAR_DOMAIN)
+                    .unsupported(Representation::Temporal),
+            );
         }
         if item.role != Role::Field {
             // A newtype key wraps its scalar, as a newtype value does.
@@ -359,11 +360,12 @@ impl<'arena, 'input, 'values> Reader<'arena, 'input, 'values> {
             if item.role != Role::Value && !pass_over {
                 return Err(ModelError::malformed(
                     path,
-                    "scalar YAML key",
+                    "scalar stream key",
                     Refusal::CollectionKey,
-                ));
+                )
+                .unsupported(Representation::CollectionKey));
             }
-            return self.open(path, item, resolved, shape, pass_over);
+            return self.open(path, item, resolved, shape);
         };
         let scalar = match native {
             lex::CoreScalar::Null => {
@@ -375,17 +377,16 @@ impl<'arena, 'input, 'values> Reader<'arena, 'input, 'values> {
             }
             lex::CoreScalar::Bool(value) => Scalar::Bool(value),
             lex::CoreScalar::Number(_) if pass_over && item.role == Role::Value => Scalar::Unit,
-            lex::CoreScalar::Number(value) => match crate::json::project_number(
+            lex::CoreScalar::Number(value) => match isotrip_value::ObjectMapping::number(
                 path,
                 shape,
                 value.as_number_ref(),
-                "representable YAML number",
-                || None,
+                "representable stream number",
             ) {
                 Ok(scalar) => scalar,
                 Err(_unread) if pass_over => {
                     let lex::NodeKind::Scalar(scalar) = &resolved.kind else {
-                        return Err(ModelError::mismatch(path, "YAML number scalar"));
+                        return Err(ModelError::mismatch(path, "stream number scalar"));
                     };
                     return self.unread_key(path, &scalar.text);
                 }
@@ -393,13 +394,13 @@ impl<'arena, 'input, 'values> Reader<'arena, 'input, 'values> {
             },
             lex::CoreScalar::Text(_) => {
                 let lex::NodeKind::Scalar(scalar) = &resolved.kind else {
-                    return Err(ModelError::mismatch(path, "YAML text scalar"));
+                    return Err(ModelError::mismatch(path, "stream text scalar"));
                 };
                 if item.role != Role::Field && matches!(shape, Some(Shape::Char)) {
                     let mut chars = scalar.text.chars();
                     match (chars.next(), chars.next()) {
                         (Some(ch), None) => Scalar::Char(ch),
-                        _ => return Err(ModelError::mismatch(path, "one YAML Unicode scalar")),
+                        _ => return Err(ModelError::mismatch(path, "one stream Unicode scalar")),
                     }
                 } else {
                     Scalar::Text(self.text(path, scalar)?)
@@ -416,7 +417,7 @@ impl<'arena, 'input, 'values> Reader<'arena, 'input, 'values> {
                     .rev()
                     .find(|frame| !matches!(frame, Frame::Wrapper(_)))
                 else {
-                    return Err(ModelError::mismatch(path, "YAML map key position"));
+                    return Err(ModelError::mismatch(path, "stream map key position"));
                 };
                 self.core
                     .with_memory(|memory| keys.remember(path, &scalar, self.at, memory))?;
@@ -424,11 +425,11 @@ impl<'arena, 'input, 'values> Reader<'arena, 'input, 'values> {
             }
             Role::Field => {
                 let Scalar::Text(text) = scalar else {
-                    return Err(ModelError::mismatch(path, "YAML text field name"));
+                    return Err(ModelError::mismatch(path, "stream text field name"));
                 };
                 let field_path = path.key(&text);
                 let Some(Frame::Map { keys, .. }) = self.frames.last_mut() else {
-                    return Err(ModelError::mismatch(path, "YAML record field position"));
+                    return Err(ModelError::mismatch(path, "stream record field position"));
                 };
                 self.core
                     .with_memory(|memory| keys.field(&field_path, &text, self.at, memory))?;

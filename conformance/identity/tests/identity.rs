@@ -19,15 +19,15 @@ fn statements(graph: &RdfDataset) -> String {
 
 /// Profile identity, document identity, projection and recovered bytes.
 macro_rules! document {
-    ($codec:ident, $decode:ident, $bytes:expr) => {{
+    ($codec:ident, $decode:ident, $bytes:expr $(, $stop:expr)?) => {{
         let profile = $codec::Profile::standard().unwrap();
         let source = $codec::SourceDocument {
             id: SOURCE,
             bytes: $bytes,
         };
-        let document = $codec::analyze(source, &profile).unwrap();
+        let document = $codec::analyze(source, &profile $(, $stop)?).unwrap();
         let graph = $codec::project(&document, &profile).unwrap();
-        let recovered = $codec::$decode(&graph, document.id(), &profile).unwrap();
+        let recovered = $codec::$decode(&graph, document.id(), &profile $(, $stop)?).unwrap();
         assert_eq!(recovered.as_bytes(), $bytes);
         (
             profile.identity().to_hex(),
@@ -50,7 +50,7 @@ fn json_profile_and_document() {
 fn toml_profile_and_document() {
     let bytes = include_bytes!("../../../vectors/dataset/1.0.0.toml");
     assert_eq!(
-        document!(isotrip_toml, decode_document, bytes),
+        document!(isotrip_toml, decode_document, bytes, &Default::default()),
         document!(purrdf_toml, decode_document, bytes)
     );
 }
@@ -59,7 +59,7 @@ fn toml_profile_and_document() {
 fn yaml_profile_and_stream() {
     let bytes = include_bytes!("../../../CITATION.cff");
     assert_eq!(
-        document!(isotrip_yaml, decode_stream, bytes),
+        document!(isotrip_yaml, decode_stream, bytes, &Default::default()),
         document!(purrdf_yaml, decode_stream, bytes)
     );
 }

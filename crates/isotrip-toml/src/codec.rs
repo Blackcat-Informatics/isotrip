@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
 use crate::{Document, Profile, SourceDocument, TomlError, analyze};
-use isotrip_value::toml::{Float, Kind, Scalar, TableOrigin};
+use isotrip_tree::assignment::{Float, Kind, Scalar, TableOrigin};
 use purrdf_core::{
     BaseIri, ContentDigest, DatasetView, GraphMatch, TermRef,
     cover::{VerbatimSpan, reconstruct},
@@ -34,6 +34,8 @@ enum Object<'a> {
 
 struct Emitter {
     builder: RdfDatasetBuilder,
+    remaining: usize,
+    identifier_bytes: usize,
     terms: BTreeMap<&'static str, TermId>,
     root: TermId,
     /// The document IRI and `#`, then the current occurrence suffix.
@@ -80,6 +82,8 @@ impl Emitter {
         occurrence.push('#');
         Ok(Self {
             builder,
+            remaining: profile.statements(),
+            identifier_bytes: profile.identifier_bytes,
             terms,
             root,
             occurrence_prefix: occurrence.len(),
@@ -94,6 +98,10 @@ impl Emitter {
         predicate: &'static str,
         value: Object<'_>,
     ) -> Result<(), TomlError> {
+        self.remaining = self
+            .remaining
+            .checked_sub(1)
+            .ok_or_else(|| TomlError::Binding(isotrip_format::Code::Limit.into()))?;
         // A displayed value lives no longer than this statement.
         let mut room = [0; SHOWN_ROOM];
         let long;
@@ -140,6 +148,9 @@ impl Emitter {
     fn occurrence(&mut self, tag: char, index: usize) -> Result<TermId, TomlError> {
         self.occurrence.truncate(self.occurrence_prefix);
         write!(self.occurrence, "{tag}{index}").expect("writing into String");
+        if self.occurrence.len() > self.identifier_bytes {
+            return Err(TomlError::Binding(isotrip_format::Code::Limit.into()));
+        }
         Ok(self.builder.intern_iri(&self.occurrence)?)
     }
     /// Intern one occurrence and state its class, document, index and span.
@@ -171,7 +182,10 @@ impl Emitter {
 /// # Errors
 /// Reject malformed input, resource exhaustion or invalid RDF.
 pub fn encode(source: SourceDocument<'_>, profile: &Profile) -> Result<Arc<RdfDataset>, TomlError> {
-    project(&analyze(source, profile)?, profile)
+    project(
+        &analyze(source, profile, &isotrip_format::Cancellation::default())?,
+        profile,
+    )
 }
 
 /// Project the model under the exact profile that admitted its source.
@@ -186,6 +200,13 @@ pub fn encode(source: SourceDocument<'_>, profile: &Profile) -> Result<Arc<RdfDa
     reason = "Keep the codec transitions together with their shared cursor and error positions."
 )]
 pub fn project(document: &Document<'_>, profile: &Profile) -> Result<Arc<RdfDataset>, TomlError> {
+    if !profile.binding.admits_scan_from(&document.binding)? {
+        analyze(
+            document.source,
+            profile,
+            &isotrip_format::Cancellation::default(),
+        )?;
+    }
     if document.profile != profile.identity() {
         return Err(TomlError::Metadata("model/profile identity mismatch"));
     }
@@ -362,11 +383,9 @@ fn number(dataset: &RdfDataset, subject: TermId, predicate: &str) -> Result<u64,
     Ok(value)
 }
 
-/// Decode one explicitly selected document and profile. The shared cover law
-/// reconstructs bytes; re-analysis and exact RDF metadata comparison then reject
-/// forged keys, spans, kinds, semantics, parentage, identities and extra facts.
+/// Reconstruct the selected source and check every occurrence under the same traversal.
 /// # Errors
-/// Reject inconsistent cover metadata, invalid ranges and a failed source check.
+/// Refuse cancellation, exhausted ceilings, invalid bytes and inconsistent metadata.
 #[expect(
     clippy::too_many_lines,
     reason = "Keep the codec transitions together with their shared cursor and error positions."
@@ -375,19 +394,22 @@ pub fn decode_document(
     dataset: &RdfDataset,
     document: &str,
     profile: &Profile,
+    stop: &isotrip_format::Cancellation,
 ) -> Result<String, TomlError> {
+    stop.check()
+        .map_err(|_stop| isotrip_tree::Error::from(isotrip_format::Code::Cancel))?;
+    profile.admit_identifier(document)?;
     BaseIri::parse(document)?;
     let root = dataset
         .term_id_by_iri(document)
         .ok_or(TomlError::Metadata("selected document"))?;
     let vocabulary = profile.vocabulary();
     let length = number(dataset, root, &vocabulary.term("byteLength")?)?;
-    if length > profile.bounds().max_source_bytes {
-        return Err(TomlError::Metadata("source byte bound"));
-    }
+    profile.binding.admit_reconstruction(length)?;
     let TermRef::Iri(source) = required(dataset, root, &vocabulary.term("source")?)? else {
         return Err(TomlError::Metadata("absolute source IRI"));
     };
+    profile.admit_identifier(source)?;
     BaseIri::parse(source)?;
     let stated_profile = literal(dataset, root, &vocabulary.term("profile")?, XSD_STRING)?;
     if stated_profile != profile.identity().to_hex() {
@@ -413,7 +435,7 @@ pub fn decode_document(
     // A selected subject also needs a tree entry and potentially a cover span.
     // Admit their conservative combined layout before growing either collection.
     let selected_bound =
-        profile.bounds().max_model_bytes / (size_of::<VerbatimSpan<'_>>() + 64) as u64;
+        profile.effective().max_model_bytes / (size_of::<VerbatimSpan<'_>>() + 64) as u64;
     let prefix = format!("{document}#");
     if dataset.named_graphs().any(|graph| matches!(dataset.resolve(graph), TermRef::Iri(iri) if iri == document || iri.starts_with(&prefix))) {
         return Err(TomlError::Metadata("document metadata cannot declare a named graph"));
@@ -461,13 +483,16 @@ pub fn decode_document(
             });
         }
     }
+    stop.check()
+        .map_err(|_stop| isotrip_tree::Error::from(isotrip_format::Code::Cancel))?;
     let text = reconstruct(length, &digest, &spans)?;
-    let model = analyze(
+    let model = crate::analyze(
         SourceDocument {
             id: source,
             bytes: text.as_bytes(),
         },
         profile,
+        stop,
     )?;
     if model.id() != document {
         return Err(TomlError::Metadata("document identity"));

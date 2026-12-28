@@ -8,6 +8,8 @@ mod catalog;
 pub use catalog::{
     Catalog, Distribution, Import, Method, ProjectionSpec, Registration, Selected, TimeDisplay,
 };
+mod documents;
+pub use documents::{DOCUMENTS, DocumentBinding, DocumentRules, StreamExtent};
 mod evidence;
 mod host;
 mod limits;

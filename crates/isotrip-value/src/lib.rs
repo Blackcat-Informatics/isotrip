@@ -389,19 +389,16 @@ pub mod cbor;
 mod codec;
 mod collection;
 mod describe;
-pub mod edit;
 mod external;
 pub mod json;
 pub mod layout;
 mod primitive;
 mod record;
 pub mod stream;
-pub mod toml;
 mod value;
 pub mod xml;
-pub mod yaml;
 
-pub use codec::{Codec, InputLimits, check_encoding, decode, encode};
+pub use codec::{Codec, InputLimits, check_encoding, decode, encode, number_bytes};
 pub use collection::OrderedMap;
 pub use describe::{
     Describe, Description, DescriptionFn, FieldDescription, PositionDescription, RecordMember,
@@ -663,13 +660,21 @@ pub enum Representation {
     OtherTag,
     /// An infinite or undefined float.
     NonFinite,
+    /// A collection used as a mapping key.
+    CollectionKey,
+    /// An integer outside the native signed range.
+    WideInteger,
+    /// A scalar or sequence as the document root.
+    NonTableRoot,
+    /// A unit or absent value with no native spelling.
+    NullValue,
 }
 
 /// The representations excluded by a typed object mapping.
 /// An unsupported feature outside this set needs another operation.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, Eq, PartialEq)]
 pub struct ObjectMapping {
-    excluded: [bool; 6],
+    excluded: [bool; Representation::NullValue as usize + 1],
 }
 
 impl ObjectMapping {
@@ -678,7 +683,9 @@ impl ObjectMapping {
         self.excluded[feature as usize] = true;
     }
 
-    fn refused(self, feature: Representation, mut error: ModelError) -> ModelError {
+    /// Attach this mapping's refusal to the original model diagnostic.
+    #[must_use]
+    pub fn refused(self, feature: Representation, mut error: ModelError) -> ModelError {
         if let Ok(at) = &mut error.path {
             let annotation = if let Some(annotation) = &mut at.annotation {
                 annotation
@@ -698,6 +705,12 @@ impl ObjectMapping {
 }
 
 impl ModelError {
+    /// Record an unavailable spelling so a binding can apply its exclusion policy.
+    #[must_use]
+    pub fn unsupported(self, feature: Representation) -> Self {
+        ObjectMapping::default().refused(feature, self)
+    }
+
     /// The refused representation and whether the mapping explicitly excluded it.
     #[must_use]
     pub fn representation(&self) -> Option<(Representation, bool)> {
@@ -790,7 +803,9 @@ impl ModelError {
         }
     }
 
-    fn trailing_input(path: &ModelPath<'_>) -> Self {
+    /// Report unconsumed input at this model position.
+    #[must_use]
+    pub fn trailing_input(path: &ModelPath<'_>) -> Self {
         Self {
             path: path.capture(),
             kind: ModelErrorKind::TrailingInput,

@@ -8,7 +8,7 @@ use purrdf_core::{
 };
 use purrdf_lex::{
     allocation::{Ceiling, Memory},
-    yaml::{self, NodeKind, Span, SyntaxKeyPolicy, SyntaxStream},
+    yaml::{NodeKind, Span, SyntaxStream},
 };
 
 /// Caller-owned original bytes under an absolute source IRI.
@@ -29,6 +29,7 @@ pub struct Document<'a> {
     pub(crate) digest: ContentDigest,
     pub(crate) id: String,
     pub(crate) profile: ContentDigest,
+    pub(crate) binding: isotrip_tree::documents::Binding,
 }
 impl<'a> Document<'a> {
     /// Original source identity and bytes.
@@ -63,9 +64,9 @@ impl<'a> Document<'a> {
     }
 }
 
-/// Analyze presentation with deferred keys; no Core or JSON-LD semantics execute.
+/// Read the selected document traversal under a cancellation token.
 /// # Errors
-/// Preserves positioned syntax errors, physical refusal and the shared cover law.
+/// Reject invalid identifiers, grammar failures, exhausted ceilings and unavailable features.
 #[expect(
     clippy::too_many_lines,
     reason = "Keep the ordered validation steps together with their shared cursor and error positions."
@@ -73,18 +74,29 @@ impl<'a> Document<'a> {
 pub fn analyze<'a>(
     source: SourceDocument<'a>,
     profile: &Profile,
+    stop: &isotrip_format::Cancellation,
 ) -> Result<Document<'a>, YamlError> {
-    let bounds = profile.bounds();
+    let bounds = profile.effective();
     admit_count(
         source.bytes.len(),
         bounds.syntax.syntax.max_input_bytes,
         "source bytes",
     )?;
-    validate_iri(source.id)?;
-    let text = core::str::from_utf8(source.bytes).map_err(|error| YamlError::Utf8 {
-        at: error.valid_up_to(),
-    })?;
-    let stream = yaml::read_syntax_stream_with(text, bounds.syntax, SyntaxKeyPolicy::Deferred)?;
+    validate_iri(source.id, profile.vocabulary().identifier_bytes)?;
+    let isotrip_tree::documents::Source::Stream(stream) = profile
+        .binding
+        .read(source.bytes, stop)
+        .map_err(|error| match error {
+            isotrip_tree::Error::Stream(cause) => YamlError::Syntax(cause),
+            isotrip_tree::Error::Utf8(cause) => YamlError::Utf8 {
+                at: cause.valid_up_to(),
+            },
+            other => YamlError::Binding(other),
+        })?
+    else {
+        return Err(YamlError::Profile("expected a document stream"));
+    };
+    let text = stream.source();
     let mut ceiling = Ceiling(bounds.max_partition_bytes);
     let mut memory = Memory::new(&mut ceiling);
     let mut raw = Vec::new();
@@ -161,6 +173,7 @@ pub fn analyze<'a>(
         digest,
         id,
         profile: profile.identity(),
+        binding: profile.binding.clone(),
     })
 }
 

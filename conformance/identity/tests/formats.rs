@@ -780,7 +780,7 @@ fn derived_enums_and_maps_round_trip_through_json_cbor_and_yaml() {
     encode(&cbor, &value, &mut out).unwrap();
     assert_eq!(decode::<Settings>(&cbor, &out, limits).unwrap(), value);
 
-    let yaml = isotrip_value::yaml::Yaml::default();
+    let yaml = isotrip_tree::stream::Stream::default();
     let mut out = Vec::new();
     yaml.encode(&value, &mut out).unwrap();
     let text = std::str::from_utf8(&out).unwrap();
@@ -821,7 +821,7 @@ fn enum_map_and_width_refusals_keep_their_valid_neighbours() {
     // refusal and a valid neighbour. JSON reports no member count, so the
     // member-count row uses YAML, which does, and the trailing-member row
     // uses CBOR, which reports none.
-    let yaml = isotrip_value::yaml::Yaml::default();
+    let yaml = isotrip_tree::stream::Stream::default();
     let expect = |error: &isotrip_value::ModelError, expected: &str| {
         assert!(
             matches!(error.kind(), ModelErrorKind::Mismatch { expected: found } if *found == expected),
@@ -847,12 +847,12 @@ fn enum_map_and_width_refusals_keep_their_valid_neighbours() {
         Mode::Fixed(4)
     );
     expect(
-        match yaml
+        match &yaml
             .decode::<Mode>(r#"{"Fixed": 4, "Off": null}"#)
             .unwrap_err()
-            .kind()
+            .kind
         {
-            isotrip_value::yaml::ErrorKind::Model(error) => error,
+            isotrip_tree::stream::ErrorKind::Model(error) => error,
             other => panic!("expected a model error, found {other:?}"),
         },
         "one-member variant map",

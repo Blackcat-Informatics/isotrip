@@ -14,7 +14,10 @@ names only if the definition or the receiver refuses repeated names.
 
 Compile a `Binding` for the selected definition and the local ceilings.
 Use `Tree::item` for decoded text or inspect `Tree::values` for spans and
-container sizes. Structural reads need no RDF projection.
+container sizes. For table assignments and streams, compile a
+`documents::Binding`. Its typed table reads skip the statement and
+key lists. A stream can borrow an unescaped scalar from the source.
+Structural reads need no RDF projection.
 
 ## Maximum throughput
 

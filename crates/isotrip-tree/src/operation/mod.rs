@@ -5,6 +5,9 @@
 //! ([`purrdf_lex::json::occurrences`], RFC 8259 §§2, 4–7), with Unicode scalar
 //! member names for the RFC 6901 §3 paths this crate builds.
 
+pub(crate) mod assignment;
+pub(crate) mod flow;
+pub(crate) mod locate;
 pub(super) mod splice;
 pub use purrdf_lex::json::Value as Form;
 use std::{borrow::Cow, fmt::Write as _, ops::Range};

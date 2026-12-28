@@ -555,28 +555,28 @@ count = 1
 
 [[row]]
 id = 'direction:isotrip-toml:toml-cover'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-toml/src/codec.rs'
 anchor = 'pub fn decode_document('
 count = 1
 
 [[row]]
 id = 'direction:isotrip-toml:toml-describe'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-toml/src/codec.rs'
 anchor = 'pub fn project('
 count = 1
 
 [[row]]
 id = 'direction:isotrip-toml:toml-edit'
-state = 'bypass'
-path = 'crates/isotrip-toml/src/edit.rs'
-anchor = "pub fn edit<T: for<'de> Decode<'de>>("
+state = 'definition'
+path = 'crates/isotrip-tree/src/documents/edit.rs'
+anchor = 'pub fn edit('
 count = 1
 
 [[row]]
 id = 'direction:isotrip-toml:toml-read'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-toml/src/lib.rs'
 anchor = "pub fn analyze<'a>("
 count = 1
@@ -660,23 +660,23 @@ count = 1
 
 [[row]]
 id = 'direction:isotrip-value:toml-parse'
-state = 'bypass'
-path = 'crates/isotrip-value/src/toml/parse.rs'
+state = 'definition'
+path = 'crates/isotrip-tree/src/operation/assignment/parse.rs'
 anchor = 'pub fn parse_bytes('
 count = 1
 
 [[row]]
 id = 'direction:isotrip-value:toml-typed-read'
-state = 'bypass'
-path = 'crates/isotrip-value/src/toml.rs'
-anchor = 'fn reader(&self, input: &[u8])'
+state = 'definition'
+path = 'crates/isotrip-tree/src/documents/typed.rs'
+anchor = 'pub fn decode<'
 count = 1
 
 [[row]]
 id = 'direction:isotrip-value:toml-typed-write'
-state = 'bypass'
-path = 'crates/isotrip-value/src/toml.rs'
-anchor = "fn writer<'out, S: Sink + ?Sized + 'out>("
+state = 'definition'
+path = 'crates/isotrip-tree/src/documents/typed.rs'
+anchor = 'pub fn encode('
 count = 1
 
 [[row]]
@@ -695,30 +695,30 @@ count = 1
 
 [[row]]
 id = 'direction:isotrip-value:yaml-document-read'
-state = 'bypass'
-path = 'crates/isotrip-value/src/yaml.rs'
-anchor = "pub fn decode<'input, T: Decode<'input>>("
+state = 'definition'
+path = 'crates/isotrip-tree/src/documents/typed.rs'
+anchor = 'pub fn decode<'
 count = 1
 
 [[row]]
 id = 'direction:isotrip-value:yaml-document-write'
-state = 'bypass'
-path = 'crates/isotrip-value/src/yaml.rs'
+state = 'definition'
+path = 'crates/isotrip-tree/src/documents/typed.rs'
 anchor = 'pub fn encode('
 count = 1
 
 [[row]]
 id = 'direction:isotrip-value:yaml-stream-read'
-state = 'bypass'
-path = 'crates/isotrip-value/src/yaml.rs'
-anchor = "pub fn decode_stream<'input, T: Decode<'input>>("
+state = 'definition'
+path = 'crates/isotrip-tree/src/documents/typed.rs'
+anchor = 'pub fn decode_stream<'
 count = 1
 
 [[row]]
 id = 'direction:isotrip-value:yaml-stream-write'
-state = 'bypass'
-path = 'crates/isotrip-value/src/yaml.rs'
-anchor = "pub fn encode_stream<'value"
+state = 'definition'
+path = 'crates/isotrip-tree/src/documents/typed.rs'
+anchor = 'pub fn encode_stream<'
 count = 1
 
 [[row]]
@@ -800,28 +800,28 @@ count = 1
 
 [[row]]
 id = 'direction:isotrip-yaml:yaml-cover'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-yaml/src/decode.rs'
 anchor = 'pub fn decode_stream('
 count = 1
 
 [[row]]
 id = 'direction:isotrip-yaml:yaml-describe'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-yaml/src/project.rs'
 anchor = 'pub fn project('
 count = 1
 
 [[row]]
 id = 'direction:isotrip-yaml:yaml-edit'
-state = 'bypass'
-path = 'crates/isotrip-yaml/src/edit.rs'
-anchor = "pub fn edit<T: for<'de> Decode<'de>>("
+state = 'definition'
+path = 'crates/isotrip-tree/src/documents/edit.rs'
+anchor = 'pub fn edit('
 count = 1
 
 [[row]]
 id = 'direction:isotrip-yaml:yaml-read'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-yaml/src/model.rs'
 anchor = "pub fn analyze<'a>("
 count = 1
@@ -1030,34 +1030,6 @@ anchor = 'const MAX_FIELD_ID: i32 = 32_767'
 count = 1
 
 [[row]]
-id = 'limit:isotrip-convert:documents-toml'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/documents.rs'
-anchor = 't::Profile::standard()'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-convert:documents-toml-codec'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/documents.rs'
-anchor = 'Toml::default()'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-convert:documents-yaml'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/documents.rs'
-anchor = 'y::Profile::standard()'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-convert:documents-yaml-codec'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/documents.rs'
-anchor = 'Yaml::default()'
-count = 1
-
-[[row]]
 id = 'limit:isotrip-convert:fields-declaration'
 state = 'bypass'
 path = 'crates/isotrip-convert/src/fields.rs'
@@ -1166,13 +1138,6 @@ count = 2
 id = 'limit:isotrip-convert:use-columnar'
 state = 'bypass'
 path = 'crates/isotrip-convert/src/columnar.rs'
-anchor = 'portable_limits()'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-convert:use-documents'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/documents.rs'
 anchor = 'portable_limits()'
 count = 1
 
@@ -1478,27 +1443,6 @@ anchor = 'pub const LIMITS: InferenceLimits = InferenceLimits {'
 count = 1
 
 [[row]]
-id = 'limit:isotrip-toml:bounds-cap'
-state = 'bypass'
-path = 'crates/isotrip-toml/src/profile.rs'
-anchor = 'bounds.max_source_bytes > u64::from(u32::MAX)'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-toml:profile-name'
-state = 'bypass'
-path = 'crates/isotrip-toml/src/profile.rs'
-anchor = 'name.len() > 1024'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-toml:profile-standard'
-state = 'bypass'
-path = 'crates/isotrip-toml/src/profile.rs'
-anchor = 'Bounds::standard(),'
-count = 1
-
-[[row]]
 id = 'limit:isotrip-toml:selected-bound'
 state = 'annotation'
 path = 'crates/isotrip-toml/src/codec.rs'
@@ -1527,30 +1471,16 @@ anchor = 'if (1..=64).contains(&bits) {'
 count = 1
 
 [[row]]
-id = 'limit:isotrip-value:toml-bounds'
-state = 'bypass'
-path = 'crates/isotrip-value/src/toml.rs'
-anchor = 'max_source_bytes: 16 * 1024 * 1024'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-value:toml-default'
-state = 'bypass'
-path = 'crates/isotrip-value/src/toml.rs'
-anchor = 'Self::new(Bounds::standard())'
-count = 1
-
-[[row]]
 id = 'limit:isotrip-value:toml-key-charge'
 state = 'annotation'
-path = 'crates/isotrip-value/src/toml/cost.rs'
+path = 'crates/isotrip-tree/src/operation/assignment/cost.rs'
 anchor = 'total(&[size_of::<Key>() * 2, doubled(len)])'
 count = 1
 
 [[row]]
 id = 'limit:isotrip-value:toml-node-charge'
 state = 'annotation'
-path = 'crates/isotrip-value/src/toml/cost.rs'
+path = 'crates/isotrip-tree/src/operation/assignment/cost.rs'
 anchor = 'total(&[size_of::<Node>() * 3, path_len, scalar_bytes, key])'
 count = 1
 
@@ -1559,27 +1489,6 @@ id = 'limit:isotrip-value:xml-limits'
 state = 'bypass'
 path = 'crates/isotrip-value/src/xml.rs'
 anchor = 'impl Default for Limits'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-value:yaml-default'
-state = 'bypass'
-path = 'crates/isotrip-value/src/yaml.rs'
-anchor = 'pub struct Yaml {'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-value:yaml-read-limits'
-state = 'bypass'
-path = 'crates/isotrip-value/src/yaml.rs'
-anchor = 'impl Default for ReadLimits'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-value:yaml-write-limits'
-state = 'bypass'
-path = 'crates/isotrip-value/src/yaml.rs'
-anchor = 'impl Default for WriteLimits'
 count = 1
 
 [[row]]
@@ -1709,62 +1618,6 @@ anchor = 'n.checked_add(2 << 20)'
 count = 1
 
 [[row]]
-id = 'limit:isotrip-yaml:bounds-cap'
-state = 'bypass'
-path = 'crates/isotrip-yaml/src/profile.rs'
-anchor = 'number > u64::from(u32::MAX)'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-yaml:bounds-standard'
-state = 'bypass'
-path = 'crates/isotrip-yaml/src/profile.rs'
-anchor = 'max_cover_spans: (2 << 20) + 1'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-yaml:edit-codec'
-state = 'bypass'
-path = 'crates/isotrip-yaml/src/edit.rs'
-anchor = 'isotrip_value::yaml::Yaml::default()'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-yaml:identifier'
-state = 'bypass'
-path = 'crates/isotrip-yaml/src/profile.rs'
-anchor = 'pub(crate) const MAX_IDENTIFIER_BYTES: usize = 4096'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-yaml:namespace'
-state = 'bypass'
-path = 'crates/isotrip-yaml/src/profile.rs'
-anchor = 'base.len() > 2048'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-yaml:profile-name'
-state = 'bypass'
-path = 'crates/isotrip-yaml/src/profile.rs'
-anchor = 'name.len() > 1024'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-yaml:profile-standard'
-state = 'bypass'
-path = 'crates/isotrip-yaml/src/profile.rs'
-anchor = 'Bounds::standard(),'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-yaml:syntax-default'
-state = 'bypass'
-path = 'crates/isotrip-yaml/src/profile.rs'
-anchor = 'syntax: purrdf_lex::yaml::SyntaxLimits::DEFAULT,'
-count = 1
-
-[[row]]
 id = 'limit:isotrip:command-bytes'
 state = 'bypass'
 path = 'crates/isotrip/src/command.rs'
@@ -1831,7 +1684,7 @@ count = 1
 id = 'route:architecture:present-readers'
 state = 'bypass'
 path = 'docs/architecture/README.md'
-anchor = '**Present state.** isotrip has its own readers and writers today'
+anchor = '**Present state.** The JSON, XML and CBOR codecs live in `isotrip-value`'
 count = 1
 
 [[row]]
@@ -1852,7 +1705,7 @@ count = 1
 id = 'route:crates:value-formats'
 state = 'bypass'
 path = 'crates/README.md'
-anchor = 'writes JSON, YAML, TOML, CBOR and XML without the RDF model'
+anchor = 'writes JSON, CBOR and XML without the RDF model'
 count = 1
 
 [[row]]
@@ -1944,13 +1797,6 @@ id = 'route:integrations:rdf-tokens'
 state = 'bypass'
 path = 'integrations/README.md'
 anchor = 'For RDF 1.2 use `ttl`, `trig`, `nt` or `nq`.'
-count = 1
-
-[[row]]
-id = 'route:integrations:value-codecs'
-state = 'bypass'
-path = 'integrations/README.md'
-anchor = 'choose JSON, TOML or YAML as the initial document codec'
 count = 1
 
 [[row]]
@@ -2095,7 +1941,7 @@ count = 1
 
 [[row]]
 id = 'selector:isotrip-convert:convert-value'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-convert/src/documents.rs'
 anchor = 'pub fn convert_value('
 count = 1
@@ -2146,7 +1992,7 @@ count = 1
 id = 'selector:isotrip-convert:format-media'
 state = 'bypass'
 path = 'crates/isotrip-convert/src/plan.rs'
-anchor = 'Self::Toml => "application/toml",'
+anchor = '_ => "application/octet-stream",'
 count = 1
 
 [[row]]
@@ -2199,24 +2045,10 @@ anchor = 'Err("document requires its matching verified source cover".into())'
 count = 1
 
 [[row]]
-id = 'selector:isotrip-convert:refuse-document'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/documents.rs'
-anchor = '_ => return Err("unsupported document format".into()),'
-count = 1
-
-[[row]]
 id = 'selector:isotrip-convert:refuse-empty-schema'
 state = 'bypass'
 path = 'crates/isotrip-convert/src/columnar.rs'
 anchor = 'return Err("empty columnar schema".into());'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-convert:refuse-value'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/documents.rs'
-anchor = '_ => return Err("Rust value codec must be json, toml or yaml".into()),'
 count = 1
 
 [[row]]
@@ -2231,13 +2063,6 @@ id = 'selector:isotrip-convert:report-witness-format'
 state = 'bypass'
 path = 'crates/isotrip-convert/src/rdf_report.rs'
 anchor = '"witnessFormat", "itp".to_owned()'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-convert:source-id'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/documents.rs'
-anchor = 'let id = "urn:isotrip:source";'
 count = 1
 
 [[row]]
@@ -2291,16 +2116,9 @@ count = 1
 
 [[row]]
 id = 'selector:isotrip-convert:value'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-convert/src/documents.rs'
 anchor = 'pub fn value(&self, format: &Format'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-convert:value-source'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/documents.rs'
-anchor = 'Format::Toml | Format::Yaml => &target.format,'
 count = 1
 
 [[row]]
@@ -2745,69 +2563,6 @@ anchor = '"explicit CBOR representation for temporal values",'
 count = 1
 
 [[row]]
-id = 'selector:isotrip-value:refuse-edit-scalar'
-state = 'bypass'
-path = 'crates/isotrip-value/src/edit.rs'
-anchor = '"text, Boolean or number",'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-value:refuse-tagged-enum'
-state = 'bypass'
-path = 'crates/isotrip-value/src/external.rs'
-anchor = 'Err(ModelError::mismatch(path, "external enum representation"))'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-value:refuse-toml-absent'
-state = 'bypass'
-path = 'crates/isotrip-value/src/toml/write.rs'
-anchor = '"named field for an absent TOML value"'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-value:refuse-toml-compound'
-state = 'bypass'
-path = 'crates/isotrip-value/src/toml/write.rs'
-anchor = '"compound representable in TOML"'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-value:refuse-toml-integer'
-state = 'bypass'
-path = 'crates/isotrip-value/src/toml/write.rs'
-anchor = '"signed 64-bit TOML integer"'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-value:refuse-toml-key'
-state = 'bypass'
-path = 'crates/isotrip-value/src/toml/write.rs'
-anchor = '"text TOML map key"'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-value:refuse-toml-null'
-state = 'bypass'
-path = 'crates/isotrip-value/src/toml/write.rs'
-anchor = '"TOML value (null has no TOML spelling)"'
-count = 2
-
-[[row]]
-id = 'selector:isotrip-value:refuse-toml-root'
-state = 'bypass'
-path = 'crates/isotrip-value/src/toml/write.rs'
-anchor = 'return Err(ModelError::mismatch(path, "TOML root table"));'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-value:refuse-toml-scalar'
-state = 'bypass'
-path = 'crates/isotrip-value/src/toml/write.rs'
-anchor = '"scalar representable in TOML"'
-count = 1
-
-[[row]]
 id = 'selector:isotrip-value:refuse-xml-absent-record'
 state = 'bypass'
 path = 'crates/isotrip-value/src/xml/write/emit.rs'
@@ -2840,76 +2595,6 @@ id = 'selector:isotrip-value:refuse-xml-scalar'
 state = 'bypass'
 path = 'crates/isotrip-value/src/xml/write.rs'
 anchor = '"an XML lexical scalar"'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-value:refuse-yaml-bytes'
-state = 'bypass'
-path = 'crates/isotrip-value/src/yaml/writer.rs'
-anchor = '"YAML value other than bytes"'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-value:refuse-yaml-bytes-key'
-state = 'bypass'
-path = 'crates/isotrip-value/src/yaml/key.rs'
-anchor = '"YAML scalar key other than bytes"'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-value:refuse-yaml-collection-key-read'
-state = 'bypass'
-path = 'crates/isotrip-value/src/yaml/reader.rs'
-anchor = 'Refusal::CollectionKey'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-value:refuse-yaml-collection-key-write'
-state = 'bypass'
-path = 'crates/isotrip-value/src/yaml/writer.rs'
-anchor = 'Refusal::CollectionKey'
-count = 2
-
-[[row]]
-id = 'selector:isotrip-value:refuse-yaml-enum'
-state = 'bypass'
-path = 'crates/isotrip-value/src/yaml/writer.rs'
-anchor = '"external enum representation"'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-value:refuse-yaml-float'
-state = 'bypass'
-path = 'crates/isotrip-value/src/yaml/writer.rs'
-anchor = '"finite YAML float"'
-count = 2
-
-[[row]]
-id = 'selector:isotrip-value:refuse-yaml-null-option'
-state = 'bypass'
-path = 'crates/isotrip-value/src/yaml/writer.rs'
-anchor = 'Refusal::NullOption'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-value:refuse-yaml-temporal-key'
-state = 'bypass'
-path = 'crates/isotrip-value/src/yaml/key.rs'
-anchor = '"non-temporal YAML Core key"'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-value:refuse-yaml-temporal-read'
-state = 'bypass'
-path = 'crates/isotrip-value/src/yaml/reader.rs'
-anchor = '"non-temporal YAML Core scalar"'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-value:refuse-yaml-temporal-write'
-state = 'bypass'
-path = 'crates/isotrip-value/src/yaml/writer.rs'
-anchor = '"non-temporal YAML Core scalar"'
 count = 1
 
 [[row]]
@@ -2987,41 +2672,6 @@ id = 'selector:isotrip-wire:refuse-tag-case'
 state = 'bypass'
 path = 'crates/isotrip-wire/src/rdf/write.rs'
 anchor = 'if !langtag::is_well_formed(tag) || !langtag::is_identity_folded(tag) {'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-yaml:refuse-edit-inline-mapping'
-state = 'bypass'
-path = 'crates/isotrip-yaml/src/edit.rs'
-anchor = "if !indent.chars().all(|c| matches!(c, ' ' | '\\t' | '-')) {"
-count = 1
-
-[[row]]
-id = 'selector:isotrip-yaml:refuse-edit-scalar-style'
-state = 'bypass'
-path = 'crates/isotrip-yaml/src/edit.rs'
-anchor = 'if scalar.block.is_none() && node.tag.is_none() =>'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-yaml:refuse-edit-shared'
-state = 'bypass'
-path = 'crates/isotrip-yaml/src/edit.rs'
-anchor = "fn unshared<'a>("
-count = 1
-
-[[row]]
-id = 'selector:isotrip-yaml:refuse-edit-stream'
-state = 'bypass'
-path = 'crates/isotrip-yaml/src/edit.rs'
-anchor = 'let [doc] = arena.documents() else {'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-yaml:refuse-encoding'
-state = 'bypass'
-path = 'crates/isotrip-yaml/src/model.rs'
-anchor = 'let text = core::str::from_utf8(source.bytes).map_err(|error| YamlError::Utf8 {'
 count = 1
 
 [[row]]
@@ -3181,8 +2831,8 @@ bypass = 7
 
 [[name]]
 id = 'name:crates/isotrip-convert/src/documents.rs:json'
-count = 4
-bypass = 4
+count = 3
+bypass = 3
 
 [[name]]
 id = 'name:crates/isotrip-convert/src/documents.rs:markdown'
@@ -3211,8 +2861,8 @@ bypass = 0
 
 [[name]]
 id = 'name:crates/isotrip-convert/src/documents.rs:toml'
-count = 8
-bypass = 8
+count = 2
+bypass = 2
 
 [[name]]
 id = 'name:crates/isotrip-convert/src/documents.rs:turtle'
@@ -3221,8 +2871,8 @@ bypass = 1
 
 [[name]]
 id = 'name:crates/isotrip-convert/src/documents.rs:yaml'
-count = 8
-bypass = 8
+count = 2
+bypass = 2
 
 [[name]]
 id = 'name:crates/isotrip-convert/src/lib.rs:itp'
@@ -3255,11 +2905,6 @@ count = 2
 bypass = 2
 
 [[name]]
-id = 'name:crates/isotrip-convert/src/plan.rs:toml'
-count = 7
-bypass = 7
-
-[[name]]
 id = 'name:crates/isotrip-convert/src/plan.rs:trig'
 count = 3
 bypass = 3
@@ -3273,16 +2918,6 @@ bypass = 1
 id = 'name:crates/isotrip-convert/src/plan.rs:turtle'
 count = 2
 bypass = 2
-
-[[name]]
-id = 'name:crates/isotrip-convert/src/plan.rs:yaml'
-count = 7
-bypass = 7
-
-[[name]]
-id = 'name:crates/isotrip-convert/src/plan.rs:yml'
-count = 1
-bypass = 1
 
 [[name]]
 id = 'name:crates/isotrip-convert/src/rdf_report.rs:itp'
@@ -3585,11 +3220,6 @@ count = 1
 bypass = 0
 
 [[name]]
-id = 'name:crates/isotrip-value/src/edit.rs:json'
-count = 13
-bypass = 8
-
-[[name]]
 id = 'name:crates/isotrip-value/src/json.rs:yaml'
 count = 1
 bypass = 1
@@ -3605,44 +3235,9 @@ count = 1
 bypass = 1
 
 [[name]]
-id = 'name:crates/isotrip-value/src/lib.rs:toml'
-count = 1
-bypass = 1
-
-[[name]]
 id = 'name:crates/isotrip-value/src/lib.rs:xml'
 count = 1
 bypass = 1
-
-[[name]]
-id = 'name:crates/isotrip-value/src/lib.rs:yaml'
-count = 1
-bypass = 1
-
-[[name]]
-id = 'name:crates/isotrip-value/src/toml/parse.rs:gts'
-count = 1
-bypass = 0
-
-[[name]]
-id = 'name:crates/isotrip-value/src/toml/parse.rs:json'
-count = 1
-bypass = 0
-
-[[name]]
-id = 'name:crates/isotrip-value/src/toml/write/emit.rs:json'
-count = 3
-bypass = 0
-
-[[name]]
-id = 'name:crates/isotrip-value/src/yaml/reader.rs:json'
-count = 1
-bypass = 1
-
-[[name]]
-id = 'name:crates/isotrip-value/src/yaml/writer.rs:json'
-count = 2
-bypass = 2
 
 [[name]]
 id = 'name:crates/isotrip-wire/src/assets.rs:csv'

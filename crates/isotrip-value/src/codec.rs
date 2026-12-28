@@ -106,7 +106,10 @@ pub fn check_encoding(
     encode(codec, value, &mut std::io::sink())
 }
 
-pub(crate) fn number_bytes<'a>(
+/// Format a number into caller storage and lend the populated prefix.
+/// # Errors
+/// Return the sink error when the spelling does not fit.
+pub fn number_bytes<'a>(
     path: &ModelPath<'_>,
     digits: &'a mut [u8; 40],
     value: impl std::fmt::Display,

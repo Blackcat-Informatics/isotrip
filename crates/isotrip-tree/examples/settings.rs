@@ -5,7 +5,7 @@
 //! to another file.
 //!
 //! The program needs the model, the derive and the typed TOML reader and
-//! writer of `isotrip-value`. It resolves no package of the RDF model:
+//! writer of `isotrip-tree`. It resolves no package of the RDF model:
 //! `tools/check.py workspace` lists its normal dependencies and refuses one.
 //!
 //! Run `cargo run --example settings -- INPUT.toml OUTPUT.toml`. A missing key
@@ -14,10 +14,10 @@
 
 use std::error::Error;
 
-use isotrip_value::toml::Toml;
+use isotrip_tree::assignment::Assignment as Toml;
 use isotrip_value::{InputLimits, Model, decode, encode};
 use thin_rust_alloc_probe as _;
-use {isotrip_derive as _, purrdf_hash as _, purrdf_lex as _, purrdf_xsd as _};
+use {isotrip_core as _, isotrip_format as _, purrdf_hash as _, purrdf_lex as _, purrdf_xsd as _};
 
 #[derive(Debug, PartialEq, Model)]
 #[model(default)]

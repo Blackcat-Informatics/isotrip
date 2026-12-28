@@ -1,5 +1,5 @@
 VERSION "1.2"
-BASE <https://blackcatinformatics.ca/.well-known/genid/raf-report/55aeab1d155cd7f8671ecf3c0ea54617d5edad6afb9bb96f589e90e5c8ab6d45>
+BASE <https://blackcatinformatics.ca/.well-known/genid/raf-report/47c9fecb51065016bec149d4942c8b26907aa4c25347c0d97707eb5cf86b16f0>
 <> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://blackcatinformatics.ca/raf/report/1#DebtRecord> .
 <> <https://blackcatinformatics.ca/raf/report/1#excludeDir> "bindings" .
 <> <https://blackcatinformatics.ca/raf/report/1#normalForm> "1"^^<http://www.w3.org/2001/XMLSchema#integer> .
@@ -88,9 +88,6 @@ BASE <https://blackcatinformatics.ca/.well-known/genid/raf-report/55aeab1d155cd7
 <#debt/body/isotrip_toml::profile::Vocabulary::base,isotrip_value::layout::Pin::as_bytes> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://blackcatinformatics.ca/raf/report/1#BodyDebt> .
 <#debt/body/isotrip_toml::profile::Vocabulary::base,isotrip_value::layout::Pin::as_bytes> <https://blackcatinformatics.ca/raf/report/1#memberSymbol> "isotrip_toml::profile::Vocabulary::base" .
 <#debt/body/isotrip_toml::profile::Vocabulary::base,isotrip_value::layout::Pin::as_bytes> <https://blackcatinformatics.ca/raf/report/1#memberSymbol> "isotrip_value::layout::Pin::as_bytes" .
-<#debt/body/isotrip_value::ModelError::kind,isotrip_value::yaml::Error::kind> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://blackcatinformatics.ca/raf/report/1#BodyDebt> .
-<#debt/body/isotrip_value::ModelError::kind,isotrip_value::yaml::Error::kind> <https://blackcatinformatics.ca/raf/report/1#memberSymbol> "isotrip_value::ModelError::kind" .
-<#debt/body/isotrip_value::ModelError::kind,isotrip_value::yaml::Error::kind> <https://blackcatinformatics.ca/raf/report/1#memberSymbol> "isotrip_value::yaml::Error::kind" .
 <#debt/body/isotrip_value::cbor::Definite::document_memory,isotrip_value::cbor::Items::document_memory,isotrip_value::json::Compact::document_memory,isotrip_value::json::Lexed::document_memory> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://blackcatinformatics.ca/raf/report/1#BodyDebt> .
 <#debt/body/isotrip_value::cbor::Definite::document_memory,isotrip_value::cbor::Items::document_memory,isotrip_value::json::Compact::document_memory,isotrip_value::json::Lexed::document_memory> <https://blackcatinformatics.ca/raf/report/1#memberSymbol> "isotrip_value::cbor::Definite::document_memory" .
 <#debt/body/isotrip_value::cbor::Definite::document_memory,isotrip_value::cbor::Items::document_memory,isotrip_value::json::Compact::document_memory,isotrip_value::json::Lexed::document_memory> <https://blackcatinformatics.ca/raf/report/1#memberSymbol> "isotrip_value::cbor::Items::document_memory" .
@@ -115,10 +112,9 @@ BASE <https://blackcatinformatics.ca/.well-known/genid/raf-report/55aeab1d155cd7
 <#debt/shim/isotrip_exchange::digest,isotrip_gpd::digest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://blackcatinformatics.ca/raf/report/1#ShimDebt> .
 <#debt/shim/isotrip_exchange::digest,isotrip_gpd::digest> <https://blackcatinformatics.ca/raf/report/1#memberSymbol> "isotrip_exchange::digest" .
 <#debt/shim/isotrip_exchange::digest,isotrip_gpd::digest> <https://blackcatinformatics.ca/raf/report/1#memberSymbol> "isotrip_gpd::digest" .
-<#debt/shim/isotrip_json::project::encode,isotrip_toml::codec::encode,isotrip_yaml::project::encode> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://blackcatinformatics.ca/raf/report/1#ShimDebt> .
-<#debt/shim/isotrip_json::project::encode,isotrip_toml::codec::encode,isotrip_yaml::project::encode> <https://blackcatinformatics.ca/raf/report/1#memberSymbol> "isotrip_json::project::encode" .
-<#debt/shim/isotrip_json::project::encode,isotrip_toml::codec::encode,isotrip_yaml::project::encode> <https://blackcatinformatics.ca/raf/report/1#memberSymbol> "isotrip_toml::codec::encode" .
-<#debt/shim/isotrip_json::project::encode,isotrip_toml::codec::encode,isotrip_yaml::project::encode> <https://blackcatinformatics.ca/raf/report/1#memberSymbol> "isotrip_yaml::project::encode" .
+<#debt/shim/isotrip_toml::codec::encode,isotrip_yaml::project::encode> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://blackcatinformatics.ca/raf/report/1#ShimDebt> .
+<#debt/shim/isotrip_toml::codec::encode,isotrip_yaml::project::encode> <https://blackcatinformatics.ca/raf/report/1#memberSymbol> "isotrip_toml::codec::encode" .
+<#debt/shim/isotrip_toml::codec::encode,isotrip_yaml::project::encode> <https://blackcatinformatics.ca/raf/report/1#memberSymbol> "isotrip_yaml::project::encode" .
 <#debt/shim/isotrip_wire::rdf::write::quads,isotrip_yaml::decode::rows> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://blackcatinformatics.ca/raf/report/1#ShimDebt> .
 <#debt/shim/isotrip_wire::rdf::write::quads,isotrip_yaml::decode::rows> <https://blackcatinformatics.ca/raf/report/1#memberSymbol> "isotrip_wire::rdf::write::quads" .
 <#debt/shim/isotrip_wire::rdf::write::quads,isotrip_yaml::decode::rows> <https://blackcatinformatics.ca/raf/report/1#memberSymbol> "isotrip_yaml::decode::rows" .

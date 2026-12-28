@@ -2,19 +2,18 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
 use crate::YamlError;
+use crate::identity;
+use isotrip_format::{DocumentRules, Quantity};
+use isotrip_tree::documents::{self, Binding};
 use purrdf_core::{BaseIri, ContentDigest};
 use purrdf_lex::{
-    allocation::{Admission, Memory, Resident, StorageError},
+    allocation::{Admission, Memory, Resident},
     yaml::SyntaxStreamLimits,
 };
-use thin_rust_frame::{Domain, frame_le};
 
 /// Explicitly offered vocabulary; never supplied implicitly by analysis.
 pub const STANDARD_NAMESPACE: &str = "https://w3id.org/purrdf/yaml#";
 pub(crate) const SPECIFICATION: &str = "yaml-1.2.2-acyclic-lexical-stream-cover-v1";
-const PROFILE_DOMAIN: Domain = Domain::new(b"purrdf-yaml-profile-v1");
-const STREAM_DOMAIN: Domain = Domain::new(b"purrdf-yaml-stream-v1");
-pub(crate) const MAX_IDENTIFIER_BYTES: usize = 4096;
 pub(crate) const TERMS: &[&str] = &[
     "Stream",
     "Document",
@@ -89,29 +88,35 @@ pub(crate) const TERMS: &[&str] = &[
 pub struct Vocabulary {
     base: String,
     terms: Vec<String>,
+    pub(crate) identifier_bytes: usize,
 }
 impl Vocabulary {
-    /// Validate and cache a namespace ending in slash or hash, at most 2,048 bytes.
+    /// Validate and cache a namespace ending in slash or hash within the installed bounds.
     /// # Errors
     /// Reject an invalid namespace or a term outside the IRI limits.
     pub fn under(base: &str) -> Result<Self, YamlError> {
-        if base.len() > 2048 || !base.ends_with(['/', '#']) {
+        Self::bounded(base, documents::streams().0)
+    }
+    fn bounded(base: &str, d: &isotrip_format::DocumentBinding) -> Result<Self, YamlError> {
+        let identifier_bytes = d.identifier_bytes as usize;
+        if base.len() > d.namespace_bytes as usize || !base.ends_with(['/', '#']) {
             return Err(YamlError::Profile(
-                "namespace must end in / or # and fit 2,048 bytes",
+                "namespace must end in / or # and fit the declared size",
             ));
         }
-        validate_iri(base)?;
+        validate_iri(base, identifier_bytes)?;
         let mut resident = Resident;
         let mut memory = Memory::new(&mut resident);
         let mut terms = Vec::new();
         for local in TERMS {
             let text = memory.format(&format_args!("{base}{local}"))?;
-            validate_iri(&text)?;
+            validate_iri(&text, identifier_bytes)?;
             memory.push(&mut terms, text)?;
         }
         Ok(Self {
             base: memory.string(base)?,
             terms,
+            identifier_bytes,
         })
     }
     /// Explicitly opt into the shipped vocabulary.
@@ -156,22 +161,21 @@ pub struct Bounds {
     pub max_decode_bytes: usize,
 }
 impl Bounds {
-    /// Explicit standard bounds: 16 MiB input, one million occurrences/documents,
-    /// depth 128, 128 MiB Lex, 64 MiB partition, two million RDF statements,
-    /// and 512 MiB payload/projection plus 256 MiB decode storage.
+    /// Installed extent of the lexical stream and its projection.
     #[must_use]
-    pub const fn standard() -> Self {
+    pub fn standard() -> Self {
+        let (d, s) = documents::streams();
+        Self::declared(d, s)
+    }
+    fn declared(d: &isotrip_format::DocumentBinding, s: &isotrip_format::StreamExtent) -> Self {
         Self {
-            syntax: SyntaxStreamLimits {
-                syntax: purrdf_lex::yaml::SyntaxLimits::DEFAULT,
-                max_documents: 1 << 20,
-            },
-            max_cover_spans: (2 << 20) + 1,
-            max_partition_bytes: 64 << 20,
-            max_statements: 2 << 20,
-            max_payload_bytes: 512 << 20,
-            max_projection_bytes: 512 << 20,
-            max_decode_bytes: 256 << 20,
+            syntax: documents::syntax(d, s),
+            max_cover_spans: s.spans as usize,
+            max_partition_bytes: s.partition_bytes as usize,
+            max_statements: s.statements as usize,
+            max_payload_bytes: s.payload_bytes as usize,
+            max_projection_bytes: s.projection_bytes as usize,
+            max_decode_bytes: s.decode_bytes as usize,
         }
     }
 }
@@ -184,6 +188,7 @@ pub struct Profile {
     vocabulary: Vocabulary,
     bounds: Bounds,
     identity: ContentDigest,
+    pub(crate) binding: Binding,
 }
 impl Profile {
     /// Bind a nonempty caller name/version, vocabulary and portable phase bounds.
@@ -196,42 +201,67 @@ impl Profile {
         vocabulary: Vocabulary,
         bounds: Bounds,
     ) -> Result<Self, YamlError> {
-        if name.is_empty() || name.len() > 1024 || version == 0 {
-            return Err(YamlError::Profile(
-                "nonempty name within 1,024 bytes and nonzero version required",
-            ));
-        }
+        let (base, extent) = documents::streams();
+        let mut d = base.clone();
+        let mut s = extent.clone();
+        name.clone_into(&mut d.profile);
+        d.namespace = vocabulary.base;
+        d.version = version;
+        let count = |n| {
+            u32::try_from(n)
+                .map_err(|_overflow| YamlError::Profile("extent exceeds portable count"))
+        };
+        let syntax = bounds.syntax.syntax;
+        d.bytes = count(syntax.max_input_bytes as u64)?;
+        d.model_bytes = count(syntax.max_allocation_bytes as u64)?;
+        d.depth = count(syntax.max_depth as u64)?;
+        d.nodes = count(syntax.max_occurrences)?;
+        s.aliases = syntax.aliases;
+        s.documents = count(bounds.syntax.max_documents as u64)?;
+        s.spans = count(bounds.max_cover_spans as u64)?;
+        s.partition_bytes = count(bounds.max_partition_bytes as u64)?;
+        s.statements = count(bounds.max_statements as u64)?;
+        s.payload_bytes = count(bounds.max_payload_bytes as u64)?;
+        s.projection_bytes = count(bounds.max_projection_bytes as u64)?;
+        s.decode_bytes = count(bounds.max_decode_bytes as u64)?;
+        d.rules = DocumentRules::Stream(s);
+        let binding = Binding::standalone(d).map_err(isotrip_tree::Error::from)?;
+        Self::selected(&binding)
+    }
+    /// Explicitly select the shipped schema, vocabulary and standard bounds.
+    /// # Errors
+    /// Propagate vocabulary and profile validation failures.
+    pub fn standard() -> Result<Self, YamlError> {
+        Self::selected(
+            &Binding::standalone(documents::streams().0.clone())
+                .map_err(isotrip_tree::Error::from)?,
+        )
+    }
+
+    /// Apply receiver ceilings separately from the declared identity.
+    /// # Errors
+    /// Reject an unavailable reader or an invalid stream profile.
+    pub fn selected(binding: &Binding) -> Result<Self, YamlError> {
+        let d = binding.controls().map_err(isotrip_tree::Error::from)?;
+        let DocumentRules::Stream(s) = &d.rules else {
+            return Err(YamlError::Profile("expected a lexical stream"));
+        };
+        let version = d.version;
+        let name = &d.profile;
+        let vocabulary = Vocabulary::bounded(&d.namespace, d)?;
+        let bounds = Bounds::declared(d, s);
         let numbers = bounds.numbers();
-        if numbers.iter().any(|&number| number > u64::from(u32::MAX)) {
-            return Err(YamlError::Profile(
-                "phase bounds must fit portable 32-bit counts",
-            ));
-        }
         let mut resident = Resident;
         let mut memory = Memory::new(&mut resident);
-        let mut fields = Vec::new();
-        for field in [
-            PROFILE_DOMAIN.as_bytes(),
-            SPECIFICATION.as_bytes(),
-            name.as_bytes(),
-            vocabulary.base().as_bytes(),
-        ] {
-            memory.push(&mut fields, field)?;
-        }
-        for &term in TERMS {
-            memory.push(&mut fields, term.as_bytes())?;
-        }
-        let mut bytes = framed(&fields, &mut memory)?;
-        let required = bytes
-            .len()
-            .checked_add(4 + numbers.len() * 8 + 1)
-            .ok_or(StorageError::SizeOverflow)?;
-        memory.reserve(&mut bytes, required)?;
-        bytes.extend_from_slice(&version.to_le_bytes());
-        for number in numbers {
-            bytes.extend_from_slice(&number.to_le_bytes());
-        }
-        bytes.push(u8::from(bounds.syntax.syntax.aliases));
+        let bytes = identity::profile(
+            name,
+            version,
+            vocabulary.base(),
+            SPECIFICATION,
+            TERMS,
+            numbers,
+            bounds.syntax.syntax.aliases,
+        )?;
         let identity = ContentDigest::of(&bytes);
         Ok(Self {
             name: memory.string(name)?,
@@ -239,18 +269,20 @@ impl Profile {
             vocabulary,
             bounds,
             identity,
+            binding: binding.clone(),
         })
     }
-    /// Explicitly select the shipped schema, vocabulary and standard bounds.
-    /// # Errors
-    /// Propagate vocabulary and profile validation failures.
-    pub fn standard() -> Result<Self, YamlError> {
-        Self::new(
-            "purrdf-yaml-source",
-            1,
-            Vocabulary::standard()?,
-            Bounds::standard(),
-        )
+    pub(crate) fn effective(&self) -> Bounds {
+        let mut b = self.bounds;
+        let limits = self.binding.limits();
+        let scratch = limits[Quantity::Scratch];
+        b.syntax.syntax.max_input_bytes =
+            b.syntax.syntax.max_input_bytes.min(limits[Quantity::Input]);
+        b.max_partition_bytes = b.max_partition_bytes.min(scratch);
+        b.max_statements = b.max_statements.min(limits[Quantity::Quads]);
+        b.max_projection_bytes = b.max_projection_bytes.min(scratch);
+        b.max_decode_bytes = b.max_decode_bytes.min(scratch);
+        b
     }
     /// SHA-256 of the complete versioned profile law.
     #[must_use]
@@ -283,18 +315,16 @@ impl Profile {
         digest: ContentDigest,
         memory: &mut Memory<'_, S>,
     ) -> Result<String, YamlError> {
-        let bytes = framed(
-            &[
-                STREAM_DOMAIN.as_bytes(),
-                source.as_bytes(),
-                self.identity.as_bytes(),
-                digest.as_bytes(),
-            ],
-            memory,
-        )?;
+        let bytes = identity::stream(source, self.identity.as_bytes(), digest.as_bytes(), memory)?;
         let identity = ContentDigest::of(&bytes);
         memory.release_vec(bytes)?;
-        Ok(memory.format(&format_args!("urn:purrdf:yaml:{identity}"))?)
+        let id = memory.format(&format_args!("urn:purrdf:yaml:{identity}"))?;
+        crate::admit_count(
+            id.len(),
+            self.vocabulary.identifier_bytes,
+            "identifier bytes",
+        )?;
+        Ok(id)
     }
 }
 
@@ -315,31 +345,15 @@ impl Bounds {
         ]
     }
 }
-pub(crate) fn validate_iri(text: &str) -> Result<(), YamlError> {
-    if text.len() > MAX_IDENTIFIER_BYTES {
+pub(crate) fn validate_iri(text: &str, limit: usize) -> Result<(), YamlError> {
+    if text.len() > limit {
         return Err(YamlError::Limit {
             resource: "identifier bytes",
-            limit: MAX_IDENTIFIER_BYTES,
+            limit,
         });
     }
     let mut resident = Resident;
     let mut memory = Memory::new(&mut resident);
     BaseIri::parse_with_memory(text, &mut memory)?;
     Ok(())
-}
-fn framed<S: Admission + ?Sized>(
-    fields: &[&[u8]],
-    memory: &mut Memory<'_, S>,
-) -> Result<Vec<u8>, StorageError> {
-    let length = fields.iter().try_fold(0_usize, |size, field| {
-        size.checked_add(8)
-            .and_then(|size| size.checked_add(field.len()))
-            .ok_or(StorageError::SizeOverflow)
-    })?;
-    let mut bytes = Vec::new();
-    memory.reserve(&mut bytes, length)?;
-    for field in fields {
-        frame_le(&mut bytes, field);
-    }
-    Ok(bytes)
 }

@@ -3,7 +3,7 @@
 
 //! TOML 1.1 authoring as a typed, ordered source model and verified RDF 1.2 cover.
 //! The parser, its syntax nodes and the typed reading and writing of TOML are
-//! the module [`isotrip_value::toml`]; this package builds the source model,
+//! the module [`isotrip_tree::assignment`]; this package builds the source model,
 //! its projection to a dataset and the edit path on them.
 //! Models borrow original UTF-8 bytes; decoded scalar values remain distinct
 //! from their spelling. Tables and containers occupy a flat arena, including
@@ -19,7 +19,7 @@
 //! Lossless TOML 1.1 model and verified RDF 1.2 byte-cover codec.
 
 mod codec;
-mod edit;
+mod identity;
 mod model;
 mod profile;
 
@@ -27,17 +27,18 @@ pub use codec::{decode_document, encode, project};
 pub use model::{Document, SourceDocument};
 pub use profile::{Profile, SPECIFICATION_VERSION, STANDARD_NAMESPACE, Vocabulary};
 
-use isotrip_value::toml::{Retain, parse_bytes};
 use purrdf_core::{BaseIri, ContentDigest};
 
 /// Original typed failure from grammar, resource, profile or RDF reconstruction.
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum TomlError {
+    /// A limit, exclusion or operation refusal from the selected document traversal.
+    Binding(isotrip_tree::Error),
     /// The TOML parser refused the source: a physical storage refusal while
     /// parsing, invalid UTF-8, a grammar or table-definition conflict, or an
     /// exhausted bound.
-    Parse(isotrip_value::toml::Error),
+    Parse(isotrip_tree::assignment::Error),
     /// Original physical allocation or admission refusal from the shared
     /// kernel while building the RDF product or its cover.
     Storage(purrdf_lex::allocation::StorageError),
@@ -57,6 +58,7 @@ impl std::fmt::Display for TomlError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Parse(cause) => cause.fmt(f),
+            Self::Binding(cause) => cause.fmt(f),
             Self::Storage(cause) => cause.fmt(f),
             Self::Profile(reason) => write!(f, "TOML profile: {reason}"),
             Self::Iri(cause) => cause.fmt(f),
@@ -67,12 +69,16 @@ impl std::fmt::Display for TomlError {
     }
 }
 
-purrdf_hash::error_sources!(TomlError, Parse, Storage, Iri, Rdf, Cover);
+purrdf_hash::error_sources!(TomlError, Binding, Parse, Storage, Iri, Rdf, Cover);
 
 impl purrdf_hash::error::StructuredError for TomlError {
     fn visit<'error>(&'error self, visitor: &mut dyn purrdf_hash::error::ErrorVisitor<'error>) {
         use purrdf_hash::error::ErrorValue;
         match self {
+            Self::Binding(cause) => {
+                visitor.variant("toml-traversal");
+                visitor.value(Some("code"), ErrorValue::Code(cause.code().name()));
+            }
             Self::Parse(cause) => cause.visit(visitor),
             Self::Storage(cause) => {
                 visitor.variant("toml-storage");
@@ -103,24 +109,36 @@ impl purrdf_hash::error::StructuredError for TomlError {
 }
 
 purrdf_lex::variant_from!(TomlError {
-    Parse(isotrip_value::toml::Error),
+    Binding(isotrip_tree::Error),
+    Parse(isotrip_tree::assignment::Error),
     Storage(purrdf_lex::allocation::StorageError),
     Iri(purrdf_core::IriError), Rdf(purrdf_core::RdfDiagnostic),
     Cover(purrdf_core::cover::ReconstructError)
 });
 
-/// Validate TOML and retain its typed occurrences under an explicit profile.
+/// Read the selected document traversal under a cancellation token.
 /// # Errors
-/// Reject invalid source identifiers, syntax and exceeded profile bounds.
+/// Reject invalid identifiers, grammar failures, exhausted ceilings and unavailable features.
 pub fn analyze<'a>(
     source: SourceDocument<'a>,
     profile: &Profile,
+    stop: &isotrip_format::Cancellation,
 ) -> Result<Document<'a>, TomlError> {
+    profile.admit_identifier(source.id)?;
     BaseIri::parse(source.id)?;
-    let (text, (nodes, statements, keys)) =
-        parse_bytes(source.bytes, profile.bounds(), Retain::Source)?;
+    let isotrip_tree::documents::Source::Assignments(text, (nodes, statements, keys)) = profile
+        .binding
+        .read(source.bytes, stop)
+        .map_err(|error| match error {
+            isotrip_tree::Error::Assignment(cause) => TomlError::Parse(cause),
+            other => TomlError::Binding(other),
+        })?
+    else {
+        return Err(TomlError::Profile("expected table assignments"));
+    };
     let digest = ContentDigest::of(source.bytes);
     let id = profile.document_id(source.id, digest);
+    profile.admit_identifier(&id)?;
     Ok(Document {
         source,
         text,
@@ -130,5 +148,6 @@ pub fn analyze<'a>(
         digest,
         id,
         profile: profile.identity(),
+        binding: profile.binding.clone(),
     })
 }

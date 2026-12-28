@@ -20,7 +20,7 @@ changes. A line-continuation escape removes only the whitespace TOML specifies.
 
 ### Application model mapping
 
-`isotrip_value::toml::Toml` maps the same input grammar to the
+`isotrip_tree::assignment::Assignment` maps the same input grammar to the
 format-independent model events. Tables are records or text-keyed maps, and arrays and arrays of tables
 are sequences. The root must be a table. Date and time events distinguish
 offset date-time, local date-time, local date and local time from ordinary
@@ -62,7 +62,8 @@ are disjoint and ordered; maximal complementary runs are Structure occurrences.
 No operation supplies a vocabulary implicitly. The explicit standard vocabulary
 is `https://w3id.org/purrdf/toml#`; caller namespaces must be valid absolute IRIs
 ending with slash or hash. Every vocabulary term derives by direct concatenation.
-Profiles require a nonempty name of at most 1024 bytes and nonzero version.
+The declaration limits the nonempty profile name in bytes. The installed
+limit is 1024 bytes. The version must be positive.
 Source/model byte bounds are portable nonzero counts no greater than the
 unsigned 32-bit maximum; node/depth counts are nonzero unsigned 32-bit values.
 The standard profile chooses 16 MiB source, 1,048,576 nodes/statements,

@@ -22,10 +22,8 @@ pub enum Format {
     Matrix(Alias),
     /// A registered ordered document.
     Tree(Alias),
-    /// TOML document.
-    Toml,
-    /// YAML stream.
-    Yaml,
+    /// Registered source document or stream of documents.
+    Documents(Alias),
     /// Registered outline with an exact source cover.
     Outline(Alias),
     /// Ordered part tree with its exact source.
@@ -55,26 +53,24 @@ impl Format {
         match self {
             Self::Rdf(s) => s.token(),
             Self::Itp => "itp",
-            Self::Outline(codec)
+            Self::Documents(codec)
+            | Self::Outline(codec)
             | Self::Parts(codec)
             | Self::Octets(codec)
             | Self::Matrix(codec)
             | Self::Tree(codec)
             | Self::Typed(codec) => &codec.name,
-            Self::Toml => "toml",
-            Self::Yaml => "yaml",
         }
     }
     pub(super) fn media(&self) -> &str {
         match self {
-            Self::Outline(codec)
+            Self::Documents(codec)
+            | Self::Outline(codec)
             | Self::Parts(codec)
             | Self::Octets(codec)
             | Self::Matrix(codec)
             | Self::Tree(codec)
             | Self::Typed(codec) => &codec.media,
-            Self::Toml => "application/toml",
-            Self::Yaml => "application/yaml",
             _ => "application/octet-stream",
         }
     }
@@ -130,6 +126,7 @@ pub(super) enum Named {
     /// A typed file of the rows model.
     Rows(Alias),
     Outline(Alias),
+    Documents(Alias),
     Parts(Alias),
     Tree(Alias),
     Matrix(Alias),
@@ -149,13 +146,12 @@ impl Endpoint {
         let mut parts = name.split('.');
         let format = match parts.next() {
             Some("itp") => Format::Itp,
-            Some("toml") => Format::Toml,
-            Some("yaml" | "yml") => Format::Yaml,
             Some("trig" | "trig12") => Format::Rdf(Syntax::TriG),
             Some("ttl" | "turtle12") => Format::Rdf(Syntax::Turtle),
             Some("nq" | "nquads12") => Format::Rdf(Syntax::NQuads),
             Some("nt" | "ntriples12") => Format::Rdf(Syntax::NTriples),
             Some(token) => match lookup(token) {
+                Some(Named::Documents(codec)) => Format::Documents(codec),
                 Some(Named::Outline(codec)) => Format::Outline(codec),
                 Some(Named::Parts(codec)) => Format::Parts(codec),
                 Some(Named::Matrix(codec)) => Format::Matrix(codec),

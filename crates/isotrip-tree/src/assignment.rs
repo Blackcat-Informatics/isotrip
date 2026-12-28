@@ -16,7 +16,7 @@
 //! no null spelling for a map entry, an array element or a present option.
 //!
 //! Enums use the external representation of
-//! [`ExternalEnumWriter`](crate::ExternalEnumWriter): a unit variant is
+//! [`ExternalEnumWriter`](isotrip_value::ExternalEnumWriter): a unit variant is
 //! its name as a string, and any other variant is a table with one key, the
 //! variant name, whose value is the payload. A document root is a table, so a
 //! root enum value must be a variant with a payload.
@@ -27,13 +27,10 @@
 use purrdf_hash::error::{ErrorValue, ErrorVisitor, StructuredError};
 use purrdf_lex::allocation::{Ceiling, Memory, StorageError};
 
-use crate::{Codec, ModelError, ModelPath, Sink};
+use isotrip_value::{Codec, ModelError, ModelPath, Sink};
 
-mod cost;
-mod error;
-mod parse;
-mod read;
-mod syntax;
+use crate::operation::assignment::{cost, emit, parse};
+pub(crate) mod read;
 mod temporal;
 mod write;
 
@@ -42,7 +39,7 @@ mod store {
     use purrdf_lex::allocation::{Ceiling, Memory};
 
     use super::Account;
-    use crate::DocumentStorage;
+    use isotrip_value::DocumentStorage;
 
     /// A reader's nodes or a writer's tree, with the account that admits the
     /// allocations of the state and of the enum adapter around it against
@@ -67,48 +64,38 @@ mod store {
 
 use store::Accounted;
 
-pub use error::{Error, Location};
-pub use parse::{Parsed, Retain, parse_bytes};
+pub use crate::operation::assignment::{Bounds, Error, Location, Parsed, Retain, parse_bytes};
+pub use crate::operation::assignment::{Float, Key, Kind, Node, Scalar, Statement, TableOrigin};
 pub use read::Reader;
-pub use syntax::{Float, Key, Kind, Node, Scalar, Statement, TableOrigin};
 pub use temporal::{LocalDate, LocalDateTime, LocalTime, OffsetDateTime};
 pub use write::Writer;
 
-/// Explicit portable resource contract. A profile that identifies a parse
-/// states these bounds as part of its identity.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Bounds {
-    /// Maximum original source bytes.
-    pub max_source_bytes: u64,
-    /// Maximum semantic nodes and, separately, authored statements.
-    pub max_nodes: u32,
-    /// Maximum semantic nesting including dotted keys and array elements.
-    pub max_depth: u32,
-    /// Maximum retained model/path/key/scalar work in bytes.
-    pub max_model_bytes: u64,
+impl From<&isotrip_format::DocumentBinding> for Bounds {
+    fn from(extent: &isotrip_format::DocumentBinding) -> Self {
+        Self {
+            max_source_bytes: u64::from(extent.bytes),
+            max_nodes: extent.nodes,
+            max_depth: extent.depth,
+            max_model_bytes: u64::from(extent.model_bytes),
+        }
+    }
 }
 
 impl Bounds {
-    /// Explicit standard contract: 16 MiB input, one million nodes, depth 256,
-    /// and 256 MiB model admission. No parser uses native recursive descent.
+    /// Installed limits of the assignment traversal.
     #[must_use]
-    pub const fn standard() -> Self {
-        Self {
-            max_source_bytes: 16 * 1024 * 1024,
-            max_nodes: 1_048_576,
-            max_depth: 256,
-            max_model_bytes: 256 * 1024 * 1024,
-        }
+    pub fn standard() -> Self {
+        crate::documents::assignments().into()
     }
 }
 
 /// A TOML codec with explicit limits and no source identifier or vocabulary.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct Toml {
+pub struct Assignment {
     bounds: Bounds,
 }
 
-impl Toml {
+impl Assignment {
     /// Construct a codec with these input and output limits.
     #[must_use]
     pub const fn new(bounds: Bounds) -> Self {
@@ -116,19 +103,19 @@ impl Toml {
     }
 }
 
-impl Default for Toml {
+impl Default for Assignment {
     fn default() -> Self {
         Self::new(Bounds::standard())
     }
 }
 
-impl Codec for Toml {
+impl Codec for Assignment {
     type Reader<'codec, 'de> = Reader;
     type Writer<'codec, 'out, S: Sink + ?Sized + 'out> = Writer<'out, S>;
 
     fn reader(&self, input: &[u8]) -> Result<Reader, ModelError> {
         let (_, (nodes, _, _)) = parse_bytes(input, self.bounds, Retain::Nodes)
-            .map_err(|cause| ModelError::malformed(&ModelPath::root(), "TOML document", cause))?;
+            .map_err(|cause| ModelError::malformed(&ModelPath::root(), "table document", cause))?;
         Ok(read::reader(nodes, self.bounds.max_model_bytes))
     }
 
@@ -140,38 +127,9 @@ impl Codec for Toml {
     }
 }
 
-#[derive(Debug)]
-struct Account {
-    ceiling: Ceiling,
-    live: usize,
-}
+use emit::Account;
 
 impl Account {
-    fn new(maximum: u64) -> Self {
-        Self {
-            ceiling: Ceiling(usize::try_from(maximum).unwrap_or(usize::MAX)),
-            live: 0,
-        }
-    }
-
-    /// A copy with the same ceiling and live bytes, for a measuring pass.
-    fn fork(&self) -> Self {
-        Self {
-            ceiling: Ceiling(self.ceiling.0),
-            live: self.live,
-        }
-    }
-
-    fn memory<T, E>(
-        &mut self,
-        use_memory: impl FnOnce(&mut Memory<'_, Ceiling>) -> Result<T, E>,
-    ) -> Result<T, E> {
-        let mut memory = Memory::resume(&mut self.ceiling, self.live);
-        let result = use_memory(&mut memory);
-        self.live = memory.admitted_bytes();
-        result
-    }
-
     fn admit<T>(
         &mut self,
         path: &ModelPath<'_>,
@@ -183,14 +141,14 @@ impl Account {
 }
 
 #[derive(Debug)]
-struct Limit {
+pub(crate) struct Limit {
     resource: &'static str,
     maximum: u64,
 }
 
 impl std::fmt::Display for Limit {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "TOML {} exceeds {}", self.resource, self.maximum)
+        write!(f, "table {} exceeds {}", self.resource, self.maximum)
     }
 }
 
@@ -198,7 +156,7 @@ impl std::error::Error for Limit {}
 
 impl StructuredError for Limit {
     fn visit<'error>(&'error self, visitor: &mut dyn ErrorVisitor<'error>) {
-        visitor.variant("toml-typed-limit");
+        visitor.variant(crate::operation::assignment::TYPED_LIMIT);
         visitor.value(Some("resource"), ErrorValue::Code(self.resource));
         visitor.value(
             Some("maximum"),
@@ -210,7 +168,7 @@ impl StructuredError for Limit {
 fn limit(path: &ModelPath<'_>, resource: &'static str, maximum: u64) -> ModelError {
     ModelError::malformed(
         path,
-        "TOML model within its limits",
+        "table model within its limits",
         Limit { resource, maximum },
     )
 }

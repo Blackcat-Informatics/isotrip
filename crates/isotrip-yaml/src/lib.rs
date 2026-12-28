@@ -13,7 +13,7 @@
 //! Source-preserving YAML streams and strict RDF byte-cover reconstruction.
 
 mod decode;
-mod edit;
+mod identity;
 mod model;
 mod profile;
 mod project;
@@ -28,6 +28,8 @@ pub use purrdf_lex::yaml as syntax;
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum YamlError {
+    /// A limit, exclusion or operation refusal from the selected document traversal.
+    Binding(isotrip_tree::Error),
     /// The shared lexical parser's positioned error.
     Syntax(syntax::Error),
     /// Physical storage or admission refusal.
@@ -58,6 +60,7 @@ pub enum YamlError {
 impl core::fmt::Display for YamlError {
     fn fmt(&self, out: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
+            Self::Binding(cause) => cause.fmt(out),
             Self::Syntax(cause) => cause.fmt(out),
             Self::Storage(cause) => cause.fmt(out),
             Self::Cover(cause) => cause.fmt(out),
@@ -72,14 +75,16 @@ impl core::fmt::Display for YamlError {
         }
     }
 }
-purrdf_hash::error_sources!(YamlError, Syntax, Storage, Cover, Iri, Rdf);
+purrdf_hash::error_sources!(YamlError, Binding, Syntax, Storage, Cover, Iri, Rdf);
 purrdf_lex::variant_from!(YamlError {
+    Binding(isotrip_tree::Error),
     Syntax(syntax::Error), Storage(purrdf_lex::allocation::StorageError),
     Cover(purrdf_core::cover::ReconstructError), Iri(purrdf_core::IriReadError),
     Rdf(purrdf_core::NativeBuildError)
 });
 impl purrdf_hash::error::StructuredError for YamlError {
     purrdf_hash::error_visit! {
+        Binding(cause) => "yaml-traversal" { "code" => Code(cause.code().name()) },
         Syntax(cause) => "yaml-source-syntax" { "cause" => Cause(cause) },
         Storage(cause) => "yaml-source-storage" { "cause" => Cause(cause) },
         Cover(cause) => "yaml-source-cover" { "cause" => Cause(cause) },

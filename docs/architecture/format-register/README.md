@@ -13,21 +13,21 @@ apart from the row of a place that the register missed.
 
 | Kind | Bypass rows | Annotation rows | Definition rows |
 | --- | ---: | ---: | ---: |
-| direction | 87 | 0 | 48 |
-| limit | 75 | 49 | 0 |
-| route | 29 | 0 | 1 |
-| selector | 144 | 13 | 5 |
-| total | 335 | 62 | 54 |
+| direction | 72 | 0 | 63 |
+| limit | 54 | 49 | 0 |
+| route | 28 | 0 | 1 |
+| selector | 114 | 13 | 7 |
+| total | 268 | 62 | 71 |
 
-The figure of the register is 335 bypass rows. Name rows are counted
+The figure of the register is 268 bypass rows. Name rows are counted
 apart. Each states how often one source file names one format:
 
 | Name rows | Count |
 | --- | ---: |
-| rows that hold a bypass | 112 |
-| rows that hold none | 11 |
-| occurrences | 750 |
-| occurrences that are bypasses | 719 |
+| rows that hold a bypass | 104 |
+| rows that hold none | 8 |
+| occurrences | 699 |
+| occurrences that are bypasses | 678 |
 
 ## What the guard does not find
 
@@ -109,7 +109,7 @@ bounds it.
 
 | Class | Rows | State |
 | --- | ---: | --- |
-| `policy` | 75 | `bypass` |
+| `policy` | 54 | `bypass` |
 | `invariant` | 26 | `annotation` |
 | `accounting` | 23 | `annotation` |
 
@@ -126,10 +126,10 @@ and a refusal that an outside package raises.
 | Kind | Bypass rows | Annotation rows | Definition rows |
 | --- | ---: | ---: | ---: |
 | `table` | 38 | 0 | 0 |
-| `dispatch` | 11 | 0 | 1 |
-| `default` | 8 | 0 | 0 |
-| `entry` | 13 | 13 | 0 |
-| `refusal` | 55 | 0 | 3 |
+| `dispatch` | 10 | 0 | 1 |
+| `default` | 7 | 0 | 0 |
+| `entry` | 11 | 13 | 2 |
+| `refusal` | 29 | 0 | 3 |
 | `policy` | 19 | 0 | 1 |
 
 ## Directions
@@ -220,10 +220,10 @@ octets and has no row.
 | `direction:isotrip-rdf:trig-write` | `TriG` | `1.2` | `write` | graph | `crates/isotrip-rdf/src/write.rs` |  | `bypass` |
 | `direction:isotrip-rdf:turtle-read` | `Turtle` | `1.2` | `read` | graph | `crates/isotrip-rdf/src/read.rs` |  | `bypass` |
 | `direction:isotrip-rdf:turtle-write` | `Turtle` | `1.2` | `write` | graph | `crates/isotrip-rdf/src/write.rs` |  | `bypass` |
-| `direction:isotrip-toml:toml-cover` | `TOML` | `1.1` | `cover` | source-bearing unit | `crates/isotrip-toml/src/codec.rs` |  | `bypass` |
-| `direction:isotrip-toml:toml-describe` | `TOML` | `1.1` | `describe` | graph | `crates/isotrip-toml/src/codec.rs` |  | `bypass` |
-| `direction:isotrip-toml:toml-edit` | `TOML` | `1.1` | `edit` | ordered tree | `crates/isotrip-toml/src/edit.rs` |  | `bypass` |
-| `direction:isotrip-toml:toml-read` | `TOML` | `1.1` | `read` | ordered tree | `crates/isotrip-toml/src/lib.rs` |  | `bypass` |
+| `direction:isotrip-toml:toml-cover` | `TOML` | `1.1` | `cover` | source-bearing unit | `crates/isotrip-toml/src/codec.rs` |  | `definition` |
+| `direction:isotrip-toml:toml-describe` | `TOML` | `1.1` | `describe` | graph | `crates/isotrip-toml/src/codec.rs` |  | `definition` |
+| `direction:isotrip-toml:toml-edit` | `TOML` | `1.1` | `edit` | ordered tree | `crates/isotrip-tree/src/documents/edit.rs` |  | `definition` |
+| `direction:isotrip-toml:toml-read` | `TOML` | `1.1` | `read` | ordered tree | `crates/isotrip-toml/src/lib.rs` |  | `definition` |
 | `direction:isotrip-value:cbor-read` | `CBOR` | `RFC 8949` | `read` | typed values | `crates/isotrip-value/src/cbor.rs` |  | `bypass` |
 | `direction:isotrip-value:cbor-write` | `CBOR` | `RFC 8949` | `write` | typed values | `crates/isotrip-value/src/cbor.rs` |  | `bypass` |
 | `direction:isotrip-value:frame-read` | `framed model stream` | not stated | `read` | typed values | `crates/isotrip-value/src/stream.rs` | `format` | `bypass` |
@@ -235,15 +235,15 @@ octets and has no row.
 | `direction:isotrip-value:layout-read` | `pinned fixed layout` | not stated | `read` | typed records | `crates/isotrip-value/src/layout/image.rs` | `format` | `bypass` |
 | `direction:isotrip-value:layout-relayout` | `pinned fixed layout` | not stated | `relayout` | typed records | `crates/isotrip-value/src/layout/image.rs` | `format` | `bypass` |
 | `direction:isotrip-value:layout-write` | `pinned fixed layout` | not stated | `write` | typed records | `crates/isotrip-value/src/layout/image.rs` | `format` | `bypass` |
-| `direction:isotrip-value:toml-parse` | `TOML` | `1.1` | `parse` | ordered tree | `crates/isotrip-value/src/toml/parse.rs` |  | `bypass` |
-| `direction:isotrip-value:toml-typed-read` | `TOML` | `1.1` | `read` | typed values | `crates/isotrip-value/src/toml.rs` |  | `bypass` |
-| `direction:isotrip-value:toml-typed-write` | `TOML` | `1.1` | `write` | typed values | `crates/isotrip-value/src/toml.rs` |  | `bypass` |
+| `direction:isotrip-value:toml-parse` | `TOML` | `1.1` | `parse` | ordered tree | `crates/isotrip-tree/src/operation/assignment/parse.rs` |  | `definition` |
+| `direction:isotrip-value:toml-typed-read` | `TOML` | `1.1` | `read` | typed values | `crates/isotrip-tree/src/documents/typed.rs` |  | `definition` |
+| `direction:isotrip-value:toml-typed-write` | `TOML` | `1.1` | `write` | typed values | `crates/isotrip-tree/src/documents/typed.rs` |  | `definition` |
 | `direction:isotrip-value:xml-read` | `XML` | `1.0` | `read` | typed values | `crates/isotrip-value/src/xml.rs` |  | `bypass` |
 | `direction:isotrip-value:xml-write` | `XML` | `1.0` | `write` | typed values | `crates/isotrip-value/src/xml.rs` |  | `bypass` |
-| `direction:isotrip-value:yaml-document-read` | `YAML` | `1.2` | `read` | typed values | `crates/isotrip-value/src/yaml.rs` |  | `bypass` |
-| `direction:isotrip-value:yaml-document-write` | `YAML` | `1.2` | `write` | typed values | `crates/isotrip-value/src/yaml.rs` |  | `bypass` |
-| `direction:isotrip-value:yaml-stream-read` | `YAML stream` | `1.2` | `read` | typed values | `crates/isotrip-value/src/yaml.rs` |  | `bypass` |
-| `direction:isotrip-value:yaml-stream-write` | `YAML stream` | `1.2` | `write` | typed values | `crates/isotrip-value/src/yaml.rs` |  | `bypass` |
+| `direction:isotrip-value:yaml-document-read` | `YAML` | `1.2` | `read` | typed values | `crates/isotrip-tree/src/documents/typed.rs` |  | `definition` |
+| `direction:isotrip-value:yaml-document-write` | `YAML` | `1.2` | `write` | typed values | `crates/isotrip-tree/src/documents/typed.rs` |  | `definition` |
+| `direction:isotrip-value:yaml-stream-read` | `YAML stream` | `1.2` | `read` | typed values | `crates/isotrip-tree/src/documents/typed.rs` |  | `definition` |
+| `direction:isotrip-value:yaml-stream-write` | `YAML stream` | `1.2` | `write` | typed values | `crates/isotrip-tree/src/documents/typed.rs` |  | `definition` |
 | `direction:isotrip-wire:itp-archive-read` | `itp Archive` | `0.3` | `read` | source-bearing unit | `crates/isotrip-wire/src/read.rs` | `format` | `bypass` |
 | `direction:isotrip-wire:itp-archive-write` | `itp Archive` | `0.3` | `write` | source-bearing unit | `crates/isotrip-wire/src/file/output.rs` | `format` | `bypass` |
 | `direction:isotrip-wire:itp-compact-read` | `itp Compact` | `0.3` | `read` | source-bearing unit | `crates/isotrip-wire/src/read.rs` | `format` | `bypass` |
@@ -255,10 +255,10 @@ octets and has no row.
 | `direction:isotrip-wire:itp-table-read` | `itp TABLE` | `0.3` | `read` | matrix | `crates/isotrip-wire/src/assets/table.rs` | `format` | `bypass` |
 | `direction:isotrip-wire:itp-unit-read` | `itp` | `0.3` | `open` | source-bearing unit | `crates/isotrip-wire/src/file.rs` | `format` | `bypass` |
 | `direction:isotrip-wire:itp-zstd-read` | `Zstandard` | not stated | `read` | octets | `crates/isotrip-wire/src/payload.rs` |  | `bypass` |
-| `direction:isotrip-yaml:yaml-cover` | `YAML` | `1.2` | `cover` | source-bearing unit | `crates/isotrip-yaml/src/decode.rs` |  | `bypass` |
-| `direction:isotrip-yaml:yaml-describe` | `YAML` | `1.2` | `describe` | graph | `crates/isotrip-yaml/src/project.rs` |  | `bypass` |
-| `direction:isotrip-yaml:yaml-edit` | `YAML` | `1.2` | `edit` | ordered tree | `crates/isotrip-yaml/src/edit.rs` |  | `bypass` |
-| `direction:isotrip-yaml:yaml-read` | `YAML` | `1.2` | `read` | ordered tree | `crates/isotrip-yaml/src/model.rs` |  | `bypass` |
+| `direction:isotrip-yaml:yaml-cover` | `YAML` | `1.2` | `cover` | source-bearing unit | `crates/isotrip-yaml/src/decode.rs` |  | `definition` |
+| `direction:isotrip-yaml:yaml-describe` | `YAML` | `1.2` | `describe` | graph | `crates/isotrip-yaml/src/project.rs` |  | `definition` |
+| `direction:isotrip-yaml:yaml-edit` | `YAML` | `1.2` | `edit` | ordered tree | `crates/isotrip-tree/src/documents/edit.rs` |  | `definition` |
+| `direction:isotrip-yaml:yaml-read` | `YAML` | `1.2` | `read` | ordered tree | `crates/isotrip-yaml/src/model.rs` |  | `definition` |
 | `direction:isotrip:chain-triples-write` | `composition digest triples` | not stated | `write` | typed records | `crates/isotrip/src/chain.rs` | `format` | `bypass` |
 | `direction:isotrip:command-error-reply-write` | `host reply JSON` | not stated | `write` | typed records | `crates/isotrip/src/command.rs` | `format` | `bypass` |
 | `direction:isotrip:command-read` | `host command JSON` | not stated | `read` | typed records | `crates/isotrip/src/command.rs` | `format` | `bypass` |

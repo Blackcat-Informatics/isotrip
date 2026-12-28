@@ -1,47 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Blackcat Informatics Inc. <paudley@blackcatinformatics.ca>
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
-use std::{borrow::Cow, fmt};
+use std::borrow::Cow;
 
 use purrdf_lex::allocation::{Admission, Memory, OrderedTable};
 
-use crate::{ModelError, ModelPath, Scalar};
+use isotrip_value::{ModelError, ModelPath, Representation, Scalar};
 
-#[derive(Debug)]
-pub(super) enum Refusal {
-    Repeated { first: usize, repeated: usize },
-    CollectionKey,
-    NullOption,
-    Depth { limit: usize },
-    Output { attempted: u128, limit: usize },
-}
-
-impl fmt::Display for Refusal {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Repeated { first, repeated } => write!(
-                f,
-                "YAML key at byte {repeated} repeats the key at byte {first}"
-            ),
-            Self::CollectionKey => f.write_str("a YAML model key must be a scalar"),
-            Self::NullOption => f.write_str("a present YAML option cannot encode as null"),
-            Self::Depth { limit } => write!(f, "YAML output depth exceeds {limit}"),
-            Self::Output { limit, .. } => write!(f, "YAML document output exceeds {limit} bytes"),
-        }
-    }
-}
-
-impl std::error::Error for Refusal {}
-
-impl purrdf_hash::error::StructuredError for Refusal {
-    purrdf_hash::error_visit! {
-        Repeated { first, repeated } => "yaml-model-duplicate-key" { "first" => ByteCount(*first as u128), "repeated" => ByteCount(*repeated as u128) },
-        CollectionKey => "yaml-model-collection-key" {},
-        NullOption => "yaml-model-null-option" {},
-        Depth { limit } => "yaml-model-depth" { "limit" => Unsigned(*limit as u128) },
-        Output { attempted, limit } => "yaml-model-output" { "attempted" => ByteCount(*attempted), "limit" => ByteCount(*limit as u128) },
-    }
-}
+pub(crate) use crate::operation::flow::Refusal;
 
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 enum Key {
@@ -87,14 +53,18 @@ impl Keys {
                         .into(),
                 ),
                 Scalar::Bytes(_) => {
-                    return Err(ModelError::mismatch(
-                        path,
-                        "YAML scalar key other than bytes",
-                    ));
+                    return Err(
+                        ModelError::mismatch(path, "stream scalar key other than bytes")
+                            .unsupported(Representation::Bytes),
+                    );
                 }
                 Scalar::Temporal { .. } => {
-                    return Err(ModelError::mismatch(path, "non-temporal YAML Core key"));
+                    return Err(
+                        ModelError::mismatch(path, crate::operation::flow::KEY_DOMAIN)
+                            .unsupported(Representation::Temporal),
+                    );
                 }
+                _ => return Err(ModelError::mismatch(path, "supported key")),
             })
         })
     }
@@ -130,7 +100,7 @@ impl Keys {
             if let Some(&first) = self.table.get(&key) {
                 return Err(ModelError::malformed(
                     path,
-                    "unique YAML scalar key",
+                    "unique stream scalar key",
                     Refusal::Repeated {
                         first,
                         repeated: at,
@@ -144,7 +114,7 @@ impl Keys {
             let total = self
                 .text_bytes
                 .checked_add(payload)
-                .ok_or_else(|| store(crate::StorageError::SizeOverflow))?;
+                .ok_or_else(|| store(isotrip_value::StorageError::SizeOverflow))?;
             Ok((key, payload, total))
         })?;
         if let Err(cause) = self.table.insert(key, at, memory) {
@@ -170,7 +140,7 @@ impl Keys {
     pub(super) fn release<S: Admission + ?Sized>(
         self,
         memory: &mut Memory<'_, S>,
-    ) -> Result<(), crate::StorageError> {
+    ) -> Result<(), isotrip_value::StorageError> {
         self.table.release(memory)?;
         memory.release_bytes(self.text_bytes)
     }

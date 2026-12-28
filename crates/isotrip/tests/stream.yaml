@@ -1,0 +1,4 @@
+# keep this line
+title: "one"
+record: &original [7, true]
+copy: *original

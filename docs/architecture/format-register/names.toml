@@ -26,8 +26,8 @@ bypass = 7
 [[name]]
 path = 'crates/isotrip-convert/src/documents.rs'
 token = 'json'
-count = 4
-bypass = 4
+count = 3
+bypass = 3
 
 [[name]]
 path = 'crates/isotrip-convert/src/documents.rs'
@@ -66,8 +66,8 @@ note = 'The heading traversal supplies the projection and its error type.'
 [[name]]
 path = 'crates/isotrip-convert/src/documents.rs'
 token = 'toml'
-count = 8
-bypass = 8
+count = 2
+bypass = 2
 
 [[name]]
 path = 'crates/isotrip-convert/src/documents.rs'
@@ -78,8 +78,8 @@ bypass = 1
 [[name]]
 path = 'crates/isotrip-convert/src/documents.rs'
 token = 'yaml'
-count = 8
-bypass = 8
+count = 2
+bypass = 2
 
 [[name]]
 path = 'crates/isotrip-convert/src/lib.rs'
@@ -119,12 +119,6 @@ bypass = 2
 
 [[name]]
 path = 'crates/isotrip-convert/src/plan.rs'
-token = 'toml'
-count = 7
-bypass = 7
-
-[[name]]
-path = 'crates/isotrip-convert/src/plan.rs'
 token = 'trig'
 count = 3
 bypass = 3
@@ -140,18 +134,6 @@ path = 'crates/isotrip-convert/src/plan.rs'
 token = 'turtle'
 count = 2
 bypass = 2
-
-[[name]]
-path = 'crates/isotrip-convert/src/plan.rs'
-token = 'yaml'
-count = 7
-bypass = 7
-
-[[name]]
-path = 'crates/isotrip-convert/src/plan.rs'
-token = 'yml'
-count = 1
-bypass = 1
 
 [[name]]
 path = 'crates/isotrip-convert/src/rdf_report.rs'
@@ -519,13 +501,6 @@ bypass = 0
 note = 'It reuses the member name set of a shared package and selects no format.'
 
 [[name]]
-path = 'crates/isotrip-value/src/edit.rs'
-token = 'json'
-count = 13
-bypass = 8
-note = 'The edit path fixes JSON as the spelling of scalars, and its escaping and pointer helpers select no format.'
-
-[[name]]
 path = 'crates/isotrip-value/src/json.rs'
 token = 'yaml'
 count = 1
@@ -545,54 +520,9 @@ bypass = 1
 
 [[name]]
 path = 'crates/isotrip-value/src/lib.rs'
-token = 'toml'
-count = 1
-bypass = 1
-
-[[name]]
-path = 'crates/isotrip-value/src/lib.rs'
 token = 'xml'
 count = 1
 bypass = 1
-
-[[name]]
-path = 'crates/isotrip-value/src/lib.rs'
-token = 'yaml'
-count = 1
-bypass = 1
-
-[[name]]
-path = 'crates/isotrip-value/src/toml/parse.rs'
-token = 'gts'
-count = 1
-bypass = 0
-note = 'It is the name of a date and time separator rule and selects no format.'
-
-[[name]]
-path = 'crates/isotrip-value/src/toml/parse.rs'
-token = 'json'
-count = 1
-bypass = 0
-note = 'It builds a diagnostic path with the JSON Pointer syntax.'
-
-[[name]]
-path = 'crates/isotrip-value/src/toml/write/emit.rs'
-token = 'json'
-count = 3
-bypass = 0
-note = 'It reuses a shared string escaper and selects no format.'
-
-[[name]]
-path = 'crates/isotrip-value/src/yaml/reader.rs'
-token = 'json'
-count = 1
-bypass = 1
-
-[[name]]
-path = 'crates/isotrip-value/src/yaml/writer.rs'
-token = 'json'
-count = 2
-bypass = 2
 
 [[name]]
 path = 'crates/isotrip-wire/src/assets.rs'

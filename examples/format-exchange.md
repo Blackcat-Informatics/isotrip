@@ -198,6 +198,23 @@ of the second key. The second excludes `Insertion` and reports
 so two spellings of the same decoded key fail on read. Withdrawing
 `InsertMember` under the first definition gives `E_CAPABILITY`.
 
+## Supply table assignments or a document stream
+
+Use the pin for `toml` or `yaml` under the same name in
+`authority.storage` and the corresponding definition in `authority.store`.
+Send the [table](../crates/isotrip/tests/assignments.toml) or the
+[stream](../crates/isotrip/tests/stream.yaml) as hexadecimal `source`.
+A strict conversion to the same carrier preserves every byte. A
+[rewrite](../docs/capabilities/README.md#rewrite-typed-documents) keeps
+the table date and expands the stream alias.
+
+Keep the carrier and source fixed. Substitute the pin and definition
+for `toml-narrow` or `yaml-narrow`. The table now excludes
+`TemporalValue` and the stream excludes `Alias`. Both requests return
+`E_EXCLUDED` with the declaring identifier in `record`. With the wide
+definitions, withdrawing `TemporalAssignment` or `AliasReference`
+instead returns `E_CAPABILITY`.
+
 ## Supply a layer or lines
 
 The installed catalog holds the definitions `bytes`, `gzip` and `lines`. A

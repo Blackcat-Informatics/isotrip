@@ -27,6 +27,10 @@ impl ObjectMapping {
             Representation::Temporal => "explicit JSON representation for temporal values",
             Representation::OtherTag => "external enum representation",
             Representation::PresentNull => "non-null present JSON option",
+            Representation::CollectionKey
+            | Representation::WideInteger
+            | Representation::NonTableRoot
+            | Representation::NullValue => "supported object value",
             Representation::NonFinite => "finite JSON float",
         };
         self.refused(feature, ModelError::mismatch(path, expected))

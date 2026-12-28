@@ -99,7 +99,8 @@ for the GTS example.
 `Unit`, or document bytes. The standalone `isotrip-convert` package
 exposes the same API. `Engine::value` admits Rust values implementing
 `isotrip_value::Encode`. Derive `isotrip_value::Model` for records and
-choose JSON, TOML or YAML as the initial document codec.
+select an installed or supplied tree registration through
+`Engine::endpoint`. Its write plan must have a matching reader.
 Use `Engine::convert_value` to select the initial codec from the target
 and return a product with its loss ledger. Other targets use a JSON cover.
 The selected tree binding projects a flat object or a sequence of objects

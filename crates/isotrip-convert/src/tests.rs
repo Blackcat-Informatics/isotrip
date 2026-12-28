@@ -13,6 +13,7 @@ pub(super) fn octets_engine(stop: &Cancellation) -> Result<Engine<'_>> {
     let registry = isotrip_octets::registry();
     let mut physical = Physical::new(isotrip_format::Amounts::PORTABLE)
         .trees(vec![isotrip_tree::installed().clone()])
+        .document_trees(isotrip_tree::documents::portable().to_vec())
         .outlines(isotrip_outline::portable().to_vec())
         .parts(vec![isotrip_parts::installed().clone()])
         .matrices(vec![isotrip_matrix::installed().clone()]);
@@ -261,13 +262,59 @@ fn a_parquet_overlay_numbers_its_losses_in_the_order_of_an_archive() -> Result<(
 }
 
 #[test]
+fn cover_admission_checks_the_selected_reader_and_reconstruction_budget() -> Result<()> {
+    use isotrip_format::{Amounts, Quantity};
+    use isotrip_tree::documents::Binding;
+    macro_rules! check_cover {
+        ($codec:ident, $decode:ident, $name:literal, $source:literal) => {{
+            let alias = Alias::lookup($name)?;
+            let spec = Arc::new(isotrip_format::definition(&alias).ok_or("definition")?);
+            let limited = |quantity| -> Result<_> {
+                let mut limits = Amounts::PORTABLE;
+                limits.set(quantity, 0);
+                let binding = Binding::compile(
+                    &isotrip_tree::registry(),
+                    alias.clone(),
+                    Arc::clone(&spec),
+                    limits,
+                )?;
+                Ok($codec::Profile::selected(&binding)?)
+            };
+            let full = $codec::Profile::standard()?;
+            let document = $codec::analyze(
+                $codec::SourceDocument {
+                    id: "urn:source",
+                    bytes: $source,
+                },
+                &full,
+                &Cancellation::default(),
+            )?;
+            let graph = $codec::project(&document, &full)?;
+            let restricted = limited(Quantity::Input)?;
+            assert_eq!(restricted.identity(), full.identity());
+            assert!($codec::project(&document, &restricted).is_err());
+            let stop = Cancellation::default();
+            assert!(
+                $codec::$decode(&graph, document.id(), &limited(Quantity::Product)?, &stop)
+                    .is_err()
+            );
+            stop.cancel();
+            assert!($codec::$decode(&graph, document.id(), &full, &stop).is_err());
+        }};
+    }
+    check_cover!(isotrip_toml, decode_document, "toml", b"date = 1979-05-27");
+    check_cover!(isotrip_yaml, decode_stream, "yaml", b"a: &one 1\nb: *one");
+    Ok(())
+}
+
+#[test]
 fn documents_reopen_after_wire_transfer() -> Result<()> {
     let stop = Cancellation::default();
     let engine = octets_engine(&stop)?;
     for (format, source) in [
         (Format::tree(), "{\"x\":2,\"x\":1}"),
-        (Format::Toml, "key = 1\n"),
-        (Format::Yaml, "x: 2\n"),
+        (engine.endpoint("toml")?.format, "key = 1\n"),
+        (engine.endpoint("yml")?.format, "x: 2\n"),
         (engine.endpoint("md")?.format, "# Title\n\nSome text.\n"),
         (engine.endpoint("org")?.format, "* Title\nText\n"),
         (
@@ -287,7 +334,11 @@ fn documents_reopen_after_wire_transfer() -> Result<()> {
     let raw = engine.endpoint("bytes")?;
     let output = engine.convert(&raw, b"raw", &raw, Preset::Strict)?;
     assert_eq!(output.ledger.steps[0].operation, Operation::Exact);
-    for format in [Format::tree(), Format::Toml, Format::Yaml] {
+    for format in [
+        Format::tree(),
+        engine.endpoint("toml")?.format,
+        engine.endpoint("yml")?.format,
+    ] {
         let unit = engine.value(
             &format,
             &Item {

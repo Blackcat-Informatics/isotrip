@@ -316,6 +316,8 @@ dependencies = [
 name = "isotrip-toml"
 version = "0.1.0"
 dependencies = [
+ "isotrip-format",
+ "isotrip-tree",
  "isotrip-value",
  "purrdf-core",
  "purrdf-hash",
@@ -334,7 +336,10 @@ dependencies = [
  "isotrip-core",
  "isotrip-format",
  "isotrip-value",
+ "purrdf-hash",
  "purrdf-lex",
+ "purrdf-xsd",
+ "thin-rust-alloc-probe",
 ]
 
 [[package]]
@@ -373,7 +378,8 @@ dependencies = [
 name = "isotrip-yaml"
 version = "0.1.0"
 dependencies = [
- "isotrip-value",
+ "isotrip-format",
+ "isotrip-tree",
  "purrdf-core",
  "purrdf-hash",
  "purrdf-lex",

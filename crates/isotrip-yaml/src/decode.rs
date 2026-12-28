@@ -1,9 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc. <paudley@blackcatinformatics.ca>
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
-use crate::{
-    Profile, SourceDocument, YamlError, admit_count, analyze, profile::validate_iri, project,
-};
+use crate::{Profile, SourceDocument, YamlError, admit_count, profile::validate_iri, project};
 use purrdf_core::{
     ContentDigest, RdfDataset, TermId, TermRef,
     cover::{VerbatimSpan, reconstruct_with_memory},
@@ -19,16 +17,9 @@ fn rows(dataset: &RdfDataset) -> impl Iterator<Item = QuadIds> + '_ {
         .chain(dataset.annotation_quads())
 }
 
-/// Reconstruct one expected root/profile through the shared cover law, reparse
-/// with Lex and compare the complete selected metadata graph with a reprojection.
-/// Both owned subjects and all root-fragment namespace subjects are selected.
-/// Other independent carriers may coexist. Phase ceilings compose additively:
-/// caller RDF, retained decode scratch/source, Lex/model and reprojection have
-/// distinct owners and do not pretend to share one physical account.
-///
+/// Reconstruct the selected source and check every occurrence under the same traversal.
 /// # Errors
-/// Refuses incomplete, conflicting, unknown, wrongly typed or forged metadata,
-/// original cover/syntax errors and explicit phase/storage refusals.
+/// Refuse cancellation, exhausted ceilings, invalid bytes and inconsistent metadata.
 #[expect(
     clippy::too_many_lines,
     reason = "Keep the ordered cover checks together with their shared cursor and error positions."
@@ -37,9 +28,12 @@ pub fn decode_stream(
     dataset: &RdfDataset,
     stream: &str,
     profile: &Profile,
+    stop: &isotrip_format::Cancellation,
 ) -> Result<String, YamlError> {
-    validate_iri(stream)?;
-    let bounds = profile.bounds();
+    stop.check()
+        .map_err(|_stop| isotrip_tree::Error::from(isotrip_format::Code::Cancel))?;
+    validate_iri(stream, profile.vocabulary().identifier_bytes)?;
+    let bounds = profile.effective();
     let mut ceiling = Ceiling(bounds.max_decode_bytes);
     let mut memory = Memory::new(&mut ceiling);
     let root = dataset
@@ -111,7 +105,7 @@ pub fn decode_stream(
     let TermRef::Iri(source) = source else {
         return Err(YamlError::Metadata("absolute source IRI"));
     };
-    validate_iri(source)?;
+    validate_iri(source, profile.vocabulary().identifier_bytes)?;
     let stated_profile = literal(
         dataset,
         &claims,
@@ -125,12 +119,7 @@ pub fn decode_stream(
     }
     memory.release_string(expected_profile)?;
     let byte_length = number(dataset, &claims, root, vocabulary.term("byteLength")?)?;
-    if byte_length > bounds.syntax.syntax.max_input_bytes as u64 {
-        return Err(YamlError::Limit {
-            resource: "source bytes",
-            limit: bounds.syntax.syntax.max_input_bytes,
-        });
-    }
+    profile.binding.admit_reconstruction(byte_length)?;
     let raw_digest = literal(
         dataset,
         &claims,
@@ -186,15 +175,18 @@ pub fn decode_stream(
             },
         )?;
     }
+    stop.check()
+        .map_err(|_stop| isotrip_tree::Error::from(isotrip_format::Code::Cancel))?;
     let text = reconstruct_with_memory(byte_length, &digest, &spans, &mut memory)?;
     memory.release_vec(spans)?;
     covered.release(&mut memory)?;
-    let model = analyze(
+    let model = crate::analyze(
         SourceDocument {
             id: source,
             bytes: text.as_bytes(),
         },
         profile,
+        stop,
     )?;
     if model.id() != stream {
         return Err(YamlError::Metadata("recomputed stream identity"));

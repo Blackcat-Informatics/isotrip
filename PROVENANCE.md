@@ -89,7 +89,7 @@ The files differ from their donor files as follows.
 | File | Difference |
 | --- | --- |
 | JSON | The section on verification states what this repository checks, links the tests of this crate and links the benchmarks of PurRDF. |
-| TOML | The typed codec is named as `isotrip_value::toml::Toml`. A section on verification links the tests of this crate and the notes on the TOML selection. |
+| TOML | The typed codec is named as `isotrip_tree::assignment::Assignment`. A section on verification links the tests of this crate and the notes on the TOML selection. |
 | Org | The two hash domains are named where the donor file links the domain table of PurRDF. The reader of a priority cookie is named as this profile. The classification table and the test that checks it are linked in this crate. |
 | Markdown | The conformance clause links the vector suite of this crate, names the donor file of its cases and names the identity comparison of this repository. The golden writer is named as that of PurRDF. |
 | MIME | The two hash domains are named where the donor file calls them registered. Four joined words are separated. The paragraph on limits states how a maximum refuses and which sizes the tests do not observe. A section on verification links the tests of this crate. |
@@ -177,11 +177,11 @@ repository where their donor files state those of PurRDF.
 
 | File | Difference |
 | --- | --- |
-| [`isotrip-toml/tests/PROVENANCE.md`](crates/isotrip-toml/tests/PROVENANCE.md) | It is in the `tests` directory, which the package of `isotrip-toml` leaves out together with the suite it describes, where the donor file is at the root of its crate. It names the parser as `isotrip_value::toml` and the lexical and calendar code as `purrdf-lex` and `purrdf-xsd`, where the donor file names the lexical and RFC 3339 code of its own workspace. It names the paths from its place and the case that checks the selection. |
+| [`isotrip-toml/tests/PROVENANCE.md`](crates/isotrip-toml/tests/PROVENANCE.md) | It is in the `tests` directory, which the package of `isotrip-toml` leaves out together with the suite it describes, where the donor file is at the root of its crate. It names the parser as `isotrip_tree::assignment` and the lexical and calendar code as `purrdf-lex` and `purrdf-xsd`, where the donor file names the lexical and RFC 3339 code of its own workspace. It names the paths from its place and the case that checks the selection. |
 | [`isotrip-mime/tests/corpus/cpython/PROVENANCE.md`](crates/isotrip-mime/tests/corpus/cpython/PROVENANCE.md) | It states that the golden digest of the serialization transcript holds the bytes of the two messages and that the case that compares them runs on the host in `make test`, where the donor file names a corpus guard and a transcript across targets. |
 
 The test of the typed TOML reader is a test of `isotrip-toml` and names
-the types of `isotrip_value::toml`. The Markdown README case reads the
+the types of `isotrip_tree::assignment`. The Markdown README case reads the
 donor's `crates/markdown/README.md`, which the Markdown fixtures hold
 unchanged, and the specification case reads the `SPEC.md` of
 `isotrip-markdown`.

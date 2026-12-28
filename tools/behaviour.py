@@ -33,7 +33,9 @@ TREE = "case:tree:document-admission"
 MATRIX = "case:matrix:spelling-admission"
 PARTS = "case:parts:transfer-admission"
 OUTLINE = "case:outline:heading-admission"
-REQUIRED = (OUTLINE, PAGE_VERSIONS, TABLES, CLIMATE, MEMBERS, LINES, EDIT, TREE, MATRIX, PARTS)
+ASSIGNMENTS = "case:documents:assignment-admission"
+STREAM = "case:documents:stream-admission"
+REQUIRED = (ASSIGNMENTS, STREAM, OUTLINE, PAGE_VERSIONS, TABLES, CLIMATE, MEMBERS, LINES, EDIT, TREE, MATRIX, PARTS)
 JOINED = b"first member\nsecond member\n"
 PRODUCT = {"primary": b"AB\n\n~~\n".hex()}
 EXCLUDED = {
@@ -463,6 +465,68 @@ def observe_outline(root, binary, source, work):
             "code": "E_SELECTION", "record": None, "offset": None}})
 
 
+def observe_documents(root, binary, source, work, name, scan, feature, insert):
+    """Admit unchanged bytes under supplied declarations, then map and edit them."""
+    alias = "yml" if name == "yaml" else name
+
+    def run(request, suffix="", **authority):
+        key = name + suffix
+        pin = artifact(root, key, "pin")
+        scope = dict(authority, storage={name: pin}, store={pin: artifact(root, key, "cbor")})
+        return invoke(binary, work, dict(request, authority=scope))
+
+    exact = {"op": "transcode", "from": alias, "to": name + "+strict", "source": source.hex()}
+    rewrite = {"op": "rewrite", "carrier": alias, "source": source.hex()}
+    change = {"change": "set", "at": {"path": [{"key": "title"}]}, "value": {"text": "two"}}
+    edit = {"op": "edit", "carrier": alias, "source": source.hex(), "changes": [change]}
+    excluded = {"status": "error", "error": {
+        "code": "E_EXCLUDED", "record": "urn:example:" + name, "offset": None}}
+    expect(run(exact), {"status": "converted", "primary": source.hex()})
+    sidecar = run(dict(exact, to="trig+sidecar"))
+    expect(sidecar, {"status": "converted", "documentReader": {
+        "carrier": name, "pin": artifact(root, name, "pin")}})
+    if not sidecar.get("witness"):
+        raise ValueError("missing document witness")
+    for request in (exact, rewrite, edit):
+        expect(run(request, "-narrow"), excluded)
+        expect(run(request, without=[scan]), WITHDRAWN)
+        expect(run(request, without=[feature]), WITHDRAWN)
+    for q in ("Scratch", "Work", "Depth", "Values", "Product", "Quads"):
+        expect(invoke(binary, work, dict(exact, authority={"limits": {q: "0"}})), OVER_CEILING)
+    for withdrawn in ([], [scan]):
+        info = invoke(binary, work, {"op": "format", "action": "discover", "without": withdrawn})
+        expect(info["definitions"][name], {"directions": [] if withdrawn else ["read", "write", "edit"]})
+
+    expect(run(edit), {"status": "edited", "primary": source.replace(b'"one"', b'"two"').hex()})
+    expect(run(dict(edit, changes=[]), limits={"Product": str(len(source) - 1)}), OVER_CEILING)
+    expect(run(dict(edit, changes=[change, change])), {"status": "error", "error": {
+        "code": "E_SELECTION", "record": None, "offset": None}})
+    fresh = run(rewrite)
+    expect(fresh, {"status": "rewritten"})
+    expect(run(dict(rewrite, source=fresh["primary"])), fresh)
+    if name == "toml":
+        if b'1979-05-27' not in bytes.fromhex(fresh["primary"]):
+            raise ValueError("lost the date in a typed document")
+        path, before, after = [{"key": "a"}], b"a.b = 1\n", b'a."n" = true\na.b = 1\n'
+    else:
+        if b'&original' in bytes.fromhex(fresh["primary"]):
+            raise ValueError("a typed rewrite left the anchor in place")
+        keyed = run(dict(rewrite, source=b"1: {true: yes}\n".hex()))
+        expect(keyed, {"status": "rewritten"})
+        expect(run(dict(rewrite, source=keyed["primary"])), keyed)
+        multiple = dict(rewrite, source=(source + b"---\ntrue\n").hex())
+        expect(run(multiple), {"status": "error", "error": {
+            "code": "E_TYPE", "record": None, "offset": None}})
+        both = dict(multiple, stream=True)
+        expect(run(both), {"status": "rewritten", "primary": fresh["primary"] + b"---\ntrue\n".hex()})
+        expect(run(both, without=["NextDocument"]), WITHDRAWN)
+        path, before, after = [{"index": "0"}], b"[a: 1]\n", b'[{"n": true, a: 1}]\n'
+    add = {"change": "insert", "at": {"path": path}, "name": "n", "value": {"boolean": True}}
+    insertion = dict(edit, source=before.hex(), changes=[add])
+    expect(run(insertion), {"status": "edited", "primary": after.hex()})
+    expect(run(insertion, without=[insert]), WITHDRAWN)
+
+
 def check(root: Path, binary: Path) -> list[str]:
     """Require the registered behaviour on the public command."""
     try:
@@ -490,6 +554,10 @@ def check(root: Path, binary: Path) -> list[str]:
             observe_matrix(root, binary, fixtures[MATRIX].read_bytes(), pages, Path(work))
             observe_parts(root, binary, fixtures[PARTS].read_bytes(), Path(work))
             observe_outline(root, binary, fixtures[OUTLINE].read_bytes(), Path(work))
+            observe_documents(root, binary, fixtures[ASSIGNMENTS].read_bytes(), Path(work),
+                              "toml", "TableAssignments", "TemporalAssignment", "InsertAssignment")
+            observe_documents(root, binary, fixtures[STREAM].read_bytes(), Path(work),
+                              "yaml", "DocumentStream", "AliasReference", "InsertEntry")
         subprocess.run([
             sys.executable, "-B", root / "conformance/profile_exchange.py", binary,
             "--registered", fixtures[TABLES], fixtures[CLIMATE],

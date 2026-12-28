@@ -7,7 +7,7 @@ use std::str::FromStr;
 use purrdf_lex::allocation::{Admission, Memory, Resident, StorageError};
 
 use super::{Error, Location, Scalar, parse};
-use crate::{
+use isotrip_value::{
     Decode, Describe, Description, Encode, Event, ModelError, ModelPath, ReadHint,
     Scalar as EventScalar, Shape, TemporalKind, ValueReader, ValueWriter,
 };
@@ -34,10 +34,11 @@ pub(super) fn normalize(
 
 const fn expected(kind: TemporalKind) -> &'static str {
     match kind {
-        TemporalKind::OffsetDateTime => "TOML offset date-time",
-        TemporalKind::LocalDateTime => "TOML local date-time",
-        TemporalKind::LocalDate => "TOML local date",
-        TemporalKind::LocalTime => "TOML local time",
+        TemporalKind::OffsetDateTime => "table offset date-time",
+        TemporalKind::LocalDateTime => "table local date-time",
+        TemporalKind::LocalDate => "table local date",
+        TemporalKind::LocalTime => "table local time",
+        _ => "supported temporal value",
     }
 }
 
@@ -120,8 +121,8 @@ macro_rules! temporal {
 
 temporal!(
     OffsetDateTime,
-    "A TOML date and time with an explicit UTC offset."
+    "A table date and time with an explicit UTC offset."
 );
-temporal!(LocalDateTime, "A TOML date and time without an offset.");
-temporal!(LocalDate, "A TOML calendar date without a time or offset.");
-temporal!(LocalTime, "A TOML clock time without a date or offset.");
+temporal!(LocalDateTime, "A table date and time without an offset.");
+temporal!(LocalDate, "A table calendar date without a time or offset.");
+temporal!(LocalTime, "A table clock time without a date or offset.");

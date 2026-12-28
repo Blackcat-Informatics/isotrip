@@ -115,10 +115,9 @@ def check_reasoner_free(package: str, tree: str) -> None:
 # model.
 MODEL_PURRDF_PACKAGES = frozenset({"purrdf-hash", "purrdf-lex", "purrdf-xsd"})
 
-# The package that holds the settings program. Its normal dependencies are the
-# model, the derive and the typed readers and writers, and nothing else.
+# Check the model separately from the settings program and its structural codecs.
 MODEL_PACKAGE = "isotrip-value"
-MODEL_PROGRAM = Path("crates/isotrip-value/examples/settings.rs")
+MODEL_PROGRAM = Path("crates/isotrip-tree/examples/settings.rs")
 
 
 def check_model_stands_alone(tree: str) -> None:

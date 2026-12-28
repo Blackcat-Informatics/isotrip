@@ -53,10 +53,12 @@ mapping with the `PurRDF` SPARQL evaluator, which is not a reasoner.
 Ordinary conversion does not depend on it or on a reasoner.
 
 [`isotrip-value`](isotrip-value/src/lib.rs) is the typed model. It reads and
-writes JSON, YAML, TOML, CBOR and XML without the RDF model, and
+writes JSON, CBOR and XML without the RDF model, and
 [`isotrip-derive`](isotrip-derive/src/lib.rs) derives its mappings.
-[`isotrip-toml`](isotrip-toml/src/lib.rs) converts a TOML document to a
-dataset with the parser of the model's TOML module.
+The [document binding](isotrip-tree/src/documents.rs) reads and writes
+TOML and YAML application values. [TOML](isotrip-toml/src/lib.rs) and
+[YAML](isotrip-yaml/src/lib.rs) project those source occurrences to
+datasets and verify exact reconstruction.
 
 Arrows point from each workspace member to its direct dependencies within
 the workspace. The radio field codec stands alone.
@@ -80,10 +82,10 @@ flowchart TD
     Parts & MIME --> Format
     API & Convert & Model & Wire --> Matrix[isotrip-matrix]
     Matrix --> Format
-    API & Convert & Model & Wire & JSON --> Tree[isotrip-tree]
+    API & Convert & Model & Wire & JSON & TOML & YAML --> Tree[isotrip-tree]
     Tree --> Core & Format
-    JSON --> Format
-    Tree & TOML & YAML --> Value[isotrip-value]
+    JSON & TOML & YAML --> Format
+    Tree --> Value[isotrip-value]
     Value --> Derive[isotrip-derive]
     API --> Wire[isotrip-wire]
     API --> RDF[isotrip-rdf]
@@ -127,13 +129,12 @@ claiming independent evidence.
 
 ## Error inspection
 
-Eight packages hold inspection implementations. Each error type that
+Each error type that
 implements an inspection trait reports a stable code and typed fields
 through a borrowed visitor, without a rendered message. `isotrip-ledger`
-implements the `StructuredError` trait of `thin-rust-error`. The other
-seven, `isotrip-value`, `isotrip-json`, `isotrip-toml`, `isotrip-yaml`,
-`isotrip-org`, `isotrip-mime` and `isotrip-markdown`, implement the trait
-of `purrdf-hash`, because their errors hold PurRDF errors as causes and a
+implements the `StructuredError` trait of `thin-rust-error`. The typed
+model, structural readers and source covers use the trait of
+`purrdf-hash` because their errors hold PurRDF errors as causes and a
 PurRDF 5 error implements only that trait. They move
 together, once, when isotrip adopts PurRDF version 6. No package re-exports
 an inspection trait of `thin-rust-error` or implements both.
