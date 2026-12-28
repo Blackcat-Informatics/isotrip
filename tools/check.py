@@ -181,6 +181,7 @@ def workspace() -> None:
         ("isotrip-outline", (check_reasoner_free, check_structural, check_codec_free)),
         ("isotrip-parts", (check_reasoner_free, check_structural, check_codec_free)),
         ("isotrip-matrix", (check_reasoner_free, check_structural, check_codec_free)),
+        ("isotrip-events", (check_reasoner_free, check_structural, check_codec_free)),
         ("isotrip-tree", (check_reasoner_free, check_structural, check_codec_free)),
         ("isotrip-octets", (check_reasoner_free, check_structural, check_codec_free)),
         ("isotrip-exchange", (check_reasoner_free, check_codec_free)),

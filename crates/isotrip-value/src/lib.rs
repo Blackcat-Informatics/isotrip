@@ -385,7 +385,6 @@ pub use isotrip_derive::Model;
 pub use purrdf_hash::error;
 pub use purrdf_lex::allocation::StorageError;
 
-pub mod cbor;
 mod codec;
 mod collection;
 mod describe;
@@ -396,7 +395,6 @@ mod primitive;
 mod record;
 pub mod stream;
 mod value;
-pub mod xml;
 
 pub use codec::{Codec, InputLimits, check_encoding, decode, encode, number_bytes};
 pub use collection::OrderedMap;
@@ -747,6 +745,51 @@ impl ModelError {
             ));
         }
         Ok(())
+    }
+
+    /// Whether the physical grammar exhausted its nesting allowance.
+    #[must_use]
+    pub fn is_depth_limit(&self) -> bool {
+        matches!(
+            self.path.as_ref().ok().and_then(Location::detail),
+            Some(Detail::Depth { .. })
+        )
+    }
+
+    /// Report a value that exceeds the permitted physical depth.
+    #[must_use]
+    pub fn depth(
+        path: &ModelPath<'_>,
+        expected: &'static str,
+        limit: usize,
+        attempted: u128,
+    ) -> Self {
+        Self::detailed(path, expected, Detail::Depth { limit, attempted })
+    }
+
+    /// Append a projected path to this diagnostic. A storage failure replaces the path.
+    #[must_use]
+    pub fn extend_path(mut self, steps: &[PathStep<'_>]) -> Self {
+        if let Ok(location) = &mut self.path {
+            let segments = &mut location.segments;
+            let mut resident = Resident;
+            let mut memory = Memory::resume(
+                &mut resident,
+                segments.capacity() * size_of::<PathSegment>(),
+            );
+            for &step in steps {
+                let next = match step {
+                    PathStep::Field(field) => Ok(PathSegment::Field(field)),
+                    PathStep::Index(index) => Ok(PathSegment::Index(index)),
+                    PathStep::Key(key) => memory.string(key).map(PathSegment::Key),
+                };
+                if let Err(cause) = next.and_then(|segment| memory.push(segments, segment)) {
+                    self.path = Err(cause);
+                    break;
+                }
+            }
+        }
+        self
     }
 
     #[cold]

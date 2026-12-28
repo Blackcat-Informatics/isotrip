@@ -17,7 +17,7 @@ binding = ['src/binding.rs', 'src/delimited.rs', 'src/exchange.rs', 'src/lib.rs'
 [[package]]
 path = 'crates/isotrip-tree'
 operation = ['src/operation/']
-binding = ['src/lib.rs', 'src/edit.rs', 'src/records.rs', 'src/typed.rs', 'src/assignment.rs', 'src/assignment/', 'src/stream.rs', 'src/stream/', 'src/documents.rs', 'src/documents/']
+binding = ['src/lib.rs', 'src/edit.rs', 'src/records.rs', 'src/typed.rs', 'src/assignment.rs', 'src/assignment/', 'src/stream.rs', 'src/stream/', 'src/events.rs', 'src/documents.rs', 'src/documents/']
 
 [[package]]
 path = 'crates/isotrip-matrix'
@@ -57,3 +57,8 @@ binding = ['src/lib.rs', 'src/codec.rs', 'src/model.rs', 'src/profile.rs']
 path = 'crates/isotrip-yaml'
 operation = ['src/identity.rs']
 binding = ['src/lib.rs', 'src/decode.rs', 'src/model.rs', 'src/profile.rs', 'src/project.rs']
+
+[[package]]
+path = 'crates/isotrip-events'
+operation = ['src/operation/']
+binding = ['src/lib.rs', 'src/items.rs', 'src/elements.rs', 'src/elements/']

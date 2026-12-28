@@ -51,6 +51,7 @@ guides and table together.
 | [`isotrip-convert`](../crates/isotrip-convert/OPTIMIZATIONS.md) | Share the checked intermediate and inspect typed loss entries. |
 | [`isotrip-core`](../crates/isotrip-core/OPTIMIZATIONS.md) | Share a budget across stages of one operation. |
 | [`isotrip-derive`](../crates/isotrip-derive/OPTIMIZATIONS.md) | Derive one model for multiple codecs. |
+| [`isotrip-events`](../crates/isotrip-events/OPTIMIZATIONS.md) | Borrow definite strings and bound staging by the input shape. |
 | [`isotrip-exchange`](../crates/isotrip-exchange/OPTIMIZATIONS.md) | Plan profile exchanges before producing large artifacts. |
 | [`isotrip-format`](../crates/isotrip-format/OPTIMIZATIONS.md) | Resolve pinned definitions once for inputs under the same authority. |
 | [`isotrip-gpd`](../crates/isotrip-gpd/OPTIMIZATIONS.md) | Keep typed values for domain queries and bound numeric work. |

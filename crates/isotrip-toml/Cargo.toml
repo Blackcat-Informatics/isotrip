@@ -25,6 +25,7 @@ purrdf-xsd.workspace = true
 thin-rust-frame.workspace = true
 
 [dev-dependencies]
+isotrip-events.workspace = true
 isotrip-value.workspace = true
 purrdf-rdf.workspace = true
 purrdf-sparql-eval.workspace = true

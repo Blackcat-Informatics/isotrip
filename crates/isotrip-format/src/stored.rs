@@ -9,9 +9,9 @@
 //! written exactly as the derive writes them.
 
 use super::{
-    Code, Column, DOCUMENTS, DocumentBinding, FormatSpec, LINES, LinesBinding, MATRIX,
-    MatrixBinding, OCTETS, OUTLINE, OctetsBinding, OutlineBinding, PARTS, Part, PartBinding, ROWS,
-    Storage, StorageBinding, TREE, TreeBinding,
+    Code, Column, DOCUMENTS, DocumentBinding, EVENTS, EventBinding, FormatSpec, LINES,
+    LinesBinding, MATRIX, MatrixBinding, OCTETS, OUTLINE, OctetsBinding, OutlineBinding, PARTS,
+    Part, PartBinding, ROWS, Storage, StorageBinding, TREE, TreeBinding,
 };
 use isotrip_value::{
     Compound, Decode, Describe, Description, Encode, EnumTag, Event, FieldDescription, ModelError,
@@ -67,6 +67,7 @@ impl Encode for FormatSpec {
             Storage::Lines(binding) => member(path, writer, "storage", binding)?,
             Storage::Tree(binding) => member(path, writer, "storage", binding)?,
             Storage::Matrix(binding) => member(path, writer, "storage", binding)?,
+            Storage::Events(binding) => member(path, writer, "storage", binding)?,
             Storage::Documents(binding) => member(path, writer, "storage", binding)?,
             Storage::Outline(binding) => member(path, writer, "storage", binding)?,
             Storage::Parts(binding) => member(path, writer, "storage", binding)?,
@@ -165,6 +166,9 @@ impl Members {
             LINES => read_field(&mut self.storage, at, reader, |path, reader| {
                 LinesBinding::decode(path, reader).map(Storage::Lines)
             }),
+            EVENTS => read_field(&mut self.storage, at, reader, |path, reader| {
+                EventBinding::decode(path, reader).map(Storage::Events)
+            }),
             DOCUMENTS => read_field(&mut self.storage, at, reader, |path, reader| {
                 DocumentBinding::decode(path, reader).map(Storage::Documents)
             }),
@@ -189,7 +193,10 @@ impl Members {
             |name: &'static str| ModelError::mismatch(&path.field(name), "required model field");
         let model = self.model.ok_or_else(|| required("model"))?;
         // The receiver lacks this model. Say so, and never that it is malformed.
-        if ![ROWS, OCTETS, LINES, TREE, MATRIX, PARTS, OUTLINE, DOCUMENTS].contains(&model.as_str())
+        if ![
+            ROWS, OCTETS, LINES, TREE, MATRIX, PARTS, OUTLINE, DOCUMENTS, EVENTS,
+        ]
+        .contains(&model.as_str())
         {
             return Err(conversion(
                 path,
@@ -245,6 +252,10 @@ fn storage_alternatives() -> Description {
                 VariantDescription {
                     name: "Lines",
                     payload: VariantPayload::Newtype(LinesBinding::describe),
+                },
+                VariantDescription {
+                    name: "Events",
+                    payload: VariantPayload::Newtype(EventBinding::describe),
                 },
                 VariantDescription {
                     name: "Documents",

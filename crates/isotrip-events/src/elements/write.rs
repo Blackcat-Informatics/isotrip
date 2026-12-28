@@ -1,10 +1,13 @@
-// SPDX-FileCopyrightText: 2026 Blackcat Informatics Inc. <paudley@blackcatinformatics.ca>
+// SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
+use crate::operation::elements::diagnostic;
 use std::{borrow::Cow, fmt};
 
-use super::{Account, Xml};
-use crate::{Compound, Event, ModelError, ModelPath, Scalar, Sink, ValueWriter, VariantShape};
+use super::{Account, Elements};
+use isotrip_value::{
+    Compound, Event, ModelError, ModelPath, Scalar, Sink, ValueWriter, VariantShape,
+};
 
 mod emit;
 
@@ -42,9 +45,9 @@ struct Frame {
     count: Option<usize>,
 }
 
-/// The model event writer opened by [`Xml`].
-pub struct Writer<'out, S: ?Sized> {
-    codec: Xml,
+/// The model event writer opened by [`Elements`].
+pub struct Writer<'layout, 'out, S: ?Sized> {
+    codec: Elements<'layout>,
     sink: &'out mut S,
     account: Account,
     values: Vec<Value>,
@@ -53,7 +56,7 @@ pub struct Writer<'out, S: ?Sized> {
     finished: bool,
 }
 
-impl<S: ?Sized> fmt::Debug for Writer<'_, S> {
+impl<S: ?Sized> fmt::Debug for Writer<'_, '_, S> {
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
         out.debug_struct("Writer")
             .field("open_compounds", &self.frames.len())
@@ -62,12 +65,12 @@ impl<S: ?Sized> fmt::Debug for Writer<'_, S> {
     }
 }
 
-impl<'out, S: Sink + ?Sized> Writer<'out, S> {
-    pub(super) fn new(codec: Xml, sink: &'out mut S) -> Self {
+impl<'layout, 'out, S: Sink + ?Sized> Writer<'layout, 'out, S> {
+    pub(super) fn new(codec: Elements<'layout>, sink: &'out mut S) -> Self {
         Self {
             codec,
             sink,
-            account: Account::new(codec.limits.max_model_bytes),
+            account: Account::new(codec),
             values: Vec::new(),
             frames: Vec::new(),
             root: None,
@@ -99,7 +102,7 @@ impl<'out, S: Sink + ?Sized> Writer<'out, S> {
             _ => {
                 return Err(ModelError::mismatch(
                     path,
-                    "record, sequence or a one-value XML wrapper",
+                    diagnostic::RECORD_SEQUENCE_OR_A_ONE_VALUE_WRAPPER,
                 ));
             }
         };
@@ -114,12 +117,13 @@ impl<'out, S: Sink + ?Sized> Writer<'out, S> {
             ..
         }) = self.frames.last_mut()
         else {
-            return Err(ModelError::mismatch(path, "XML record field"));
+            return Err(ModelError::mismatch(path, diagnostic::RECORD_FIELD));
         };
+        self.account.inspect(path, fields.len())?;
         if pending.is_some() || fields.iter().any(|field| field.name == name) {
             return Err(ModelError::mismatch(
                 path,
-                "one value for each distinct XML model field",
+                diagnostic::ONE_VALUE_FOR_EACH_DISTINCT_MODEL_FIELD,
             ));
         }
         *pending = Some(
@@ -148,14 +152,22 @@ impl<'out, S: Sink + ?Sized> Writer<'out, S> {
             Scalar::Float64(value) => {
                 Cow::Owned(self.account.admit(path, |mem| mem.format(&value))?)
             }
-            _ => return Err(ModelError::mismatch(path, "an XML lexical scalar")),
+            Scalar::Temporal { .. } => {
+                return Err(ModelError::mismatch(path, diagnostic::LEXICAL_SCALAR)
+                    .unsupported(isotrip_value::Representation::Temporal));
+            }
+            Scalar::Bytes(_) => {
+                return Err(ModelError::mismatch(path, diagnostic::LEXICAL_SCALAR)
+                    .unsupported(isotrip_value::Representation::Bytes));
+            }
+            _ => return Err(ModelError::mismatch(path, diagnostic::LEXICAL_SCALAR)),
         };
         self.accept(path, Value::Text(text))
     }
 
     fn close(&mut self, path: &ModelPath<'_>) -> Result<(), ModelError> {
         let Some(Frame { kind, count }) = self.frames.pop() else {
-            return Err(ModelError::mismatch(path, "an open XML model compound"));
+            return Err(ModelError::mismatch(path, diagnostic::OPEN_MODEL_COMPOUND));
         };
         let (value, actual) = match kind {
             FrameKind::Record {
@@ -177,14 +189,14 @@ impl<'out, S: Sink + ?Sized> Writer<'out, S> {
             _ => {
                 return Err(ModelError::mismatch(
                     path,
-                    "a value for every XML field or wrapper",
+                    diagnostic::VALUE_FOR_EVERY_FIELD_OR_WRAPPER,
                 ));
             }
         };
         if count.is_some_and(|count| count != actual) {
             return Err(ModelError::mismatch(
                 path,
-                "the declared XML model member count",
+                diagnostic::DECLARED_MODEL_MEMBER_COUNT,
             ));
         }
         self.accept(path, value)
@@ -198,7 +210,7 @@ impl<'out, S: Sink + ?Sized> Writer<'out, S> {
             None if self.root.is_none() => self.root = Some(id),
             Some(FrameKind::Record { fields, pending }) => {
                 let name = pending.take().ok_or_else(|| {
-                    ModelError::mismatch(path, "a named XML field before its value")
+                    ModelError::mismatch(path, diagnostic::NAMED_FIELD_BEFORE_ITS_VALUE)
                 })?;
                 self.account
                     .admit(path, |mem| mem.push(fields, Field { name, value: id }))?;
@@ -214,7 +226,7 @@ impl<'out, S: Sink + ?Sized> Writer<'out, S> {
             _ => {
                 return Err(ModelError::mismatch(
                     path,
-                    "exactly one value for this XML model position",
+                    diagnostic::EXACTLY_ONE_VALUE_FOR_THIS_MODEL_POSITION,
                 ));
             }
         }
@@ -222,16 +234,17 @@ impl<'out, S: Sink + ?Sized> Writer<'out, S> {
     }
 }
 
-impl<S: Sink + ?Sized> ValueWriter for Writer<'_, S> {
+impl<S: Sink + ?Sized> ValueWriter for Writer<'_, '_, S> {
     fn write(&mut self, path: &ModelPath<'_>, event: Event<'_>) -> Result<(), ModelError> {
         if self.finished {
-            return Err(ModelError::mismatch(path, "an unfinished XML writer"));
+            return Err(ModelError::mismatch(path, diagnostic::UNFINISHED_WRITER));
         }
         match event {
             Event::Begin { kind, members } => self.begin(path, kind, members),
             Event::Field(name) => self.field(path, &name),
             Event::Scalar(value) => self.scalar(path, value),
             Event::End => self.close(path),
+            _ => Err(ModelError::mismatch(path, "a supported element event")),
         }
     }
 
@@ -240,7 +253,10 @@ impl<S: Sink + ?Sized> ValueWriter for Writer<'_, S> {
             .root
             .filter(|_| self.frames.is_empty() && !self.finished)
         else {
-            return Err(ModelError::mismatch(path, "one complete XML model value"));
+            return Err(ModelError::mismatch(
+                path,
+                diagnostic::ONE_COMPLETE_MODEL_VALUE,
+            ));
         };
         // A destination can retain a prefix on error. Never initiate a
         // second write of the document after a terminal attempt.

@@ -38,7 +38,7 @@ names the source revision of each.
 | Markdown | [Structural Markdown slicing law](../crates/isotrip-markdown/SPEC.md) |
 | MIME | [Original-byte MIME carrier](../crates/isotrip-mime/SPEC.md) |
 | YAML | [YAML source schema](https://github.com/Blackcat-Informatics/purrdf/blob/fddc38f678c0b5da682d93d4200b608b4b33ece2/crates/yaml/SPEC.md) in PurRDF |
-| XML for a typed model | [XML mapping](../crates/isotrip-value/XML.md) |
+| XML for a typed model | [XML mapping](../crates/isotrip-events/XML.md) |
 
 ## Design work
 

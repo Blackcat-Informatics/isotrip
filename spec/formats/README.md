@@ -378,6 +378,35 @@ projection and reconstruction. The typed document count can be lower
 than the lexical count. The [command](../../docs/capabilities/README.md#rewrite-typed-documents)
 can emit a fresh spelling or change selected source ranges.
 
+### Single-root event mappings
+
+An [event definition](../../crates/isotrip-format/src/events.rs) maps
+one complete root to typed events. The [binding](../../crates/isotrip-tree/src/events.rs)
+checks the whole source, including fields an application skips. A writer
+requires the reader for the same pin. It reopens the complete product
+before returning it. A rewrite preserves the mapped values and discards
+source spelling. This route offers no source cover, edit or byte recovery.
+
+| Traversal | Mapping | Optional operation |
+| --- | --- | --- |
+| `NamedElements` | Entry zero is the root of the [layout](../../crates/isotrip-events/XML.md). Expanded names bind attributes and children to fields. Content holds scalar text, consecutive child groups or an ordered sequence of variants. | `OrderedText` admits nonempty character runs among children. |
+| `TypedItems` | Maps preserve typed keys. Text and bytes remain distinct. Integers include bignums in the model range. A writer orders keys by their encoded bytes and refuses duplicate encodings. | `BinaryScalar` admits byte strings as values or keys. |
+
+An element layout must resolve every child reference and distinguish every
+mapped field, expanded name and ordered variant in its scope. The emitted
+prefixes can differ from the source. For items, `Presence::Array` maps
+absence to an empty array and presence to a one-member array.
+`Presence::Required` excludes optional projections. An untyped rewrite
+leaves ordinary arrays as arrays. The bootstrap in section 6 uses
+the fixed item mapping independently of the installed catalog.
+
+The receiver and the declaration cap input and product bytes, depth, event
+count and staging storage. Each scan charges source octets and events to
+`Work`. The same ceiling bounds candidate comparisons during a layout
+projection. Item staging includes an allowance for the native compound
+index before parsing. Element staging bounds the projected model, with
+native parsing bounded separately by input size and depth.
+
 ### Recovery of document trees, part trees and outlines
 
 Keep the Rust `Product` and the selected reader definition for sidecar

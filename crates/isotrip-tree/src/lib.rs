@@ -5,6 +5,7 @@
 pub mod assignment;
 pub mod documents;
 mod edit;
+pub mod events;
 mod operation;
 pub mod stream;
 pub use operation::Form;
@@ -28,6 +29,10 @@ use std::{
 #[must_use]
 pub fn registry() -> Registry {
     Registry::new([
+        Algorithm::TypedItems,
+        Algorithm::BinaryScalar,
+        Algorithm::NamedElements,
+        Algorithm::OrderedText,
         Algorithm::TableAssignments,
         Algorithm::TemporalAssignment,
         Algorithm::DocumentStream,

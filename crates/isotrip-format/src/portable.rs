@@ -3,9 +3,8 @@
 
 //! The bootstrap encoding and exact byte commitments.
 use super::{Amounts, Cancellation, Code, Quantity};
-use isotrip_value::{
-    ConversionError, Decode, Encode, InputLimits, ModelError, cbor::Cbor, decode, encode,
-};
+use isotrip_events::items::{ItemCodec, Presence};
+use isotrip_value::{ConversionError, Decode, Encode, InputLimits, ModelError, decode, encode};
 use purrdf_lex::cbor::head;
 
 /// Decode the embedded bootstrap envelope with the exact length of the publication.
@@ -27,6 +26,15 @@ pub(super) fn distribution() -> Result<(super::Distribution, Amounts), Code> {
 /// Reject values outside the encoding grammar.
 pub fn canonical(value: &(impl Encode + ?Sized)) -> Result<Vec<u8>, Code> {
     bounded(value, usize::MAX)
+}
+
+// A declaration has at most one encoded item per octet. Allow for a
+// growing index, open frames, key tables and the writer's staging arena.
+// The fixed bootstrap grammar cannot depend on a catalog it is reading.
+const fn bootstrap(limit: usize) -> ItemCodec {
+    let depth = purrdf_lex::cbor::Limits::DEFAULT.max_depth;
+    let scratch = limit.saturating_mul(256).saturating_add(4096);
+    ItemCodec::new(depth, scratch, Presence::Array)
 }
 
 struct Output {
@@ -56,8 +64,8 @@ pub fn bounded(value: &(impl Encode + ?Sized), limit: usize) -> Result<Vec<u8>, 
         left: limit,
         refused: false,
     };
-    encode(&Cbor::default(), value, &mut output).map_err(|_encoding| {
-        if output.refused {
+    encode(&bootstrap(limit), value, &mut output).map_err(|encoding| {
+        if output.refused || matches!(encoding.kind(), isotrip_value::ModelErrorKind::Storage(_)) {
             Code::Limit
         } else {
             Code::Schema
@@ -70,6 +78,9 @@ pub fn bounded(value: &(impl Encode + ?Sized), limit: usize) -> Result<Vec<u8>, 
 /// definition of a model that the receiver lacks. Any other refusal is evidence
 /// that is not canonical.
 fn refusal(error: &ModelError) -> Code {
+    if matches!(error.kind(), isotrip_value::ModelErrorKind::Storage(_)) {
+        return Code::Limit;
+    }
     std::error::Error::source(error)
         .and_then(|cause| cause.downcast_ref::<ConversionError<Code>>())
         .map_or(Code::Evidence, |conversion| conversion.cause)
@@ -83,7 +94,7 @@ pub fn unpack<'a, T: Decode<'a> + Encode>(bytes: &'a [u8], limit: usize) -> Resu
     if bytes.len() > limit {
         return Err(Code::Limit);
     }
-    let result: T = decode(&Cbor::default(), bytes, InputLimits { max_bytes: limit })
+    let result: T = decode(&bootstrap(limit), bytes, InputLimits { max_bytes: limit })
         .map_err(|invalid| refusal(&invalid))?;
     if bounded(&result, limit)? != bytes {
         return Err(Code::Evidence);

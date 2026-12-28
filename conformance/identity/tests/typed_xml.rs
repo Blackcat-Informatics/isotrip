@@ -6,8 +6,8 @@
 use std::borrow::Cow;
 use std::error::Error as _;
 
-use isotrip_value::xml::{
-    Attribute, Child, Content, Element, Item, Limits, MappingError, Name, Xml,
+use isotrip_events::elements::{
+    Attribute, Child, Content, Element, Elements, Item, Limits, MappingError, Name,
 };
 use isotrip_value::{
     Compound, Decode, Encode, Event, InputLimits, Model, ModelError, ModelPath, PathSegment,
@@ -17,59 +17,89 @@ use purrdf_hash::error::ErrorValue;
 use purrdf_lex::xml::XML_NAMESPACE;
 use purrdf_testkit::error_capture::{Capture, Event as Captured};
 
+use std::sync::LazyLock;
+
+const BOUNDS: Limits = Limits {
+    max_depth: 128,
+    max_model_bytes: 1 << 20,
+};
 const NS: &str = "https://example.org/document";
-const ITEM: Element = Element::Scalar(Name {
-    namespace: Some(NS),
-    local: "item",
+static ITEM: LazyLock<Element> = LazyLock::new(|| {
+    Element::Scalar(Name {
+        namespace: Some(NS.into()),
+        local: "item".into(),
+    })
 });
-const ROOT_NAME: Name = Name {
-    namespace: Some(NS),
-    local: "doc",
-};
-const ATTRIBUTES: &[Attribute] = &[
-    Attribute {
-        field: "plain",
-        name: Name {
-            namespace: None,
-            local: "id",
-        },
-    },
-    Attribute {
-        field: "qualified",
-        name: Name {
-            namespace: Some(NS),
-            local: "id",
-        },
-    },
-];
-const ORDERED: Element = Element::Record {
-    name: ROOT_NAME,
-    attributes: ATTRIBUTES,
-    content: Content::Ordered {
-        field: "body",
-        items: &[
-            Item::Text { variant: "Text" },
-            Item::Child {
-                variant: "Entry",
-                element: &ITEM,
+static ROOT_NAME: LazyLock<Name> = LazyLock::new(|| Name {
+    namespace: Some(NS.into()),
+    local: "doc".into(),
+});
+static ATTRIBUTES: LazyLock<Vec<Attribute>> = LazyLock::new(|| {
+    vec![
+        Attribute {
+            field: "plain".into(),
+            name: Name {
+                namespace: None,
+                local: "id".into(),
             },
-        ],
-    },
-};
-const GROUPED: Element = Element::Record {
-    name: ROOT_NAME,
-    attributes: ATTRIBUTES,
-    content: Content::Children(&[Child {
-        field: "body",
-        element: &ITEM,
-        repeated: true,
-    }]),
-};
-const TEXT: Element = Element::Record {
-    name: ROOT_NAME,
-    attributes: ATTRIBUTES,
-    content: Content::Text { field: "body" },
-};
+        },
+        Attribute {
+            field: "qualified".into(),
+            name: Name {
+                namespace: Some(NS.into()),
+                local: "id".into(),
+            },
+        },
+    ]
+});
+static ORDERED: LazyLock<Vec<Element>> = LazyLock::new(|| {
+    vec![
+        Element::Record {
+            name: ROOT_NAME.clone(),
+            attributes: ATTRIBUTES.clone(),
+            content: Content::Ordered {
+                field: "body".into(),
+                items: vec![
+                    Item::Text {
+                        variant: "Text".into(),
+                    },
+                    Item::Child {
+                        variant: "Entry".into(),
+                        element: 1,
+                    },
+                ],
+            },
+        },
+        ITEM.clone(),
+        SECOND.clone(),
+        ROW.clone(),
+    ]
+});
+static GROUPED: LazyLock<Vec<Element>> = LazyLock::new(|| {
+    vec![
+        Element::Record {
+            name: ROOT_NAME.clone(),
+            attributes: ATTRIBUTES.clone(),
+            content: Content::Children(vec![Child {
+                field: "body".into(),
+                element: 1,
+                repeated: true,
+            }]),
+        },
+        ITEM.clone(),
+        SECOND.clone(),
+        ROW.clone(),
+    ]
+});
+static TEXT: LazyLock<Vec<Element>> = LazyLock::new(|| {
+    vec![Element::Record {
+        name: ROOT_NAME.clone(),
+        attributes: ATTRIBUTES.clone(),
+        content: Content::Text {
+            field: "body".into(),
+        },
+    }]
+});
 const BYTES: InputLimits = InputLimits { max_bytes: 4_096 };
 const MIXED: &str = r#"<doc xmlns="https://example.org/document" xmlns:a="https://example.org/document" id="🐈&#x9;&amp;" a:id="qualified">left<item>one</item>middle<item>two&#xD;</item>right</doc>"#;
 const PREFIXED: &[u8] = br#"<p:doc xmlns:p="https://example.org/document" xmlns:z="https://example.org/document" z:id="qualified" id="&#x1F408;&#x9;&amp;">left<z:item>one</z:item>middle<p:item>two&#xD;</p:item>right</p:doc>"#;
@@ -156,7 +186,7 @@ fn namespace_prefixes_and_attribute_order_do_not_change_the_mixed_model() {
         body: Vec<Part>,
     }
 
-    let codec = Xml::new(&ORDERED, Limits::default());
+    let codec = Elements::new(&ORDERED, BOUNDS);
     let doc = decode::<Document<Vec<Part>>>(&codec, MIXED.as_bytes(), BYTES).unwrap();
     assert_eq!(
         decode::<Document<Vec<Part>>>(&codec, PREFIXED, BYTES).unwrap(),
@@ -202,8 +232,8 @@ fn namespace_prefixes_and_attribute_order_do_not_change_the_mixed_model() {
 
 #[test]
 fn grouped_children_refuse_the_first_text_run_that_ordered_content_retains() {
-    let grouped = Xml::new(&GROUPED, Limits::default());
-    let ordered = Xml::new(&ORDERED, Limits::default());
+    let grouped = Elements::new(&GROUPED, BOUNDS);
+    let ordered = Elements::new(&ORDERED, BOUNDS);
     let error = decode::<Document<Vec<String>>>(&grouped, MIXED.as_bytes(), BYTES).unwrap_err();
     let cause = error
         .source()
@@ -243,7 +273,7 @@ fn grouped_children_refuse_the_first_text_run_that_ordered_content_retains() {
 
 #[test]
 fn ordered_text_members_that_xml_would_merge_are_not_silently_collapsed() {
-    let codec = Xml::new(&ORDERED, Limits::default());
+    let codec = Elements::new(&ORDERED, BOUNDS);
     let mut doc = Document {
         plain: String::new(),
         qualified: String::new(),
@@ -253,7 +283,7 @@ fn ordered_text_members_that_xml_would_merge_are_not_silently_collapsed() {
     let error = encode(&codec, &doc, &mut output).unwrap_err();
     assert_eq!(
         error.path().unwrap(),
-        [PathSegment::Field("body"), PathSegment::Index(1)]
+        [PathSegment::Key("body".into()), PathSegment::Index(1)]
     );
     doc.body.insert(1, Part::Entry(String::new()));
     assert_eq!(output, b"");
@@ -266,28 +296,36 @@ fn ordered_text_members_that_xml_would_merge_are_not_silently_collapsed() {
 
 #[test]
 fn physical_element_depth_and_staged_model_storage_are_independent_bounds() {
-    let shallow = Xml::new(
+    let shallow = Elements::new(
         &GROUPED,
         Limits {
             max_depth: 1,
-            ..Limits::default()
+            ..BOUNDS
         },
     );
     assert!(decode::<Document<Vec<String>>>(&shallow, ONLY_CHILDREN, BYTES).is_err());
-    let with_children = Xml::new(
+    let with_children = Elements::new(
         &GROUPED,
         Limits {
             max_depth: 2,
-            ..Limits::default()
+            ..BOUNDS
         },
     );
-    let doc = decode::<Document<Vec<String>>>(&with_children, ONLY_CHILDREN, BYTES).unwrap();
+    // Two attributes search two names each. Each child needs a comparison.
+    let short = with_children.comparisons(5);
+    let error = decode::<Document<Vec<String>>>(&short, ONLY_CHILDREN, BYTES).unwrap_err();
+    assert_eq!(
+        isotrip_events::refusal(&error),
+        Some(isotrip_events::Refusal::Work)
+    );
+    let doc = decode::<Document<Vec<String>>>(&with_children.comparisons(6), ONLY_CHILDREN, BYTES)
+        .unwrap();
     let mut output = Vec::new();
     assert!(encode(&shallow, &doc, &mut output).is_err());
     output.clear();
     encode(&with_children, &doc, &mut output).unwrap();
 
-    let smallest = Xml::new(
+    let smallest = Elements::new(
         &GROUPED,
         Limits {
             max_depth: 2,
@@ -314,7 +352,7 @@ fn physical_element_depth_and_staged_model_storage_are_independent_bounds() {
 
 #[test]
 fn element_text_field_does_not_consume_child_elements_as_text() {
-    let codec = Xml::new(&TEXT, Limits::default());
+    let codec = Elements::new(&TEXT, BOUNDS);
     let refused = decode::<Document<String>>(&codec, ONLY_CHILDREN, BYTES).unwrap_err();
     let cause = refused
         .source()
@@ -398,7 +436,7 @@ fn mapping(error: &ModelError) -> (usize, String) {
     (find("byte_offset=").parse().unwrap(), find("reason="))
 }
 
-fn refusal<T: for<'de> Decode<'de>>(codec: &Xml, input: &str) -> (usize, String) {
+fn refusal<T: for<'de> Decode<'de>>(codec: &Elements<'_>, input: &str) -> (usize, String) {
     mapping(
         &decode::<T>(codec, input.as_bytes(), BYTES)
             .err()
@@ -410,85 +448,120 @@ fn start(attributes: &str) -> String {
     format!(r#"<doc xmlns="{NS}" xmlns:a="{NS}" id="p" a:id="q"{attributes}>"#)
 }
 
-const PLAIN_ID: Attribute = Attribute {
-    field: "plain",
+static PLAIN_ID: LazyLock<Attribute> = LazyLock::new(|| Attribute {
+    field: "plain".into(),
     name: Name {
         namespace: None,
-        local: "id",
+        local: "id".into(),
     },
-};
-const ORDER_ITEMS: &[Item] = &[
-    Item::Text { variant: "Text" },
-    Item::Child {
-        variant: "Entry",
-        element: &ITEM,
-    },
-];
-const LANG: Element = Element::Record {
-    name: ROOT_NAME,
-    attributes: &[
-        PLAIN_ID,
-        Attribute {
-            field: "qualified",
-            name: Name {
-                namespace: Some(XML_NAMESPACE),
-                local: "lang",
+});
+static ORDER_ITEMS: LazyLock<Vec<Item>> = LazyLock::new(|| {
+    vec![
+        Item::Text {
+            variant: "Text".into(),
+        },
+        Item::Child {
+            variant: "Entry".into(),
+            element: 1,
+        },
+    ]
+});
+static LANG: LazyLock<Vec<Element>> = LazyLock::new(|| {
+    vec![
+        Element::Record {
+            name: ROOT_NAME.clone(),
+            attributes: vec![
+                PLAIN_ID.clone(),
+                Attribute {
+                    field: "qualified".into(),
+                    name: Name {
+                        namespace: Some(XML_NAMESPACE.into()),
+                        local: "lang".into(),
+                    },
+                },
+            ],
+            content: Content::Ordered {
+                field: "body".into(),
+                items: ORDER_ITEMS.clone(),
             },
         },
-    ],
-    content: Content::Ordered {
-        field: "body",
-        items: ORDER_ITEMS,
-    },
-};
-const SECOND: Element = Element::Scalar(Name {
-    namespace: Some(NS),
-    local: "second",
+        ITEM.clone(),
+        SECOND.clone(),
+        ROW.clone(),
+    ]
 });
-const TWO: Element = Element::Record {
-    name: ROOT_NAME,
-    attributes: &[PLAIN_ID],
-    content: Content::Children(&[
-        Child {
-            field: "qualified",
-            element: &SECOND,
-            repeated: false,
+static SECOND: LazyLock<Element> = LazyLock::new(|| {
+    Element::Scalar(Name {
+        namespace: Some(NS.into()),
+        local: "second".into(),
+    })
+});
+static TWO: LazyLock<Vec<Element>> = LazyLock::new(|| {
+    vec![
+        Element::Record {
+            name: ROOT_NAME.clone(),
+            attributes: vec![PLAIN_ID.clone()],
+            content: Content::Children(vec![
+                Child {
+                    field: "qualified".into(),
+                    element: 2,
+                    repeated: false,
+                },
+                Child {
+                    field: "body".into(),
+                    element: 1,
+                    repeated: false,
+                },
+            ]),
         },
-        Child {
-            field: "body",
-            element: &ITEM,
-            repeated: false,
+        ITEM.clone(),
+        SECOND.clone(),
+        ROW.clone(),
+    ]
+});
+static ENTRIES_ONLY: LazyLock<Vec<Element>> = LazyLock::new(|| {
+    vec![
+        Element::Record {
+            name: ROOT_NAME.clone(),
+            attributes: ATTRIBUTES.clone(),
+            content: Content::Ordered {
+                field: "body".into(),
+                items: vec![Item::Child {
+                    variant: "Entry".into(),
+                    element: 1,
+                }],
+            },
         },
-    ]),
-};
-const ENTRIES_ONLY: Element = Element::Record {
-    name: ROOT_NAME,
-    attributes: ATTRIBUTES,
-    content: Content::Ordered {
-        field: "body",
-        items: &[Item::Child {
-            variant: "Entry",
-            element: &ITEM,
-        }],
-    },
-};
-const TEXT_ONLY: Element = Element::Record {
-    name: ROOT_NAME,
-    attributes: ATTRIBUTES,
-    content: Content::Ordered {
-        field: "body",
-        items: &[Item::Text { variant: "Text" }],
-    },
-};
-const SLIM: Element = Element::Record {
-    name: ROOT_NAME,
-    attributes: &[PLAIN_ID],
-    content: Content::Text { field: "body" },
-};
+        ITEM.clone(),
+        SECOND.clone(),
+        ROW.clone(),
+    ]
+});
+static TEXT_ONLY: LazyLock<Vec<Element>> = LazyLock::new(|| {
+    vec![Element::Record {
+        name: ROOT_NAME.clone(),
+        attributes: ATTRIBUTES.clone(),
+        content: Content::Ordered {
+            field: "body".into(),
+            items: vec![Item::Text {
+                variant: "Text".into(),
+            }],
+        },
+    }]
+});
+static SLIM: LazyLock<Vec<Element>> = LazyLock::new(|| {
+    vec![Element::Record {
+        name: ROOT_NAME.clone(),
+        attributes: vec![PLAIN_ID.clone()],
+        content: Content::Text {
+            field: "body".into(),
+        },
+    }]
+});
 
 #[test]
 fn root_element_with_another_expanded_name_is_refused() {
-    let codec = Xml::new(&ORDERED, Limits::default());
+    let codec = Elements::new(&ORDERED, BOUNDS);
     assert!(decode::<Document<Vec<Part>>>(&codec, MIXED.as_bytes(), BYTES).is_ok());
     let other_namespace = MIXED.replacen(NS, "https://example.org/other", 1);
     let other_local = MIXED.replace("<doc", "<root").replace("</doc", "</root");
@@ -507,7 +580,7 @@ fn child_element_in_another_namespace_is_not_the_mapped_child() {
         r#"<item xmlns="https://example.org/other">one"#,
     );
     let at = wrong.find("<item xmlns").unwrap();
-    let ordered = Xml::new(&ORDERED, Limits::default());
+    let ordered = Elements::new(&ORDERED, BOUNDS);
     assert_eq!(
         refusal::<Document<Vec<Part>>>(&ordered, &wrong),
         (
@@ -515,7 +588,7 @@ fn child_element_in_another_namespace_is_not_the_mapped_child() {
             "child element has no ordered-content variant".to_owned()
         )
     );
-    let grouped = Xml::new(&GROUPED, Limits::default());
+    let grouped = Elements::new(&GROUPED, BOUNDS);
     let wrong = format!(
         "{}<item xmlns=\"https://example.org/other\">x</item></doc>",
         start("")
@@ -533,7 +606,7 @@ fn child_element_in_another_namespace_is_not_the_mapped_child() {
 
 #[test]
 fn attributes_without_a_model_field_are_refused_until_the_layout_maps_them() {
-    let ordered = Xml::new(&ORDERED, Limits::default());
+    let ordered = Elements::new(&ORDERED, BOUNDS);
     for (attribute, name) in [
         (r#" xml:lang="en""#, "xml:lang"),
         (r#" xml:space="preserve""#, "xml:space"),
@@ -563,7 +636,7 @@ fn attributes_without_a_model_field_are_refused_until_the_layout_maps_them() {
     );
 
     // The same attribute is data under a layout that maps the XML namespace.
-    let lang = Xml::new(&LANG, Limits::default());
+    let lang = Elements::new(&LANG, BOUNDS);
     let input = format!(r#"<doc xmlns="{NS}" id="p" xml:lang="en">left<item>one</item></doc>"#);
     let doc = decode::<Document<Vec<Part>>>(&lang, input.as_bytes(), BYTES).unwrap();
     assert_eq!((doc.plain.as_str(), doc.qualified.as_str()), ("p", "en"));
@@ -587,7 +660,7 @@ fn attributes_without_a_model_field_are_refused_until_the_layout_maps_them() {
 
 #[test]
 fn scalar_elements_take_no_attributes() {
-    let grouped = Xml::new(&GROUPED, Limits::default());
+    let grouped = Elements::new(&GROUPED, BOUNDS);
     let input = format!(r#"{}<item id="x">one</item></doc>"#, start(""));
     assert_eq!(
         refusal::<Document<Vec<String>>>(&grouped, &input),
@@ -602,7 +675,7 @@ fn scalar_elements_take_no_attributes() {
 
 #[test]
 fn grouped_children_must_be_mapped_once_and_in_layout_order() {
-    let codec = Xml::new(&TWO, Limits::default());
+    let codec = Elements::new(&TWO, BOUNDS);
     let open = format!(r#"<doc xmlns="{NS}" id="p">"#);
     let ok = format!("{open}<second>q</second><item>b</item></doc>");
     let doc = decode::<Document<String>>(&codec, ok.as_bytes(), BYTES).unwrap();
@@ -636,7 +709,7 @@ fn grouped_children_must_be_mapped_once_and_in_layout_order() {
 
 #[test]
 fn ordered_content_needs_a_variant_for_each_child_and_text_run() {
-    let entries = Xml::new(&ENTRIES_ONLY, Limits::default());
+    let entries = Elements::new(&ENTRIES_ONLY, BOUNDS);
     let no_text = format!("{}<item>one</item></doc>", start(""));
     assert_eq!(
         decode::<Document<Vec<Part>>>(&entries, no_text.as_bytes(), BYTES)
@@ -653,7 +726,7 @@ fn ordered_content_needs_a_variant_for_each_child_and_text_run() {
         )
     );
 
-    let texts = Xml::new(&TEXT_ONLY, Limits::default());
+    let texts = Elements::new(&TEXT_ONLY, BOUNDS);
     let only_text = format!("{}left</doc>", start(""));
     assert_eq!(
         decode::<Document<Vec<Part>>>(&texts, only_text.as_bytes(), BYTES)
@@ -669,7 +742,7 @@ fn ordered_content_needs_a_variant_for_each_child_and_text_run() {
             "child element has no ordered-content variant".to_owned()
         )
     );
-    let ordered = Xml::new(&ORDERED, Limits::default());
+    let ordered = Elements::new(&ORDERED, BOUNDS);
     let unknown = format!("{}left<other>one</other></doc>", start(""));
     assert_eq!(
         refusal::<Document<Vec<Part>>>(&ordered, &unknown),
@@ -686,7 +759,7 @@ fn lexical<T: for<'de> Decode<'de> + PartialEq + std::fmt::Debug>(
     invalid: &str,
     reason: &str,
 ) {
-    let codec = Xml::new(&TEXT, Limits::default());
+    let codec = Elements::new(&TEXT, BOUNDS);
     let ok = format!("{}{valid}</doc>", start(""));
     let doc = decode::<Document<T>>(&codec, ok.as_bytes(), BYTES).unwrap();
     assert_eq!(&doc.body, expected);
@@ -720,7 +793,10 @@ impl Encode for Raw {
     }
 }
 
-fn written<T: Encode>(codec: &Xml, value: &Document<T>) -> (Result<(), ModelError>, Vec<u8>) {
+fn written<T: Encode>(
+    codec: &Elements<'_>,
+    value: &Document<T>,
+) -> (Result<(), ModelError>, Vec<u8>) {
     let mut output = Vec::new();
     let result = encode(codec, value, &mut output);
     (result, output)
@@ -736,7 +812,7 @@ fn document<T>(body: T) -> Document<T> {
 
 #[test]
 fn writer_refuses_an_empty_text_run_and_writes_nothing() {
-    let codec = Xml::new(&ORDERED, Limits::default());
+    let codec = Elements::new(&ORDERED, BOUNDS);
     let (result, output) = written(&codec, &document(vec![Part::Text(String::new())]));
     assert_eq!(
         leading(&result.unwrap_err(), 2),
@@ -757,7 +833,7 @@ fn writer_refuses_an_empty_text_run_and_writes_nothing() {
 
 #[test]
 fn writer_refuses_characters_xml_cannot_spell_before_writing_their_value() {
-    let codec = Xml::new(&ORDERED, Limits::default());
+    let codec = Elements::new(&ORDERED, BOUNDS);
     // Each value starts with ordinary text that must not reach the sink.
     for (plain, text, offset, character) in [
         ("zq\u{1}", "ok", 2, '\u{1}'),
@@ -807,7 +883,7 @@ fn writer_refuses_a_model_field_the_layout_does_not_place() {
         body: String,
     }
 
-    let codec = Xml::new(&SLIM, Limits::default());
+    let codec = Elements::new(&SLIM, BOUNDS);
     let (result, output) = written(&codec, &document(String::from("b")));
     assert_eq!(
         leading(&result.unwrap_err(), 2),
@@ -862,7 +938,7 @@ fn entry(
 
 #[test]
 fn writer_refuses_enum_shapes_maps_and_bytes_that_xml_cannot_hold() {
-    let ordered = Xml::new(&ORDERED, Limits::default());
+    let ordered = Elements::new(&ORDERED, BOUNDS);
     let (result, output) = written(
         &ordered,
         &document(Raw(|path, writer| {
@@ -894,7 +970,7 @@ fn writer_refuses_enum_shapes_maps_and_bytes_that_xml_cannot_hold() {
         assert_eq!(output, b"");
     }
 
-    let text = Xml::new(&TEXT, Limits::default());
+    let text = Elements::new(&TEXT, BOUNDS);
     let (result, output) = written(
         &text,
         &document(Raw(|path, writer| {
@@ -918,7 +994,7 @@ fn writer_refuses_enum_shapes_maps_and_bytes_that_xml_cannot_hold() {
 
 #[test]
 fn scalar_refusals_keep_the_offset_the_requested_width_and_the_native_cause() {
-    let text = Xml::new(&TEXT, Limits::default());
+    let text = Elements::new(&TEXT, BOUNDS);
     let head = start("");
     let decode_as = |body: &str| head.clone() + body + "</doc>";
     let offset = head.len();
@@ -990,23 +1066,32 @@ fn scalar_refusals_keep_the_offset_the_requested_width_and_the_native_cause() {
     );
 }
 
-const ROW: Element = Element::Record {
+static ROW: LazyLock<Element> = LazyLock::new(|| Element::Record {
     name: Name {
-        namespace: Some(NS),
-        local: "row",
+        namespace: Some(NS.into()),
+        local: "row".into(),
     },
-    attributes: &[],
-    content: Content::Text { field: "text" },
-};
-const ROWS: Element = Element::Record {
-    name: ROOT_NAME,
-    attributes: ATTRIBUTES,
-    content: Content::Children(&[Child {
-        field: "body",
-        element: &ROW,
-        repeated: true,
-    }]),
-};
+    attributes: vec![],
+    content: Content::Text {
+        field: "text".into(),
+    },
+});
+static ROWS: LazyLock<Vec<Element>> = LazyLock::new(|| {
+    vec![
+        Element::Record {
+            name: ROOT_NAME.clone(),
+            attributes: ATTRIBUTES.clone(),
+            content: Content::Children(vec![Child {
+                field: "body".into(),
+                element: 3,
+                repeated: true,
+            }]),
+        },
+        ITEM.clone(),
+        SECOND.clone(),
+        ROW.clone(),
+    ]
+});
 
 #[derive(Debug, Model, PartialEq)]
 struct Row {
@@ -1015,7 +1100,7 @@ struct Row {
 
 #[test]
 fn projection_refusals_name_the_model_value_that_failed() {
-    let rows = Xml::new(&ROWS, Limits::default());
+    let rows = Elements::new(&ROWS, BOUNDS);
     for (second, index) in [
         (r"<row>b</row>", None),
         (r#"<row bad="1">b</row>"#, Some(1)),
@@ -1028,7 +1113,7 @@ fn projection_refusals_name_the_model_value_that_failed() {
                 let error = result.unwrap_err();
                 assert_eq!(
                     error.path().unwrap(),
-                    [PathSegment::Field("body"), PathSegment::Index(index)]
+                    [PathSegment::Key("body".into()), PathSegment::Index(index)]
                 );
                 assert_eq!(
                     mapping(&error),
@@ -1044,7 +1129,7 @@ fn projection_refusals_name_the_model_value_that_failed() {
     let error = decode::<Document<Vec<Row>>>(&rows, first.as_bytes(), BYTES).unwrap_err();
     assert_eq!(
         error.path().unwrap(),
-        [PathSegment::Field("body"), PathSegment::Index(0)]
+        [PathSegment::Key("body".into()), PathSegment::Index(0)]
     );
 }
 
@@ -1065,7 +1150,7 @@ impl isotrip_value::Sink for FailsOnEscape {
 
 #[test]
 fn a_sink_failure_on_an_escaped_fragment_is_the_write_error() {
-    let codec = Xml::new(&ORDERED, Limits::default());
+    let codec = Elements::new(&ORDERED, BOUNDS);
     let mut doc = document(vec![Part::Text("a".into())]);
     doc.plain = "x&y".into();
     let mut sink = FailsOnEscape { taken: Vec::new() };
@@ -1091,11 +1176,13 @@ fn a_defaulted_newtype_maps_its_scalar_element_to_its_one_member() {
     #[derive(Debug, Model, PartialEq)]
     struct Label(#[model(default)] String);
 
-    const LABEL: Element = Element::Scalar(Name {
-        namespace: Some(NS),
-        local: "r",
+    static LABEL: LazyLock<Vec<Element>> = LazyLock::new(|| {
+        vec![Element::Scalar(Name {
+            namespace: Some(NS.into()),
+            local: "r".into(),
+        })]
     });
-    let codec = Xml::new(&LABEL, Limits::default());
+    let codec = Elements::new(&LABEL, BOUNDS);
     let input = format!(r#"<r xmlns="{NS}">x</r>"#);
     assert_eq!(
         decode::<Label>(&codec, input.as_bytes(), BYTES).unwrap(),

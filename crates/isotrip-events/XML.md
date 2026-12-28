@@ -3,20 +3,20 @@
 
 # Map an application model to XML
 
-Select `isotrip_value::xml::Xml` for application data. The adapter uses the
+Select `isotrip_events::elements::Elements` for application data. The adapter uses the
 same `Encode`, `Decode` and `Describe` contracts as other model codecs. Its
 layout specifies the root element and how XML names and content map to the
 application's fields. It needs neither an RDF vocabulary nor a dataset.
 
 ```rust
-use isotrip_value::xml::{Element, Limits, Name, Xml};
+use isotrip_events::elements::{Element, Elements, Limits, Name};
 use isotrip_value::{InputLimits, decode, encode};
 
-static LABEL: Element = Element::Scalar(Name {
-    namespace: Some("https://example.org/labels"),
-    local: "label",
-});
-let xml = Xml::new(&LABEL, Limits::default());
+let layout = [Element::Scalar(Name {
+    namespace: Some("https://example.org/labels".into()),
+    local: "label".into(),
+})];
+let xml = Elements::new(&layout, Limits { max_depth: 2, max_model_bytes: 65536 });
 let limits = InputLimits { max_bytes: 4_096 };
 let value: String = decode(
     &xml,
@@ -68,17 +68,7 @@ For RDF data, select `NativeRdfFormat::RdfXml` on the native
 [`purrdf-rdf` codec](https://github.com/Blackcat-Informatics/purrdf/blob/fddc38f678c0b5da682d93d4200b608b4b33ece2/crates/rdf/README.md).
 That API interprets RDF statements instead of mapping application fields.
 
-Run the executable example with `cargo test -p isotrip-value --doc xml`.
-The [`typed_xml` tests](../../conformance/identity/tests/typed_xml.rs)
-execute the grouped and ordered mappings. The package `conformance/identity`
-runs them, because they use `purrdf-testkit` and `isotrip-value` takes no PurRDF
-package as a development dependency.
-
-## Dependency closure
-
-The XML adapter is part of `isotrip-value`. It uses `purrdf-lex` for XML and
-fallible storage and `purrdf-hash` for structured error inspection. Lex also
-uses `purrdf-hash`. The `isotrip-derive` dependency of the crate runs on the
-compiler host and adds no runtime library. The closure of the crate holds
-packages of isotrip, PurRDF and thin-rust only, and has neither `purrdf-core`
-nor `purrdf-rdf`.
+The [conformance tests](../../conformance/identity/tests/typed_xml.rs)
+exercise grouped and ordered mappings, numeric ranges and diagnostic positions.
+The [registered traversal](../isotrip-tree/src/events.rs) applies the layout
+from a pinned definition and intersects its limits with the caller's ceilings.

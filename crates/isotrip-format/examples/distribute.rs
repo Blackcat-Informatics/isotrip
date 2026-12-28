@@ -500,6 +500,79 @@ fn stream() -> FormatSpec {
     )
 }
 
+fn events(name: &str, rules: isotrip_format::EventRules) -> FormatSpec {
+    let (operation, exclusions) = match rules {
+        isotrip_format::EventRules::Items(_) => (
+            A::TypedItems,
+            [
+                Feature::OtherTag,
+                Feature::SimpleValue,
+                Feature::TemporalValue,
+            ],
+        ),
+        isotrip_format::EventRules::Elements(_) => (
+            A::NamedElements,
+            [
+                Feature::DocumentType,
+                Feature::ByteString,
+                Feature::TemporalValue,
+            ],
+        ),
+    };
+    FormatSpec {
+        language: 1,
+        id: format!("https://isotrip.dev/format/{name}-1"),
+        revision: "1".into(),
+        edition: format!("{name}-1"),
+        model: isotrip_format::EVENTS.into(),
+        parts: part(),
+        columns: Vec::new(),
+        storage: Storage::Events(isotrip_format::EventBinding {
+            bytes: 16 << 20,
+            depth: 128,
+            events: 1 << 20,
+            model_bytes: 128 << 20,
+            read: vec![operation],
+            write: vec![operation],
+            exclusions: BTreeSet::from(exclusions),
+            rules,
+        }),
+    }
+}
+
+fn elements() -> FormatSpec {
+    use isotrip_events::elements::{Attribute, Content, Element, Item, Name};
+    let name = |local: &str| Name {
+        namespace: None,
+        local: local.into(),
+    };
+    events(
+        "xml",
+        isotrip_format::EventRules::Elements(vec![
+            Element::Record {
+                name: name("document"),
+                attributes: vec![Attribute {
+                    field: "id".into(),
+                    name: name("id"),
+                }],
+                content: Content::Ordered {
+                    field: "body".into(),
+                    items: vec![
+                        Item::Text {
+                            variant: "Text".into(),
+                        },
+                        Item::Child {
+                            variant: "Entry".into(),
+                            element: 1,
+                        },
+                    ],
+                },
+            },
+            Element::Scalar(name("item")),
+        ]),
+    )
+}
+
 fn publication() -> Result<Vec<u8>> {
     let mut store = Store::new();
     let mut carriers = Vec::new();
@@ -530,6 +603,16 @@ fn publication() -> Result<Vec<u8>> {
             ),
         ),
         ("yaml", Some("yml"), "application/yaml", stream()),
+        ("xml", None, "application/xml", elements()),
+        (
+            "cbor",
+            None,
+            "application/cbor",
+            events(
+                "cbor",
+                isotrip_format::EventRules::Items(isotrip_format::Presence::Array),
+            ),
+        ),
     ] {
         carriers.push(Registration {
             time: isotrip_format::TimeDisplay::Rfc3339,
@@ -555,7 +638,7 @@ fn publication() -> Result<Vec<u8>> {
             projection(&mut store)?,
         ],
     };
-    let (root, data) = artifact("https://isotrip.dev/catalog/tables", "6", &catalog)?;
+    let (root, data) = artifact("https://isotrip.dev/catalog/tables", "7", &catalog)?;
     store.insert(root.clone(), data);
     let distribution = Distribution {
         root,

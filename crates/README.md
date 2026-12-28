@@ -52,9 +52,10 @@ mapping with the `PurRDF` SPARQL evaluator, which is not a reasoner.
 [RDFS inference for field mappings](../docs/capabilities/README.md#field-mappings).
 Ordinary conversion does not depend on it or on a reasoner.
 
-[`isotrip-value`](isotrip-value/src/lib.rs) is the typed model. It reads and
-writes JSON, CBOR and XML without the RDF model, and
+[`isotrip-value`](isotrip-value/src/lib.rs) defines the typed model and
 [`isotrip-derive`](isotrip-derive/src/lib.rs) derives its mappings.
+The [event binding](isotrip-tree/src/events.rs) runs declared mappings over
+[`isotrip-events`](isotrip-events/src/lib.rs) without the RDF model.
 The [document binding](isotrip-tree/src/documents.rs) reads and writes
 TOML and YAML application values. [TOML](isotrip-toml/src/lib.rs) and
 [YAML](isotrip-yaml/src/lib.rs) project those source occurrences to
@@ -85,7 +86,8 @@ flowchart TD
     API & Convert & Model & Wire & JSON & TOML & YAML --> Tree[isotrip-tree]
     Tree --> Core & Format
     JSON & TOML & YAML --> Format
-    Tree --> Value[isotrip-value]
+    Tree & Format --> Events[isotrip-events]
+    Tree & Events --> Value[isotrip-value]
     Value --> Derive[isotrip-derive]
     API --> Wire[isotrip-wire]
     API --> RDF[isotrip-rdf]

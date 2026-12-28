@@ -45,6 +45,7 @@ Three PurRDF helper packages remain.
 | --- | --- | --- |
 | `isotrip-derive` | none | Derive the typed mapping. |
 | `isotrip-value` | `purrdf-hash`, `purrdf-lex`, `purrdf-xsd` | Inspect errors, account for storage, scan bytes and check layout overlap. |
+| `isotrip-events` | `purrdf-hash`, `purrdf-lex` and the model helpers | Map named elements and typed items without an RDF model. |
 | `isotrip-tree` | the same three | Read and write application values, validate dates and times, and locate source occurrences. |
 | `isotrip-toml`, `isotrip-json`, `isotrip-yaml` | those three and the RDF model | Project a document to a dataset and verify its reconstruction. |
 
@@ -62,7 +63,7 @@ The rule is met when both of these hold:
    dependencies name no PurRDF package. The conversion of a document to a
    dataset builds on it, in a package that depends on the RDF model.
 
-The second condition holds for JSON, YAML and TOML apart from the three
+The second condition holds for JSON, YAML, TOML, XML and CBOR apart from the three
 helper packages of the first. The first condition is open: each helper
 moves into a package without RDF, or into the model.
 
@@ -81,8 +82,11 @@ correct and to measure. isotrip then spends its work on what no general
 library does: stating what a structure means, and proving what a change of
 format kept.
 
-**Present state.** The JSON, XML and CBOR codecs live in `isotrip-value`.
+**Present state.** The typed JSON codec lives in `isotrip-value`.
 The document operations in `isotrip-tree` cover JSON, TOML and YAML.
+The [event mappings](../../crates/isotrip-events/src/lib.rs) cover XML and
+CBOR. The structural reader also uses the CBOR mapping for the fixed
+[bootstrap encoding](../../spec/formats/README.md#6-the-bootstrap).
 Each format moves to the
 `thin-rust` reader of a format when that reader is published. The gzip decoder in
 `thin-rust-deflate` checks each header and reports it before it decodes the

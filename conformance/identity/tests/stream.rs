@@ -7,9 +7,9 @@ use std::{
     task::{Context, Poll, Waker},
 };
 
+use isotrip_events::items::{ItemCodec, Presence};
 use isotrip_value::{
     InputLimits,
-    cbor::Cbor,
     json::Json,
     stream::{Framing, Reader, Writer},
 };
@@ -45,7 +45,11 @@ fn lines_borrow_through_crlf_at_the_exact_limit_and_keep_read_ahead() {
 #[test]
 fn partial_async_frames_resume_without_replaying_bytes() {
     let mut stream = Writer::new(Framing::LengthPrefixed, 4);
-    let codec = Cbor::default();
+    let codec = ItemCodec::new(
+        purrdf_lex::cbor::Limits::DEFAULT.max_depth,
+        1 << 26,
+        Presence::Array,
+    );
     stream.stage(&codec, &"cat").unwrap();
     let mut wire = Vec::new();
     assert!(

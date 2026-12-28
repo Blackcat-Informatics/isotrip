@@ -9,6 +9,7 @@
     reason = "a case runs under the harness of purrdf-testkit, outside a test function, and fails its test"
 )]
 
+use isotrip_events as _;
 use isotrip_toml::{
     Profile, SourceDocument, TomlError, Vocabulary, analyze, decode_document, project,
 };

@@ -10,6 +10,8 @@ pub use catalog::{
 };
 mod documents;
 pub use documents::{DOCUMENTS, DocumentBinding, DocumentRules, StreamExtent};
+mod events;
+pub use events::{EVENTS, EventBinding, EventRules, Presence};
 mod evidence;
 mod host;
 mod limits;

@@ -109,6 +109,14 @@ document returns no product. The source and product share the
 separate phase limit capped by `Work` across all stream roots. The selected [document definition](../../spec/formats/README.md#table-assignments-and-document-streams)
 and the receiver both bound the scans and the typed projection.
 
+For `xml` and `cbor`, supply one root and omit `stream`. The selected
+[event definition](../../spec/formats/README.md#single-root-event-mappings)
+determines the element layout or item mapping. The installed element
+layout reads a `document` root with an optional `id` attribute and ordered
+text and `item` children. The item writer emits deterministic lengths and
+key order. These routes provide typed rewriting without a semantic profile.
+Keep the original source independently if recovery is required.
+
 ### Inspect and change outlines
 
 Use `outline` with `carrier` and the original hexadecimal `source`.

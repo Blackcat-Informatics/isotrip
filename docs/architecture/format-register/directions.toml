@@ -1059,27 +1059,29 @@ note = 'The TOML document reader yields a source-bearing tree under the selected
 
 [[direction]]
 id = 'direction:isotrip-value:cbor-read'
-path = 'crates/isotrip-value/src/cbor.rs'
-anchor = "fn reader<'de>(&self, input: &'de [u8])"
+path = 'crates/isotrip-tree/src/events.rs'
+anchor = "pub fn decode<"
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:events:item-admission'
 format = 'CBOR'
 edition = 'RFC 8949'
 direction = 'read'
 model = 'typed values'
-note = 'The CBOR codec maps items to model events by its own head and tag rules.'
+note = 'The definition selects the item traversal, presence rules, features and ceilings.'
 
 [[direction]]
 id = 'direction:isotrip-value:cbor-write'
-path = 'crates/isotrip-value/src/cbor.rs'
-anchor = "fn writer<'out, S: Sink + ?Sized + 'out>("
+path = 'crates/isotrip-tree/src/events.rs'
+anchor = "pub fn encode("
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:events:item-admission'
 format = 'CBOR'
 edition = 'RFC 8949'
 direction = 'write'
 model = 'typed values'
-note = 'The CBOR codec chooses the integer heads and item lengths it writes.'
+note = 'The definition selects the item traversal, presence rules, features and ceilings.'
 
 [[direction]]
 id = 'direction:isotrip-value:frame-read'
@@ -1239,27 +1241,29 @@ note = 'The TOML codec spells model events under the selected mapping and ceilin
 
 [[direction]]
 id = 'direction:isotrip-value:xml-read'
-path = 'crates/isotrip-value/src/xml.rs'
-anchor = "fn reader<'de>(&self, input: &'de [u8])"
+path = 'crates/isotrip-tree/src/events.rs'
+anchor = "pub fn decode<"
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:events:element-admission'
 format = 'XML'
 edition = '1.0'
 direction = 'read'
 model = 'typed values'
-note = 'The XML codec reads under a static Rust element layout that maps names and content and does not define the grammar.'
+note = 'The definition selects the element traversal, presence rules, features and ceilings.'
 
 [[direction]]
 id = 'direction:isotrip-value:xml-write'
-path = 'crates/isotrip-value/src/xml.rs'
-anchor = "fn writer<'out, S: Sink + ?Sized + 'out>("
+path = 'crates/isotrip-tree/src/events.rs'
+anchor = "pub fn encode("
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:events:element-admission'
 format = 'XML'
 edition = '1.0'
 direction = 'write'
 model = 'typed values'
-note = 'The XML codec writes under a static Rust element layout that maps names and content and does not define the grammar.'
+note = 'The definition selects the element traversal, presence rules, features and ceilings.'
 
 [[direction]]
 id = 'direction:isotrip-value:yaml-document-read'
