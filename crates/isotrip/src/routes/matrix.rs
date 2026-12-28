@@ -4,16 +4,17 @@
 //! The Arrow matrix binding preserves the ordered scalar sequence in every cell.
 
 use super::{Code, Context, Failure, Result};
-use crate::csv::Matrix;
-use isotrip_columnar::{Error, read_matrix, write_matrix};
-use isotrip_profile::{Amounts, Quantity};
+use crate::Control;
+use crate::delimited::Matrix;
+use isotrip_columnar::Error;
+use isotrip_format::{Direction, MatrixMapping};
 
-fn matrix_failure(error: &Error) -> Failure {
+fn matrix_failure(error: Error) -> Failure {
     match error {
         Error::Cancelled(_) => Code::Cancel,
         Error::Limit(_) => Code::Limit,
-        Error::Excluded(..) | Error::Unsupported(_) | Error::Annotation(_) => Code::Route,
-        Error::Contract(code) => return (*code).into(),
+        Error::Excluded(..) | Error::Unsupported(_) | Error::Annotation(_) => return error.into(),
+        Error::Contract(code) => return code.into(),
         Error::Utf8(_) => Code::Utf8,
         Error::Profile(_) => Code::Profile,
         Error::Invalid(_) | Error::Ipc(_) | Error::Parquet(_) => Code::Table,
@@ -22,34 +23,105 @@ fn matrix_failure(error: &Error) -> Failure {
 }
 
 impl Context<'_> {
-    fn matrix_limits(&self) -> Amounts {
-        let mut limits = Amounts::default();
-        for q in [Quantity::Input, Quantity::Decoded, Quantity::Product] {
-            limits.set(q, self.limits.bytes);
+    fn selected_matrix(&self) -> Result<&isotrip_matrix::Binding> {
+        self.file
+            .unit
+            .matrix
+            .ok_or_else(|| isotrip_format::Code::Capability.into())
+    }
+
+    pub(crate) fn text_matrix(&self) -> Result<isotrip_matrix::Binding> {
+        Ok(self
+            .selected_matrix()?
+            .within(self.limits.bytes, self.limits.items))
+    }
+
+    pub(crate) fn mapping(&self) -> Option<&MatrixMapping> {
+        self.file.unit.matrix.map(|b| &b.controls().mapping)
+    }
+
+    pub(crate) fn spelling(&self, control: &Control) -> Option<&MatrixMapping> {
+        self.mapping().filter(|m| {
+            m.forward == control.route && m.text == control.from && m.sequences == control.to
+        })
+    }
+
+    pub(crate) fn matrix_route(&self, c: &Control) -> Result<Option<Flow>> {
+        let Some(m) = self.mapping() else {
+            return Ok(None);
+        };
+        let (a, b) = (&c.from, &c.to);
+        let flow = if c.route == m.forward && (a, b) == (&m.text, &m.sequences) {
+            Flow::Project
+        } else if c.route == m.reverse && (a, b) == (&m.sequences, &m.text) {
+            Flow::Render
+        } else if c.route == m.columns
+            && ((a, b) == (&m.batches, &m.sequences) || (a, b) == (&m.sequences, &m.batches))
+        {
+            Flow::Columns
+        } else {
+            return Ok(None);
+        };
+        let tree = self
+            .file
+            .unit
+            .tree
+            .ok_or(isotrip_format::Code::Capability)?;
+        tree.plan(Direction::Read)?;
+        tree.plan(Direction::Write)?;
+        match flow {
+            Flow::Columns => {
+                self.batches?;
+            }
+            Flow::Project | Flow::Render => {
+                self.selected_matrix()?.plan(Direction::Write)?;
+            }
         }
-        for q in [Quantity::Rows, Quantity::Cells] {
-            limits.set(q, self.limits.items);
-        }
-        limits
+        Ok(Some(flow))
     }
 
     pub(super) fn read_table(&self, format: &str, bytes: &[u8]) -> Result<Matrix> {
         self.input(bytes)?;
-        match format {
-            "json-matrix" => self.matrix(bytes),
-            "arrow-matrix-1" => read_matrix(bytes, self.matrix_limits(), self.stop)
-                .map_err(|error| matrix_failure(&error)),
-            _ => Err(Code::Route.into()),
+        let binding = self.selected_matrix()?;
+        let m = &binding.controls().mapping;
+        if format == m.sequences {
+            self.matrix(bytes)
+        } else if format == m.batches {
+            self.batches?
+                .read(
+                    bytes,
+                    binding.limits(self.limits.bytes, self.limits.items),
+                    self.stop,
+                )
+                .map_err(matrix_failure)
+        } else {
+            Err(Code::Route.into())
         }
     }
 
-    /// Write `table`, read from `format`, in the opposite matrix format.
+    /// Render the opposite endpoint of the batch mapping.
     pub(super) fn columnar_matrix(&self, table: &Matrix, format: &str) -> Result<Vec<u8>> {
-        match format {
-            "json-matrix" => write_matrix(table, self.matrix_limits(), self.stop)
-                .map_err(|error| matrix_failure(&error)),
-            "arrow-matrix-1" => self.cells(table),
-            _ => Err(Code::Route.into()),
+        let binding = self.selected_matrix()?;
+        let m = &binding.controls().mapping;
+        if format == m.sequences {
+            self.batches?
+                .write(
+                    table,
+                    binding.limits(self.limits.bytes, self.limits.items),
+                    self.stop,
+                )
+                .map_err(matrix_failure)
+        } else if format == m.batches {
+            self.cells(table)
+        } else {
+            Err(Code::Route.into())
         }
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Flow {
+    Project,
+    Render,
+    Columns,
 }

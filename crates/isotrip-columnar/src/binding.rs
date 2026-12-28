@@ -565,6 +565,7 @@ impl<'a> Meter<'a> {
         .map_err(|e| self.refusal(e))?;
         drop(names);
         let columns = if matrix {
+            self.matrix_width(width)?;
             Columns::Matrix(width)
         } else {
             if declared.is_none() {

@@ -78,7 +78,7 @@ fn pin(value: &str, limit: usize) -> Result<Pin> {
     })
 }
 
-fn authority(fields: &mut Fields) -> Result<(Registry, Amounts, Amounts)> {
+fn authority(fields: &mut Fields) -> Result<(Registry, Amounts, Amounts, Amounts)> {
     let mut host = crate::host::operations();
     for name in fields.defaulted("without", strings).ok_or(Code::Schema)? {
         let op = host
@@ -90,14 +90,16 @@ fn authority(fields: &mut Fields) -> Result<(Registry, Amounts, Amounts)> {
     }
     let mut limits = Amounts::default();
     let mut tree_limits = isotrip_tree::ceilings();
+    let mut matrix_limits = isotrip_matrix::ceilings();
     for (name, value) in fields
         .defaulted("limits", |v| members(v, string))
         .ok_or(Code::Schema)?
     {
         let quantity = limits.set_named(&name, &value)?;
         tree_limits.set(quantity, tree_limits[quantity].min(limits[quantity]));
+        matrix_limits.set(quantity, matrix_limits[quantity].min(limits[quantity]));
     }
-    Ok((host, limits, tree_limits))
+    Ok((host, limits, tree_limits, matrix_limits))
 }
 
 fn store(fields: &mut Fields, limits: Amounts) -> Result<Store> {
@@ -125,11 +127,12 @@ pub(super) fn local(doc: &mut Value, stop: &crate::Cancellation) -> Result<crate
     let Some(value) = doc.as_object_mut().and_then(|obj| obj.remove("authority")) else {
         return Ok(crate::host::Local {
             tree_limits: isotrip_tree::ceilings(),
+            matrix_limits: isotrip_matrix::ceilings(),
             ..crate::host::Local::installed(Amounts::default())
         });
     };
     let mut fields = Fields::of(value).ok_or(Code::Schema)?;
-    let (mut registry, mut limits, mut tree_limits) = authority(&mut fields)?;
+    let (mut registry, mut limits, mut tree_limits, mut matrix_limits) = authority(&mut fields)?;
     let work = limits[Quantity::Work];
     let aliases = fields
         .defaulted("storage", |v| members(v, string))
@@ -164,6 +167,9 @@ pub(super) fn local(doc: &mut Value, stop: &crate::Cancellation) -> Result<crate
     fields
         .close()
         .ok_or(if editing { Code::Route } else { Code::Schema })?;
+    matrix_limits
+        .spend(Quantity::Work, work - limits[Quantity::Work])
+        .map_err(|_limit| Code::Limit)?;
     tree_limits
         .spend(Quantity::Work, work - limits[Quantity::Work])
         .map_err(|_limit| Code::Limit)?;
@@ -171,6 +177,7 @@ pub(super) fn local(doc: &mut Value, stop: &crate::Cancellation) -> Result<crate
         registry,
         limits,
         tree_limits,
+        matrix_limits,
         storage,
     })
 }
@@ -316,7 +323,7 @@ impl Context<'_> {
         let mut fields = Fields::of(doc).ok_or(Code::Schema)?;
         fields.required("op", string).ok_or(Code::Schema)?;
         let action = fields.required("action", string).ok_or(Code::Schema)?;
-        let (mut host, mut limits, _) = authority(&mut fields)?;
+        let (mut host, mut limits, _, _) = authority(&mut fields)?;
         if action == "discover" {
             if let Some(key) = fields.optional("catalog", string).ok_or(Code::Schema)? {
                 let files = store(&mut fields, limits)?;

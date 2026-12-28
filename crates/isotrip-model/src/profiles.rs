@@ -11,15 +11,8 @@ use std::{
 };
 
 use isotrip_core::{Budget, Interrupt};
-use purrdf_core::{
-    ContentDigest, FastMap, RdfDatasetBuilder, TermId,
-    csv::{Dialect, Reader},
-    datatype::XSD_INTEGER,
-};
-use purrdf_lex::{
-    allocation::{Memory, Resident, StorageError},
-    scan::{find_byte, find_byte2},
-};
+use purrdf_core::{ContentDigest, FastMap, RdfDatasetBuilder, TermId, datatype::XSD_INTEGER};
+use purrdf_lex::allocation::{Memory, Resident, StorageError};
 
 use crate::{Asset, LineOperation, LinesError, UnitError, UnitOptions};
 
@@ -76,6 +69,25 @@ fn media_part(value: &str) -> bool {
 }
 
 impl Asset {
+    /// Wrap source bytes in the fixed text matrix profile. Unit admission
+    /// checks the grammar and the receiver's selected restrictions.
+    /// # Panics
+    /// Panics if the embedded matrix registration is invalid.
+    #[must_use]
+    pub fn matrix(source: Vec<u8>) -> Self {
+        Self {
+            profile: 2,
+            media: isotrip_matrix::installed().alias().media.clone(),
+            source,
+        }
+    }
+
+    /// Whether this asset declares the text matrix profile and its required media.
+    #[must_use]
+    pub fn is_matrix(&self) -> bool {
+        self.profile == 2 && Self::accepts_media(self.profile, &self.media)
+    }
+
     /// Check the profile octet and exact media spelling in isolation.
     /// Unit admission still checks the source and any associated binding.
     #[must_use]
@@ -135,9 +147,9 @@ pub(super) fn generate(
             }
             match asset.profile {
                 1 => out.tree(text, options.tree, stop)?,
-                2 => out.csv(text)?,
+                2 => out.csv(text, options.matrix, stop)?,
                 3 => out.lines(text, options.lines)?,
-                4 => out.bind(asset, assets, &digests, &mut typed, options)?,
+                4 => out.bind(asset, assets, &digests, &mut typed, options, stop)?,
 
                 _ => return Err(profile_error("unknown profile")),
             }
@@ -180,6 +192,7 @@ impl Emitter<'_, '_> {
         digests: &[String],
         typed: &mut BTreeMap<usize, Typed>,
         options: UnitOptions<'_>,
+        stop: &isotrip_core::Cancellation,
     ) -> Result<(), UnitError> {
         let binding =
             Engine::new(self.budget, options.bounds).read_binding(&asset.source, self.key)?;
@@ -194,18 +207,20 @@ impl Emitter<'_, '_> {
         let value = if binding.profile == 1 {
             Engine::new(self.budget, options.bounds).from_json(&binding.schema, &target.source)?
         } else {
-            // The earlier asset has already passed the strict CSV grammar.
-            let mut rows = Vec::new();
-            let mut reader = Reader::new(Dialect::RFC4180, &target.source);
-            for record in reader.records() {
-                let record = record.map_err(|source| UnitError::Csv {
-                    key: binding.key,
-                    source,
-                })?;
-                self.budget.charge(record.len(), 0)?;
-                rows.push(record);
+            let invalid = |code| matrix_error(binding.key, code);
+            let selected = options
+                .matrix
+                .ok_or_else(|| invalid(isotrip_matrix::Code::Capability))?;
+            let (rows, _) = selected
+                .asset()
+                .map_err(invalid)?
+                .within(target.source.len(), self.budget.remaining().items)
+                .read(&target.source, false, stop)
+                .map_err(invalid)?;
+            for row in &rows {
+                self.budget.charge(row.len(), 0)?;
             }
-            Engine::new(self.budget, options.bounds).from_records(&binding.schema, &rows)?
+            Engine::new(self.budget, options.bounds).from_cells(&binding.schema, &rows)?
         };
         let iri = format!(
             "https://isotrip.dev/0.2/a/{}/{}",
@@ -309,28 +324,38 @@ impl Emitter<'_, '_> {
         self.integer(self.root, "lines", lines.len())
     }
 
-    fn csv(&mut self, text: &str) -> Result<(), UnitError> {
-        let mut reader = csv_reader(text, self.key)?;
-        let mut rows = 0;
-        let mut columns = 0;
-        for (i, record) in reader.records().enumerate() {
-            let record = record.map_err(|source| UnitError::Csv {
-                key: self.key,
-                source,
-            })?;
-            rows = i.checked_add(1).ok_or(Interrupt::Items)?;
-            columns = record.len();
-            let parent = self.node(format_args!("/r/{i}"))?;
-            self.integer(parent, "index", i)?;
-            for (j, value) in record.iter().enumerate() {
+    fn csv(
+        &mut self,
+        text: &str,
+        binding: Option<&isotrip_matrix::Binding>,
+        stop: &isotrip_core::Cancellation,
+    ) -> Result<(), UnitError> {
+        let key = self.key;
+        let invalid = |code| matrix_error(key, code);
+        let binding = binding
+            .ok_or_else(|| invalid(isotrip_matrix::Code::Capability))?
+            .asset()
+            .map_err(invalid)?;
+        let mut parent = self.root;
+        let summary = binding.visit(
+            text.as_bytes(),
+            false,
+            stop,
+            |problem| invalid(problem.code()),
+            |field| {
+                let (i, j) = (field.row, field.column);
+                if j == 0 {
+                    parent = self.node(format_args!("/r/{i}"))?;
+                    self.integer(parent, "index", i)?;
+                }
                 let cell = self.node(format_args!("/r/{i}/c/{j}"))?;
                 self.emit(cell, "parent", parent)?;
                 self.integer(cell, "index", j)?;
-                self.string(cell, "value", value)?;
-            }
-        }
-        self.integer(self.root, "rows", rows)?;
-        self.integer(self.root, "columns", columns)
+                self.string(cell, "value", field.value)
+            },
+        )?;
+        self.integer(self.root, "rows", summary.records)?;
+        self.integer(self.root, "columns", summary.width.unwrap_or(0))
     }
 
     fn tree(
@@ -377,55 +402,10 @@ impl Emitter<'_, '_> {
     }
 }
 
-// The CSVW reader accepts bare CR and doubled quotes in raw fields.
-// Check these two stricter §U.4.4 rules before decoding the records.
-/// Open a complete Profile 02 source at its one-based asset key.
-/// Consume every record to validate the quoted fields and row widths.
-///
-/// # Errors
-/// Rejects an initial BOM, bare CR outside quotes or a quote in a raw field.
-/// The returned reader reports remaining CSV errors during iteration.
-pub fn csv_reader(text: &str, key: usize) -> Result<Reader<'_>, UnitError> {
-    let refuse = |reason| UnitError::Profile { key, reason };
-    if text.starts_with('\u{feff}') {
-        return Err(refuse("initial byte order mark"));
+fn matrix_error(key: usize, source: isotrip_matrix::Code) -> UnitError {
+    match source {
+        isotrip_matrix::Code::Limit => UnitError::Interrupted(Interrupt::Bytes),
+        isotrip_matrix::Code::Cancel => UnitError::Interrupted(Interrupt::Cancelled),
+        _ => UnitError::Matrix { key, source },
     }
-    let bytes = text.as_bytes();
-    // Outside quotes only a quote or a carriage return needs a decision. A
-    // quote opens a field at the start of the text or after a comma or LF.
-    let mut at = 0;
-    let mut start = true;
-    while let Some(offset) = bytes
-        .get(at..)
-        .and_then(|rest| find_byte2(rest, b'"', b'\r'))
-    {
-        let hit = at + offset;
-        if offset != 0 {
-            start = matches!(bytes[hit - 1], b',' | b'\n');
-        }
-        at = hit + 1;
-        if bytes[hit] == b'\r' {
-            if bytes.get(at) != Some(&b'\n') {
-                return Err(refuse("bare CR outside quoted field"));
-            }
-            start = false;
-            continue;
-        }
-        if !start {
-            return Err(refuse("quote in raw field"));
-        }
-        // Inside quotes only a quote matters, and a doubled quote stays inside.
-        loop {
-            let Some(close) = bytes.get(at..).and_then(|rest| find_byte(rest, b'"')) else {
-                return Ok(Reader::new(Dialect::RFC4180, bytes));
-            };
-            at += close + 1;
-            if bytes.get(at) != Some(&b'"') {
-                break;
-            }
-            at += 1;
-        }
-        start = false;
-    }
-    Ok(Reader::new(Dialect::RFC4180, bytes))
 }

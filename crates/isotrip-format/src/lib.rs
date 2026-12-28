@@ -11,11 +11,13 @@ pub use catalog::{
 mod evidence;
 mod host;
 mod limits;
+mod matrix;
+pub use matrix::{MATRIX, MatrixBinding, MatrixMapping, Recovery};
 mod octets;
 mod portable;
 mod stored;
 pub use evidence::{Evidence, Residual};
-pub use host::{Directions, Tables};
+pub use host::{Directions, Tables, Traversals};
 pub use octets::{LineFraming, LinesBinding, MemberSequence, OctetsBinding};
 pub use portable::{bounded, canonical, unpack, unpack_with};
 mod shipped;

@@ -90,7 +90,7 @@ fn two_outputs(out: &mut std::fs::File, stop: &Cancellation) -> Result<(), Error
             data,
         )?;
         let admitted = DECODES.load(Ordering::Relaxed);
-        let csv = engine.export(&unit, &Format::Csv.into(), Preset::Useful)?;
+        let csv = engine.export(&unit, &Format::matrix().into(), Preset::Useful)?;
         let json = engine.export(&unit, &Format::tree().into(), Preset::Useful)?;
         Ok::<_, Error>((admitted, csv.primary, json.primary))
     };
@@ -186,7 +186,7 @@ fn main() -> Result<(), Error> {
         writeln!(csv, "{index},서울,\"say \"\"hi\"\"\"\r")?;
     }
     let rdf = engine.read(Format::Rdf(isotrip_rdf::Syntax::TriG), triples.as_bytes())?;
-    let records = engine.read(Format::Csv, csv.as_bytes())?;
+    let records = engine.read(Format::matrix(), csv.as_bytes())?;
     let parquet = engine.read(
         Format::Typed(isotrip_format::Alias::lookup("parquet")?),
         include_bytes!("../tests/list-v2.parquet"),
@@ -196,10 +196,10 @@ fn main() -> Result<(), Error> {
         .ok_or("expected a new output path")?;
     let mut out = std::fs::File::create_new(path)?;
     for (name, source, format) in [
-        ("rdf-csv", &rdf, Format::Csv),
+        ("rdf-csv", &rdf, Format::matrix()),
         ("rdf-json", &rdf, Format::tree()),
         ("csv-json", &records, Format::tree()),
-        ("parquet-csv", &parquet, Format::Csv),
+        ("parquet-csv", &parquet, Format::matrix()),
     ] {
         let target = format.into();
         let export = || engine.export(source, &target, Preset::Useful);

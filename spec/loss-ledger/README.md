@@ -153,12 +153,14 @@ faithfully copied an already rounded value.
 
 ## 4. Worked directional contracts
 
-**CSV.** Use `csv-matrix-1`, edition 0.3 Profile N §N.1, including its
-controls, method tests and empty case. Select `document`, require `cells`
-(the complete ordered string matrix, Datatype), and recover `source`.
-Count `csv-syntax` (Lexical) differences against intrinsic spelling by
-`[row,column]` for a bare cell and `[row,"ending"]` for a non-CRLF ending.
-There are no exclusions or external pins. See the
+**Text matrices.** Use the cell and spelling features of the selected
+matrix mapping. Compare the ordered strings at each coordinate. Count
+each difference from the canonical quote choice at `[row,column]` and
+each different record separator at `[row,"ending"]`. Only the spelling
+feature admits a waiver. For the installed `csv-matrix-1` mapping in
+Profile N §N.1, select `document`, require `cells` (Datatype) and recover
+`source`. The feature `csv-syntax` (Lexical) counts bare cells and
+endings other than CRLF. See the
 [CSV execution](../../examples/csv.md).
 
 **Climate.** Use `climate-flat-1` from the pinned

@@ -851,7 +851,7 @@ fn exporting_a_retained_table_requires_its_reader_even_with_cached_records() -> 
         let error = receiver
             .export_view(
                 &Carrier::unit(&unit, View::Explicit),
-                &Format::Csv.into(),
+                &Format::matrix().into(),
                 Preset::Useful,
             )
             .expect_err("missing reader");
@@ -948,6 +948,7 @@ fn typed_ends_exchange_rows_without_a_readable_document() -> Outcome {
         (bound("parquet-1", EVENTS), bound("arrow-ipc-1", EVENTS));
     let stop = Cancellation::default();
     let host = Physical::new(Amounts::PORTABLE)
+        .matrices(vec![isotrip_matrix::installed().clone()])
         .reading(Alias::lookup("parquet")?, cellless)
         .writing(Alias::lookup("arrow")?, rows_written);
     let engine = Engine::new(&stop)
@@ -1013,6 +1014,7 @@ const SELECT_FLAT: &str = "SELECT ?s ?id ?value ?when WHERE { ?s <urn:test:id> ?
 /// of its name.
 fn flat_binding(source: &str) -> [SuppliedBinding; 1] {
     [SuppliedBinding {
+        terms: crate::convert::RecordTerms::default(),
         id: "flat".into(),
         order: 1,
         source: source.into(),

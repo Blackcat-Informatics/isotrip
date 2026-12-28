@@ -12,7 +12,8 @@ use purrdf_core::{RdfDataset, RdfDatasetBuilder};
 pub(super) fn octets_engine(stop: &Cancellation) -> Result<Engine<'_>> {
     let registry = isotrip_octets::registry();
     let mut physical = Physical::new(isotrip_format::Amounts::PORTABLE)
-        .trees(vec![isotrip_tree::installed().clone()]);
+        .trees(vec![isotrip_tree::installed().clone()])
+        .matrices(vec![isotrip_matrix::installed().clone()]);
     for name in ["bytes", "gzip"] {
         let codec = Alias::lookup(name)?;
         let spec = Arc::new(isotrip_format::definition(&codec).ok_or("missing definition")?);
@@ -22,6 +23,26 @@ pub(super) fn octets_engine(stop: &Cancellation) -> Result<Engine<'_>> {
     }
     physical = physical.whole_extent(Ok(Alias::lookup("bytes")?));
     Ok(Engine::new(stop).with_physical(physical))
+}
+
+#[test]
+fn explicit_matrix_registration_cannot_raise_receiver_limits() {
+    let stop = Cancellation::default();
+    let host = Physical::new(isotrip_format::Amounts::ZERO)
+        .matrices(vec![isotrip_matrix::installed().clone()]);
+    let engine = Engine::new(&stop).with_physical(host);
+    let error = engine
+        .read(Format::matrix(), b"a")
+        .expect_err("zero input ceiling");
+    assert!(
+        matches!(
+            error.downcast_ref::<isotrip_model::UnitError>(),
+            Some(isotrip_model::UnitError::Interrupted(
+                isotrip_model::Interrupt::Bytes
+            ))
+        ),
+        "{error}"
+    );
 }
 
 /// The name and the alternate name of a layer select one definition, so the
@@ -122,7 +143,7 @@ fn csv_overlay_preserves_reifier_evidence_and_replays_the_assertion_union() -> R
     use purrdf_core::vocab::rdf;
     let stop = Cancellation::default();
     let engine = Engine::new(&stop);
-    let csv = engine.read(Format::Csv, b"a,b\r\n1,2\r\n")?;
+    let csv = engine.read(Format::matrix(), b"a,b\r\n1,2\r\n")?;
     let target = Format::tree().into();
     for duplicate in [false, true] {
         let mut builder = RdfDatasetBuilder::new();
@@ -199,6 +220,7 @@ fn a_parquet_overlay_numbers_its_losses_in_the_order_of_an_archive() -> Result<(
     let stop = Cancellation::default();
     let carrier = Alias::lookup("parquet")?;
     let host = Physical::new(isotrip_format::Amounts::PORTABLE)
+        .matrices(vec![isotrip_matrix::installed().clone()])
         .reading(carrier.clone(), bound_read)
         .inferring(carrier.clone(), one_row);
     let engine = Engine::new(&stop).with_physical(host);
@@ -219,13 +241,13 @@ fn a_parquet_overlay_numbers_its_losses_in_the_order_of_an_archive() -> Result<(
         },
         Asset {
             profile: 2,
-            media: Format::Csv.media().into(),
+            media: Format::matrix().media().into(),
             source: b"a,b\r\n1,2\r\n".to_vec(),
         },
     ];
     let limits = portable_limits().2.unit;
     let unit = Unit::attach(builder.freeze()?, assets, limits, &stop)?;
-    let target = Format::Csv.into();
+    let target = Format::matrix().into();
     for preset in [Preset::Archive, Preset::Sidecar] {
         let product = engine.export(&unit, &target, preset)?;
         assert!(product.witness.is_some());
@@ -247,7 +269,7 @@ fn documents_reopen_after_wire_transfer() -> Result<()> {
         (Format::Markdown, "# Title\n\nSome text.\n"),
         (Format::Org, "* Title\nText\n"),
         (Format::Mime, "Subject: test\r\n\r\nHello\r\n"),
-        (Format::Csv, "a,b\r\n1,2\r\n"),
+        (Format::matrix(), "a,b\r\n1,2\r\n"),
     ] {
         let bytes = engine.archive(&engine.read(format.clone(), source.as_bytes())?)?;
         let output = engine.convert(&Format::Itp.into(), &bytes, &format.into(), Preset::Strict)?;
@@ -346,7 +368,7 @@ fn declared_mappings_run_without_inference_and_replay() -> Result<()> {
         bindings: &bindings,
         inference: Some(semantics(&fake, &schema)),
     };
-    let target = Format::Csv.into();
+    let target = Format::matrix().into();
     let result = engine.mapped(&unit, &resolution, &fields, &target, Preset::Sidecar)?;
     assert_eq!(result.primary, b"author,title\r\nAnn,Title\r\n");
 
@@ -401,7 +423,7 @@ fn failed_inference_yields_no_product() -> Result<()> {
             bindings: &[],
             inference: Some(semantics(&fake, &schema)),
         };
-        let target = Format::Csv.into();
+        let target = Format::matrix().into();
         let refused = Engine::new(&stop)
             .mapped(&unit, &resolution, &fields, &target, Preset::Useful)
             .expect_err("no product");
@@ -419,7 +441,7 @@ fn mapped_rows_follow_subject_and_graph() -> Result<()> {
     let stop = Cancellation::default();
     let engine = Engine::new(&stop);
     let fields = [field("title", "urn:title")];
-    let target = Format::Csv.into();
+    let target = Format::matrix().into();
     let unit = engine.read(
         Format::Rdf(Syntax::TriG),
         br#"<urn:s> <urn:title> "A" . <urn:g> { <urn:s> <urn:title> "B" . <urn:t> <urn:title> "C" . }"#,
@@ -486,14 +508,14 @@ fn rust_values_retain_fields_through_json_and_itp() -> Result<()> {
     let output = engine.convert(
         &Format::Itp.into(),
         &archived,
-        &Format::Csv.into(),
+        &Format::matrix().into(),
         Preset::Useful,
     )?;
     let direct = engine.convert_value(
         &vec![Item {
             title: "a,b".to_owned(),
         }],
-        &Format::Csv.into(),
+        &Format::matrix().into(),
         Preset::Useful,
     )?;
     assert_eq!(direct.primary, output.primary);
@@ -522,12 +544,12 @@ fn export_beside_records(engine: &Engine<'_>, media: &str, stop: &Cancellation) 
         },
         Asset {
             profile: 2,
-            media: Format::Csv.media().into(),
+            media: Format::matrix().media().into(),
             source: b"a,b\r\n1,2\r\n".to_vec(),
         },
     ];
     let unit = Unit::attach(builder.freeze()?, assets, portable_limits().2.unit, stop)?;
-    engine.export(&unit, &Format::Csv.into(), Preset::Sidecar)?;
+    engine.export(&unit, &Format::matrix().into(), Preset::Sidecar)?;
     Ok(())
 }
 

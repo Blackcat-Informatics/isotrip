@@ -102,8 +102,11 @@ exposes the same API. `Engine::value` admits Rust values implementing
 choose JSON, TOML or YAML as the initial document codec.
 Use `Engine::convert_value` to select the initial codec from the target
 and return a product with its loss ledger. Other targets use a JSON cover.
-Flat JSON objects and arrays of objects with the same ordered, unique
-keys map to CSV columns. Other JSON inputs use the RDF assertion view.
+The selected tree binding projects a flat object or a sequence of objects
+with the same ordered, unique keys to named records. The selected matrix
+writer emits the header and cells. A tree without a record projection
+uses the RDF assertion view. A text matrix asset retains the fixed grammar
+of Profile 02.
 
 The `transcode` host operation accepts `from`, `to` and a lowercase
 hexadecimal `source`. Optional `roots` and `store` members declare the
@@ -227,6 +230,7 @@ let binding = SuppliedBinding {
     source: "SELECT ?s ?t WHERE { ?s <urn:title> ?t }".into(),
     base: None,
     template: "CONSTRUCT { ?s <urn:title> ?t }".into(),
+    terms: RecordTerms::default(),
     selected: vec![Selected {
         field: "title".into(),
         subject: "s".into(),
@@ -242,7 +246,7 @@ let plan = engine.prepare_supplied(&Supplied {
     schema: &Schema::of(unit.expanded()),
     selection: View::Expanded,
     dependencies: &[],
-    target: &Format::Csv.into(),
+    target: &Format::matrix().into(),
     preset: Preset::Useful,
     limits: portable_limits().0,
     ceilings: QueryLimits { fuel: 1_000_000, answers: 10_000, cells: 1_000_000 },

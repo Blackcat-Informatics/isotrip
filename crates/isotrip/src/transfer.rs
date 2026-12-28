@@ -72,16 +72,14 @@ impl Exchange {
 }
 
 impl Recipe<'_> {
-    fn refusal(c: &Control, failure: Failure) -> Self {
+    fn refusal(context: &Context<'_>, c: &Control, failure: Failure) -> Self {
         let mut out = Self::new(Cow::default(), None);
         out.failure = Some(failure);
-        out.gaps.push(Gap::unknown(if c.route == "csv-matrix-1" {
-            "cells"
+        if let Some(mapping) = context.spelling(c) {
+            out.gaps.push(Gap::unknown(&mapping.cells));
+            out.gaps.push(Gap::unknown(&mapping.spelling));
         } else {
-            &c.requested
-        }));
-        if c.route == "csv-matrix-1" {
-            out.gaps.push(Gap::unknown("csv-syntax"));
+            out.gaps.push(Gap::unknown(&c.requested));
         }
         out
     }
@@ -102,7 +100,7 @@ impl Context<'_> {
     pub(super) fn evaluate<'a>(&self, request: &Request<'a>) -> Recipe<'a> {
         let c = &request.control;
         if !c.input.is_null() && c.input != request.input {
-            return Recipe::refusal(c, Code::Evidence.into());
+            return Recipe::refusal(self, c, Code::Evidence.into());
         }
         let mut facts = super::Observations::default();
         let mut proposal = match self.prepare(c, request.source, &mut facts) {
@@ -111,7 +109,7 @@ impl Context<'_> {
                 facts.required_types(c, &e);
                 return Recipe {
                     facts,
-                    ..Recipe::refusal(c, e)
+                    ..Recipe::refusal(self, c, e)
                 };
             }
         };
@@ -119,11 +117,14 @@ impl Context<'_> {
         if proposal.gaps.is_empty() {
             proposal.gaps.push(Gap::intact(&c.requested));
         }
-        if c.route == "csv-matrix-1"
+        if let Some(mapping) = self.spelling(c)
             && proposal.gaps.iter().any(Gap::omits)
             && matches!(proposal.method, None | Some(Method::Irreversible))
         {
-            proposal.facts.losses.push(Feature::new("csv-syntax", None));
+            proposal
+                .facts
+                .losses
+                .push(Feature::new(&mapping.spelling, None));
         }
         if proposal.method.is_none() {
             proposal.primary = Cow::default();
@@ -205,7 +206,8 @@ impl Context<'_> {
             ("recover", &c.recover),
             ("achieved", &c.requested),
         ];
-        let expects_asset = matches!(c.route.as_str(), "itp-extract-1" | "itp-lift-1");
+        let expects_asset = self.matrix_route(c)?.is_none()
+            && matches!(c.route.as_str(), "itp-extract-1" | "itp-lift-1");
         let input = doc["input"]
             .as_str()
             .and_then(|s| s.strip_prefix("file-sha256:"));
@@ -270,7 +272,7 @@ impl Context<'_> {
     ) -> Result<Vec<u8>> {
         let mut c = self.control(control)?;
         let mut doc = self.parse(report, Code::Evidence, Some)?;
-        c.direct(&mut doc)?;
+        c.direct(self, &mut doc)?;
         let method = variant(&doc["recovery"], &METHODS).ok_or(Code::Evidence)?;
         if !self.methods.contains(&method)
             || !c.methods.contains(&method)
@@ -289,13 +291,12 @@ impl Context<'_> {
         let entries = doc["witnesses"].as_array().ok_or(Code::Evidence)?;
         match (method, witness, entries.as_slice()) {
             (Method::Intrinsic, None, []) => {}
-            (Method::Residual | Method::Archival, Some(bytes), [entry])
-                if c.route == "csv-matrix-1" =>
-            {
+            (Method::Residual | Method::Archival, Some(bytes), [entry]) => {
+                let mapping = self.spelling(&c).ok_or(Code::Evidence)?;
                 let (role, format) = if method == Method::Residual {
-                    ("residual", "csv-shape-1")
+                    ("residual", mapping.witness.as_str())
                 } else {
-                    ("archive", "csv-rect")
+                    ("archive", mapping.text.as_str())
                 };
                 let expected = Object::new()
                     .with("commitment", self.commit(bytes)?)
@@ -309,7 +310,7 @@ impl Context<'_> {
         }
         let recovered = self.inverse(&c, primary, method, witness, Side::default())?;
         if matches!(c.recover.as_str(), "source" | "wire")
-            && c.route != "itp-extract-1"
+            && (self.spelling(&c).is_some() || c.route != "itp-extract-1")
             && doc["input"] != self.commit(&recovered)?
         {
             return Err(Code::Evidence.into());

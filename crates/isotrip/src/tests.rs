@@ -51,6 +51,40 @@ fn committed(
 }
 
 #[test]
+fn matrix_mapping_uses_its_endpoints_when_a_file_route_has_the_same_name() -> Check {
+    let stop = Cancellation::default();
+    let store = PriorStore::new();
+    let alias = isotrip_matrix::installed().alias();
+    let mut spec = isotrip_format::definition(alias).ok_or("matrix definition")?;
+    let isotrip_format::Storage::Matrix(controls) = &mut spec.storage else {
+        return Err("matrix controls".into());
+    };
+    controls.mapping.forward = "itp-lift-1".into();
+    let binding = isotrip_matrix::Binding::compile(
+        &isotrip_matrix::registry(),
+        alias.clone(),
+        &spec.into(),
+        isotrip_matrix::ceilings(),
+    )?;
+    let mut ctx = context(&stop, &store);
+    ctx.file.unit.matrix = Some(&binding);
+    let mut control = tree(&kit("examples/residual.request.json")?)?;
+    control["route"] = "itp-lift-1".into();
+    let control = json::write_compact(&control);
+    let result = committed(&ctx, control.as_bytes(), CSV)?;
+    assert_eq!(
+        ctx.recover(
+            control.as_bytes(),
+            &result.report,
+            result.primary.as_deref().ok_or("no primary")?,
+            result.witness.as_deref()
+        )?,
+        CSV
+    );
+    Ok(())
+}
+
+#[test]
 fn exact_kit_reports_recovery_and_refusal() -> Check {
     let stop = Cancellation::default();
     let store = PriorStore::new();
@@ -515,6 +549,7 @@ fn supplied_bindings_run_forward_and_a_reverse_request_is_refused()
         br#"<urn:a> <urn:title> "Alpha" . <urn:b> <urn:title> "Beta" ."#,
     )?;
     let bindings = [SuppliedBinding {
+        terms: crate::convert::RecordTerms::default(),
         id: "title".into(),
         order: 1,
         source: "SELECT ?s ?t WHERE { ?s <urn:title> ?t }".into(),
@@ -531,7 +566,7 @@ fn supplied_bindings_run_forward_and_a_reverse_request_is_refused()
         diagnostics: vec![],
     }];
     let schema = Schema::of(unit.expanded());
-    let target = Format::Csv.into();
+    let target = Format::matrix().into();
     let mut supplied = Supplied {
         bindings: &bindings,
         schema: &schema,

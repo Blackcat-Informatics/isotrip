@@ -560,6 +560,7 @@ pub(super) struct Binding {
     /// For each selected template, the output column, the subject variable and
     /// the value variable.
     pub(super) templates: Vec<(usize, String, String)>,
+    pub(super) terms: super::RecordTerms,
 }
 
 /// The query executor's tables.
@@ -855,6 +856,7 @@ fn binding_bytes(binding: &Binding) -> usize {
         + binding.source.len()
         + binding.base.as_ref().map_or(0, String::len)
         + binding.template.len()
+        + binding.terms.subject_prefix.len()
         + templates.sum::<usize>()
 }
 
@@ -967,6 +969,12 @@ fn body_identity(out: &mut Encoder<'_>, body: &Body) -> Result<()> {
                     None => out.u(0)?,
                 }
                 out.t(&binding.template)?;
+                out.t(&binding.terms.subject_prefix)?;
+                out.u(match binding.terms.values {
+                    super::RecordValues::Text => 0,
+                    super::RecordValues::Iri => 1,
+                    super::RecordValues::Literal => 2,
+                })?;
                 count(out, binding.templates.len())?;
                 for (column, subject, value) in &binding.templates {
                     count(out, *column)?;

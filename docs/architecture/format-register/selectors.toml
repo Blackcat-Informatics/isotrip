@@ -69,24 +69,6 @@ kind = 'refusal'
 note = 'The declared type, coefficient width, precision, epoch, list names and legacy annotation rule govern the schema comparison.'
 
 [[selector]]
-id = 'selector:isotrip-columnar:read-matrix'
-path = 'crates/isotrip-columnar/src/lib.rs'
-anchor = 'pub fn read_matrix('
-count = 1
-state = 'bypass'
-kind = 'entry'
-note = 'The columnar crate exports a reader of a matrix of strings in Arrow.'
-
-[[selector]]
-id = 'selector:isotrip-columnar:write-matrix'
-path = 'crates/isotrip-columnar/src/lib.rs'
-anchor = 'pub fn write_matrix('
-count = 1
-state = 'bypass'
-kind = 'entry'
-note = 'The columnar crate exports a writer of a matrix of strings in Arrow.'
-
-[[selector]]
 id = 'selector:isotrip-convert:columnar-list'
 path = 'crates/isotrip-convert/src/columnar.rs'
 anchor = 'Cell::List(_) => Some(report::LIST),'
@@ -112,24 +94,6 @@ count = 1
 state = 'bypass'
 kind = 'entry'
 note = 'The engine exports a projection of a Rust value to any target through JSON, TOML or YAML.'
-
-[[selector]]
-id = 'selector:isotrip-convert:cover-csv'
-path = 'crates/isotrip-convert/src/lib.rs'
-anchor = 'if *format == Format::Csv {'
-count = 1
-state = 'bypass'
-kind = 'dispatch'
-note = 'The cover of a source treats CSV differently from every other format.'
-
-[[selector]]
-id = 'selector:isotrip-convert:cover-csv-empty'
-path = 'crates/isotrip-convert/src/lib.rs'
-anchor = '(2, purrdf_core::RdfDatasetBuilder::new().freeze()?)'
-count = 1
-state = 'bypass'
-kind = 'default'
-note = 'A CSV source gets asset profile 2 and an empty dataset.'
 
 [[selector]]
 id = 'selector:isotrip-convert:cover-rdf-asset'
@@ -197,7 +161,7 @@ note = 'The closed enumeration of endpoint formats has one variant for each form
 [[selector]]
 id = 'selector:isotrip-convert:format-media'
 path = 'crates/isotrip-convert/src/plan.rs'
-anchor = 'Self::Csv => "text/csv",'
+anchor = 'Self::Toml => "application/toml",'
 count = 1
 state = 'bypass'
 kind = 'table'
@@ -231,15 +195,6 @@ kind = 'table'
 note = 'The report checks and renders every ledger against the one fixed loss profile.'
 
 [[selector]]
-id = 'selector:isotrip-convert:mapping-targets'
-path = 'crates/isotrip-convert/src/execute.rs'
-anchor = 'if !typed && !matches!(format, Format::Csv | Format::Tree(_)) {'
-count = 1
-state = 'bypass'
-kind = 'dispatch'
-note = 'The execution of a mapping admits CSV by name and registered ordered trees as text targets.'
-
-[[selector]]
 id = 'selector:isotrip-convert:observe-itp'
 path = 'crates/isotrip-convert/src/lib.rs'
 anchor = 'Format::Itp => step.exact(),'
@@ -249,40 +204,14 @@ kind = 'dispatch'
 note = 'A write to the archive format is exact by name because the writer reopened and compared it.'
 
 [[selector]]
-id = 'selector:isotrip-convert:records-csv-cover'
-path = 'crates/isotrip-convert/src/records.rs'
-anchor = 'asset.profile == 2'
-count = 1
-state = 'bypass'
-kind = 'dispatch'
-note = 'A projection recognises a CSV cover by the asset profile 2.'
-
-[[selector]]
 id = 'selector:isotrip-convert:records-csv-source'
 path = 'crates/isotrip-convert/src/records.rs'
 anchor = 'let Some(binding) = self.tree_media(&document.media)'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:tree:document-admission'
 kind = 'dispatch'
-note = 'A CSV projection selects a registered document by the media of its source asset.'
-
-[[selector]]
-id = 'selector:isotrip-convert:records-tabular'
-path = 'crates/isotrip-convert/src/records.rs'
-anchor = 'if *format == Format::Csv {'
-count = 1
-state = 'bypass'
-kind = 'dispatch'
-note = 'The projection to a table writes CSV or else JSON.'
-
-[[selector]]
-id = 'selector:isotrip-convert:records-typed-csv'
-path = 'crates/isotrip-convert/src/records.rs'
-anchor = 'if *format != Format::Csv {'
-count = 1
-state = 'bypass'
-kind = 'dispatch'
-note = 'The projection of a typed source treats CSV differently from JSON.'
+note = 'The registered tree binding supplies the named records accepted by the selected matrix writer.'
 
 [[selector]]
 id = 'selector:isotrip-convert:records-typed-original'
@@ -292,15 +221,6 @@ count = 1
 state = 'bypass'
 kind = 'dispatch'
 note = 'A projection recognises a typed source by an original of profile 0 and records of profile 2.'
-
-[[selector]]
-id = 'selector:isotrip-convert:refuse-blank-cell'
-path = 'crates/isotrip-convert/src/supplied.rs'
-anchor = '"a blank node has no stable spelling in a record"'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The supplied plan refuses a blank node as a cell, while the record writer of the same package writes one as a numbered label under a registered loss.'
 
 [[selector]]
 id = 'selector:isotrip-convert:refuse-cover'
@@ -328,51 +248,6 @@ count = 1
 state = 'bypass'
 kind = 'refusal'
 note = 'The columnar cover refuses a table without a column.'
-
-[[selector]]
-id = 'selector:isotrip-convert:refuse-mapping-target'
-path = 'crates/isotrip-convert/src/execute.rs'
-anchor = '"expected a CSV, JSON, typed file target"'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'A mapping to a document accepts CSV and JSON by name.'
-
-[[selector]]
-id = 'selector:isotrip-convert:refuse-ragged-csv'
-path = 'crates/isotrip-convert/src/records.rs'
-anchor = 'return Err("expected rectangular CSV".into());'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The record reader refuses an empty record and rows of unequal width.'
-
-[[selector]]
-id = 'selector:isotrip-convert:refuse-record-name'
-path = 'crates/isotrip-convert/src/supplied.rs'
-anchor = '"a record is named by an IRI"'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The supplied plan refuses a record whose name is no IRI, while the direct plan of the same package groups records under a blank node and reports the omitted identity as a registered loss.'
-
-[[selector]]
-id = 'selector:isotrip-convert:refuse-supplied-target'
-path = 'crates/isotrip-convert/src/supplied.rs'
-anchor = '"expected a CSV, JSON, typed file target"'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'A supplied mapping to a document accepts CSV and JSON by name.'
-
-[[selector]]
-id = 'selector:isotrip-convert:refuse-triple-term'
-path = 'crates/isotrip-convert/src/supplied.rs'
-anchor = '"a triple term needs the assertion export"'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The supplied plan refuses a triple term as a cell, while the record writer of the same package writes one as display text under a registered loss.'
 
 [[selector]]
 id = 'selector:isotrip-convert:refuse-value'
@@ -411,18 +286,9 @@ kind = 'default'
 note = 'Every document is analysed under one fixed source identifier.'
 
 [[selector]]
-id = 'selector:isotrip-convert:supplied-targets'
-path = 'crates/isotrip-convert/src/supplied.rs'
-anchor = 'if !matches!(format, Format::Csv | Format::Tree(_)) && format.codec().is_none() {'
-count = 1
-state = 'bypass'
-kind = 'dispatch'
-note = 'A supplied binding admits CSV by name and registered ordered trees as text targets.'
-
-[[selector]]
 id = 'selector:isotrip-convert:typed-assets'
 path = 'crates/isotrip-convert/src/columnar.rs'
-anchor = '[original, records] if original.profile == 0 && records.profile == 2 =>'
+anchor = '[original, records] if original.profile == 0 && records.is_matrix() => self'
 count = 1
 state = 'bypass'
 kind = 'policy'
@@ -458,11 +324,11 @@ note = 'A conversion between two typed formats takes the direct transfer.'
 [[selector]]
 id = 'selector:isotrip-convert:typed-unit-csv'
 path = 'crates/isotrip-convert/src/columnar.rs'
-anchor = 'profile: 2,'
+anchor = 'Asset::matrix(self.write_companion(&rows)?),'
 count = 1
 state = 'bypass'
 kind = 'default'
-note = 'A typed unit carries a CSV rendering of its records as its second asset.'
+note = 'A typed unit still requires a second asset with the fixed matrix profile.'
 
 [[selector]]
 id = 'selector:isotrip-convert:typed-unit-original'
@@ -710,11 +576,11 @@ note = 'The registry names the RDF targets of a unit in a literal list.'
 [[selector]]
 id = 'selector:isotrip-ledger:registry-unit-tabular'
 path = 'crates/isotrip-ledger/src/lib.rs'
-anchor = 'for to in ["csv", "json"] {'
+anchor = 'isotrip_format::Storage::Matrix(_) | isotrip_format::Storage::Tree(_)'
 count = 1
 state = 'bypass'
 kind = 'table'
-note = 'The registry names the tabular targets of a unit in a literal list.'
+note = 'The unit export contract selects two storage models from the installed catalog.'
 
 [[selector]]
 id = 'selector:isotrip-ledger:research-object-codecs'
@@ -818,11 +684,11 @@ note = 'A binding reads its source as JSON when its profile is 1 and as CSV othe
 [[selector]]
 id = 'selector:isotrip-model:refuse-csv-bom'
 path = 'crates/isotrip-model/src/profiles.rs'
-anchor = 'return Err(refuse("initial byte order mark"));'
+anchor = 'return Err(profile_error("initial byte order mark"));'
 count = 1
 state = 'bypass'
 kind = 'refusal'
-note = 'The CSV reader refuses a text that begins with a byte order mark.'
+note = 'The unit admission rule refuses a byte order mark for each text asset except lines.'
 
 [[selector]]
 id = 'selector:isotrip-profile:display-list'
@@ -1448,20 +1314,20 @@ note = 'The document reader refuses a stream that is not UTF-8.'
 [[selector]]
 id = 'selector:isotrip:chain-inner'
 path = 'crates/isotrip/src/chain.rs'
-anchor = '"itp-repack-1" => inner.route == "itp-repack-1",'
+anchor = 'self.route == "itp-repack-1" && inner.route == self.route'
 count = 1
 state = 'bypass'
 kind = 'table'
-note = 'The inner route of a chain is matched to the outer route by a closed match.'
+note = 'A unit chain still selects its inner repack route by name.'
 
 [[selector]]
 id = 'selector:isotrip:chain-routes'
 path = 'crates/isotrip/src/chain.rs'
-anchor = 'if !matches!(self.route.as_str(), "itp-repack-1" | "csv-matrix-1") {'
+anchor = 'if self.route != "itp-repack-1" && context.spelling(self).is_none() {'
 count = 1
 state = 'bypass'
 kind = 'table'
-note = 'The composition of a chain admits two route identifiers by name.'
+note = 'Composition admits a fixed unit repack route alongside the selected matrix mapping.'
 
 [[selector]]
 id = 'selector:isotrip:command-profile'
@@ -1482,40 +1348,13 @@ kind = 'entry'
 note = 'The command interface gives discovery and transcoding the implicit methods by name.'
 
 [[selector]]
-id = 'selector:isotrip:csv-loss'
-path = 'crates/isotrip/src/csv.rs'
-anchor = 'Method::Irreversible if exact || !self.permits_loss(control, "csv-syntax") => {'
-count = 1
-state = 'bypass'
-kind = 'table'
-note = 'The CSV route permits its loss by a literal loss name.'
-
-[[selector]]
-id = 'selector:isotrip:csv-shape'
-path = 'crates/isotrip/src/csv.rs'
-anchor = '"csv-shape-1"'
-count = 3
-state = 'bypass'
-kind = 'policy'
-note = 'The CSV route names the format of its witness as a literal in three places.'
-
-[[selector]]
-id = 'selector:isotrip:csv-witness'
-path = 'crates/isotrip/src/csv.rs'
-anchor = 'Witness::archive("csv-rect", source)'
-count = 1
-state = 'bypass'
-kind = 'table'
-note = 'The CSV route names its archival witness as a literal.'
-
-[[selector]]
 id = 'selector:isotrip:discover-routes'
 path = 'crates/isotrip/src/operations.rs'
-anchor = 'add("csv-matrix-1", "csv-rect", "json-matrix");'
+anchor = 'add("itp-copy-1", format, format);'
 count = 1
 state = 'bypass'
 kind = 'table'
-note = 'Discovery lists the routes by hand from literals and the fixed token lists.'
+note = 'The file, asset and native lists in discovery are fixed.'
 
 [[selector]]
 id = 'selector:isotrip:files-compare'
@@ -1545,15 +1384,6 @@ kind = 'table'
 note = 'The plan of a file route is a closed match on its identifier.'
 
 [[selector]]
-id = 'selector:isotrip:forecast-csv'
-path = 'crates/isotrip/src/ledger.rs'
-anchor = 'if c.route == "csv-matrix-1" {'
-count = 1
-state = 'bypass'
-kind = 'table'
-note = 'The forecast of a ledger branches on the identifier of one route.'
-
-[[selector]]
 id = 'selector:isotrip:native-from-file'
 path = 'crates/isotrip/src/routes/native.rs'
 anchor = 'FILES.contains(&c.from.as_str())'
@@ -1570,15 +1400,6 @@ count = 3
 state = 'bypass'
 kind = 'table'
 note = 'The native route tests the target against the fixed list of wire modes.'
-
-[[selector]]
-id = 'selector:isotrip:plan-csv'
-path = 'crates/isotrip/src/routes.rs'
-anchor = '"matrix-csv-1" => self.render_csv(&self.matrix(source)?, None)?.into(),'
-count = 1
-state = 'bypass'
-kind = 'table'
-note = 'The plan of a route is a closed match on its identifier.'
 
 [[selector]]
 id = 'selector:isotrip:plan-native'
@@ -1599,31 +1420,13 @@ kind = 'refusal'
 note = 'The control reader admits the revision 0.3 only.'
 
 [[selector]]
-id = 'selector:isotrip:refuse-ragged-csv'
-path = 'crates/isotrip/src/csv.rs'
-anchor = 'if record.is_empty()'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The matrix reader refuses an empty record and rows of unequal width.'
-
-[[selector]]
-id = 'selector:isotrip:return-csv'
-path = 'crates/isotrip/src/routes.rs'
-anchor = '"csv-matrix-1" => source == recovered,'
-count = 1
-state = 'bypass'
-kind = 'table'
-note = 'The comparison of a returned file is a closed match on the route identifier.'
-
-[[selector]]
 id = 'selector:isotrip:route-admission'
 path = 'crates/isotrip/src/routes.rs'
-anchor = '"csv-matrix-1" if (a, b) == ("csv-rect", "json-matrix") =>'
+anchor = '"itp-copy-1" if file && a == b => self.select("file", "wire", "wire", &[]),'
 count = 1
 state = 'bypass'
 kind = 'table'
-note = 'The route identifiers and their endpoint tokens are admitted by a hand-written match.'
+note = 'The file routes admit endpoints by a fixed match.'
 
 [[selector]]
 id = 'selector:isotrip:route-assets'
@@ -1642,24 +1445,6 @@ count = 1
 state = 'bypass'
 kind = 'table'
 note = 'The route tokens of the three wire modes are a fixed list.'
-
-[[selector]]
-id = 'selector:isotrip:route-matrix-arrow'
-path = 'crates/isotrip/src/routes/matrix.rs'
-anchor = 'read_matrix(bytes, self.matrix_limits(), self.stop)'
-count = 1
-state = 'bypass'
-kind = 'table'
-note = 'The matrix tokens select the reader by a closed match.'
-
-[[selector]]
-id = 'selector:isotrip:route-matrix-json'
-path = 'crates/isotrip/src/routes/matrix.rs'
-anchor = '"json-matrix" => self.matrix(bytes),'
-count = 1
-state = 'bypass'
-kind = 'table'
-note = 'The matrix tokens select the reader by a closed match.'
 
 [[selector]]
 id = 'selector:isotrip:route-mode'
@@ -1705,39 +1490,3 @@ count = 1
 state = 'bypass'
 kind = 'table'
 note = 'A transfer decides which routes expect an asset by route identifier.'
-
-[[selector]]
-id = 'selector:isotrip:transfer-gap'
-path = 'crates/isotrip/src/transfer.rs'
-anchor = 'Gap::unknown("csv-syntax")'
-count = 1
-state = 'bypass'
-kind = 'table'
-note = 'A transfer states its gap for one route by a literal loss name.'
-
-[[selector]]
-id = 'selector:isotrip:transfer-loss'
-path = 'crates/isotrip/src/transfer.rs'
-anchor = 'Feature::new("csv-syntax", None)'
-count = 1
-state = 'bypass'
-kind = 'table'
-note = 'A transfer states its loss for one route by a literal loss name.'
-
-[[selector]]
-id = 'selector:isotrip:transfer-witness'
-path = 'crates/isotrip/src/transfer.rs'
-anchor = '("archive", "csv-rect")'
-count = 1
-state = 'bypass'
-kind = 'table'
-note = 'A transfer names the witness format of the CSV route as a literal.'
-
-[[selector]]
-id = 'selector:isotrip:waiver-table'
-path = 'crates/isotrip/src/routes.rs'
-anchor = '.any(|k| self.route != "csv-matrix-1" || k != "csv-syntax")'
-count = 1
-state = 'bypass'
-kind = 'table'
-note = 'The route check admits the waiver `csv-syntax` on the route `csv-matrix-1` and refuses every other name.'

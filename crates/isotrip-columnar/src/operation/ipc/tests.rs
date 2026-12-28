@@ -5,7 +5,7 @@
 
 use super::flatbuffers::{At, Builder, ROOT, Value};
 use super::{CONTINUE, format};
-use crate::{Error, read_matrix};
+use crate::{Error, Matrices};
 use isotrip_core::Cancellation;
 use isotrip_profile::Amounts;
 
@@ -168,7 +168,7 @@ fn read(extra: Extra) -> Result<Vec<Vec<String>>, Error> {
     frame(&mut stream, &batch(extra), &body);
     stream.extend(CONTINUE);
     stream.extend([0; 4]);
-    read_matrix(&stream, Amounts::default(), &Cancellation::default())
+    Matrices::installed().read(&stream, Amounts::default(), &Cancellation::default())
 }
 
 #[test]

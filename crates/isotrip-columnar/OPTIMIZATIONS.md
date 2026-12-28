@@ -12,7 +12,7 @@ evaluates the target contract before release.
 ## Opt-in
 
 Use `describe` with a compiled reader for structural types and values. Use
-`read_matrix` and `write_matrix` for the separate uncompressed Arrow text
+`Matrices::read` and `Matrices::write` for the separate uncompressed Arrow text
 matrix route. The matrix rejects nulls.
 
 ## Maximum throughput

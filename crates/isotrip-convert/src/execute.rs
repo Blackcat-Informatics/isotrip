@@ -9,8 +9,7 @@ use super::prepared::{
 };
 use super::records::{Assertions, Charges, mapped_text};
 use super::{
-    Carrier, Engine, Format, Preset, Product, Result, Step, Unit, View, correspond,
-    portable_limits, report,
+    Carrier, Engine, Preset, Product, Result, Step, Unit, View, correspond, portable_limits, report,
 };
 use super::{Field, fields::MOST};
 use isotrip_model::Limits;
@@ -105,15 +104,7 @@ impl Engine<'_> {
             return Err(MapRefusal::Reverse.into());
         }
         let format = &mapping.target.format;
-        let typed = format.codec().is_some();
-        if !typed && !matches!(format, Format::Csv | Format::Tree(_)) {
-            return Err("expected a CSV, JSON, typed file target".into());
-        }
-        let pins = if typed {
-            Some(self.typed_target(format, mapping.columns)?)
-        } else {
-            self.document_pins(format)?
-        };
+        let pins = Some(self.record_pins(format, mapping.columns)?);
         let (direct, overlaps) = self.direct(mapping)?;
         let plan = Prepared::seal(
             Parts {

@@ -42,7 +42,7 @@ fn prepare(
     preset: Preset,
 ) -> Result<Prepared> {
     let schema = Schema::of(unit.expanded());
-    engine.prepare(&mapping(columns, &schema, &Format::Csv.into(), preset))
+    engine.prepare(&mapping(columns, &schema, &Format::matrix().into(), preset))
 }
 
 fn run(engine: &Engine<'_>, plan: &Prepared, unit: &Unit, preset: Preset) -> Result<Execution> {
@@ -96,7 +96,7 @@ fn one_plan_over_two_inputs_equals_a_fresh_plan_for_each() -> Result<()> {
             unit,
             &Resolution::default(),
             &fields,
-            &Format::Csv.into(),
+            &Format::matrix().into(),
             Preset::Sidecar,
         )?;
         assert_eq!(one_shot.primary, reused.product.primary);
@@ -440,7 +440,7 @@ fn a_reverse_flow_is_refused() -> Result<()> {
     let unit = turtle(&engine, FIRST)?;
     let schema = Schema::of(unit.expanded());
     let columns = [Column::forward("title", "urn:title")];
-    let target = Format::Csv.into();
+    let target = Format::matrix().into();
     let reverse = Mapping {
         flow: Flow::Reverse,
         ..mapping(&columns, &schema, &target, Preset::Useful)
@@ -462,7 +462,7 @@ fn inference_runs_once_at_preparation() -> Result<()> {
     let schema = RdfDatasetBuilder::new().freeze()?;
     let predicates = Schema::of(unit.expanded());
     let columns = [Column::forward("heading", "urn:heading")];
-    let target = Format::Csv.into();
+    let target = Format::matrix().into();
     let plan = engine.prepare(&Mapping {
         resolution: Resolution {
             bindings: &[],
@@ -486,7 +486,7 @@ fn the_identity_holds_the_declared_property_beside_its_resolution() -> Result<()
     let engine = Engine::new(&stop);
     let unit = turtle(&engine, FIRST)?;
     let schema = Schema::of(unit.expanded());
-    let target = Format::Csv.into();
+    let target = Format::matrix().into();
     let exact = [Column::forward("title", "urn:title")];
     let bound = [Column::forward("title", "urn:heading")];
     let bindings = [Binding {

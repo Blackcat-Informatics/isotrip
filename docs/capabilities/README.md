@@ -284,8 +284,9 @@ bound, and the CLI writes either report form to a file without it.
 ## Field mappings
 
 `Engine::mapped` in [`isotrip-convert`](../../crates/isotrip-convert/src/fields.rs)
-writes one record per subject and graph, as CSV or JSON text or as a row of
-a Parquet or Arrow IPC [typed file](#typed-files). Columns follow the
+writes one record per subject and graph to a registered matrix, an
+ordered document or a [typed file](#typed-files). The plan binds the
+selected writer and its dependencies. Columns follow the
 field declaration. A repeated cell is refused. A `Resolution` says how
 each field finds its source predicate. `Engine::mapped` prepares a
 [plan](#prepared-mappings) for its input and runs it once.
@@ -455,8 +456,11 @@ carries its identity and order, its source selection with its base IRI,
 its construction template, its selected templates, its lossy drops, its
 lowering residue, its proof references and its diagnostics. A `Selected`
 template names the output field and the variables of the subject and the
-value. The program is already lowered, so isotrip needs no solver: the
-`PurRDF` evaluator prepares each source selection once.
+value. The `PurRDF` evaluator prepares each source selection once.
+Set `RecordTerms.subject_prefix` to constrain record IRIs. Set
+`RecordTerms.values` to `Iri` or `Literal` to restrict bound cells. The
+default accepts every record IRI and both kinds of cell. The plan identity
+includes both choices. An unbound value leaves the cell absent.
 
 Preparation refuses a binding with a lowering residue
 (`MapRefusal::Residue`), bindings that share an order
@@ -1033,19 +1037,27 @@ tree and recovers a new JSON representative with its binding. Native RDF
 export returns the selected dataset in the target syntax. Import captures
 source bytes only when requested. Never infer a base or an alternate mode.
 
-Use `matrix-arrow` between `json-matrix` and `arrow-matrix-1` in either
-direction. Request `document` scope, `view` for both comparisons and
+The [matrix definition](../../crates/isotrip-format/src/matrix.rs)
+names each transfer, its endpoints, the cell and spelling features,
+the residual witness and the recovery methods in preference order.
+The installed mapping uses `matrix-arrow` for both directions between
+`json-matrix` and `arrow-matrix-1`. Request `document` scope, `view` for both comparisons and
 intrinsic return. The [string matrix](../../adapters/columnar.md) retains
 the sequence of cells across batch boundaries, including empty strings.
 
-For `csv-matrix-1`, account for each cell and spelling gap under
-[ledger §4](../../spec/loss-ledger/README.md). For the other operations
+The projection of delimited text accounts for each cell and spelling
+gap under [ledger §4](../../spec/loss-ledger/README.md). Select the first
+method the definition, caller and receiver permit and the inverse can
+complete within its ceilings. The residual must fit the tree reader
+and writer. Reopening the recovered text spends work too. For the other operations
 the single required feature has the comparator's name. It covers the
 complete selection, including declared types for typed equality. Refuse
-any in-scope gap. The control fixes the direction. Only CSV spelling
+any in-scope gap. The control fixes the direction. Only the declared spelling feature
 admits a waiver. Recompute the ledger from reopened products. Bind hashes
 to the supplied serialization even when the JSON values compare equal.
 
+The matrix preset allows 16 MiB of text for writing and reopening a
+batch stream together. A tighter receiver ceiling still applies.
 The portable preset limits each document to 8 MiB, each JSON value count
 to 250,000 and nesting to 64. The host command and reply each have a
 64 MiB ceiling. Use the [preset](../../crates/isotrip/src/operations.rs)

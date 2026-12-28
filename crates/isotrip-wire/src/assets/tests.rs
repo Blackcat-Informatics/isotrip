@@ -109,9 +109,13 @@ fn attach(assets: Vec<Asset>, stop: &Cancellation) -> Unit {
     Unit::attach(
         empty,
         assets,
-        Limits {
-            items: 512,
-            bytes: 4096,
+        isotrip_model::UnitOptions {
+            matrix: Some(isotrip_matrix::installed()),
+            ..Limits {
+                items: 512,
+                bytes: 4096,
+            }
+            .into()
         },
         stop,
     )
@@ -273,6 +277,28 @@ fn malformed_utf8_reports_the_bad_part_at_its_own_origin() {
     assert_eq!(
         (error.code, error.record, error.offset),
         (Code::Profile, Some(6), 121)
+    );
+}
+
+#[test]
+fn aligned_part_reports_bad_utf8_at_the_offending_byte() {
+    let stop = Cancellation::default();
+    let mut manifest = b"\x02\x08text/csv\x01\x03".to_vec();
+    manifest.extend(hex(
+        "ba35dc0ae977a525da3dce526ea3488a8c3f537d01bf8db91ab63fa7474eeacb",
+    ));
+    manifest.extend([1, 1, 3, 1]);
+    let records = [
+        body(0x31, 1, &manifest),
+        Body {
+            offset: 120,
+            ..body(0x32, 1, b"a\xff\n")
+        },
+    ];
+    let error = decode(&records, 4, LIMITS, &stop).expect_err("malformed aligned text");
+    assert_eq!(
+        (error.code, error.record, error.offset),
+        (Code::Profile, Some(5), 121)
     );
 }
 

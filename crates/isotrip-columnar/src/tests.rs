@@ -310,23 +310,38 @@ fn matrix_requires_one_schema_and_explicit_end_even_with_zero_rows() {
             vec!["003".into(), "b\r\n".into()],
         ],
     ] {
-        let data = write_matrix(&matrix, limits, &stop).expect("matrix");
-        assert_eq!(read_matrix(&data, limits, &stop).expect("complete"), matrix);
-        assert!(read_matrix(&data[..data.len() - 8], limits, &stop).is_err());
+        let data = Matrices::installed()
+            .write(&matrix, limits, &stop)
+            .expect("matrix");
+        assert_eq!(
+            Matrices::installed()
+                .read(&data, limits, &stop)
+                .expect("complete"),
+            matrix
+        );
+        assert!(
+            Matrices::installed()
+                .read(&data[..data.len() - 8], limits, &stop)
+                .is_err()
+        );
         let mut second = data[..data.len() - 8].to_vec();
         second.extend(data);
-        assert!(read_matrix(&second, limits, &stop).is_err());
+        assert!(Matrices::installed().read(&second, limits, &stop).is_err());
     }
-    assert!(write_matrix(&[vec!["x".into()], vec![]], limits, &stop).is_err());
+    assert!(
+        Matrices::installed()
+            .write(&[vec!["x".into()], vec![]], limits, &stop)
+            .is_err()
+    );
     let mut zero = limits;
     zero.set(Quantity::Product, 0);
     assert!(matches!(
-        write_matrix(&[], zero, &stop),
+        Matrices::installed().write(&[], zero, &stop),
         Err(Error::Limit(Quantity::Product))
     ));
     stop.cancel();
     assert!(matches!(
-        write_matrix(&[], limits, &stop),
+        Matrices::installed().write(&[], limits, &stop),
         Err(Error::Cancelled(_))
     ));
 }
@@ -335,10 +350,14 @@ fn matrix_requires_one_schema_and_explicit_end_even_with_zero_rows() {
 fn damaged_ipc_metadata_is_refused_with_its_fault_and_offset() {
     let limits = Amounts::default();
     let stop = Cancellation::default();
-    let mut data = write_matrix(&[vec!["a".into()]], limits, &stop).expect("matrix");
+    let mut data = Matrices::installed()
+        .write(&[vec!["a".into()]], limits, &stop)
+        .expect("matrix");
     // The root offset follows the continuation marker and the metadata length.
     data[8..12].copy_from_slice(&u32::MAX.to_le_bytes());
-    let error = read_matrix(&data, limits, &stop).expect_err("damaged root");
+    let error = Matrices::installed()
+        .read(&data, limits, &stop)
+        .expect_err("damaged root");
     assert!(matches!(error, Error::Ipc(refusal) if refusal.at == 0));
     assert_eq!(
         error.to_string(),

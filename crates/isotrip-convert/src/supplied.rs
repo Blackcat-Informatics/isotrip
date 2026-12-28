@@ -12,7 +12,7 @@ use super::prepared::{
     Binding, Body, Bound, Column, Flow, MapRefusal, Notes, Overlap, Parts, Prepared, Schema, Select,
 };
 use super::records::Charges;
-use super::{Carrier, Endpoint, Engine, Format, Preset, Result, Step, Unit, View, report};
+use super::{Carrier, Endpoint, Engine, Preset, Result, Step, Unit, View, report};
 use isotrip_model::Limits;
 use purrdf_core::{FallibleDatasetView, RdfLiteral, SparqlResult, TermValue};
 use purrdf_sparql_algebra::{
@@ -50,6 +50,38 @@ pub struct Selected {
     pub value: String,
 }
 
+/// Stable spellings admitted for bound cells of a supplied record.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum RecordValues {
+    /// Accept both IRIs and literal lexical forms.
+    #[default]
+    Text,
+    /// Accept only IRIs.
+    Iri,
+    /// Accept only literal lexical forms.
+    Literal,
+}
+
+/// Interpretation of the record names and values in one query answer.
+/// Blank nodes and triple terms have no record spelling. Unbound values
+/// leave a cell absent under every interpretation.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RecordTerms {
+    /// Required prefix of each record IRI. An empty prefix accepts every IRI.
+    pub subject_prefix: String,
+    /// Admitted terms for each bound value.
+    pub values: RecordValues,
+}
+
+impl RecordTerms {
+    fn name<'a>(&self, term: Option<&'a TermValue>) -> Option<&'a str> {
+        match term {
+            Some(TermValue::Iri(iri)) if iri.starts_with(&self.subject_prefix) => Some(iri),
+            _ => None,
+        }
+    }
+}
+
 /// One binding of a program that the host supplies, as the host states it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SuppliedBinding {
@@ -67,6 +99,8 @@ pub struct SuppliedBinding {
     pub template: String,
     /// The templates whose values the mapping reads, in column order.
     pub selected: Vec<Selected>,
+    /// Admission for every template in this binding.
+    pub terms: RecordTerms,
     /// The lossy drops that the program declares.
     pub drops: Vec<String>,
     /// The expressions that the lowering could not preserve. A binding with a
@@ -90,7 +124,7 @@ pub struct Supplied<'a> {
     pub selection: View,
     /// The external packages that an input requires.
     pub dependencies: &'a [[u8; 32]],
-    /// The records to write: a CSV, JSON, typed file target.
+    /// The registered record writer.
     pub target: &'a Endpoint,
     /// The authorization of losses under which the plan runs. A run charges
     /// every assertion of the selected dataset as unmapped, an upper bound, so
@@ -163,9 +197,6 @@ impl Engine<'_> {
             return Err(MapRefusal::Unshared.into());
         }
         let format = &supplied.target.format;
-        if !matches!(format, Format::Csv | Format::Tree(_)) && format.codec().is_none() {
-            return Err("expected a CSV, JSON, typed file target".into());
-        }
         let ordered = ordered(supplied.bindings)?;
         let columns: Vec<Column> = ordered
             .iter()
@@ -173,11 +204,7 @@ impl Engine<'_> {
             .map(|s| Column::forward(&s.field, &s.value))
             .collect();
         let names: Vec<String> = columns.iter().map(|c| c.name.clone()).collect();
-        let pins = format
-            .codec()
-            .map(|_| self.typed_target(format, &columns))
-            .transpose()?
-            .or(self.document_pins(format)?);
+        let pins = Some(self.record_pins(format, &columns)?);
         let evaluator = NativeSparqlEngine::new();
         let mut query_bytes = 0;
         let mut counted = BTreeSet::new();
@@ -204,6 +231,7 @@ impl Engine<'_> {
                 template: binding.template.clone(),
                 query,
                 templates,
+                terms: binding.terms.clone(),
             });
         }
         let plan = Prepared::seal(
@@ -601,20 +629,26 @@ fn validate<'a>(
         };
         for (number, row) in rows.iter().enumerate() {
             let row_number = number + 1;
-            let name = match row.get(subject_at) {
-                Some(Some(TermValue::Iri(iri))) => iri.as_str(),
-                _ => {
-                    return Err(
-                        malformed(row_number, subject, "a record is named by an IRI").into(),
-                    );
-                }
-            };
+            let name = binding
+                .terms
+                .name(row.get(subject_at).and_then(Option::as_ref))
+                .ok_or_else(|| {
+                    malformed(
+                        row_number,
+                        subject,
+                        "expected a record IRI with the declared prefix",
+                    )
+                })?;
             // An unbound value names its record and leaves its cell absent,
             // which the writer reports.
             let value = match row.get(value_at) {
-                Some(Some(term)) => {
-                    Some(spell(term).map_err(|reason| malformed(row_number, value, &reason))?)
-                }
+                Some(Some(term)) => Some(
+                    binding
+                        .terms
+                        .values
+                        .spell(term)
+                        .map_err(|reason| malformed(row_number, value, &reason))?,
+                ),
                 _ => None,
             };
             if matched.len() >= items {
@@ -632,36 +666,38 @@ fn validate<'a>(
     Ok(())
 }
 
-/// The text of a value, if the value is well formed and has a stable spelling.
-fn spell(term: &TermValue) -> std::result::Result<Value<'_>, String> {
-    match term {
-        TermValue::Iri(iri) => Ok(Value {
-            term,
-            text: iri,
-            features: [None; 3],
-        }),
-        TermValue::Literal {
-            lexical_form,
-            datatype,
-            language,
-            direction,
-        } => {
-            RdfLiteral::validate_components(datatype, language.as_deref(), *direction)
-                .map_err(|error| format!("the literal is malformed: {error}"))?;
-            Ok(Value {
+impl RecordValues {
+    fn spell(self, term: &TermValue) -> std::result::Result<Value<'_>, String> {
+        match term {
+            TermValue::Iri(_) if self == Self::Literal => Err("expected a literal".to_owned()),
+            TermValue::Literal { .. } if self == Self::Iri => Err("expected an IRI".to_owned()),
+            TermValue::Iri(iri) => Ok(Value {
                 term,
-                text: lexical_form,
-                features: super::records::literal_features(
-                    datatype.as_str() == purrdf_core::datatype::XSD_STRING,
-                    language.is_some(),
-                    direction.is_some(),
-                ),
-            })
+                text: iri,
+                features: [None; 3],
+            }),
+            TermValue::Literal {
+                lexical_form,
+                datatype,
+                language,
+                direction,
+            } => {
+                RdfLiteral::validate_components(datatype, language.as_deref(), *direction)
+                    .map_err(|error| format!("the literal is malformed: {error}"))?;
+                Ok(Value {
+                    term,
+                    text: lexical_form,
+                    features: super::records::literal_features(
+                        datatype.as_str() == purrdf_core::datatype::XSD_STRING,
+                        language.is_some(),
+                        direction.is_some(),
+                    ),
+                })
+            }
+            TermValue::Blank { .. } | TermValue::Triple { .. } => {
+                Err("a record cell needs a stable IRI or literal spelling".to_owned())
+            }
         }
-        TermValue::Blank { .. } => {
-            Err("a blank node has no stable spelling in a record".to_owned())
-        }
-        TermValue::Triple { .. } => Err("a triple term needs the assertion export".to_owned()),
     }
 }
 

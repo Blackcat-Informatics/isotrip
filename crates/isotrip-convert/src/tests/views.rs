@@ -84,7 +84,7 @@ fn exports<V: FallibleDatasetView>(engine: &Engine<'_>, view: &V) -> Result<Expo
         &carrier,
         &Resolution::default(),
         &fields,
-        &Format::Csv.into(),
+        &Format::matrix().into(),
         Preset::Useful,
     )?;
     let records: Vec<OrderedMap<String, String>> = isotrip_value::decode(
@@ -179,7 +179,7 @@ fn frozen_pack_and_composite_views_export_alike() -> Result<()> {
 fn asset_bearing_selections_report_exclusions_and_keep_assets() -> Result<()> {
     let stop = Cancellation::default();
     let engine = Engine::new(&stop);
-    let records = engine.read(Format::Csv, b"a,b\r\n1,2\r\n")?;
+    let records = engine.read(Format::matrix(), b"a,b\r\n1,2\r\n")?;
     let overlay = engine.read(Format::Rdf(Syntax::Turtle), br#"<urn:s> <urn:p> "o" ."#)?;
     let unit = Unit::attach(
         Arc::clone(overlay.explicit()),
@@ -274,7 +274,7 @@ fn projections_freeze_a_view_once_and_later_targets_read_the_unit() -> Result<()
         &carrier,
         &Resolution::default(),
         &fields,
-        &Format::Csv.into(),
+        &Format::matrix().into(),
         Preset::Useful,
     )?;
     engine.export_view(&carrier, &Format::Rdf(Syntax::TriG).into(), Preset::Useful)?;
@@ -323,7 +323,7 @@ fn failed_views_and_cancellation_leave_no_product() -> Result<()> {
             &carrier,
             &resolution,
             &[field("label", "urn:label")],
-            &Format::Csv.into(),
+            &Format::matrix().into(),
             Preset::Useful,
         )
         .expect_err("cancelled during the export");

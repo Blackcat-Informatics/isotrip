@@ -24,12 +24,6 @@ count = 7
 bypass = 7
 
 [[name]]
-path = 'crates/isotrip-convert/src/columnar.rs'
-token = 'csv'
-count = 3
-bypass = 3
-
-[[name]]
 path = 'crates/isotrip-convert/src/documents.rs'
 token = 'json'
 count = 4
@@ -84,34 +78,10 @@ count = 8
 bypass = 8
 
 [[name]]
-path = 'crates/isotrip-convert/src/execute.rs'
-token = 'csv'
-count = 2
-bypass = 2
-
-[[name]]
-path = 'crates/isotrip-convert/src/execute.rs'
-token = 'json'
-count = 1
-bypass = 1
-
-[[name]]
-path = 'crates/isotrip-convert/src/lib.rs'
-token = 'csv'
-count = 2
-bypass = 2
-
-[[name]]
 path = 'crates/isotrip-convert/src/lib.rs'
 token = 'itp'
 count = 5
 bypass = 5
-
-[[name]]
-path = 'crates/isotrip-convert/src/plan.rs'
-token = 'csv'
-count = 7
-bypass = 7
 
 [[name]]
 path = 'crates/isotrip-convert/src/plan.rs'
@@ -229,12 +199,6 @@ bypass = 0
 note = 'The name occurs in the namespace of the XML Schema datatypes, which selects no format.'
 
 [[name]]
-path = 'crates/isotrip-convert/src/records.rs'
-token = 'csv'
-count = 16
-bypass = 16
-
-[[name]]
 path = 'crates/isotrip-convert/src/report.rs'
 token = 'json'
 count = 12
@@ -245,18 +209,6 @@ path = 'crates/isotrip-convert/src/report.rs'
 token = 'trig'
 count = 4
 bypass = 4
-
-[[name]]
-path = 'crates/isotrip-convert/src/supplied.rs'
-token = 'csv'
-count = 2
-bypass = 2
-
-[[name]]
-path = 'crates/isotrip-convert/src/supplied.rs'
-token = 'json'
-count = 1
-bypass = 1
 
 [[name]]
 path = 'crates/isotrip-exchange/src/climate.rs'
@@ -344,12 +296,6 @@ bypass = 33
 
 [[name]]
 path = 'crates/isotrip-ledger/src/lib.rs'
-token = 'csv'
-count = 1
-bypass = 1
-
-[[name]]
-path = 'crates/isotrip-ledger/src/lib.rs'
 token = 'gts'
 count = 21
 bypass = 21
@@ -363,8 +309,8 @@ bypass = 3
 [[name]]
 path = 'crates/isotrip-ledger/src/lib.rs'
 token = 'json'
-count = 146
-bypass = 146
+count = 145
+bypass = 145
 
 [[name]]
 path = 'crates/isotrip-ledger/src/lib.rs'
@@ -477,12 +423,6 @@ bypass = 1
 
 [[name]]
 path = 'crates/isotrip-model/src/lib.rs'
-token = 'csv'
-count = 1
-bypass = 1
-
-[[name]]
-path = 'crates/isotrip-model/src/lib.rs'
 token = 'gpd'
 count = 2
 bypass = 2
@@ -490,8 +430,8 @@ bypass = 2
 [[name]]
 path = 'crates/isotrip-model/src/profiles.rs'
 token = 'csv'
-count = 8
-bypass = 8
+count = 3
+bypass = 3
 
 [[name]]
 path = 'crates/isotrip-model/src/profiles.rs'
@@ -514,8 +454,8 @@ bypass = 1
 [[name]]
 path = 'crates/isotrip-model/src/unit.rs'
 token = 'csv'
-count = 6
-bypass = 6
+count = 1
+bypass = 1
 
 [[name]]
 path = 'crates/isotrip-model/src/unit.rs'
@@ -683,26 +623,14 @@ bypass = 2
 [[name]]
 path = 'crates/isotrip-wire/src/assets.rs'
 token = 'csv'
-count = 10
-bypass = 10
+count = 2
+bypass = 2
 
 [[name]]
 path = 'crates/isotrip-wire/src/assets/map.rs'
 token = 'csv'
-count = 9
-bypass = 9
-
-[[name]]
-path = 'crates/isotrip-wire/src/assets/table.rs'
-token = 'csv'
-count = 1
-bypass = 1
-
-[[name]]
-path = 'crates/isotrip-wire/src/file.rs'
-token = 'csv'
-count = 2
-bypass = 2
+count = 8
+bypass = 8
 
 [[name]]
 path = 'crates/isotrip-wire/src/file.rs'
@@ -712,15 +640,9 @@ bypass = 1
 
 [[name]]
 path = 'crates/isotrip/src/chain.rs'
-token = 'csv'
-count = 4
-bypass = 4
-
-[[name]]
-path = 'crates/isotrip/src/chain.rs'
 token = 'itp'
-count = 3
-bypass = 3
+count = 2
+bypass = 2
 
 [[name]]
 path = 'crates/isotrip/src/chain.rs'
@@ -741,24 +663,6 @@ count = 1
 bypass = 1
 
 [[name]]
-path = 'crates/isotrip/src/csv.rs'
-token = 'csv'
-count = 20
-bypass = 20
-
-[[name]]
-path = 'crates/isotrip/src/csv.rs'
-token = 'json'
-count = 1
-bypass = 1
-
-[[name]]
-path = 'crates/isotrip/src/ledger.rs'
-token = 'csv'
-count = 1
-bypass = 1
-
-[[name]]
 path = 'crates/isotrip/src/ledger.rs'
 token = 'json'
 count = 2
@@ -766,27 +670,9 @@ bypass = 2
 
 [[name]]
 path = 'crates/isotrip/src/lib.rs'
-token = 'csv'
-count = 1
-bypass = 1
-
-[[name]]
-path = 'crates/isotrip/src/lib.rs'
 token = 'json'
 count = 19
 bypass = 19
-
-[[name]]
-path = 'crates/isotrip/src/operations.rs'
-token = 'arrow'
-count = 4
-bypass = 4
-
-[[name]]
-path = 'crates/isotrip/src/operations.rs'
-token = 'csv'
-count = 4
-bypass = 4
 
 [[name]]
 path = 'crates/isotrip/src/operations.rs'
@@ -803,20 +689,8 @@ bypass = 5
 [[name]]
 path = 'crates/isotrip/src/operations.rs'
 token = 'json'
-count = 7
-bypass = 7
-
-[[name]]
-path = 'crates/isotrip/src/routes.rs'
-token = 'arrow'
-count = 7
-bypass = 7
-
-[[name]]
-path = 'crates/isotrip/src/routes.rs'
-token = 'csv'
-count = 22
-bypass = 22
+count = 3
+bypass = 3
 
 [[name]]
 path = 'crates/isotrip/src/routes.rs'
@@ -833,8 +707,8 @@ bypass = 14
 [[name]]
 path = 'crates/isotrip/src/routes.rs'
 token = 'json'
-count = 5
-bypass = 5
+count = 1
+bypass = 1
 
 [[name]]
 path = 'crates/isotrip/src/routes.rs'
@@ -880,27 +754,9 @@ bypass = 1
 
 [[name]]
 path = 'crates/isotrip/src/routes/matrix.rs'
-token = 'arrow'
-count = 2
-bypass = 2
-
-[[name]]
-path = 'crates/isotrip/src/routes/matrix.rs'
-token = 'csv'
-count = 1
-bypass = 1
-
-[[name]]
-path = 'crates/isotrip/src/routes/matrix.rs'
 token = 'ipc'
 count = 1
 bypass = 1
-
-[[name]]
-path = 'crates/isotrip/src/routes/matrix.rs'
-token = 'json'
-count = 2
-bypass = 2
 
 [[name]]
 path = 'crates/isotrip/src/routes/matrix.rs'
@@ -913,12 +769,6 @@ path = 'crates/isotrip/src/routes/native.rs'
 token = 'json'
 count = 1
 bypass = 1
-
-[[name]]
-path = 'crates/isotrip/src/transfer.rs'
-token = 'csv'
-count = 8
-bypass = 8
 
 [[name]]
 path = 'crates/isotrip/src/transfer.rs'

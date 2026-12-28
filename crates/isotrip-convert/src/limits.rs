@@ -19,7 +19,7 @@ impl Output {
         }
     }
 
-    // FieldWriter accepts an infallible destination. Discard the prefix on
+    // Preserve the first refusal for the enclosing encoder. Discard the prefix on
     // the first refusal and return that failure even after further writes.
     fn append(&mut self, chunk: &[u8]) {
         if self.result.is_ok()
@@ -47,20 +47,6 @@ impl isotrip_value::Sink for Output {
     }
 }
 
-impl purrdf_core::sink::TextOut for Output {
-    fn push_str(&mut self, text: &str) {
-        self.append(text.as_bytes());
-    }
-
-    fn push(&mut self, ch: char) {
-        self.append(ch.encode_utf8(&mut [0; 4]).as_bytes());
-    }
-
-    fn failed(&self) -> bool {
-        self.result.is_err()
-    }
-}
-
 impl std::fmt::Write for Output {
     fn write_str(&mut self, text: &str) -> std::fmt::Result {
         self.append(text.as_bytes());
@@ -77,7 +63,7 @@ impl std::fmt::Write for Output {
 pub fn portable_limits() -> (Limits, RdfLimits, FileLimits<'static>) {
     let limits = Limits {
         items: 250_000,
-        bytes: 8 << 20,
+        bytes: isotrip_matrix::DOCUMENT_BYTES,
     };
     let model = Limits {
         items: 1_000_000,
@@ -125,6 +111,7 @@ pub fn portable_limits() -> (Limits, RdfLimits, FileLimits<'static>) {
         },
         unit: isotrip_model::UnitOptions {
             tree: Some(isotrip_tree::installed()),
+            matrix: Some(isotrip_matrix::installed()),
             ..model.into()
         },
         comparison,

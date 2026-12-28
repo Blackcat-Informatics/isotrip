@@ -26,9 +26,9 @@ pub struct Chain {
 }
 
 impl Control {
-    pub(super) fn direct(&mut self, report: &mut Value) -> Result<()> {
+    pub(super) fn direct(&mut self, context: &Context<'_>, report: &mut Value) -> Result<()> {
         if let Some(via) = self.parameters.remove("via") {
-            if !matches!(self.route.as_str(), "itp-repack-1" | "csv-matrix-1") {
+            if self.route != "itp-repack-1" && context.spelling(self).is_none() {
                 return Err(Code::Chain.into());
             }
             let path = via.as_array().ok_or(Code::Chain)?;
@@ -58,21 +58,19 @@ impl Control {
                 }
             }
         }
-        self.route()
+        self.route(context)
     }
 
-    fn join(&self, inner: &Self, index: usize, format: &str) -> Result<()> {
-        let compatible = match self.route.as_str() {
-            "itp-repack-1" => inner.route == "itp-repack-1",
-            "csv-matrix-1" => {
-                inner.route
-                    == if index.is_multiple_of(2) {
-                        "csv-matrix-1"
-                    } else {
-                        "matrix-csv-1"
-                    }
-            }
-            _ => false,
+    fn join(&self, context: &Context<'_>, inner: &Self, index: usize, format: &str) -> Result<()> {
+        let compatible = if let Some(mapping) = context.spelling(self) {
+            let expected = if index.is_multiple_of(2) {
+                &mapping.forward
+            } else {
+                &mapping.reverse
+            };
+            &inner.route == expected
+        } else {
+            self.route == "itp-repack-1" && inner.route == self.route
         };
         if !compatible
             || format != inner.from
@@ -147,7 +145,7 @@ impl Context<'_> {
                 return Err(Code::Chain.into());
             }
             let inner = self.control(step.control)?;
-            c.join(&inner, i, &format)?;
+            c.join(self, &inner, i, &format)?;
             if !ids.insert(inner.id) {
                 return Err(Code::Chain.into());
             }

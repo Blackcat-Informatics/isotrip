@@ -207,7 +207,7 @@ impl Step {
             {
                 Some(Arc::new(isotrip_ledger::typed_profile(alias)?))
             }
-            super::Format::Tree(alias)
+            super::Format::Matrix(alias) | super::Format::Tree(alias)
                 if profile
                     .description("unit", format.name(), ASSET.0)
                     .is_none() =>

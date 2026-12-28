@@ -368,12 +368,12 @@ note = 'This file draws its ceilings from the fixed table and offers the caller 
 id = 'limit:isotrip-convert:use-columnar'
 path = 'crates/isotrip-convert/src/columnar.rs'
 anchor = 'portable_limits()'
-count = 2
+count = 1
 state = 'bypass'
 class = 'policy'
 quantity = 'a ceiling read from the fixed table of the engine'
 value = 'one table of ceilings'
-note = 'The document cover still uses fixed limits for unit attachment and comparison.'
+note = 'Comparison of a typed cover still uses the portable unit comparison budget.'
 
 [[limit]]
 id = 'limit:isotrip-convert:use-documents'
@@ -1236,13 +1236,13 @@ note = 'The wire format fixes the largest Compact payload.'
 [[limit]]
 id = 'limit:isotrip-wire:csv-scratch'
 path = 'crates/isotrip-wire/src/assets.rs'
-anchor = 'debit(&mut scratch, storage::<[u8; 2]>(text.len(), at)?, at)?;'
+anchor = 'let binding = admission.binding(self.scratch, at)?;'
 count = 1
 state = 'annotation'
 class = 'accounting'
 quantity = 'scratch for the CSV reading of an asset'
 value = 'two octets for each octet of text and three words for each column'
-note = 'The asset reader charges a fixed bound for the buffers of the CSV parser against the scratch of the caller.'
+note = 'The asset visitor bounds its unescaping buffer by the remaining scratch.'
 
 [[limit]]
 id = 'limit:isotrip-wire:history-size'
@@ -1518,17 +1518,6 @@ class = 'policy'
 quantity = 'nesting depth of a control document'
 value = '64'
 note = 'The control reader fixes the nesting depth of a document and the caller sets only the item count.'
-
-[[limit]]
-id = 'limit:isotrip:matrix-amounts'
-path = 'crates/isotrip/src/routes/matrix.rs'
-anchor = 'Amounts::default()'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'ceilings of the matrix routes other than bytes, rows and cells'
-value = 'the default amounts of the profile crate'
-note = 'The matrix routes take the default amounts for every quantity that the caller does not set.'
 
 [[limit]]
 id = 'limit:isotrip:portable-preset'

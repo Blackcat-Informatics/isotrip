@@ -6,109 +6,22 @@ use super::{
     Cancellation, Engine, Error, Format, Result, Step, Unit, View, portable_limits, report,
 };
 use isotrip_ledger::LossGraphName;
+use isotrip_matrix::Render;
 use isotrip_model::{ArchiveRows, Limits};
-use purrdf_core::csv::{Dialect, FieldWriter, StringRecord};
-use purrdf_core::sink::TextOut;
 use purrdf_core::{RdfDataset, TermId, TermRef, datatype::XSD_STRING};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 
-type Rows = Vec<Vec<String>>;
-
-/// A table that was written and reopened. `lost` lists each source cell
-/// that the reopened table does not carry, by record and column; the header
-/// is record zero. A column of `None` stands for a whole record that is
-/// missing or that the source does not have.
-#[derive(Debug)]
-pub(super) struct Written {
-    pub(super) bytes: Vec<u8>,
-    pub(super) lost: Vec<(usize, Option<usize>)>,
-}
-
-impl Written {
-    /// The bytes of a table that carries every source cell.
-    /// # Errors
-    /// Refuse a table that lost a cell.
-    pub(super) fn exact(self) -> Result<Vec<u8>> {
-        if self.lost.is_empty() {
-            Ok(self.bytes)
-        } else {
-            Err("the reopened table does not reproduce its rows".into())
-        }
+impl Engine<'_> {
+    /// Encode the human-readable companion of a typed physical source.
+    pub(super) fn write_companion(&self, rows: &[Vec<impl AsRef<str>>]) -> Result<Vec<u8>> {
+        let limits = portable_limits().0;
+        Ok(self.companion()?.within(limits.bytes, limits.items).write(
+            rows,
+            Render::Records,
+            self.stop,
+        )?)
     }
-}
-
-fn visit_csv(text: &str, mut visit: impl FnMut(&StringRecord) -> Result<()>) -> Result<()> {
-    let mut reader = isotrip_model::csv_reader(text, 1)?;
-    let mut width = None;
-    let mut remaining = portable_limits().0.items;
-    for record in reader.records() {
-        let record = record?;
-        remaining = remaining.checked_sub(record.len()).ok_or("cell limit")?;
-        if record.is_empty() || *width.get_or_insert(record.len()) != record.len() {
-            return Err("expected rectangular CSV".into());
-        }
-        visit(&record)?;
-    }
-    Ok(())
-}
-
-fn parse_csv(bytes: &[u8]) -> Result<Rows> {
-    let mut rows = Vec::new();
-    visit_csv(std::str::from_utf8(bytes)?, |record| {
-        rows.push(record.iter().map(str::to_owned).collect());
-        Ok(())
-    })?;
-    Ok(rows)
-}
-
-pub(super) fn csv(rows: &[Vec<impl AsRef<str>>]) -> Result<Written> {
-    csv_within(rows, portable_limits().0.bytes)
-}
-
-/// Write rows as CSV and reopen them, within `limit` output bytes.
-fn csv_within(rows: &[Vec<impl AsRef<str>>], limit: usize) -> Result<Written> {
-    const FIELDS: FieldWriter = FieldWriter::new(Dialect::RFC4180);
-    let mut out = super::limits::Output::new(limit);
-    'rows: for row in rows {
-        for (index, cell) in row.iter().enumerate() {
-            let cell = cell.as_ref();
-            if index > 0 {
-                FIELDS.write_delimiter(&mut out);
-            }
-            if cell.is_empty() {
-                out.push_str("\"\"");
-            } else {
-                FIELDS.write_field(cell, &mut out);
-            }
-            if out.failed() {
-                break 'rows;
-            }
-        }
-        out.push_str("\r\n");
-    }
-    let out = out.result?;
-    let mut lost = Vec::new();
-    let mut reopened = 0_usize;
-    visit_csv(std::str::from_utf8(&out)?, |record| {
-        match rows.get(reopened) {
-            Some(row) => {
-                for (column, cell) in row.iter().enumerate() {
-                    if record.get(column) != Some(cell.as_ref()) {
-                        lost.push((reopened, Some(column)));
-                    }
-                }
-                if record.len() > row.len() {
-                    lost.push((reopened, None));
-                }
-            }
-            None => lost.push((reopened, None)),
-        }
-        reopened += 1;
-        Ok(())
-    })?;
-    lost.extend((reopened..rows.len()).map(|record| (record, None)));
-    Ok(Written { bytes: out, lost })
 }
 
 struct DisplayTerms<'a> {
@@ -287,21 +200,26 @@ impl Charges {
         limit: usize,
     ) -> Result<Vec<u8>> {
         self.predict(step);
-        let written = if let Format::Tree(alias) = format {
-            let written = engine
-                .tree(alias)?
-                .write_records(rows, limit, engine.stop)?;
-            Written {
-                bytes: written.bytes,
-                lost: written.lost,
+        let (bytes, lost) = match format {
+            Format::Tree(alias) => {
+                let written = engine
+                    .tree(alias)?
+                    .write_records(rows, limit, engine.stop)?;
+                (written.bytes, written.lost)
             }
-        } else if *format == Format::Csv {
-            csv_within(rows, limit)?
-        } else {
-            return Err(isotrip_format::Code::Capability.into());
+            Format::Matrix(alias) => {
+                let matrix = engine
+                    .matrix(alias)?
+                    .within(limit, portable_limits().0.items);
+                (
+                    matrix.write(rows, Render::Records, engine.stop)?,
+                    Vec::new(),
+                )
+            }
+            _ => return Err(isotrip_format::Code::Capability.into()),
         };
-        self.observe(step, rows, &written)?;
-        Ok(written.bytes)
+        self.observe(step, rows, &lost)?;
+        Ok(bytes)
     }
 
     /// Observe a reopened table read against its source rows. A table cell
@@ -314,9 +232,9 @@ impl Charges {
         self,
         step: &mut Step,
         rows: &[Vec<impl AsRef<str>>],
-        written: &Written,
+        lost: &[(usize, Option<usize>)],
     ) -> Result<()> {
-        if let Some(&(record, column)) = written.lost.first() {
+        if let Some(&(record, column)) = lost.first() {
             let header = rows.first().map_or(&[][..], Vec::as_slice);
             let occurrence = match column.and_then(|column| Some((column, header.get(column)?))) {
                 Some((column, name)) => {
@@ -440,7 +358,7 @@ impl Engine<'_> {
         step: &mut Step,
     ) -> Result<Vec<u8>> {
         let mut charges = Charges::default();
-        if *format == Format::Csv
+        if matches!(format, Format::Matrix(_))
             && let [document] = unit.assets()
             && let Some(binding) = self.tree_media(&document.media)
             && isotrip_model::units_equal(
@@ -459,7 +377,7 @@ impl Engine<'_> {
         if let [original, records] = unit.assets()
             && original.profile == 0
             && self.typed_format(&original.media).is_some()
-            && records.profile == 2
+            && records.is_matrix()
         {
             step.permit(&[
                 report::ASSET,
@@ -471,25 +389,25 @@ impl Engine<'_> {
             ]);
             self.overlay_losses(unit.explicit(), &mut charges)?;
             let checked = self.reread(original, &mut charges)?;
-            let verified = csv(&checked)?;
-            if !verified.lost.is_empty() || verified.bytes != records.source {
+            let verified = self.write_companion(&checked)?;
+            if verified != records.source {
                 return Err("typed record projection does not match the source file".into());
             }
             charges.assets(unit.assets().len());
-            if *format != Format::Csv {
+            if !matches!(format, Format::Matrix(alias) if alias == self.companion()?.alias()) {
                 drop(verified);
                 return charges.write(self, step, &checked, format, portable_limits().0.bytes);
             }
             charges.predict(step);
-            charges.observe(step, &checked, &verified)?;
-            Ok(verified.bytes)
+            charges.observe(step, &checked, &[])?;
+            Ok(verified)
         } else if let [asset] = unit.assets()
-            && asset.profile == 2
+            && asset.is_matrix()
             && unit.explicit().rdf_row_count() == 0
             && unit.explicit().named_graphs().next().is_none()
         {
             step.permit(&[report::ASSET]);
-            let rows = parse_csv(&asset.source)?;
+            let (rows, _) = self.companion()?.read(&asset.source, false, self.stop)?;
             charges.assets(unit.assets().len());
             charges.write(self, step, &rows, format, portable_limits().0.bytes)
         } else {
@@ -552,20 +470,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn csv_refuses_a_truncated_record_even_after_more_writes() {
-        let mut out = crate::limits::Output::new(4);
-        let writer = FieldWriter::new(Dialect::RFC4180);
-        writer.write_record(["a", "b"], &mut out);
-        writer.write_field("c", &mut out);
-        assert!(out.result.is_err());
-    }
-
-    #[test]
-    fn csv_carries_a_repeated_name_by_position() -> Result<()> {
+    fn csv_carries_repeated_names_and_refuses_a_short_destination() -> Result<()> {
         let rows = [vec!["a", "a"], vec!["1", "1"]];
-        let written = csv(&rows)?;
-        assert_eq!(written.bytes, b"a,a\r\n1,1\r\n");
-        assert_eq!(written.lost, []);
+        let stop = Cancellation::default();
+        let written = Engine::new(&stop).write_companion(&rows)?;
+        assert_eq!(written, b"a,a\r\n1,1\r\n");
+        let short = isotrip_matrix::installed().within(written.len() - 1, 4);
+        assert_eq!(
+            short.write(&rows, Render::Records, &stop),
+            Err(isotrip_format::Code::Limit)
+        );
         Ok(())
     }
 }

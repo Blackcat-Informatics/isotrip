@@ -50,6 +50,7 @@ impl<'a> Context<'a> {
         Self {
             limits,
             file,
+            batches: Ok(isotrip_columnar::Matrices::installed()),
             rdf,
             store,
             methods,
@@ -78,12 +79,23 @@ impl<'a> Context<'a> {
         let mut add =
             |route: &str, from: &str, to: &str| routes.push(Value::array([route, from, to]));
         let tree = local.tree(&isotrip_format::tree_definition().0.name)?;
+        let matrix = local.matrix()?;
+        let asset_reader = matrix.asset().and_then(|b| b.plan(Direction::Read)).is_ok();
         // Reversible transfers need both the outgoing traversal and its inverse.
         if tree.plan(Direction::Read).is_ok() && tree.plan(Direction::Write).is_ok() {
-            add("csv-matrix-1", "csv-rect", "json-matrix");
-            add("matrix-csv-1", "json-matrix", "csv-rect");
-            add("matrix-arrow", "json-matrix", "arrow-matrix-1");
-            add("matrix-arrow", "arrow-matrix-1", "json-matrix");
+            let mapping = &matrix.controls().mapping;
+            if matrix.plan(Direction::Write).is_ok() {
+                add(&mapping.forward, &mapping.text, &mapping.sequences);
+                add(&mapping.reverse, &mapping.sequences, &mapping.text);
+            }
+            match local.batches() {
+                Ok(_) => {
+                    add(&mapping.columns, &mapping.sequences, &mapping.batches);
+                    add(&mapping.columns, &mapping.batches, &mapping.sequences);
+                }
+                Err(isotrip_format::Code::Capability | isotrip_format::Code::Excluded) => (),
+                Err(code) => return Err(code.into()),
+            }
         }
         for format in FILES {
             add("itp-copy-1", format, format);
@@ -96,6 +108,9 @@ impl<'a> Context<'a> {
             }
             if format != "itp-c" {
                 for token in ASSETS {
+                    if token == ASSETS[2] && !asset_reader {
+                        continue;
+                    }
                     add("itp-extract-1", format, token);
                     if token != "asset-04" {
                         add("itp-lift-1", token, format);
@@ -148,7 +163,7 @@ impl<'a> Context<'a> {
     pub fn inspect(&self, control: &[u8], bytes: &[u8]) -> Result<Vec<u8>> {
         let request = self.request(control, bytes)?;
         let c = &request.control;
-        c.route()?;
+        c.route(self)?;
         if !c.input.is_null() && c.input != request.input {
             return Err(Code::Evidence.into());
         }

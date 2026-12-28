@@ -6,26 +6,28 @@
 [[direction]]
 id = 'direction:isotrip-columnar:arrow-matrix-read'
 path = 'crates/isotrip-columnar/src/lib.rs'
-anchor = 'pub fn read_matrix('
+anchor = '.read_arrays(bytes, None, true)?'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:tree:document-admission'
 format = 'Arrow IPC matrix'
 edition = 'V5'
 direction = 'read'
 model = 'matrix'
-note = 'The matrix reader requires string cells under the fixed c0, c1 schema.'
+note = 'The registered batch reader checks the text schema and declared width.'
 
 [[direction]]
 id = 'direction:isotrip-columnar:arrow-matrix-write'
 path = 'crates/isotrip-columnar/src/lib.rs'
-anchor = 'pub fn write_matrix('
+anchor = 'let bytes = meter.write_arrays(Columns::Matrix(width), matrix)?;'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:tree:document-admission'
 format = 'Arrow IPC matrix'
 edition = 'V5'
 direction = 'write'
 model = 'matrix'
-note = 'The matrix writer emits the fixed string column schema and compares the reopened matrix.'
+note = 'The registered batch writer verifies the reopened cells under the selected reader.'
 
 [[direction]]
 id = 'direction:isotrip-columnar:arrow-read'
@@ -110,12 +112,13 @@ id = 'direction:isotrip-convert:arrow-cover'
 path = 'crates/isotrip-convert/src/columnar.rs'
 anchor = 'pub(super) fn admit_file('
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:matrix:spelling-admission'
 format = 'Arrow IPC'
 edition = 'V5'
 direction = 'cover'
 model = 'source-bearing unit'
-note = 'An Arrow IPC stream is admitted as its original octets plus a generated CSV asset of its rows.'
+note = 'The selected record writer produces the companion asset of an admitted physical table.'
 
 [[direction]]
 id = 'direction:isotrip-convert:conversion-report-json-write'
@@ -146,38 +149,41 @@ note = 'The ledger is written as TriG with a fixed vocabulary and a fixed distin
 [[direction]]
 id = 'direction:isotrip-convert:csv-cover'
 path = 'crates/isotrip-convert/src/lib.rs'
-anchor = 'if *format == Format::Csv {'
+anchor = 'let asset = Asset::matrix(source);'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:matrix:spelling-admission'
 format = 'CSV'
 edition = ''
 direction = 'cover'
 model = 'source-bearing unit'
-note = 'A CSV source is attached as a profile 02 asset with an empty dataset, without a dataset read.'
+note = 'The matrix reader checks the fixed asset grammar and the selected restrictions before attachment.'
 
 [[direction]]
 id = 'direction:isotrip-convert:csv-records-read'
 path = 'crates/isotrip-convert/src/records.rs'
-anchor = 'fn parse_csv(bytes: &[u8])'
+anchor = 'self.companion()?.read(&asset.source, false, self.stop)?'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:matrix:spelling-admission'
 format = 'CSV'
 edition = ''
 direction = 'read'
 model = 'typed records'
-note = 'A CSV asset is parsed into rows of text for a readable projection, with the portable item limit.'
+note = 'The selected source binding reads the header and data as text.'
 
 [[direction]]
 id = 'direction:isotrip-convert:csv-records-write'
 path = 'crates/isotrip-convert/src/records.rs'
-anchor = 'fn csv_within('
+anchor = 'matrix.write(rows, Render::Records, engine.stop)?'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:matrix:spelling-admission'
 format = 'CSV'
 edition = 'RFC 4180'
 direction = 'write'
 model = 'typed records'
-note = 'The record writer quotes by the RFC 4180 dialect, ends rows with CRLF and reopens the table.'
+note = 'The registered record writer renders named columns and reopens the product.'
 
 [[direction]]
 id = 'direction:isotrip-convert:json-records-read'
@@ -210,12 +216,13 @@ id = 'direction:isotrip-convert:parquet-cover'
 path = 'crates/isotrip-convert/src/columnar.rs'
 anchor = 'pub(super) fn admit_file('
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:matrix:spelling-admission'
 format = 'Parquet'
 edition = '2.10.0'
 direction = 'cover'
 model = 'source-bearing unit'
-note = 'A Parquet file is admitted as its original octets plus a generated CSV asset of its rows.'
+note = 'The selected record writer produces the companion asset of an admitted physical table.'
 
 [[direction]]
 id = 'direction:isotrip-exchange:climate-context-read'
@@ -686,14 +693,15 @@ note = 'One part is decoded by the transfer encodings that the code lists.'
 [[direction]]
 id = 'direction:isotrip-model:asset-csv-describe'
 path = 'crates/isotrip-model/src/profiles.rs'
-anchor = 'fn csv(&mut self, text: &str)'
+anchor = 'fn csv('
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:matrix:spelling-admission'
 format = 'CSV'
 edition = '0.3'
 direction = 'describe'
 model = 'graph'
-note = 'Asset profile 02 turns rectangular CSV into generated row and cell statements.'
+note = 'A visitor projects the admitted matrix into the asset view.'
 
 [[direction]]
 id = 'direction:isotrip-model:asset-json-describe'
@@ -710,15 +718,16 @@ note = 'Asset profile 01 turns a JSON source into the generated occurrence graph
 
 [[direction]]
 id = 'direction:isotrip-model:csv-read'
-path = 'crates/isotrip-model/src/profiles.rs'
-anchor = 'pub fn csv_reader('
+path = 'crates/isotrip-matrix/src/lib.rs'
+anchor = 'pub fn visit<E>('
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:matrix:spelling-admission'
 format = 'CSV'
 edition = '0.3'
 direction = 'read'
 model = 'matrix'
-note = 'The strict rectangular CSV grammar refuses an initial byte order mark, a bare CR and a quote in a raw field.'
+note = 'The selected grammar and its feature exclusions control field admission.'
 
 [[direction]]
 id = 'direction:isotrip-org:org-author'
@@ -1547,53 +1556,57 @@ note = 'The control record is read with a closed member set.'
 
 [[direction]]
 id = 'direction:isotrip:csv-matrix-read'
-path = 'crates/isotrip/src/csv.rs'
-anchor = 'fn csv(&self, bytes: &[u8])'
+path = 'crates/isotrip/src/delimited.rs'
+anchor = 'fn delimited(&self, bytes: &[u8], spelling: bool)'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:matrix:spelling-admission'
 format = 'CSV'
 edition = '0.3'
 direction = 'read'
 model = 'matrix'
-note = 'The csv-rect route reads a rectangular matrix and records its quote flags and row endings.'
+note = 'The registered reader can retain each quoting choice and ending.'
 
 [[direction]]
 id = 'direction:isotrip:csv-matrix-write'
-path = 'crates/isotrip/src/csv.rs'
-anchor = 'pub(super) fn render_csv('
+path = 'crates/isotrip/src/delimited.rs'
+anchor = 'pub(super) fn render_text('
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:matrix:spelling-admission'
 format = 'CSV'
 edition = '0.3'
 direction = 'write'
 model = 'matrix'
-note = 'The writer quotes every cell and ends rows with CRLF unless a shape witness states otherwise.'
+note = 'The registered writer follows either the declared canonical spelling or verified witness flags.'
 
 [[direction]]
 id = 'direction:isotrip:csv-shape-read'
-path = 'crates/isotrip/src/csv.rs'
+path = 'crates/isotrip/src/delimited.rs'
 anchor = 'fn read(value: Value) -> Option<Self>'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:matrix:spelling-admission'
 format = 'csv-shape-1'
 edition = '1'
 direction = 'read'
 model = 'typed records'
 own = 'format'
-note = 'The shape witness is read as a name with flags and an ending for each row.'
+note = 'The selected witness name and grammar govern restoration of each row.'
 
 [[direction]]
 id = 'direction:isotrip:csv-shape-write'
-path = 'crates/isotrip/src/csv.rs'
+path = 'crates/isotrip/src/delimited.rs'
 anchor = 'fn value(&self) -> Value'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:matrix:spelling-admission'
 format = 'csv-shape-1'
 edition = '1'
 direction = 'write'
 model = 'typed records'
 own = 'format'
-note = 'The shape witness is written as a name with flags and an ending for each row.'
+note = 'The residual uses the declared witness name and must fit the selected tree binding.'
 
 [[direction]]
 id = 'direction:isotrip:discovery-reply-write'
@@ -1623,7 +1636,7 @@ note = 'The inspection reply is written as JSON with a fixed member set.'
 
 [[direction]]
 id = 'direction:isotrip:json-matrix-read'
-path = 'crates/isotrip/src/csv.rs'
+path = 'crates/isotrip/src/delimited.rs'
 anchor = 'pub(super) fn matrix(&self, bytes: &[u8])'
 count = 1
 state = 'definition'
@@ -1637,7 +1650,7 @@ note = 'A JSON array of equal-width string arrays is read as a matrix.'
 
 [[direction]]
 id = 'direction:isotrip:json-matrix-write'
-path = 'crates/isotrip/src/csv.rs'
+path = 'crates/isotrip/src/delimited.rs'
 anchor = 'pub(super) fn cells(&self, rows: &[Vec<String>])'
 count = 1
 state = 'definition'

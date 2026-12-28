@@ -76,12 +76,9 @@ pub fn ceilings() -> Amounts {
 /// A registered ordered tree and the traversals available to this receiver.
 #[derive(Clone, Debug)]
 pub struct Binding {
-    alias: Arc<Alias>,
+    traversals: Arc<isotrip_format::Traversals>,
     extent: Bounds,
     limits: Amounts,
-    read: Option<Arc<Plan>>,
-    write: Option<Arc<Plan>>,
-    edit: Option<Arc<Plan>>,
 }
 
 impl Binding {
@@ -98,36 +95,17 @@ impl Binding {
             return Err(Code::Bind);
         };
         let extent = declaration.extent;
-        let compile = |spec, direction| match registry.compile(spec, direction) {
-            Ok(plan) => Ok(Some(Arc::new(plan))),
-            Err(Code::Capability) => Ok(None),
-            Err(code) => Err(code),
-        };
-        let read = compile(Arc::clone(&spec), Direction::Read)?;
-        let (write, edit) = if let Some(reader) = &read {
-            reader.check_alias(&alias)?;
-            let write = compile(Arc::clone(&spec), Direction::Write)?;
-            if let Some(writer) = &write {
-                writer.check_reopen(reader)?;
-            }
-            (write, compile(spec, Direction::Edit)?)
-        } else {
-            (None, None)
-        };
         Ok(Self {
-            alias: Arc::new(alias),
+            traversals: Arc::new(isotrip_format::Traversals::compile(registry, alias, spec)?),
             extent,
             limits,
-            read,
-            write,
-            edit,
         })
     }
 
     /// Registration used for discovery and retained media.
     #[must_use]
     pub fn alias(&self) -> &Alias {
-        &self.alias
+        self.traversals.alias()
     }
 
     /// Effective scan bounds after applying the receiver's ceilings.
@@ -156,24 +134,14 @@ impl Binding {
     /// # Errors
     /// Refuse a withdrawn writer or a product above the selected ceiling.
     pub fn check_product(&self, bytes: &[u8]) -> Result<(), Code> {
-        self.plan(Direction::Write)?;
-        if bytes.len() > self.limits[Quantity::Product] {
-            return Err(Code::Limit);
-        }
-        Ok(())
+        self.traversals.check_product(bytes, &self.limits)
     }
 
     /// Get one admitted direction.
     /// # Errors
     /// Returns a missing capability when the definition or receiver withdraws it.
     pub fn plan(&self, direction: Direction) -> Result<&Plan, Code> {
-        match direction {
-            Direction::Read => &self.read,
-            Direction::Write => &self.write,
-            Direction::Edit => &self.edit,
-        }
-        .as_deref()
-        .ok_or(Code::Capability)
+        self.traversals.plan(direction)
     }
 
     /// Restrict this traversal to a smaller source cover.

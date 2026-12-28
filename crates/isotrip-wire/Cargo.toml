@@ -22,6 +22,7 @@ isotrip-octets.workspace = true
 purrdf-rdf.workspace = true
 
 [dependencies]
+isotrip-matrix.workspace = true
 isotrip-model.workspace = true
 purrdf-core.workspace = true
 purrdf-lex.workspace = true

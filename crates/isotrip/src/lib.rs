@@ -20,7 +20,7 @@ mod control;
 #[cfg(test)]
 mod format_tests;
 pub use chain::{Chain, Step};
-mod csv;
+mod delimited;
 mod ledger;
 mod operations;
 mod routes;
@@ -137,6 +137,15 @@ impl From<isotrip_wire::Error> for Failure {
         // The wire states a refusal of the operation of lines as a source
         // grammar error. The host gives the code of its kind, as it does when
         // it admits the unit itself, and the definition that excludes the text.
+        if let Some(isotrip_model::UnitError::Matrix { source, .. }) = error.unit()
+            && *source != isotrip_format::Code::Type
+        {
+            return Self {
+                code: source.to_string(),
+                record,
+                offset,
+            };
+        }
         if let Some(isotrip_model::UnitError::Tree { source, .. }) = error.unit()
             && source.code() != isotrip_format::Code::Type
         {
@@ -173,6 +182,8 @@ pub struct Context<'a> {
     pub limits: Limits,
     /// Complete reader and writer ceilings. Require schema pins independently.
     pub file: FileLimits<'a>,
+    /// Selected batch traversals, or the reason they are unavailable.
+    pub batches: std::result::Result<&'a isotrip_columnar::Matrices, isotrip_format::Code>,
     /// Native parser, dataset and output ceilings.
     pub rdf: isotrip_rdf::RdfLimits,
     /// Independently available prior packages.
@@ -195,22 +206,22 @@ struct Request<'a> {
 
 struct Witness<'a> {
     role: &'static str,
-    format: &'static str,
+    format: String,
     bytes: Cow<'a, [u8]>,
 }
 
 impl<'a> Witness<'a> {
-    fn residual(format: &'static str, bytes: Vec<u8>) -> Self {
+    fn residual(format: &str, bytes: Vec<u8>) -> Self {
         Self {
             role: "residual",
-            format,
+            format: format.to_owned(),
             bytes: bytes.into(),
         }
     }
-    fn archive(format: &'static str, bytes: &'a [u8]) -> Self {
+    fn archive(format: &str, bytes: &'a [u8]) -> Self {
         Self {
             role: "archive",
-            format,
+            format: format.to_owned(),
             bytes: bytes.into(),
         }
     }

@@ -43,7 +43,7 @@ use purrdf_core::{FallibleDatasetView, RdfDataset};
 pub use report::{Carried, Count, Ledger, Operation, Refusal, Step};
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
-pub use supplied::{QueryLimits, Selected, Supplied, SuppliedBinding};
+pub use supplied::{QueryLimits, RecordTerms, RecordValues, Selected, Supplied, SuppliedBinding};
 
 /// A failed admission, unsupported correspondence or verification error.
 pub type Error = Box<dyn std::error::Error + Send + Sync>;
@@ -153,6 +153,7 @@ impl<'a> Engine<'a> {
         let lines = self.line_reader(limits.unit.input);
         limits.unit.lines = Some(&lines);
         limits.unit.tree = self.tree_media(&isotrip_format::tree_definition().0.media);
+        limits.unit.matrix = self.asset_matrix();
         match format {
             Format::Typed(alias) => self.admit_file(alias, bytes),
             Format::Itp => Ok(Reader {
@@ -177,13 +178,18 @@ impl<'a> Engine<'a> {
     /// Attach an admitted record or document source as the unit's only asset.
     /// A document also supplies the unit's verified dataset.
     fn cover(&self, format: &Format, source: Vec<u8>) -> Result<Unit> {
-        let (profile, data) = if *format == Format::Csv {
-            (2, purrdf_core::RdfDatasetBuilder::new().freeze()?)
-        } else {
-            (0, self.document(format, &source)?)
-        };
+        if let Format::Matrix(alias) = format {
+            let matrix = self.matrix(alias)?.asset()?;
+            let asset = Asset::matrix(source);
+            return self.attach_with_matrix(
+                purrdf_core::RdfDatasetBuilder::new().freeze()?,
+                vec![asset],
+                Some(matrix),
+            );
+        }
+        let data = self.document(format, &source)?;
         let asset = Asset {
-            profile,
+            profile: 0,
             media: format.media().to_owned(),
             source,
         };
@@ -192,12 +198,19 @@ impl<'a> Engine<'a> {
 
     /// Attach assets to a dataset under the bounds of a unit.
     fn attach(&self, data: Arc<RdfDataset>, assets: Vec<Asset>) -> Result<Unit> {
-        Ok(Unit::attach(
-            data,
-            assets,
-            portable_limits().2.unit,
-            self.stop,
-        )?)
+        self.attach_with_matrix(data, assets, self.asset_matrix())
+    }
+
+    fn attach_with_matrix(
+        &self,
+        data: Arc<RdfDataset>,
+        assets: Vec<Asset>,
+        matrix: Option<&isotrip_matrix::Binding>,
+    ) -> Result<Unit> {
+        let mut options = portable_limits().2.unit;
+        options.tree = self.tree_media(&isotrip_format::tree_definition().0.media);
+        options.matrix = matrix;
+        Ok(Unit::attach(data, assets, options, self.stop)?)
     }
 
     /// Select the expanded RDF dataset and account for omitted source covers.
@@ -222,6 +235,7 @@ impl<'a> Engine<'a> {
         let lines = self.line_reader(limits.unit.input);
         limits.unit.lines = Some(&lines);
         limits.unit.tree = self.tree_media(&isotrip_format::tree_definition().0.media);
+        limits.unit.matrix = self.asset_matrix();
         Ok(write_unit(unit, Mode::Archive, limits, self.stop)?)
     }
 
@@ -348,11 +362,10 @@ impl<'a> Engine<'a> {
         format: &Format,
         step: &mut Step,
     ) -> Result<Vec<u8>> {
-        if let Format::Tree(alias) = format {
-            self.tree(alias)?.plan(Direction::Write)?;
-        }
+        self.document_pins(format)?;
         if let [asset] = unit.assets()
             && asset.media == format.media()
+            && !matches!(format, Format::Matrix(alias) if alias != isotrip_matrix::installed().alias() || self.companion().is_err())
             && units_equal(
                 unit,
                 &self.read(format.clone(), &asset.source)?,
@@ -360,13 +373,16 @@ impl<'a> Engine<'a> {
                 self.stop,
             )?
         {
+            if let Format::Matrix(alias) = format {
+                self.matrix(alias)?.check_product(&asset.source)?;
+            }
             if let Format::Tree(alias) = format {
                 self.tree(alias)?.check_product(&asset.source)?;
             }
             step.operation = Operation::Original;
             step.exact();
             Ok(asset.source.clone())
-        } else if matches!(format, Format::Csv | Format::Tree(_)) {
+        } else if matches!(format, Format::Matrix(_) | Format::Tree(_)) {
             self.project(unit, selection, format, step)
         } else {
             Err("document requires its matching verified source cover".into())

@@ -116,7 +116,7 @@ fn admission(source: UnitError, at: usize) -> Error {
         UnitError::Utf8 { .. } | UnitError::Typed(Typed::Utf8(_)) => Code::Utf8,
         UnitError::Profile { .. }
         | UnitError::Tree { .. }
-        | UnitError::Csv { .. }
+        | UnitError::Matrix { .. }
         | UnitError::Typed(Typed::Profile(_)) => Code::Profile,
         // The wire has no category of its own for a refusal of the operation
         // of lines. The source of the error keeps its kind.
@@ -265,8 +265,14 @@ impl Reader<'_> {
                 bytes: &record.bytes,
             });
         }
-        let decoded = assets::decode(&suffix, first, self.limits.assets, stop)
-            .map_err(|e| wire_error(e, records))?;
+        let decoded = assets::decode_with(
+            &suffix,
+            first,
+            self.limits.assets,
+            self.limits.unit.matrix,
+            stop,
+        )
+        .map_err(|e| wire_error(e, records))?;
         let unit = Unit::attach(explicit.data, decoded.assets, self.limits.unit, stop).map_err(
             |error| {
                 let key = match &error {
@@ -274,7 +280,7 @@ impl Reader<'_> {
                     | UnitError::Tree { key, .. }
                     | UnitError::Profile { key, .. }
                     | UnitError::Lines { key, .. }
-                    | UnitError::Csv { key, .. } => Some(*key),
+                    | UnitError::Matrix { key, .. } => Some(*key),
                     _ => None,
                 };
                 if let Some(key) = key

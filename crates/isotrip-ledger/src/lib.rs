@@ -2337,7 +2337,16 @@ fn registry_entries() -> Vec<LossEntry> {
     }
     entries.extend(transcode_and_shapes_entries());
     entries.extend(empty_named_graph_entries());
-    for to in ["csv", "json"] {
+    for to in isotrip_format::catalog()
+        .carriers()
+        .filter_map(|(alias, spec)| {
+            matches!(
+                spec.storage,
+                isotrip_format::Storage::Matrix(_) | isotrip_format::Storage::Tree(_)
+            )
+            .then_some(alias.name.as_str())
+        })
+    {
         entries.extend_from_slice(contract_profile("unit", to, conversion::EXPORT).entries());
     }
     for to in [

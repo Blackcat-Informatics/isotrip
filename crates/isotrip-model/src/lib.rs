@@ -13,7 +13,6 @@ mod unit;
 pub use isotrip_gpd as gpd;
 pub use keys::{canonical_integer, datatype_is_implied, unit_blank_label};
 pub use lines::{Line, LineOperation, LinesCause, LinesError};
-pub use profiles::csv_reader;
 pub use rows::ArchiveRows;
 pub use unit::{
     Asset, Unit, UnitError, UnitOptions, intern_unit_blank, intern_unit_blank_with_memory,

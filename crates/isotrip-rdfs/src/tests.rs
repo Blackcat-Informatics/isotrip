@@ -54,7 +54,7 @@ fn mapped_names_follow_transitive_property_declarations() -> Result<(), Error> {
         ),
     )?;
     let unit = read(&engine, "ttl", r#"<urn:s> <urn:p> "Title" ."#)?;
-    let target = Format::Csv.into();
+    let target = Format::matrix().into();
     let result = engine.mapped(
         &unit,
         &semantics(&rdfs, schema.explicit()),

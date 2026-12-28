@@ -192,6 +192,13 @@ impl<'a> Meter<'a> {
             .ok_or(Error::Contract(Code::Schema))
     }
 
+    fn matrix_width(&self, width: usize) -> Result<()> {
+        if !self.plan.columns().is_empty() && self.plan.columns().len() != width {
+            return Err(self.excluded("matrix width differs from declared columns"));
+        }
+        Ok(())
+    }
+
     fn admit(&mut self, fields: &[Field]) -> Result<()> {
         if !self.plan.columns().is_empty() && fields != self.plan.columns() {
             return Err(self.excluded("declared columns differ"));
@@ -659,84 +666,130 @@ pub fn write_with(
     })
 }
 
-/// Read one complete uncompressed Arrow matrix stream under fidelity §N.2.
-///
-/// # Errors
-/// Rejects malformed streams, mismatched schema, nulls, exceeded limits or cancellation.
-pub fn read_matrix(bytes: &[u8], limits: Amounts, stop: &Cancellation) -> Result<Vec<Vec<String>>> {
-    let mut meter = Meter::new(
-        limits,
-        stop,
-        shipped(&isotrip_format::matrix_binding(), Direction::Read)?,
-    )?;
-    meter.input(bytes.len())?;
-    let result = meter
-        .read_arrays(bytes, None, true)?
-        .1
-        .into_iter()
-        .map(|row| {
-            stop.check()?;
-            row.into_iter()
-                .map(|cell| match cell {
-                    Cell::Text(s) => Ok(s),
-                    _ => Err(Error::Invalid("non-string matrix element")),
-                })
-                .collect()
-        })
-        .collect::<Result<Vec<_>>>()?;
-    stop.check()?;
-    Ok(result)
-}
+/// Compiled directions for matrices of non-null text columns.
+#[derive(Clone, Debug)]
+pub struct Matrices(isotrip_format::Directions);
 
-/// Emit and reopen an Arrow matrix stream. An empty matrix has an empty
-/// schema and zero batches.
-///
-/// # Errors
-/// Rejects ragged or zero-width nonempty input, verification failure,
-/// exceeded limits or cancellation.
-pub fn write_matrix(
-    matrix: &[Vec<String>],
-    limits: Amounts,
-    stop: &Cancellation,
-) -> Result<Vec<u8>> {
-    stop.check()?;
-    let width = matrix.first().map_or(0, Vec::len);
-    if !matrix.is_empty() && width == 0 {
-        return Err(Error::Invalid("empty matrix row"));
-    }
-    let mut meter = Meter::new(
-        limits,
-        stop,
-        shipped(&isotrip_format::matrix_binding(), Direction::Write)?,
-    )?;
-    meter.columns(width)?;
-    meter.rows(matrix.len(), width)?;
-    for row in matrix {
-        if row.len() != width {
-            return Err(Error::Invalid("ragged matrix"));
+impl Matrices {
+    /// Check both traversals of the registered batch stream before an exchange.
+    /// # Errors
+    /// Refuse another carrier or operation, a non-text schema, or a missing inverse.
+    pub fn compile(
+        registry: &Registry,
+        alias: &Alias,
+        spec: std::sync::Arc<isotrip_format::FormatSpec>,
+    ) -> std::result::Result<Self, Code> {
+        let pair = isotrip_format::Directions::compile(registry, spec)?;
+        let reader = pair.reader();
+        reader.check_alias(alias)?;
+        if reader.terminal() != Algorithm::Arrays || reader.envelope().next().is_some() {
+            return Err(Code::Capability);
         }
-        for s in row {
-            meter.string(s.len())?;
+        reader.require_scalar(isotrip_format::Scalar::Text)?;
+        if reader.columns().iter().enumerate().any(|(i, field)| {
+            field.nullable || field.kind != Kind::Text || field.name != format!("c{i}")
+        }) {
+            return Err(Code::Excluded);
         }
+        Ok(Self(pair))
     }
-    let bytes = meter.write_arrays(Columns::Matrix(width), matrix)?;
-    meter.verify(&limits);
-    meter.use_plan(shipped(&isotrip_format::matrix_binding(), Direction::Read)?)?;
-    meter.input(bytes.len())?;
-    let reopened = meter.read_arrays(&bytes, None, true)?.1;
-    if reopened.len() != matrix.len()
-        || !reopened.iter().zip(matrix).all(|(cells, row)| {
-            cells.len() == row.len()
-                && cells
-                    .iter()
-                    .zip(row)
-                    .all(|(cell, s)| matches!(cell, Cell::Text(text) if text==s))
-        })
-    {
-        return Err(Error::Invalid("matrix comparison failed"));
+
+    /// The matrix directions of the installed distribution.
+    /// # Panics
+    /// Panics if the embedded matrix registration is invalid.
+    #[must_use]
+    #[expect(
+        clippy::expect_used,
+        reason = "Publication checks the installed directions."
+    )]
+    pub fn installed() -> &'static Self {
+        static PAIR: std::sync::LazyLock<Matrices> = std::sync::LazyLock::new(|| {
+            let alias = isotrip_format::matrix_binding();
+            let spec = isotrip_format::definition(&alias).expect("the matrix registration exists");
+            Matrices::compile(&registry(), &alias, spec.into())
+                .expect("the matrix directions compile")
+        });
+        &PAIR
     }
-    stop.check()?;
-    Ok(bytes)
+
+    /// Read one complete uncompressed Arrow matrix stream under fidelity §N.2.
+    ///
+    /// # Errors
+    /// Rejects malformed streams, mismatched schema, nulls, exceeded limits or cancellation.
+    pub fn read(
+        &self,
+        bytes: &[u8],
+        limits: Amounts,
+        stop: &Cancellation,
+    ) -> Result<Vec<Vec<String>>> {
+        let mut meter = Meter::new(limits, stop, self.0.reader())?;
+        meter.input(bytes.len())?;
+        let result = meter
+            .read_arrays(bytes, None, true)?
+            .1
+            .into_iter()
+            .map(|row| {
+                stop.check()?;
+                row.into_iter()
+                    .map(|cell| match cell {
+                        Cell::Text(s) => Ok(s),
+                        _ => Err(Error::Invalid("non-string matrix element")),
+                    })
+                    .collect()
+            })
+            .collect::<Result<Vec<_>>>()?;
+        stop.check()?;
+        Ok(result)
+    }
+
+    /// Emit and reopen an Arrow matrix stream. An empty matrix has an empty
+    /// schema and zero batches.
+    ///
+    /// # Errors
+    /// Rejects ragged or zero-width nonempty input, verification failure,
+    /// exceeded limits or cancellation.
+    pub fn write(
+        &self,
+        matrix: &[Vec<String>],
+        limits: Amounts,
+        stop: &Cancellation,
+    ) -> Result<Vec<u8>> {
+        stop.check()?;
+        let width = matrix.first().map_or(0, Vec::len);
+        if !matrix.is_empty() && width == 0 {
+            return Err(Error::Invalid("empty matrix row"));
+        }
+        let mut meter = Meter::new(limits, stop, self.0.writer())?;
+        meter.matrix_width(width)?;
+        meter.columns(width)?;
+        meter.rows(matrix.len(), width)?;
+        for row in matrix {
+            if row.len() != width {
+                return Err(Error::Invalid("ragged matrix"));
+            }
+            for s in row {
+                meter.string(s.len())?;
+            }
+        }
+        let bytes = meter.write_arrays(Columns::Matrix(width), matrix)?;
+        meter.verify(&limits);
+        meter.use_plan(self.0.reader())?;
+        meter.input(bytes.len())?;
+        let reopened = meter.read_arrays(&bytes, None, true)?.1;
+        if reopened.len() != matrix.len()
+            || !reopened.iter().zip(matrix).all(|(cells, row)| {
+                cells.len() == row.len()
+                    && cells
+                        .iter()
+                        .zip(row)
+                        .all(|(cell, s)| matches!(cell, Cell::Text(text) if text==s))
+            })
+        {
+            return Err(Error::Invalid("matrix comparison failed"));
+        }
+        stop.check()?;
+        Ok(bytes)
+    }
 }
 
 /// Derive structural columns and decode the input in one bounded pass.

@@ -66,6 +66,7 @@ impl LineOperation for Framing {
 fn options(lines: &dyn LineOperation) -> UnitOptions<'_> {
     UnitOptions {
         tree: Some(isotrip_tree::installed()),
+        matrix: Some(isotrip_matrix::installed()),
         lines: Some(lines),
         ..LIMITS.input.into()
     }
@@ -201,11 +202,14 @@ fn a_lifted_unit_expands_its_overlay_as_attach_does() {
     assert!(!numbered_alike(&supplied, held.expanded()));
     let mut limits = LIMITS;
     limits.input.bytes = 65_536;
-    let lifted =
-        Unit::lift(Arc::clone(&supplied), assets.clone(), limits.input, &stop).expect("lift");
+    let options = UnitOptions {
+        matrix: Some(isotrip_matrix::installed()),
+        ..limits.input.into()
+    };
+    let lifted = Unit::lift(Arc::clone(&supplied), assets.clone(), options, &stop).expect("lift");
     assert!(datasets_equal(lifted.expanded(), &supplied, limits, &stop).expect("same facts"));
     let again =
-        Unit::attach(Arc::clone(lifted.explicit()), assets, limits.input, &stop).expect("attach");
+        Unit::attach(Arc::clone(lifted.explicit()), assets, options, &stop).expect("attach");
     assert!(numbered_alike(lifted.expanded(), again.expanded()));
 }
 
@@ -315,6 +319,7 @@ fn validation_checks_every_slot_without_requesting_an_expansion() {
     );
     let tree = UnitOptions {
         tree: Some(isotrip_tree::installed()),
+        matrix: Some(isotrip_matrix::installed()),
         ..LIMITS.input.into()
     };
     let validate = |a| Unit::validate(&empty, &[asset(0, "x/y", &[255]), a], tree, &stop);
@@ -336,7 +341,7 @@ fn validation_checks_every_slot_without_requesting_an_expansion() {
             validate(invalid),
             Err(UnitError::Profile { key: 2, .. }
                 | UnitError::Tree { key: 2, .. }
-                | UnitError::Csv { key: 2, .. })
+                | UnitError::Matrix { key: 2, .. })
         ));
     }
     assert!(matches!(
@@ -438,6 +443,7 @@ fn binding_graph_checks_both_pins_and_owns_exactly_five_additional_facts() {
     let options = crate::UnitOptions {
         expected: &[(1, pin)],
         tree: Some(isotrip_tree::installed()),
+        matrix: Some(isotrip_matrix::installed()),
         ..LIMITS.input.into()
     };
     let unit = Unit::lift(expected, assets.clone(), options, &stop).expect("exact graph");
@@ -506,6 +512,7 @@ fn csv_to_typed_to_json_recovers_the_declared_value() {
         view.as_bytes(),
         UnitOptions {
             tree: Some(isotrip_tree::installed()),
+            matrix: Some(isotrip_matrix::installed()),
             ..LIMITS.input.into()
         },
         &stop,
