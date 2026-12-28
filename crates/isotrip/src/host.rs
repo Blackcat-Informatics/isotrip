@@ -30,6 +30,7 @@ pub(crate) struct Local {
     pub limits: Amounts,
     pub tree_limits: Amounts,
     pub matrix_limits: Amounts,
+    pub document_limits: Amounts,
     pub part_limits: Amounts,
     pub storage: Vec<(Alias, isotrip_format::Plan)>,
 }
@@ -40,6 +41,7 @@ impl Local {
             registry: operations(),
             tree_limits: limits,
             matrix_limits: limits,
+            document_limits: limits,
             part_limits: limits,
             limits,
             storage: Vec::new(),
@@ -61,6 +63,35 @@ impl Local {
             .iter()
             .find(|(key, _)| key == alias)
             .map_or_else(|| Arc::clone(spec), |(_, reader)| reader.definition())
+    }
+
+    pub(crate) fn document_tree(
+        &self,
+        name: &str,
+    ) -> Result<Option<isotrip_tree::documents::Binding>, Code> {
+        let (alias, spec) = self
+            .registry
+            .carriers()
+            .find(|(a, _)| a.recognizes(name))
+            .ok_or(Code::Bind)?;
+        if !matches!(spec.storage, Storage::Documents(_)) {
+            return Ok(None);
+        }
+        self.compile_document_tree(alias, self.selected(alias, spec))
+            .map(Some)
+    }
+
+    fn compile_document_tree(
+        &self,
+        alias: &Alias,
+        spec: Arc<FormatSpec>,
+    ) -> Result<isotrip_tree::documents::Binding, Code> {
+        isotrip_tree::documents::Binding::compile(
+            &self.registry,
+            alias.clone(),
+            spec,
+            self.document_limits,
+        )
     }
 
     pub(crate) fn outline(&self, name: &str) -> Result<Option<isotrip_outline::Binding>, Code> {
@@ -126,6 +157,29 @@ impl Local {
         isotrip_columnar::Matrices::compile(&self.registry, alias, self.selected(alias, spec))
     }
 
+    fn install_rows(
+        &self,
+        mut host: Physical,
+        alias: &Alias,
+        selected: Arc<FormatSpec>,
+    ) -> Result<Physical, Code> {
+        match Directions::compile(&self.registry, Arc::clone(&selected)) {
+            Ok(pair) => {
+                host = install_reader(host, alias, Arc::new(pair.reader().clone()), self.limits);
+                host = install_writer(host, alias, Arc::new(pair), self.limits);
+            }
+            Err(Code::Capability) => match self.registry.compile(selected, Direction::Read) {
+                Ok(reader) => {
+                    host = install_reader(host, alias, Arc::new(reader), self.limits);
+                }
+                Err(Code::Capability) => host = host.register(alias.clone()),
+                Err(code) => return Err(code),
+            },
+            Err(code) => return Err(code),
+        }
+        Ok(host)
+    }
+
     pub(crate) fn physical(&self) -> Result<Physical, Code> {
         let mut host = Physical::with_matrix_limits(self.limits, self.matrix_limits);
         // The registrations whose definition takes the whole extent alone.
@@ -135,14 +189,17 @@ impl Local {
         let mut trees = Vec::new();
         let mut matrices = Vec::new();
         let mut parts = Vec::new();
+        let mut document_trees = Vec::new();
         let mut outlines = Vec::new();
         for (alias, spec) in self.registry.carriers() {
             let selected = self.selected(alias, spec);
             match &selected.storage {
-                Storage::Rows(_) => (),
+                Storage::Rows(_) => host = self.install_rows(host, alias, selected)?,
+                Storage::Documents(_) => {
+                    document_trees.push(self.compile_document_tree(alias, selected)?);
+                }
                 Storage::Outline(_) => {
                     outlines.push(self.compile_outline(alias, selected)?);
-                    continue;
                 }
                 Storage::Parts(_) => {
                     parts.push(isotrip_parts::Binding::compile(
@@ -151,7 +208,6 @@ impl Local {
                         selected,
                         self.part_limits,
                     )?);
-                    continue;
                 }
                 Storage::Matrix(_) => {
                     matrices.push(isotrip_matrix::Binding::compile(
@@ -160,7 +216,6 @@ impl Local {
                         &selected,
                         self.matrix_limits,
                     )?);
-                    continue;
                 }
                 Storage::Tree(_) => {
                     trees.push(isotrip_tree::Binding::compile(
@@ -169,14 +224,12 @@ impl Local {
                         selected,
                         self.tree_limits,
                     )?);
-                    continue;
                 }
                 Storage::Octets(_) => {
                     if takes_whole_extent(&selected) {
                         whole.push((alias.clone(), Arc::clone(&selected)));
                     }
                     host = install_octets(&self.registry, host, alias, selected)?;
-                    continue;
                 }
                 // No endpoint of this build carries ordered lines. The
                 // definition serves the sources of the lines profile, whose
@@ -186,28 +239,13 @@ impl Local {
                     if profile_framing() == Ok(binding.framing) {
                         lines.push(selected);
                     }
-                    continue;
                 }
-            }
-            match Directions::compile(&self.registry, Arc::clone(&selected)) {
-                Ok(pair) => {
-                    host =
-                        install_reader(host, alias, Arc::new(pair.reader().clone()), self.limits);
-                    host = install_writer(host, alias, Arc::new(pair), self.limits);
-                }
-                Err(Code::Capability) => match self.registry.compile(selected, Direction::Read) {
-                    Ok(reader) => {
-                        host = install_reader(host, alias, Arc::new(reader), self.limits);
-                    }
-                    Err(Code::Capability) => host = host.register(alias.clone()),
-                    Err(code) => return Err(code),
-                },
-                Err(code) => return Err(code),
             }
         }
         let host = host.lines(compile_lines(&self.registry, lines)?);
         Ok(host
             .trees(trees)
+            .document_trees(document_trees)
             .outlines(outlines)
             .parts(parts)
             .matrices(matrices)
@@ -290,6 +328,7 @@ fn profile_framing() -> Result<LineFraming, Code> {
         | Storage::Octets(_)
         | Storage::Tree(_)
         | Storage::Matrix(_)
+        | Storage::Documents(_)
         | Storage::Outline(_)
         | Storage::Parts(_) => Err(Code::Capability),
     }
@@ -404,6 +443,7 @@ pub fn physical(registry: Registry, limits: Amounts) -> Result<Physical, Code> {
         limits,
         tree_limits: limits,
         matrix_limits: limits,
+        document_limits: limits,
         part_limits: limits,
         storage: Vec::new(),
     }

@@ -35,29 +35,23 @@ that already use RDF.
 The rule holds when the resolved dependencies of that program name no
 PurRDF package and the program reads and writes its file.
 
-**Present state.** The rule is met in part. The typed reading and writing
-of TOML is the module `toml` of `isotrip-value`, beside `json` and `yaml`.
-The example program [`settings`](../../crates/isotrip-value/examples/settings.rs)
-derives a settings structure with nested defaults, reads it from a TOML file
-and writes it back. Its resolved dependencies name the three PurRDF packages
-of `isotrip-value` and no RDF model. `python3 -B tools/check.py workspace`
-lists them and refuses any other PurRDF package, so a new one fails the
-check.
+**Present state.** The [settings program](../../crates/isotrip-tree/examples/settings.rs)
+derives a structure with nested defaults, reads it from TOML and writes
+it back. The program and the typed model run without an RDF model.
+`python3 -B tools/check.py workspace` checks both dependency trees.
+Three PurRDF helper packages remain.
 
-| Package | PurRDF packages among its resolved dependencies | What it takes from them |
+| Package | PurRDF dependencies | Purpose |
 | --- | --- | --- |
-| `isotrip-derive` | none | nothing |
-| `isotrip-value` | `purrdf-hash`, `purrdf-lex`, `purrdf-xsd` | Error inspection and macros from `purrdf-hash`. Storage accounting, byte scanning and lexical rules from `purrdf-lex`. An integer helper and the RFC 3339 date and time rules for TOML from `purrdf-xsd`. |
-| `isotrip-toml`, `isotrip-json`, `isotrip-yaml` | those three and `purrdf-cdt`, `purrdf-core`, `purrdf-deflate`, `purrdf-events`, `purrdf-iri`, `purrdf-regex`, `purrdf-stack` | the RDF model, for the conversion of a document to a dataset |
+| `isotrip-derive` | none | Derive the typed mapping. |
+| `isotrip-value` | `purrdf-hash`, `purrdf-lex`, `purrdf-xsd` | Inspect errors, account for storage, scan bytes and check layout overlap. |
+| `isotrip-tree` | the same three | Read and write application values, validate dates and times, and locate source occurrences. |
+| `isotrip-toml`, `isotrip-json`, `isotrip-yaml` | those three and the RDF model | Project a document to a dataset and verify its reconstruction. |
 
 `isotrip-value` hashes the schema and physical layout with `thin-rust-blake3`.
 It takes the domains, field framing and stream length prefix from
 `thin-rust-frame`. The three document packages use `thin-rust-frame` for
 their identity fields and the RDF model for the content digest.
-
-`isotrip-toml` converts a TOML document to a dataset with the parser and the
-syntax nodes of `isotrip_value::toml`. It also keeps the edit path, whose
-documents carry a content digest of the RDF model.
 
 The rule is met when both of these hold:
 
@@ -87,9 +81,9 @@ correct and to measure. isotrip then spends its work on what no general
 library does: stating what a structure means, and proving what a change of
 format kept.
 
-**Present state.** isotrip has its own readers and writers today: the JSON,
-YAML, TOML, XML and CBOR modules of `isotrip-value`, and the document
-packages `isotrip-tree`, `isotrip-toml` and `isotrip-yaml`. It moves to the
+**Present state.** The JSON, XML and CBOR codecs live in `isotrip-value`.
+The document operations in `isotrip-tree` cover JSON, TOML and YAML.
+Each format moves to the
 `thin-rust` reader of a format when that reader is published. The gzip decoder in
 `thin-rust-deflate` checks each header and reports it before it decodes the
 member. The [binding](../../crates/isotrip-octets/src/members.rs) applies
@@ -361,6 +355,10 @@ map occurrences to typed values, records and matrices. The command
 passes the address and value forms of an edit to the binding. The
 [JSON cover](../../crates/isotrip-json/SPEC.md) projects the resulting
 tree to RDF and verifies the inverse under the same profile identity.
+The [document bindings](../../crates/isotrip-tree/src/documents.rs)
+select table assignments or a stream of documents. The TOML and YAML
+covers consume those same occurrences. Application values and edits
+need neither cover nor a semantic profile.
 
 [`isotrip-parts`](../../crates/isotrip-parts/src/lib.rs) gives the reader
 ordered ranges of headers, parts and boundaries without an RDF model.

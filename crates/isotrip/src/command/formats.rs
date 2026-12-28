@@ -91,6 +91,7 @@ fn authority(fields: &mut Fields) -> Result<crate::host::Local> {
     let mut limits = Amounts::default();
     let mut tree_limits = isotrip_tree::ceilings();
     let mut matrix_limits = isotrip_matrix::ceilings();
+    let mut document_limits = isotrip_tree::documents::ceilings();
     let mut part_limits = isotrip_parts::ceilings();
     for (name, value) in fields
         .defaulted("limits", |v| members(v, string))
@@ -99,6 +100,7 @@ fn authority(fields: &mut Fields) -> Result<crate::host::Local> {
         let quantity = limits.set_named(&name, &value)?;
         tree_limits.set(quantity, tree_limits[quantity].min(limits[quantity]));
         matrix_limits.set(quantity, matrix_limits[quantity].min(limits[quantity]));
+        document_limits.set(quantity, document_limits[quantity].min(limits[quantity]));
         part_limits.set(quantity, part_limits[quantity].min(limits[quantity]));
     }
     Ok(crate::host::Local {
@@ -106,6 +108,7 @@ fn authority(fields: &mut Fields) -> Result<crate::host::Local> {
         limits,
         tree_limits,
         matrix_limits,
+        document_limits,
         part_limits,
         storage: Vec::new(),
     })
@@ -132,11 +135,12 @@ fn store(fields: &mut Fields, limits: Amounts) -> Result<Store> {
 }
 
 pub(super) fn local(doc: &mut Value, stop: &crate::Cancellation) -> Result<crate::host::Local> {
-    let editing = doc["op"] == "edit";
+    let editing = doc["op"] == "edit" || doc["op"] == "rewrite";
     let Some(value) = doc.as_object_mut().and_then(|obj| obj.remove("authority")) else {
         return Ok(crate::host::Local {
             tree_limits: isotrip_tree::ceilings(),
             matrix_limits: isotrip_matrix::ceilings(),
+            document_limits: isotrip_tree::documents::ceilings(),
             part_limits: isotrip_parts::ceilings(),
             ..crate::host::Local::installed(Amounts::default())
         });
@@ -147,6 +151,7 @@ pub(super) fn local(doc: &mut Value, stop: &crate::Cancellation) -> Result<crate
         mut limits,
         mut tree_limits,
         mut matrix_limits,
+        mut document_limits,
         mut part_limits,
         mut storage,
     } = authority(&mut fields)?;
@@ -184,6 +189,9 @@ pub(super) fn local(doc: &mut Value, stop: &crate::Cancellation) -> Result<crate
     fields
         .close()
         .ok_or(if editing { Code::Route } else { Code::Schema })?;
+    document_limits
+        .spend(Quantity::Work, work - limits[Quantity::Work])
+        .map_err(|_q| Code::Limit)?;
     part_limits
         .spend(Quantity::Work, work - limits[Quantity::Work])
         .map_err(|_q| Code::Limit)?;
@@ -198,6 +206,7 @@ pub(super) fn local(doc: &mut Value, stop: &crate::Cancellation) -> Result<crate
         limits,
         tree_limits,
         matrix_limits,
+        document_limits,
         part_limits,
         storage,
     })

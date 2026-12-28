@@ -316,12 +316,13 @@ fn tree() -> FormatSpec {
     FormatSpec {
         language: 1,
         id: "https://isotrip.dev/format/json-1".into(),
-        revision: "1".into(),
+        revision: "2".into(),
         edition: "rfc8259".into(),
         model: isotrip_format::TREE.into(),
         parts: part(),
         columns: Vec::new(),
         storage: Storage::Tree(isotrip_format::TreeBinding {
+            source: "urn:isotrip:source".into(),
             extent: isotrip_format::TreeExtent {
                 max_source_bytes: 16 * 1024 * 1024,
                 max_values: 1_048_576,
@@ -429,6 +430,76 @@ fn org() -> FormatSpec {
     )
 }
 
+fn documents(name: &str, profile: &str, rules: isotrip_format::DocumentRules) -> FormatSpec {
+    use isotrip_format::{DocumentBinding, DocumentRules};
+    let (scan, depth, model_bytes, excluded) = match rules {
+        DocumentRules::Assignments => (A::TableAssignments, 256, 256 << 20, Feature::NonTextKey),
+        DocumentRules::Stream(_) => (A::DocumentStream, 128, 128 << 20, Feature::TemporalValue),
+    };
+    let mut exclusions = BTreeSet::from([
+        Feature::ByteString,
+        Feature::OtherTag,
+        Feature::PresentNull,
+        excluded,
+    ]);
+    if matches!(rules, DocumentRules::Stream(_)) {
+        exclusions.extend([Feature::NonFiniteNumber, Feature::CollectionKey]);
+    } else {
+        exclusions.extend([
+            Feature::NullValue,
+            Feature::WideInteger,
+            Feature::NonTableRoot,
+        ]);
+    }
+    FormatSpec {
+        language: 1,
+        id: format!("https://isotrip.dev/format/{name}-1"),
+        revision: "1".into(),
+        edition: format!("{name}-1"),
+        model: isotrip_format::DOCUMENTS.into(),
+        parts: part(),
+        columns: Vec::new(),
+        storage: Storage::Documents(DocumentBinding {
+            source: "urn:isotrip:source".into(),
+            namespace: format!("https://w3id.org/purrdf/{name}#"),
+            profile: profile.into(),
+            version: 1,
+            identifier_bytes: 4096,
+            namespace_bytes: 2048,
+            profile_bytes: 1024,
+            bytes: 16 << 20,
+            nodes: 1 << 20,
+            depth,
+            model_bytes,
+            rules,
+            read: vec![scan],
+            write: vec![scan],
+            edit: vec![scan, A::ReplaceScalar],
+            exclusions,
+        }),
+    }
+}
+
+fn stream() -> FormatSpec {
+    documents(
+        "yaml",
+        "purrdf-yaml-source",
+        isotrip_format::DocumentRules::Stream(isotrip_format::StreamExtent {
+            documents: 1 << 20,
+            typed_documents: 1024,
+            aliases: true,
+            spans: (2 << 20) + 1,
+            partition_bytes: 64 << 20,
+            statements: 2 << 20,
+            payload_bytes: 512 << 20,
+            projection_bytes: 512 << 20,
+            decode_bytes: 256 << 20,
+            numeric_work: 1 << 26,
+            numeric_bytes: 32 << 20,
+        }),
+    )
+}
+
 fn publication() -> Result<Vec<u8>> {
     let mut store = Store::new();
     let mut carriers = Vec::new();
@@ -448,6 +519,17 @@ fn publication() -> Result<Vec<u8>> {
         ("markdown", Some("md"), "text/markdown", markdown()),
         ("org", None, "text/org", org()),
         ("mime", Some("eml"), "message/rfc822", parts()),
+        (
+            "toml",
+            None,
+            "application/toml",
+            documents(
+                "toml",
+                "purrdf-toml-lossless",
+                isotrip_format::DocumentRules::Assignments,
+            ),
+        ),
+        ("yaml", Some("yml"), "application/yaml", stream()),
     ] {
         carriers.push(Registration {
             time: isotrip_format::TimeDisplay::Rfc3339,
@@ -473,7 +555,7 @@ fn publication() -> Result<Vec<u8>> {
             projection(&mut store)?,
         ],
     };
-    let (root, data) = artifact("https://isotrip.dev/catalog/tables", "5", &catalog)?;
+    let (root, data) = artifact("https://isotrip.dev/catalog/tables", "6", &catalog)?;
     store.insert(root.clone(), data);
     let distribution = Distribution {
         root,

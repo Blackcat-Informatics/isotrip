@@ -5,10 +5,10 @@
 
 use std::{borrow::Cow, io};
 
+use isotrip_tree::stream::{ErrorKind, Stream as Yaml, WriteProgress};
 use isotrip_value::{
     Compound, Decode, Describe, Description, Encode, Event, ModelError, ModelErrorKind, ModelPath,
     PathSegment, ReadHint, Scalar, Shape, Sink, TemporalKind, ValueReader, ValueWriter,
-    yaml::{ErrorKind, WriteProgress, Yaml},
 };
 
 #[derive(Debug, PartialEq, isotrip_value::Model)]
@@ -57,7 +57,7 @@ fn unsupported_tagged_enum_does_not_emit_a_document() {
         .encode(&Setting::Count(17), &mut output)
         .unwrap_err();
     assert!(matches!(
-        failure.kind(),
+        &failure.kind,
         ErrorKind::Model(error)
             if matches!(error.kind(), ModelErrorKind::Mismatch { expected: "external enum representation" })
     ));
@@ -83,7 +83,7 @@ fn absent_and_explicitly_empty_documents_are_distinct() {
     assert_eq!(bounded.decode::<Option<i32>>("---\n").unwrap(), None);
 
     assert!(matches!(
-        yaml.decode::<Option<i32>>("").unwrap_err().kind(),
+        &yaml.decode::<Option<i32>>("").unwrap_err().kind,
         ErrorKind::MissingDocument
     ));
     let stream = "---\n---\n0x1f\n";
@@ -92,7 +92,7 @@ fn absent_and_explicitly_empty_documents_are_distinct() {
     let second = yaml.decode::<Option<i32>>(stream).unwrap_err();
     assert_eq!(second.document(), Some(2));
     assert_eq!(second.position().unwrap().line, 2);
-    assert!(matches!(second.kind(), ErrorKind::MultipleDocuments));
+    assert!(matches!(&second.kind, ErrorKind::MultipleDocuments));
 
     let mut output = Vec::new();
     assert_eq!(
@@ -200,14 +200,14 @@ fn typed_keys_use_core_numbers_and_report_native_and_model_locations() {
             column: 1,
         }
     );
-    let ErrorKind::Model(error) = refusal.kind() else {
+    let ErrorKind::Model(error) = &refusal.kind else {
         panic!("typed key refusal")
     };
     assert_eq!(error.path().unwrap(), &[PathSegment::Index(0)]);
 
     let repeated = yaml.decode::<Pairs>("1: a\n0x1: b\n").unwrap_err();
     assert_eq!(repeated.position().unwrap().line, 2);
-    let ErrorKind::Model(error) = repeated.kind() else {
+    let ErrorKind::Model(error) = &repeated.kind else {
         panic!("resolved duplicate key")
     };
     assert_eq!(error.path().unwrap(), &[PathSegment::Index(1)]);
@@ -280,7 +280,7 @@ fn core_keeps_date_like_text_but_refuses_native_temporal_values_and_keys() {
             &[PathSegment::Index(0)][..],
         ),
     ] {
-        let ErrorKind::Model(error) = error.kind() else {
+        let ErrorKind::Model(error) = &error.kind else {
             panic!("temporal model refusal")
         };
         assert!(matches!(
@@ -332,7 +332,7 @@ fn floating_key_identity_agrees_with_the_emitted_core_number() {
     let duplicate = yaml
         .encode(&MixedFloatKeys(widened), &mut output)
         .unwrap_err();
-    let ErrorKind::Model(error) = duplicate.kind() else {
+    let ErrorKind::Model(error) = &duplicate.kind else {
         panic!("resolved duplicate key")
     };
     assert_eq!(error.path().unwrap(), &[PathSegment::Index(1)]);
@@ -361,7 +361,7 @@ fn alias_expansion_and_numeric_work_share_stream_limits() {
     yaml.read.core.max_nodes = 10;
     let refusal = yaml.decode_stream::<Vec<Vec<i8>>>(input).unwrap_err();
     assert_eq!(refusal.document(), Some(2));
-    assert!(matches!(refusal.kind(), ErrorKind::Syntax(native)
+    assert!(matches!(&refusal.kind, ErrorKind::Syntax(native)
         if matches!(native.kind(), purrdf_lex::yaml::ErrorKind::Nodes { limit: 10 })));
     yaml.read.core.max_nodes = 20;
     let refusal = yaml
@@ -390,7 +390,7 @@ fn tag_and_syntax_refusals_retain_their_native_document() {
         .decode_stream::<String>("---\nknown\n---\n*unknown\n")
         .unwrap_err();
     assert_eq!(syntax.document(), Some(2));
-    assert!(matches!(syntax.kind(), ErrorKind::Syntax(error)
+    assert!(matches!(&syntax.kind, ErrorKind::Syntax(error)
         if matches!(error.kind(), purrdf_lex::yaml::ErrorKind::UnknownAlias { .. })));
 }
 
@@ -428,7 +428,7 @@ fn failure_progress_counts_confirmed_bytes_and_complete_documents() {
     );
     assert_eq!(sink.bytes, b"---\n7\n---");
     assert!(
-        matches!(error.kind(), ErrorKind::Model(error) if matches!(error.kind(), ModelErrorKind::Sink(_)))
+        matches!(&error.kind, ErrorKind::Model(error) if matches!(error.kind(), ModelErrorKind::Sink(_)))
     );
 
     let mut sink = PrefixSink {
@@ -497,7 +497,7 @@ fn adapter_scratch_cannot_escape_native_allocation_admission() {
     // the model's live map frame. A larger allowance admits that same input.
     yaml.read.core.max_allocation_bytes = occupied;
     let refused = yaml.decode::<Pairs>(input).unwrap_err();
-    assert!(matches!(refused.kind(), ErrorKind::Model(error)
+    assert!(matches!(&refused.kind, ErrorKind::Model(error)
         if matches!(error.kind(), ModelErrorKind::Storage(isotrip_value::StorageError::AdmissionFailed))));
     yaml.read.core.max_allocation_bytes = occupied + 4096;
     assert_eq!(yaml.decode::<Pairs>(input).unwrap().0.len(), 2);
@@ -508,7 +508,7 @@ fn adapter_scratch_cannot_escape_native_allocation_admission() {
     yaml.write.max_allocation_bytes = 1024;
     let mut output = Vec::new();
     let refused = yaml.encode(&Wrapped(64), &mut output).unwrap_err();
-    assert!(matches!(refused.kind(), ErrorKind::Model(error)
+    assert!(matches!(&refused.kind, ErrorKind::Model(error)
         if matches!(error.kind(), ModelErrorKind::Storage(isotrip_value::StorageError::AdmissionFailed))));
     assert_eq!(output, b"");
     assert_eq!(yaml.encode(&Wrapped(1), &mut output).unwrap().documents, 1);

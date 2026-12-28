@@ -66,6 +66,21 @@ names = ['json']
 note = 'It scans JSON occurrences and spells and places edits over the general reader.'
 
 [[package]]
+prefix = 'crates/isotrip-tree/src/operation/assignment/'
+names = ['toml']
+note = 'It scans TOML statements, emits table syntax and places edits.'
+
+[[package]]
+prefix = 'crates/isotrip-tree/src/operation/assignment/parse.rs'
+names = ['gts']
+note = 'The date and time operation uses the GTS separator rule to admit a single space.'
+
+[[package]]
+prefix = 'crates/isotrip-tree/src/operation/flow.rs'
+names = ['yaml']
+note = 'It uses the YAML stream scanner and spells flow values.'
+
+[[package]]
 prefix = 'crates/isotrip-outline/src/syntax/'
 names = ['html', 'markdown', 'md']
 note = 'The block and inline operations scan embedded HTML and name the syntax in diagnostics.'
@@ -146,16 +161,6 @@ names = ['json']
 note = 'It is the JSON operation of the typed model.'
 
 [[package]]
-prefix = 'crates/isotrip-value/src/toml.rs'
-names = ['toml']
-note = 'It is the TOML operation of the typed model.'
-
-[[package]]
-prefix = 'crates/isotrip-value/src/toml/'
-names = ['toml']
-note = 'It is the TOML operation of the typed model.'
-
-[[package]]
 prefix = 'crates/isotrip-value/src/xml.rs'
 names = ['xml']
 note = 'It is the XML operation of the typed model.'
@@ -164,16 +169,6 @@ note = 'It is the XML operation of the typed model.'
 prefix = 'crates/isotrip-value/src/xml/'
 names = ['xml']
 note = 'It is the XML operation of the typed model.'
-
-[[package]]
-prefix = 'crates/isotrip-value/src/yaml.rs'
-names = ['yaml', 'yml']
-note = 'It is the YAML operation of the typed model.'
-
-[[package]]
-prefix = 'crates/isotrip-value/src/yaml/'
-names = ['yaml', 'yml']
-note = 'It is the YAML operation of the typed model.'
 
 [[package]]
 prefix = 'crates/isotrip-format/src/portable.rs'

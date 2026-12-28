@@ -13,7 +13,8 @@ caller-supplied sink.
 
 Use `check_encoding` to test writer admission without keeping output bytes.
 For a sequence of records select `stream::Framing` and reuse a
-`stream::Reader`. Set `toml::Bounds` on a `toml::Toml` codec for source
+`stream::Reader`. For tables and document streams, set the
+[document binding](../isotrip-tree/OPTIMIZATIONS.md) limits on source
 bytes, node count, nesting depth and model bytes.
 
 ## Maximum throughput

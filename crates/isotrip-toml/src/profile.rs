@@ -2,17 +2,16 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
 use crate::TomlError;
-use isotrip_value::toml::Bounds;
+use crate::identity;
+use isotrip_format::{DocumentRules, Quantity};
+use isotrip_tree::assignment::Bounds;
+use isotrip_tree::documents::{self, Binding};
 use purrdf_core::{BaseIri, ContentDigest};
-use thin_rust_frame::{Domain, frame_le};
 
 /// The grammar accepted by this profile.
 pub const SPECIFICATION_VERSION: &str = "1.1.0";
 /// Explicitly offered namespace; never selected by an implicit default.
 pub const STANDARD_NAMESPACE: &str = "https://w3id.org/purrdf/toml#";
-const PROFILE_DOMAIN: Domain = Domain::new(b"purrdf-toml-profile-v1");
-const DOCUMENT_DOMAIN: Domain = Domain::new(b"purrdf-toml-document-v1");
-
 pub(crate) const TERMS: &[&str] = &[
     "Document",
     "Value",
@@ -87,13 +86,15 @@ impl Vocabulary {
 }
 
 /// Immutable language, vocabulary, version and admission law.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct Profile {
     vocabulary: Vocabulary,
     bounds: Bounds,
     name: String,
     version: u32,
     identity: ContentDigest,
+    pub(crate) binding: Binding,
+    pub(crate) identifier_bytes: usize,
 }
 
 impl Profile {
@@ -106,56 +107,88 @@ impl Profile {
         vocabulary: Vocabulary,
         bounds: Bounds,
     ) -> Result<Self, TomlError> {
-        let name = name.into();
-        if name.is_empty()
-            || name.len() > 1024
-            || version == 0
-            || bounds.max_source_bytes == 0
-            || bounds.max_source_bytes > u64::from(u32::MAX)
-            || bounds.max_nodes == 0
-            || bounds.max_depth == 0
-            || bounds.max_model_bytes == 0
-            || bounds.max_model_bytes > u64::from(u32::MAX)
+        let mut d = documents::assignments().clone();
+        d.profile = name.into();
+        d.version = version;
+        d.namespace = vocabulary.0;
+        let count = |n| {
+            u32::try_from(n)
+                .map_err(|_overflow| TomlError::Profile("extent exceeds portable count"))
+        };
+        d.bytes = count(bounds.max_source_bytes)?;
+        d.model_bytes = count(bounds.max_model_bytes)?;
+        d.depth = bounds.max_depth;
+        d.nodes = bounds.max_nodes;
+        let binding = Binding::standalone(d).map_err(isotrip_tree::Error::from)?;
+        Self::selected(&binding)
+    }
+    /// Explicitly select the shipped profile and its bounds.
+    /// # Errors
+    /// Propagate vocabulary and profile validation failures.
+    pub fn standard() -> Result<Self, TomlError> {
+        Self::selected(
+            &Binding::standalone(documents::assignments().clone())
+                .map_err(isotrip_tree::Error::from)?,
+        )
+    }
+
+    /// Bind the vocabulary and identity of the selected declaration.
+    /// # Errors
+    /// Reject a missing reader or invalid declaration.
+    pub fn selected(binding: &Binding) -> Result<Self, TomlError> {
+        let d = binding.controls().map_err(isotrip_tree::Error::from)?;
+        if !matches!(d.rules, DocumentRules::Assignments) {
+            return Err(TomlError::Profile("expected table assignments"));
+        }
+        let identifier_bytes = d.identifier_bytes as usize;
+        if TERMS
+            .iter()
+            .any(|term| d.namespace.len().saturating_add(term.len()) > identifier_bytes)
         {
-            return Err(TomlError::Profile(
-                "nonempty name, nonzero version and portable nonzero bounds required",
-            ));
+            return Err(TomlError::Binding(isotrip_format::Code::Limit.into()));
         }
-        let mut bytes = Vec::new();
-        for field in [
-            PROFILE_DOMAIN.as_bytes(),
-            b"toml-1.1.0-flat-occurrences-scalar-cover-v1",
-            name.as_bytes(),
-            vocabulary.base().as_bytes(),
-        ] {
-            frame_le(&mut bytes, field);
-        }
-        bytes.extend_from_slice(&version.to_le_bytes());
-        bytes.extend_from_slice(&bounds.max_source_bytes.to_le_bytes());
-        bytes.extend_from_slice(&bounds.max_nodes.to_le_bytes());
-        bytes.extend_from_slice(&bounds.max_depth.to_le_bytes());
-        bytes.extend_from_slice(&bounds.max_model_bytes.to_le_bytes());
-        for local in TERMS {
-            frame_le(&mut bytes, local.as_bytes());
-        }
+        let vocabulary = Vocabulary::under(d.namespace.clone())?;
+        let name = d.profile.clone();
+        let version = d.version;
+        let bounds = Bounds::from(d);
+        let bytes = identity::profile(
+            &name,
+            version,
+            vocabulary.base(),
+            (
+                bounds.max_source_bytes,
+                bounds.max_nodes,
+                bounds.max_depth,
+                bounds.max_model_bytes,
+            ),
+            TERMS,
+        );
         Ok(Self {
             vocabulary,
             bounds,
             name,
             version,
             identity: ContentDigest::of(&bytes),
+            binding: binding.clone(),
+            identifier_bytes,
         })
     }
-    /// Explicitly select the shipped profile and its bounds.
-    /// # Errors
-    /// Propagate vocabulary and profile validation failures.
-    pub fn standard() -> Result<Self, TomlError> {
-        Self::new(
-            "purrdf-toml-lossless",
-            1,
-            Vocabulary::standard()?,
-            Bounds::standard(),
-        )
+    pub(crate) fn admit_identifier(&self, text: &str) -> Result<(), TomlError> {
+        if text.len() > self.identifier_bytes {
+            return Err(TomlError::Binding(isotrip_format::Code::Limit.into()));
+        }
+        Ok(())
+    }
+    pub(crate) fn statements(&self) -> usize {
+        self.binding.limits()[Quantity::Quads]
+    }
+
+    pub(crate) fn effective(&self) -> Bounds {
+        let mut b = self.bounds;
+        let limits = self.binding.limits();
+        b.max_source_bytes = b.max_source_bytes.min(limits[Quantity::Input] as u64);
+        b.max_model_bytes = b.max_model_bytes.min(limits[Quantity::Scratch] as u64);
+        b
     }
     /// Content identity of the full profile law.
     #[must_use]
@@ -183,11 +216,7 @@ impl Profile {
         self.version
     }
     pub(crate) fn document_id(&self, source: &str, digest: ContentDigest) -> String {
-        let mut bytes = Vec::new();
-        frame_le(&mut bytes, DOCUMENT_DOMAIN.as_bytes());
-        frame_le(&mut bytes, source.as_bytes());
-        bytes.extend_from_slice(self.identity.as_bytes());
-        bytes.extend_from_slice(digest.as_bytes());
+        let bytes = identity::document(source, self.identity.as_bytes(), digest.as_bytes());
         let base = self
             .vocabulary
             .base()

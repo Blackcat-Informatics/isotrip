@@ -80,12 +80,17 @@ impl<'p, 'm, 's> Emitter<'p, 'm, 's> {
         suffix: impl core::fmt::Display,
     ) -> Result<TermId, YamlError> {
         let text = self.memory.format(&format_args!("{root}#{suffix}"))?;
+        admit_count(
+            text.len(),
+            self.profile.vocabulary().identifier_bytes,
+            "identifier bytes",
+        )?;
         let id = self.builder.intern_iri_with_memory(&text, self.memory)?;
         self.memory.release_string(text)?;
         Ok(id)
     }
     fn fact(&mut self, subject: TermId, local: &str, object: Object<'_>) -> Result<(), YamlError> {
-        let bounds = self.profile.bounds();
+        let bounds = self.profile.effective();
         let statements = self
             .statements
             .checked_add(1)
@@ -205,7 +210,10 @@ fn iri_bytes(term: TermRef<'_>) -> Result<usize, YamlError> {
 /// # Errors
 /// Returns original grammar, storage, profile or RDF errors, never partial RDF.
 pub fn encode(source: SourceDocument<'_>, profile: &Profile) -> Result<RdfDataset, YamlError> {
-    project(&analyze(source, profile)?, profile)
+    project(
+        &analyze(source, profile, &isotrip_format::Cancellation::default())?,
+        profile,
+    )
 }
 
 /// Deterministic metadata and byte cover; no semantic YAML construction runs.
@@ -217,10 +225,17 @@ pub fn encode(source: SourceDocument<'_>, profile: &Profile) -> Result<RdfDatase
     reason = "Keep the ordered statement emission together with their shared cursor and error positions."
 )]
 pub fn project(document: &Document<'_>, profile: &Profile) -> Result<RdfDataset, YamlError> {
+    if !profile.binding.admits_scan_from(&document.binding)? {
+        analyze(
+            document.source,
+            profile,
+            &isotrip_format::Cancellation::default(),
+        )?;
+    }
     if document.profile != profile.identity() {
         return Err(YamlError::Metadata("model/profile identity mismatch"));
     }
-    let mut ceiling = Ceiling(profile.bounds().max_projection_bytes);
+    let mut ceiling = Ceiling(profile.effective().max_projection_bytes);
     let mut memory = Memory::new(&mut ceiling);
     let mut emit = Emitter::new(profile, document.id(), &mut memory)?;
     let root = emit.root;

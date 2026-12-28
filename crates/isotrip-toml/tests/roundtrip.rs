@@ -12,7 +12,7 @@
 use isotrip_toml::{
     Profile, SourceDocument, TomlError, Vocabulary, analyze, decode_document, project,
 };
-use isotrip_value::toml::{Bounds, Error, Kind, Scalar};
+use isotrip_tree::assignment::{Bounds, Error, Kind, Scalar};
 
 const SOURCE: &str = "https://example.org/ledger.toml";
 const LEDGER: &str = "# authored ledger\r\nname = 'Census'\r\nquoted.\"a.b\" = \"\\x41\\u0042\\U00000043\\e\"\r\n[[job]]\r\nid = 'one'\r\nproviders = [{ name = 'native', enabled = true, },]\r\n[job.variant]\r\ncount = 0x7fff\r\n[[job]]\r\nid = 'two'\r\nempty = []\r\n";
@@ -66,11 +66,18 @@ empty = {}
                 bytes: text.as_bytes(),
             },
             &profile,
+            &isotrip_format::Cancellation::default(),
         )
         .unwrap();
         let dataset = project(&model, &profile).unwrap();
         assert_eq!(
-            decode_document(&dataset, model.id(), &profile).unwrap(),
+            decode_document(
+                &dataset,
+                model.id(),
+                &profile,
+                &isotrip_format::Cancellation::default()
+            )
+            .unwrap(),
             text
         );
         let encoded = purrdf_rdf::serialize_dataset_to_format(
@@ -81,7 +88,13 @@ empty = {}
         .unwrap();
         let parsed = purrdf_rdf::parse_dataset(&encoded.bytes, "text/turtle", None).unwrap();
         assert_eq!(
-            decode_document(&parsed, model.id(), &profile).unwrap(),
+            decode_document(
+                &parsed,
+                model.id(),
+                &profile,
+                &isotrip_format::Cancellation::default()
+            )
+            .unwrap(),
             text
         );
     }
@@ -95,6 +108,7 @@ fn declarations_and_typed_semantics_keep_original_ownership() {
             bytes: LEDGER.as_bytes(),
         },
         &profile,
+        &isotrip_format::Cancellation::default(),
     )
     .unwrap();
     let jobs: Vec<_> = model
@@ -138,6 +152,7 @@ fn declarations_and_typed_semantics_keep_original_ownership() {
                 bytes: text.as_bytes(),
             },
             &profile,
+            &isotrip_format::Cancellation::default(),
         )
         .unwrap();
         let dataset = project(&model, &profile).unwrap();
@@ -149,7 +164,13 @@ fn declarations_and_typed_semantics_keep_original_ownership() {
                         && literal.datatype.as_deref() == Some(profile.vocabulary().term(local).unwrap().as_str()))
         }));
         assert_eq!(
-            decode_document(&dataset, model.id(), &profile).unwrap(),
+            decode_document(
+                &dataset,
+                model.id(),
+                &profile,
+                &isotrip_format::Cancellation::default()
+            )
+            .unwrap(),
             text
         );
     }
@@ -190,7 +211,8 @@ fn invalid_forms_and_valid_neighbours_obey_toml_boundaries() {
                     id: SOURCE,
                     bytes: text.as_bytes()
                 },
-                &profile
+                &profile,
+                &isotrip_format::Cancellation::default()
             )
             .is_err(),
             "accepted invalid {text:?}"
@@ -214,6 +236,7 @@ fn invalid_forms_and_valid_neighbours_obey_toml_boundaries() {
                 bytes: text.as_bytes(),
             },
             &profile,
+            &isotrip_format::Cancellation::default(),
         )
         .unwrap_or_else(|error| panic!("valid {text:?}: {error}"));
     }
@@ -237,6 +260,7 @@ fn depth_nodes_and_model_bounds_refuse_without_native_recursion() {
                     bytes: owned.as_bytes(),
                 },
                 &copied,
+                &isotrip_format::Cancellation::default(),
             )
             .unwrap();
             drop(model);
@@ -251,7 +275,8 @@ fn depth_nodes_and_model_bounds_refuse_without_native_recursion() {
                 id: SOURCE,
                 bytes: refused.as_bytes()
             },
-            &profile
+            &profile,
+            &isotrip_format::Cancellation::default()
         ),
         Err(TomlError::Parse(Error::Limit {
             resource: "depth",
@@ -279,7 +304,8 @@ fn depth_nodes_and_model_bounds_refuse_without_native_recursion() {
                     id: SOURCE,
                     bytes: b"a=1"
                 },
-                &profile
+                &profile,
+                &isotrip_format::Cancellation::default()
             ),
             Err(TomlError::Parse(Error::Limit { .. }))
         ));
@@ -306,6 +332,7 @@ fn a_ledger_job_and_its_provider_are_queried_through_the_real_engine() {
             bytes: LEDGER.as_bytes(),
         },
         &profile,
+        &isotrip_format::Cancellation::default(),
     )
     .unwrap();
     let dataset = project(&model, &profile).unwrap();
@@ -354,6 +381,7 @@ fn selected_documents_refuse_forged_structure_and_incomplete_covers() {
             bytes: LEDGER.as_bytes(),
         },
         &profile,
+        &isotrip_format::Cancellation::default(),
     )
     .unwrap();
     let dataset = project(&model, &profile).unwrap();
@@ -397,7 +425,13 @@ fn selected_documents_refuse_forged_structure_and_incomplete_covers() {
             assert!(edited, "fixture must exercise {local}");
             let tampered = builder.freeze().unwrap();
             assert!(
-                decode_document(&tampered, model.id(), &profile).is_err(),
+                decode_document(
+                    &tampered,
+                    model.id(),
+                    &profile,
+                    &isotrip_format::Cancellation::default()
+                )
+                .is_err(),
                 "accepted forged {local}, change={change}"
             );
         }
@@ -408,6 +442,7 @@ fn selected_documents_refuse_forged_structure_and_incomplete_covers() {
             bytes: b"name = 'revision two'\n",
         },
         &profile,
+        &isotrip_format::Cancellation::default(),
     )
     .unwrap();
     let second_graph = project(&second, &profile).unwrap();
@@ -421,14 +456,34 @@ fn selected_documents_refuse_forged_structure_and_incomplete_covers() {
     }
     let combined = combined.freeze().unwrap();
     assert_eq!(
-        decode_document(&combined, model.id(), &profile).unwrap(),
+        decode_document(
+            &combined,
+            model.id(),
+            &profile,
+            &isotrip_format::Cancellation::default()
+        )
+        .unwrap(),
         LEDGER
     );
     assert_eq!(
-        decode_document(&combined, second.id(), &profile).unwrap(),
+        decode_document(
+            &combined,
+            second.id(),
+            &profile,
+            &isotrip_format::Cancellation::default()
+        )
+        .unwrap(),
         second.text()
     );
-    assert!(decode_document(&combined, "https://example.org/absent", &profile).is_err());
+    assert!(
+        decode_document(
+            &combined,
+            "https://example.org/absent",
+            &profile,
+            &isotrip_format::Cancellation::default()
+        )
+        .is_err()
+    );
     let other = Profile::new(
         "other",
         1,
@@ -436,7 +491,15 @@ fn selected_documents_refuse_forged_structure_and_incomplete_covers() {
         Bounds::standard(),
     )
     .unwrap();
-    assert!(decode_document(&combined, model.id(), &other).is_err());
+    assert!(
+        decode_document(
+            &combined,
+            model.id(),
+            &other,
+            &isotrip_format::Cancellation::default()
+        )
+        .is_err()
+    );
     assert!(project(&model, &other).is_err());
 
     // RDF 1.2 role projections share fact identity, while a conflicting fact or
@@ -453,7 +516,13 @@ fn selected_documents_refuse_forged_structure_and_incomplete_covers() {
             .unwrap();
         let side_table = builder.freeze().unwrap();
         assert_eq!(
-            decode_document(&side_table, model.id(), &profile).is_err(),
+            decode_document(
+                &side_table,
+                model.id(),
+                &profile,
+                &isotrip_format::Cancellation::default()
+            )
+            .is_err(),
             forged
         );
     }
@@ -466,12 +535,28 @@ fn selected_documents_refuse_forged_structure_and_incomplete_covers() {
             RdfTerm::Iri(model.id().to_owned()),
         ))
         .unwrap();
-    assert!(decode_document(&builder.freeze().unwrap(), model.id(), &profile).is_err());
+    assert!(
+        decode_document(
+            &builder.freeze().unwrap(),
+            model.id(),
+            &profile,
+            &isotrip_format::Cancellation::default()
+        )
+        .is_err()
+    );
     let mut builder = RdfDatasetBuilder::new();
     builder.push_dataset(&dataset).unwrap();
     let graph = builder.intern_iri(model.id()).unwrap();
     builder.declare_named_graph(graph).unwrap();
-    assert!(decode_document(&builder.freeze().unwrap(), model.id(), &profile).is_err());
+    assert!(
+        decode_document(
+            &builder.freeze().unwrap(),
+            model.id(),
+            &profile,
+            &isotrip_format::Cancellation::default()
+        )
+        .is_err()
+    );
 }
 
 fn frozen_toml_conformance_checks_grammar_and_typed_values() {
@@ -493,6 +578,7 @@ fn frozen_toml_conformance_checks_grammar_and_typed_values() {
                 bytes: &bytes,
             },
             &profile,
+            &isotrip_format::Cancellation::default(),
         );
         if name.starts_with("invalid/") {
             invalid += 1;
@@ -532,7 +618,7 @@ fn check_tagged(
     document: &isotrip_toml::Document<'_>,
     expected: &purrdf_lex::json::Value,
 ) -> Result<(), String> {
-    use isotrip_value::toml::Float;
+    use isotrip_tree::assignment::Float;
     use purrdf_lex::json::Value;
     use purrdf_xsd::rfc3339::{self, LeapSecond, Separator};
     let stamp =

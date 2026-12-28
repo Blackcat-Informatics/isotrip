@@ -14,7 +14,7 @@ note = 'A table lists the four RDF syntaxes of the adapter and their graph admis
 [[route]]
 id = 'route:architecture:present-readers'
 path = 'docs/architecture/README.md'
-anchor = '**Present state.** isotrip has its own readers and writers today'
+anchor = '**Present state.** The JSON, XML and CBOR codecs live in `isotrip-value`'
 count = 1
 state = 'bypass'
 note = 'The architecture lists the formats that have readers and writers of their own.'
@@ -38,7 +38,7 @@ note = 'A table fixes the ledger operation and result for each kind of typed req
 [[route]]
 id = 'route:crates:value-formats'
 path = 'crates/README.md'
-anchor = 'writes JSON, YAML, TOML, CBOR and XML without the RDF model'
+anchor = 'writes JSON, CBOR and XML without the RDF model'
 count = 1
 state = 'bypass'
 note = 'A list fixes the formats of the typed model.'
@@ -147,14 +147,6 @@ anchor = 'For RDF 1.2 use `ttl`, `trig`, `nt` or `nq`.'
 count = 1
 state = 'bypass'
 note = 'The document conversion lists its RDF endpoint names.'
-
-[[route]]
-id = 'route:integrations:value-codecs'
-path = 'integrations/README.md'
-anchor = 'choose JSON, TOML or YAML as the initial document codec'
-count = 1
-state = 'bypass'
-note = 'Typed values start in one of three listed document codecs.'
 
 [[route]]
 id = 'route:loss-ledger:climate-flat'

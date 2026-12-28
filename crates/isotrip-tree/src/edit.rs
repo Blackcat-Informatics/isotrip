@@ -7,14 +7,14 @@ use super::{Binding, Code, Error, Form, Kind, Tree, refusal};
 use isotrip_core::Cancellation;
 use isotrip_format::{Amounts, Direction, Feature, Plan, Quantity};
 
-fn form(value: &Form) -> Result<(&str, &Form), Error> {
+pub(crate) fn form(value: &Form) -> Result<(&str, &Form), Error> {
     let [(name, content)] = value.as_object().ok_or(Error::Route)?.members() else {
         return Err(Error::Route);
     };
     Ok((name, content))
 }
 
-fn content<'a>(value: &'a Form, plan: &Plan) -> Result<Content<'a>, Error> {
+pub(crate) fn content<'a>(value: &'a Form, plan: &Plan) -> Result<Content<'a>, Error> {
     let (name, value) = form(value)?;
     match name {
         "text" => Ok(Content::Text(value.as_str().ok_or(Code::Type)?)),
@@ -165,7 +165,7 @@ impl Binding {
         stop: &Cancellation,
     ) -> Result<Vec<u8>, Error> {
         let plan = self.plan(Direction::Edit)?;
-        let mut left = self.limits;
+        let mut left = self.receiver.limits;
         let tree = self.scan(source, &mut left, stop)?;
         let mut patches = Vec::new();
         let mut selection = Selection {

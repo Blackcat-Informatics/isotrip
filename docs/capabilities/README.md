@@ -77,6 +77,38 @@ An error returns no product. Editing writes no ledger or report.
 | Missing, ambiguous or mistyped address, existing name, overlapping changes or two insertions at one place | `E_SELECTION` |
 | Exceeded ceiling | `E_LIMIT` |
 
+Table assignments and document streams accept the same path and
+content forms. Use a decoded key or a zero-based sequence index.
+An insertion names the containing table or mapping and a new text key.
+A table can be implicit, dotted, inline or an element of an array of
+tables. A stream edit requires a single document. It refuses paths
+through aliases or shared anchors, ambiguous keys and replacement of
+tagged or block scalars. All changes refer to the original input.
+If any change fails, the command returns no edited bytes.
+
+### Rewrite typed documents
+
+Send `rewrite` with a registered `carrier`, a hexadecimal `source` and
+optional `authority`. The following request reads the table `a=1`.
+
+```json
+{"op":"rewrite","carrier":"toml","source":"613d31"}
+```
+
+The reply gives `status` as `rewritten` and the fresh spelling in
+hexadecimal `primary`. The command maps each typed event to the selected
+writer and reads the complete output again before returning it.
+A rewrite discards comments and presentation, including anchor names.
+Use a strict conversion to keep every source byte.
+
+A rewrite requires one root by default. For `yaml` or `yml`, set
+`stream` to `true` to process every root in order, including an empty
+stream. The table traversal refuses stream mode. A failure in any
+document returns no product. The source and product share the
+`Work` allowance with typed event transfer. Numeric conversion has a
+separate phase limit capped by `Work` across all stream roots. The selected [document definition](../../spec/formats/README.md#table-assignments-and-document-streams)
+and the receiver both bound the scans and the typed projection.
+
 ### Inspect and change outlines
 
 Use `outline` with `carrier` and the original hexadecimal `source`.

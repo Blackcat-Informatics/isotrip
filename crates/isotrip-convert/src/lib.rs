@@ -74,6 +74,16 @@ pub struct Product {
     selection: View,
 }
 
+impl Product {
+    /// The registration and exact reader pin required to recover a source document.
+    /// A witness preserves the source bytes independently of this selection.
+    #[must_use]
+    pub fn document_reader(&self) -> Option<(&Alias, &Pin)> {
+        let source = self.document_source.as_deref()?;
+        Some((&source.alias, &source.pin))
+    }
+}
+
 /// Portable conversions use a shared cancellation signal.
 #[derive(Debug)]
 pub struct Engine<'a> {
@@ -375,6 +385,9 @@ impl<'a> Engine<'a> {
         if let Some(asset) = self.matching_source(unit, format)? {
             if let Format::Matrix(alias) = format {
                 self.matrix(alias)?.check_product(&asset.source)?;
+            }
+            if let Format::Documents(alias) = format {
+                self.document_tree(alias)?.check_product(&asset.source)?;
             }
             if let Format::Tree(alias) = format {
                 self.tree(alias)?.check_product(&asset.source)?;

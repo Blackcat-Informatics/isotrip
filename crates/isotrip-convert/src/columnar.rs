@@ -86,6 +86,7 @@ pub struct Physical {
     octets: Vec<Octets>,
     trees: Option<Vec<isotrip_tree::Binding>>,
     parts: Option<Vec<isotrip_parts::Binding>>,
+    document_trees: Option<Vec<isotrip_tree::documents::Binding>>,
     outlines: Option<Vec<isotrip_outline::Binding>>,
     matrices: Option<Vec<isotrip_matrix::Binding>>,
     matrix_limits: Amounts,
@@ -113,6 +114,7 @@ impl std::fmt::Debug for Physical {
                     .map(|entry| &entry.codec)
                     .collect::<Vec<_>>(),
             )
+            .field("document_trees", &self.document_trees)
             .field("outlines", &self.outlines)
             .field("parts", &self.parts)
             .field("trees", &self.trees)
@@ -142,6 +144,7 @@ impl Physical {
         Self {
             bindings: Vec::new(),
             octets: Vec::new(),
+            document_trees: if portable { None } else { Some(Vec::new()) },
             outlines: if portable { None } else { Some(Vec::new()) },
             parts: if portable { None } else { Some(Vec::new()) },
             trees: if portable { None } else { Some(Vec::new()) },
@@ -180,6 +183,19 @@ impl Physical {
     pub fn parts(mut self, bindings: Vec<isotrip_parts::Binding>) -> Self {
         self.parts = Some(bindings);
         self
+    }
+
+    /// Set the authorized document registrations and their resource ceilings.
+    #[must_use]
+    pub fn document_trees(mut self, sources: Vec<isotrip_tree::documents::Binding>) -> Self {
+        self.document_trees = Some(sources);
+        self
+    }
+
+    fn configured_trees(&self) -> &[isotrip_tree::documents::Binding] {
+        self.document_trees
+            .as_deref()
+            .unwrap_or_else(|| isotrip_tree::documents::portable())
     }
 
     /// Set the authorized outline registrations and their resource ceilings.
@@ -563,6 +579,13 @@ impl Engine<'_> {
             octets
                 .or_else(|| {
                     self.physical
+                        .configured_trees()
+                        .iter()
+                        .find(|b| b.alias().recognizes(token))
+                        .map(|b| Named::Documents(b.alias().clone()))
+                })
+                .or_else(|| {
+                    self.physical
                         .outline_sources()
                         .iter()
                         .find(|b| b.alias().recognizes(token))
@@ -610,6 +633,14 @@ impl Engine<'_> {
         Ok(endpoint)
     }
 
+    pub(super) fn document_tree(&self, alias: &Alias) -> Result<&isotrip_tree::documents::Binding> {
+        self.physical
+            .configured_trees()
+            .iter()
+            .find(|binding| binding.alias() == alias)
+            .ok_or_else(|| Code::Capability.into())
+    }
+
     pub(super) fn outline(&self, alias: &Alias) -> Result<&isotrip_outline::Binding> {
         self.physical
             .outline_sources()
@@ -626,6 +657,10 @@ impl Engine<'_> {
         Ok(match format {
             Format::Parts(alias) => {
                 let binding = self.parts(alias)?;
+                Some((binding.alias(), binding.plan(direction)?))
+            }
+            Format::Documents(alias) => {
+                let binding = self.document_tree(alias)?;
                 Some((binding.alias(), binding.plan(direction)?))
             }
             Format::Outline(alias) => {

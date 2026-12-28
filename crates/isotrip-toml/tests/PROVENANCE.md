@@ -3,7 +3,7 @@
 
 # TOML grammar and frozen conformance data
 
-The parser `isotrip_value::toml` is written independently from the
+The parser `isotrip_tree::assignment` is written independently from the
 [TOML 1.1 specification](https://toml.io/en/v1.1.0). It decodes Unicode
 escapes with the lexical code of `purrdf-lex` and validates dates and times
 with the RFC 3339 code of `purrdf-xsd`. The RDF carrier `isotrip-toml` follows

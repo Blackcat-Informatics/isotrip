@@ -123,50 +123,6 @@ value = '32,767'
 note = 'The compact protocol carries a field identifier as an i16.'
 
 [[limit]]
-id = 'limit:isotrip-convert:documents-toml'
-path = 'crates/isotrip-convert/src/documents.rs'
-anchor = 't::Profile::standard()'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'bounds of the TOML document profile'
-value = '16 MiB, 1,048,576 nodes, depth 256 and 256 MiB of model'
-note = 'The engine selects the standard bounds of the TOML profile for every document.'
-
-[[limit]]
-id = 'limit:isotrip-convert:documents-toml-codec'
-path = 'crates/isotrip-convert/src/documents.rs'
-anchor = 'Toml::default()'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'limits of the TOML value codec'
-value = 'the standard bounds of the codec'
-note = 'The engine encodes a Rust value as TOML under the default limits of the codec.'
-
-[[limit]]
-id = 'limit:isotrip-convert:documents-yaml'
-path = 'crates/isotrip-convert/src/documents.rs'
-anchor = 'y::Profile::standard()'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'bounds of the YAML document profile'
-value = 'the standard bounds of the YAML profile'
-note = 'The engine selects the standard bounds of the YAML profile for every document.'
-
-[[limit]]
-id = 'limit:isotrip-convert:documents-yaml-codec'
-path = 'crates/isotrip-convert/src/documents.rs'
-anchor = 'Yaml::default()'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'limits of the YAML value codec'
-value = 'the default limits of the codec'
-note = 'The engine encodes a Rust value as YAML under the default limits of the codec.'
-
-[[limit]]
 id = 'limit:isotrip-convert:fields-declaration'
 path = 'crates/isotrip-convert/src/fields.rs'
 anchor = 'pub(super) const MOST: usize = 1024'
@@ -341,17 +297,6 @@ class = 'policy'
 quantity = 'a ceiling read from the fixed table of the engine'
 value = 'one table of ceilings'
 note = 'Comparison of a typed cover still uses the portable unit comparison budget.'
-
-[[limit]]
-id = 'limit:isotrip-convert:use-documents'
-path = 'crates/isotrip-convert/src/documents.rs'
-anchor = 'portable_limits()'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'a ceiling read from the fixed table of the engine'
-value = 'one table of ceilings'
-note = 'This file draws its ceilings from the fixed table and offers the caller no way to set them.'
 
 [[limit]]
 id = 'limit:isotrip-convert:use-execute'
@@ -827,39 +772,6 @@ value = '100,000 facts, 2,000,000 steps and 8 MiB'
 note = 'The code holds a preset that the caller selects by passing it with the evaluator, which takes any limits that the caller supplies.'
 
 [[limit]]
-id = 'limit:isotrip-toml:bounds-cap'
-path = 'crates/isotrip-toml/src/profile.rs'
-anchor = 'bounds.max_source_bytes > u64::from(u32::MAX)'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'largest source and model that a profile may declare'
-value = 'four gigabytes'
-note = 'The profile refuses bounds of source or model above four gigabytes, and the caller cannot raise that cap.'
-
-[[limit]]
-id = 'limit:isotrip-toml:profile-name'
-path = 'crates/isotrip-toml/src/profile.rs'
-anchor = 'name.len() > 1024'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'bytes of the name of a profile'
-value = '1024'
-note = 'The profile bounds its name. No specification states the bound, and the caller cannot set it.'
-
-[[limit]]
-id = 'limit:isotrip-toml:profile-standard'
-path = 'crates/isotrip-toml/src/profile.rs'
-anchor = 'Bounds::standard(),'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'bounds of the standard profile'
-value = 'the standard bounds'
-note = 'The standard profile selects the standard bounds.'
-
-[[limit]]
 id = 'limit:isotrip-toml:selected-bound'
 path = 'crates/isotrip-toml/src/codec.rs'
 anchor = "(size_of::<VerbatimSpan<'_>>() + 64) as u64"
@@ -904,30 +816,8 @@ value = '1 to 64'
 note = 'A layout value is carried in 64 bits.'
 
 [[limit]]
-id = 'limit:isotrip-value:toml-bounds'
-path = 'crates/isotrip-value/src/toml.rs'
-anchor = 'max_source_bytes: 16 * 1024 * 1024'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'standard bounds of the TOML codec'
-value = '16 MiB, 1,048,576 nodes, depth 256 and 256 MiB of model'
-note = 'The code holds a preset that the caller selects by calling `Bounds::standard`.'
-
-[[limit]]
-id = 'limit:isotrip-value:toml-default'
-path = 'crates/isotrip-value/src/toml.rs'
-anchor = 'Self::new(Bounds::standard())'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'default bounds of the TOML codec'
-value = 'the standard bounds'
-note = 'The code holds a preset that the caller selects by calling `Toml::default`.'
-
-[[limit]]
 id = 'limit:isotrip-value:toml-key-charge'
-path = 'crates/isotrip-value/src/toml/cost.rs'
+path = 'crates/isotrip-tree/src/operation/assignment/cost.rs'
 anchor = 'total(&[size_of::<Key>() * 2, doubled(len)])'
 count = 1
 state = 'annotation'
@@ -938,7 +828,7 @@ note = 'The parser charges a fixed multiple of its records against the model cei
 
 [[limit]]
 id = 'limit:isotrip-value:toml-node-charge'
-path = 'crates/isotrip-value/src/toml/cost.rs'
+path = 'crates/isotrip-tree/src/operation/assignment/cost.rs'
 anchor = 'total(&[size_of::<Node>() * 3, path_len, scalar_bytes, key])'
 count = 1
 state = 'annotation'
@@ -957,39 +847,6 @@ class = 'policy'
 quantity = 'default limits of the XML codec'
 value = 'the default depth of the lexer and 64 MiB of model'
 note = 'The code holds a preset that the caller selects by calling `Limits::default`.'
-
-[[limit]]
-id = 'limit:isotrip-value:yaml-default'
-path = 'crates/isotrip-value/src/yaml.rs'
-anchor = 'pub struct Yaml {'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'default limits of the YAML adapter'
-value = 'the two default presets'
-note = 'The code holds a preset that the caller selects by calling `Yaml::default`.'
-
-[[limit]]
-id = 'limit:isotrip-value:yaml-read-limits'
-path = 'crates/isotrip-value/src/yaml.rs'
-anchor = 'impl Default for ReadLimits'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'default limits of the YAML reader'
-value = 'the default limits of the lexer and 1024 documents'
-note = 'The code holds a preset that the caller selects by calling `ReadLimits::default`.'
-
-[[limit]]
-id = 'limit:isotrip-value:yaml-write-limits'
-path = 'crates/isotrip-value/src/yaml.rs'
-anchor = 'impl Default for WriteLimits'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'default limits of the YAML writer'
-value = '1024 documents and the default limits of the lexer'
-note = 'The code holds a preset that the caller selects by calling `WriteLimits::default`.'
 
 [[limit]]
 id = 'limit:isotrip-wire:asset-fields'
@@ -1188,94 +1045,6 @@ class = 'accounting'
 quantity = 'workspace beyond three windows for blocks, entropy tables and transfer buffers'
 value = '2 MiB'
 note = 'The decoder charges a fixed slack against the scratch of the caller.'
-
-[[limit]]
-id = 'limit:isotrip-yaml:bounds-cap'
-path = 'crates/isotrip-yaml/src/profile.rs'
-anchor = 'number > u64::from(u32::MAX)'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'largest bound of a phase that a profile may declare'
-value = 'the largest 32-bit count'
-note = 'The profile refuses a bound of a phase above the largest 32-bit count, and the caller cannot raise that cap.'
-
-[[limit]]
-id = 'limit:isotrip-yaml:bounds-standard'
-path = 'crates/isotrip-yaml/src/profile.rs'
-anchor = 'max_cover_spans: (2 << 20) + 1'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'standard bounds of the YAML profile'
-value = 'depth 128, 128 MiB of Lex input, 64 MiB of partition, 2,097,152 statements, 512 MiB of payload and projection and 256 MiB of decode'
-note = 'The code holds a preset that the caller selects by calling `Bounds::standard`.'
-
-[[limit]]
-id = 'limit:isotrip-yaml:edit-codec'
-path = 'crates/isotrip-yaml/src/edit.rs'
-anchor = 'isotrip_value::yaml::Yaml::default()'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'limits of the typed reading of an edited document'
-value = 'the default limits of the codec'
-note = 'An edit reads its revised document under the default limits of the typed codec, and the caller cannot set them.'
-
-[[limit]]
-id = 'limit:isotrip-yaml:identifier'
-path = 'crates/isotrip-yaml/src/profile.rs'
-anchor = 'pub(crate) const MAX_IDENTIFIER_BYTES: usize = 4096'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'bytes of an identifier'
-value = '4096'
-note = 'The profile bounds each identifier that it mints. No specification states the bound, and the caller cannot set it.'
-
-[[limit]]
-id = 'limit:isotrip-yaml:namespace'
-path = 'crates/isotrip-yaml/src/profile.rs'
-anchor = 'base.len() > 2048'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'bytes of the namespace of a profile'
-value = '2048'
-note = 'The profile bounds its namespace. No specification states the bound, and the caller cannot set it.'
-
-[[limit]]
-id = 'limit:isotrip-yaml:profile-name'
-path = 'crates/isotrip-yaml/src/profile.rs'
-anchor = 'name.len() > 1024'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'bytes of the name of a profile'
-value = '1024'
-note = 'The profile bounds its name. No specification states the bound, and the caller cannot set it.'
-
-[[limit]]
-id = 'limit:isotrip-yaml:profile-standard'
-path = 'crates/isotrip-yaml/src/profile.rs'
-anchor = 'Bounds::standard(),'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'bounds of the standard profile'
-value = 'the standard bounds'
-note = 'The standard profile selects the standard bounds.'
-
-[[limit]]
-id = 'limit:isotrip-yaml:syntax-default'
-path = 'crates/isotrip-yaml/src/profile.rs'
-anchor = 'syntax: purrdf_lex::yaml::SyntaxLimits::DEFAULT,'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'syntax limits of the standard bounds'
-value = 'the default limits of the lexer'
-note = 'The standard bounds select the default syntax limits of the lexer.'
 
 [[limit]]
 id = 'limit:isotrip:command-bytes'

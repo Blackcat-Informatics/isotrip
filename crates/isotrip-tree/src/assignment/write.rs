@@ -4,12 +4,12 @@
 use std::borrow::Cow;
 
 use super::{Account, Accounted, Bounds, Float, Scalar, cost, temporal};
-use crate::{
-    Compound, Event, ExternalEnumWriter, ModelError, ModelPath, Scalar as EventScalar, Sink,
-    ValueWriter,
+use isotrip_value::{
+    Compound, Event, ExternalEnumWriter, ModelError, ModelPath, Representation,
+    Scalar as EventScalar, Sink, ValueWriter,
 };
 
-mod emit;
+use super::emit::{self, Body, Node};
 
 /// A fresh TOML model writer. The destination is written on completion.
 ///
@@ -46,24 +46,6 @@ pub struct Tree<'out, S: Sink + ?Sized> {
 }
 
 #[derive(Debug)]
-enum Body {
-    Table,
-    Array,
-    Atom(Scalar),
-    Time(String),
-}
-
-#[derive(Debug)]
-struct Node {
-    parent: Option<usize>,
-    key: Option<Cow<'static, str>>,
-    body: Body,
-    children: Vec<usize>,
-    /// Length of the escaped JSON pointer the parser retains for this node.
-    path_len: usize,
-}
-
-#[derive(Debug)]
 enum Frame {
     Table {
         node: usize,
@@ -77,6 +59,7 @@ enum Frame {
         members: Option<usize>,
     },
     Wrapped {
+        present: bool,
         has_child: bool,
     },
 }
@@ -107,23 +90,23 @@ impl<S: Sink + ?Sized> Accounted<Tree<'_, S>> {
     ) -> Result<(Option<usize>, Option<Cow<'static, str>>), ModelError> {
         for frame in self.state.frames.iter_mut().rev() {
             match frame {
-                Frame::Wrapped { has_child } => {
+                Frame::Wrapped { has_child, .. } => {
                     if *has_child {
-                        return Err(ModelError::mismatch(path, "one wrapped TOML value"));
+                        return Err(ModelError::mismatch(path, "one wrapped table value"));
                     }
                     *has_child = true;
                 }
                 Frame::Table { node, key, .. } => {
                     let key = key
                         .take()
-                        .ok_or_else(|| ModelError::mismatch(path, "named TOML member"))?;
+                        .ok_or_else(|| ModelError::mismatch(path, "named table member"))?;
                     return Ok((Some(*node), Some(key)));
                 }
                 Frame::Array { node, .. } => return Ok((Some(*node), None)),
             }
         }
         if self.state.root.is_some() {
-            return Err(ModelError::mismatch(path, "one TOML root table"));
+            return Err(ModelError::mismatch(path, "one root table"));
         }
         Ok((None, None))
     }
@@ -132,7 +115,7 @@ impl<S: Sink + ?Sized> Accounted<Tree<'_, S>> {
         if self.state.depth > u64::from(self.state.bounds.max_depth) {
             return Err(super::limit(
                 path,
-                "TOML nesting",
+                "table nesting",
                 u64::from(self.state.bounds.max_depth),
             ));
         }
@@ -145,7 +128,9 @@ impl<S: Sink + ?Sized> Accounted<Tree<'_, S>> {
         }
         let (parent, key) = self.slot(path)?;
         if parent.is_none() && !matches!(body, Body::Table) {
-            return Err(ModelError::mismatch(path, "TOML root table"));
+            return Err(
+                ModelError::mismatch(path, "root table").unsupported(Representation::NonTableRoot)
+            );
         }
         let index = self.state.nodes.len();
         let path_len = parent.map_or(0, |parent| {
@@ -208,15 +193,23 @@ impl<S: Sink + ?Sized> Accounted<Tree<'_, S>> {
                 members,
             },
             Compound::Some | Compound::Newtype if matches!(members, None | Some(1)) => {
-                Frame::Wrapped { has_child: false }
+                Frame::Wrapped {
+                    has_child: false,
+                    present: *kind == Compound::Some,
+                }
             }
             Compound::Some | Compound::Newtype => {
                 return Err(ModelError::mismatch(
                     path,
-                    "one declared wrapped TOML value",
+                    "one declared wrapped table value",
                 ));
             }
-            _ => return Err(ModelError::mismatch(path, "compound representable in TOML")),
+            _ => {
+                return Err(
+                    ModelError::mismatch(path, "compound representable in table")
+                        .unsupported(Representation::OtherTag),
+                );
+            }
         };
         let container = !matches!(frame, Frame::Wrapped { .. });
         self.account
@@ -245,20 +238,17 @@ impl<S: Sink + ?Sized> Accounted<Tree<'_, S>> {
             ..
         }) = frame
         else {
-            return Err(ModelError::mismatch(path, "TOML table field"));
+            return Err(ModelError::mismatch(path, "table field"));
         };
         if key.is_some() || *map != map_key {
-            return Err(ModelError::mismatch(path, "next TOML table key"));
+            return Err(ModelError::mismatch(path, "next table key"));
         }
         if *members == Some(*seen) {
-            return Err(ModelError::mismatch(
-                path,
-                "declared TOML table member count",
-            ));
+            return Err(ModelError::mismatch(path, "declared table member count"));
         }
         let next = seen
             .checked_add(1)
-            .ok_or_else(|| ModelError::mismatch(path, "representable TOML table member count"))?;
+            .ok_or_else(|| ModelError::mismatch(path, "representable table member count"))?;
         *key = Some(
             self.account
                 .admit(path, |memory| path.retain_name(name, memory))?,
@@ -276,7 +266,15 @@ impl<S: Sink + ?Sized> Accounted<Tree<'_, S>> {
             .frames
             .iter()
             .rev()
-            .take_while(|frame| matches!(frame, Frame::Wrapped { has_child: false }))
+            .take_while(|frame| {
+                matches!(
+                    frame,
+                    Frame::Wrapped {
+                        has_child: false,
+                        ..
+                    }
+                )
+            })
             .count();
         let Some(index) = self.state.frames.len().checked_sub(depth + 1) else {
             return false;
@@ -292,11 +290,40 @@ impl<S: Sink + ?Sized> Accounted<Tree<'_, S>> {
             return false;
         }
         for frame in &mut self.state.frames[index + 1..] {
-            if let Frame::Wrapped { has_child } = frame {
+            if let Frame::Wrapped { has_child, .. } = frame {
                 *has_child = true;
             }
         }
         true
+    }
+
+    fn absent(&mut self, path: &ModelPath<'_>) -> Result<(), ModelError> {
+        let Some(Frame::Table {
+            map: false, key, ..
+        }) = self.state.frames.last_mut()
+        else {
+            return Err(
+                ModelError::mismatch(path, "table value (null has no table spelling)")
+                    .unsupported(Representation::NullValue),
+            );
+        };
+        let key = key
+            .take()
+            .ok_or_else(|| ModelError::mismatch(path, "named field for an absent table value"))?;
+        if let Cow::Owned(key) = key {
+            self.account
+                .admit(path, |memory| memory.release_string(key))?;
+        }
+        Ok(())
+    }
+
+    fn in_present_option(&self) -> bool {
+        self.state
+            .frames
+            .iter()
+            .rev()
+            .take_while(|frame| matches!(frame, Frame::Wrapped { .. }))
+            .any(|frame| matches!(frame, Frame::Wrapped { present: true, .. }))
     }
 
     fn scalar(&mut self, path: &ModelPath<'_>, scalar: EventScalar<'_>) -> Result<(), ModelError> {
@@ -304,29 +331,25 @@ impl<S: Sink + ?Sized> Accounted<Tree<'_, S>> {
             return match scalar {
                 EventScalar::Text(text) => self.key(path, &text, true),
                 EventScalar::Char(ch) => self.key(path, ch.encode_utf8(&mut [0; 4]), true),
-                _ => Err(ModelError::mismatch(path, "text TOML map key")),
+                _ => Err(
+                    ModelError::mismatch(path, crate::operation::assignment::KEY_DOMAIN)
+                        .unsupported(Representation::NonTextKey),
+                ),
             };
+        }
+        if matches!(scalar, EventScalar::None | EventScalar::Unit) && self.in_present_option() {
+            return Err(
+                ModelError::mismatch(path, "present table value other than null")
+                    .unsupported(Representation::PresentNull),
+            );
         }
         if matches!(scalar, EventScalar::None) {
-            let Some(Frame::Table {
-                map: false, key, ..
-            }) = self.state.frames.last_mut()
-            else {
-                return Err(ModelError::mismatch(
-                    path,
-                    "TOML value (null has no TOML spelling)",
-                ));
-            };
-            let key = key.take().ok_or_else(|| {
-                ModelError::mismatch(path, "named field for an absent TOML value")
-            })?;
-            if let Cow::Owned(key) = key {
-                self.account
-                    .admit(path, |memory| memory.release_string(key))?;
-            }
-            return Ok(());
+            return self.absent(path);
         }
-        let integer_range = || ModelError::mismatch(path, "signed 64-bit TOML integer");
+        let integer_range = || {
+            ModelError::mismatch(path, "signed 64-bit table integer")
+                .unsupported(Representation::WideInteger)
+        };
         let atom = |scalar| Body::Atom(scalar);
         let body = match scalar {
             EventScalar::Bool(value) => atom(Scalar::Boolean(value)),
@@ -357,17 +380,24 @@ impl<S: Sink + ?Sized> Accounted<Tree<'_, S>> {
                     .account
                     .admit(path, |memory| temporal::normalize(&text, kind, memory))?
                     .ok_or_else(|| {
-                        ModelError::mismatch(path, "valid TOML temporal value of the supplied kind")
+                        ModelError::mismatch(
+                            path,
+                            "valid table temporal value of the supplied kind",
+                        )
                     })?;
                 Body::Time(normalized)
             }
             EventScalar::Unit | EventScalar::None => {
-                return Err(ModelError::mismatch(
-                    path,
-                    "TOML value (null has no TOML spelling)",
-                ));
+                return Err(
+                    ModelError::mismatch(path, "table value (null has no table spelling)")
+                        .unsupported(Representation::NullValue),
+                );
             }
-            _ => return Err(ModelError::mismatch(path, "scalar representable in TOML")),
+            EventScalar::Bytes(_) => {
+                return Err(ModelError::mismatch(path, "scalar with a native spelling")
+                    .unsupported(Representation::Bytes));
+            }
+            _ => return Err(ModelError::mismatch(path, "supported scalar")),
         };
         self.add(path, body).map(|_| ())
     }
@@ -385,10 +415,7 @@ impl<S: Sink + ?Sized> Accounted<Tree<'_, S>> {
                 .find(|pair| self.state.nodes[pair[0]].key == self.state.nodes[pair[1]].key)
                 .and_then(|pair| self.state.nodes[pair[0]].key.as_deref());
             if let Some(key) = duplicate {
-                return Err(ModelError::mismatch(
-                    &path.key(key),
-                    "unique TOML table key",
-                ));
+                return Err(ModelError::mismatch(&path.key(key), "unique table key"));
             }
             self.state.nodes[index].children = children;
         }
@@ -408,11 +435,13 @@ impl<S: Sink + ?Sized> Accounted<Tree<'_, S>> {
             {
                 true
             }
-            Some(Frame::Wrapped { has_child: true }) => false,
+            Some(Frame::Wrapped {
+                has_child: true, ..
+            }) => false,
             _ => {
                 return Err(ModelError::mismatch(
                     path,
-                    "complete TOML compound with its declared members",
+                    "complete table compound with its declared members",
                 ));
             }
         };
@@ -425,23 +454,23 @@ impl<S: Sink + ?Sized> Accounted<Tree<'_, S>> {
 impl<S: Sink + ?Sized> ValueWriter for Accounted<Tree<'_, S>> {
     fn write(&mut self, path: &ModelPath<'_>, event: Event<'_>) -> Result<(), ModelError> {
         if self.state.complete {
-            return Err(ModelError::mismatch(path, "one TOML document"));
+            return Err(ModelError::mismatch(path, "one table document"));
         }
         match event {
             Event::Field(name) => self.key(path, &name, false),
             Event::Begin { kind, members } => self.begin(path, &kind, members),
             Event::Scalar(scalar) => self.scalar(path, scalar),
             Event::End => self.end(path),
+            _ => Err(ModelError::mismatch(path, "supported document event")),
         }
     }
 
     fn finish(&mut self, path: &ModelPath<'_>) -> Result<(), ModelError> {
-        let root = self
-            .state
-            .root
-            .ok_or_else(|| ModelError::mismatch(path, "TOML root table"))?;
+        let root = self.state.root.ok_or_else(|| {
+            ModelError::mismatch(path, "root table").unsupported(Representation::NonTableRoot)
+        })?;
         if self.state.complete || !self.state.frames.is_empty() {
-            return Err(ModelError::mismatch(path, "one complete TOML root table"));
+            return Err(ModelError::mismatch(path, "one complete root table"));
         }
         self.state.complete = true;
         self.sort_keys(path)?;
@@ -450,23 +479,32 @@ impl<S: Sink + ?Sized> ValueWriter for Accounted<Tree<'_, S>> {
         // measuring pass takes the same storage budget as the writing pass.
         let mut measuring = self.account.fork();
         emit::document(
-            &mut std::io::sink(),
+            |_| Ok(()),
             &self.state.nodes,
             root,
             &mut measuring,
             self.state.bounds,
             self.state.reader_bytes,
-            path,
-        )?;
+        )
+        .map_err(|fault| refusal(path, fault))?;
         emit::document(
-            self.state.sink,
+            |bytes| self.state.sink.write_all_bytes(bytes),
             &self.state.nodes,
             root,
             &mut self.account,
             self.state.bounds,
             self.state.reader_bytes,
-            path,
         )
+        .map_err(|fault| refusal(path, fault))
+    }
+}
+
+fn refusal(path: &ModelPath<'_>, failure: emit::Error) -> ModelError {
+    match failure {
+        emit::Error::Storage(cause) => ModelError::storage(path, cause),
+        emit::Error::Sink(cause) => ModelError::sink(path, cause),
+        emit::Error::Limit(resource, maximum) => super::limit(path, resource, maximum),
+        emit::Error::Invalid(expected) => ModelError::mismatch(path, expected),
     }
 }
 

@@ -2,8 +2,11 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
 //! Ordered source occurrences and bounded mappings under a selected definition.
+pub mod assignment;
+pub mod documents;
 mod edit;
 mod operation;
+pub mod stream;
 pub use operation::Form;
 mod records;
 mod typed;
@@ -25,10 +28,17 @@ use std::{
 #[must_use]
 pub fn registry() -> Registry {
     Registry::new([
+        Algorithm::TableAssignments,
+        Algorithm::TemporalAssignment,
+        Algorithm::DocumentStream,
+        Algorithm::AliasReference,
+        Algorithm::NextDocument,
         Algorithm::OrderedValues,
         Algorithm::RepeatedKeys,
         Algorithm::ReplaceScalar,
         Algorithm::InsertMember,
+        Algorithm::InsertEntry,
+        Algorithm::InsertAssignment,
     ])
 }
 
@@ -73,12 +83,64 @@ pub fn ceilings() -> Amounts {
     limits
 }
 
-/// A registered ordered tree and the traversals available to this receiver.
+/// A registered tree traversal and the optional extent of its ordered cover.
 #[derive(Clone, Debug)]
-pub struct Binding {
-    traversals: Arc<isotrip_format::Traversals>,
-    extent: Bounds,
+pub struct Registration<E> {
+    receiver: Arc<Receiver>,
+    extent: E,
+}
+
+#[derive(Debug)]
+struct Receiver {
+    traversals: isotrip_format::Traversals,
     limits: Amounts,
+}
+
+/// A registered ordered tree with a path and occurrence extent.
+pub type Binding = Registration<Bounds>;
+
+impl<E> Registration<E> {
+    fn registered(
+        registry: &Registry,
+        alias: Alias,
+        spec: Arc<FormatSpec>,
+        limits: Amounts,
+        extent: E,
+    ) -> Result<Self, Code> {
+        let traversals = isotrip_format::Traversals::compile(registry, alias, spec)?;
+        Ok(Self {
+            receiver: Arc::new(Receiver { traversals, limits }),
+            extent,
+        })
+    }
+
+    /// Receiver ceilings independent of the declared identity.
+    #[must_use]
+    pub fn limits(&self) -> &Amounts {
+        &self.receiver.limits
+    }
+
+    /// Registration used for discovery and retained media.
+    #[must_use]
+    pub fn alias(&self) -> &Alias {
+        self.receiver.traversals.alias()
+    }
+
+    /// Check the write direction and byte ceiling of an exact source copy.
+    /// # Errors
+    /// Refuse a withdrawn writer or a product above the selected ceiling.
+    pub fn check_product(&self, bytes: &[u8]) -> Result<(), Code> {
+        self.receiver
+            .traversals
+            .check_product(bytes, &self.receiver.limits)
+    }
+
+    /// Get one admitted direction.
+    /// # Errors
+    /// Returns a missing capability when the definition or receiver withdraws it.
+    pub fn plan(&self, direction: Direction) -> Result<&Plan, Code> {
+        self.receiver.traversals.plan(direction)
+    }
 }
 
 impl Binding {
@@ -95,23 +157,13 @@ impl Binding {
             return Err(Code::Bind);
         };
         let extent = declaration.extent;
-        Ok(Self {
-            traversals: Arc::new(isotrip_format::Traversals::compile(registry, alias, spec)?),
-            extent,
-            limits,
-        })
-    }
-
-    /// Registration used for discovery and retained media.
-    #[must_use]
-    pub fn alias(&self) -> &Alias {
-        self.traversals.alias()
+        Self::registered(registry, alias, spec, limits, extent)
     }
 
     /// Effective scan bounds after applying the receiver's ceilings.
     #[must_use]
     pub fn bounds(&self) -> Bounds {
-        self.scan_bounds(&self.limits)
+        self.scan_bounds(&self.receiver.limits)
     }
 
     fn scan_bounds(&self, left: &Amounts) -> Bounds {
@@ -128,20 +180,6 @@ impl Binding {
                 .min(u32::try_from(left[Values].min(left[Work])).unwrap_or(u32::MAX)),
             max_pointer_bytes: self.extent.max_pointer_bytes.min(left[Scratch] as u64),
         }
-    }
-
-    /// Check the write direction and byte ceiling of an exact source copy.
-    /// # Errors
-    /// Refuse a withdrawn writer or a product above the selected ceiling.
-    pub fn check_product(&self, bytes: &[u8]) -> Result<(), Code> {
-        self.traversals.check_product(bytes, &self.limits)
-    }
-
-    /// Get one admitted direction.
-    /// # Errors
-    /// Returns a missing capability when the definition or receiver withdraws it.
-    pub fn plan(&self, direction: Direction) -> Result<&Plan, Code> {
-        self.traversals.plan(direction)
     }
 
     /// Restrict this traversal to a smaller source cover.
@@ -175,7 +213,7 @@ impl Binding {
             return Err(Code::Limit.into());
         }
         let bounds = operation::Bounds {
-            depth: self.limits[Quantity::Depth].min(text.len()),
+            depth: self.receiver.limits[Quantity::Depth].min(text.len()),
             values: limits.max_values,
             pointer_bytes: limits.max_pointer_bytes,
         };
@@ -205,7 +243,7 @@ impl Binding {
     /// # Errors
     /// Reject missing operations, excluded features, malformed sources and exhausted ceilings.
     pub fn read<'a>(&self, source: &'a [u8], stop: &Cancellation) -> Result<Tree<'a>, Error> {
-        let mut left = self.limits;
+        let mut left = self.receiver.limits;
         self.scan(source, &mut left, stop)
     }
 
@@ -304,6 +342,14 @@ pub enum Error {
     Contract(Code),
     /// Invalid grammar or exceeded source extent.
     Scan(ScanError),
+    /// A table declaration or assignment with its native source location.
+    Assignment(assignment::Error),
+    /// A document stream with its native source location.
+    Stream(operation::flow::lex::Error),
+    /// Typed failure with its document number and read position or write progress.
+    TypedStream(Box<stream::Error>),
+    /// The first invalid byte sequence of a stream.
+    Utf8(std::str::Utf8Error),
     /// Explicit exclusion with the selected definition and feature.
     Excluded(Box<Pin>, Feature),
     /// The original typed codec diagnostic.
@@ -321,7 +367,9 @@ impl Error {
     pub const fn code(&self) -> Code {
         match self {
             Self::Contract(code) => *code,
-            Self::Scan(ScanError::Limit { .. } | ScanError::Storage(_)) => Code::Limit,
+            Self::Stream(error) => documents::scan_error(error),
+            Self::Assignment(assignment::Error::Limit { .. } | assignment::Error::Storage(_))
+            | Self::Scan(ScanError::Limit { .. } | ScanError::Storage(_)) => Code::Limit,
             Self::Scan(ScanError::Interrupted { .. }) => Code::Cancel,
             Self::Excluded(..) => Code::Excluded,
             _ => Code::Type,
@@ -338,6 +386,10 @@ impl std::fmt::Display for Error {
         match self {
             Self::Excluded(pin, feature) => write!(f, "{} excludes {feature:?}", pin.id),
             Self::Scan(error) => error.fmt(f),
+            Self::Assignment(error) => error.fmt(f),
+            Self::Stream(error) => error.fmt(f),
+            Self::Utf8(error) => error.fmt(f),
+            Self::TypedStream(error) => error.fmt(f),
             Self::Model(error) => error.fmt(f),
             Self::Selection => f.write_str("invalid occurrence selection"),
             Self::Route => f.write_str("invalid change request"),
@@ -349,6 +401,10 @@ impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Scan(error) => Some(error),
+            Self::Assignment(error) => Some(error),
+            Self::Stream(error) => Some(error),
+            Self::Utf8(error) => Some(error),
+            Self::TypedStream(error) => Some(error.as_ref()),
             Self::Model(error) => Some(error),
             _ => None,
         }

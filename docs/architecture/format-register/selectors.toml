@@ -91,9 +91,10 @@ id = 'selector:isotrip-convert:convert-value'
 path = 'crates/isotrip-convert/src/documents.rs'
 anchor = 'pub fn convert_value('
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:documents:stream-admission'
 kind = 'entry'
-note = 'The engine exports a projection of a Rust value to any target through JSON, TOML or YAML.'
+note = 'The installed or supplied binding of a document controls the typed writer, the extent and the reread.'
 
 [[selector]]
 id = 'selector:isotrip-convert:cover-rdf-asset'
@@ -152,11 +153,11 @@ note = 'The closed enumeration of endpoint formats has one variant for each form
 [[selector]]
 id = 'selector:isotrip-convert:format-media'
 path = 'crates/isotrip-convert/src/plan.rs'
-anchor = 'Self::Toml => "application/toml",'
+anchor = '_ => "application/octet-stream",'
 count = 1
 state = 'bypass'
 kind = 'table'
-note = 'A closed match selects media types for the remaining document formats.'
+note = 'The endpoint supplies one media type for formats without a registration.'
 
 [[selector]]
 id = 'selector:isotrip-convert:format-name'
@@ -223,15 +224,6 @@ kind = 'refusal'
 note = 'The writer refuses every document format but CSV and JSON without a matching source cover.'
 
 [[selector]]
-id = 'selector:isotrip-convert:refuse-document'
-path = 'crates/isotrip-convert/src/documents.rs'
-anchor = '_ => return Err("unsupported document format".into()),'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The reader of a document refuses every format but six.'
-
-[[selector]]
 id = 'selector:isotrip-convert:refuse-empty-schema'
 path = 'crates/isotrip-convert/src/columnar.rs'
 anchor = 'return Err("empty columnar schema".into());'
@@ -239,15 +231,6 @@ count = 1
 state = 'bypass'
 kind = 'refusal'
 note = 'The columnar cover refuses a table without a column.'
-
-[[selector]]
-id = 'selector:isotrip-convert:refuse-value'
-path = 'crates/isotrip-convert/src/documents.rs'
-anchor = '_ => return Err("Rust value codec must be json, toml or yaml".into()),'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The encoder of a Rust value refuses every format but three.'
 
 [[selector]]
 id = 'selector:isotrip-convert:report-trig'
@@ -266,15 +249,6 @@ count = 1
 state = 'bypass'
 kind = 'default'
 note = 'The report names the archive format as the format of every witness.'
-
-[[selector]]
-id = 'selector:isotrip-convert:source-id'
-path = 'crates/isotrip-convert/src/documents.rs'
-anchor = 'let id = "urn:isotrip:source";'
-count = 1
-state = 'bypass'
-kind = 'default'
-note = 'Every document is analysed under one fixed source identifier.'
 
 [[selector]]
 id = 'selector:isotrip-convert:typed-assets'
@@ -344,18 +318,10 @@ id = 'selector:isotrip-convert:value'
 path = 'crates/isotrip-convert/src/documents.rs'
 anchor = 'pub fn value(&self, format: &Format'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:documents:stream-admission'
 kind = 'entry'
-note = 'The engine exports an encoder of a Rust value for JSON, TOML and YAML alone.'
-
-[[selector]]
-id = 'selector:isotrip-convert:value-source'
-path = 'crates/isotrip-convert/src/documents.rs'
-anchor = 'Format::Toml | Format::Yaml => &target.format,'
-count = 1
-state = 'bypass'
-kind = 'dispatch'
-note = 'The encoding of a Rust value picks its source format from the target by name.'
+note = 'The installed or supplied binding of a document controls the typed writer, the extent and the reread.'
 
 [[selector]]
 id = 'selector:isotrip-convert:witness-itp'
@@ -916,87 +882,6 @@ kind = 'refusal'
 note = 'The CBOR writer refuses a temporal value.'
 
 [[selector]]
-id = 'selector:isotrip-value:refuse-edit-scalar'
-path = 'crates/isotrip-value/src/edit.rs'
-anchor = '"text, Boolean or number",'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The shared source edit writes text, a character, a Boolean and a number, and refuses a byte string, a temporal value, a unit and an absent value.'
-
-[[selector]]
-id = 'selector:isotrip-value:refuse-tagged-enum'
-path = 'crates/isotrip-value/src/external.rs'
-anchor = 'Err(ModelError::mismatch(path, "external enum representation"))'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The adapter in front of the four document writers refuses a variant with an internal tag, an adjacent tag or no tag.'
-
-[[selector]]
-id = 'selector:isotrip-value:refuse-toml-absent'
-path = 'crates/isotrip-value/src/toml/write.rs'
-anchor = '"named field for an absent TOML value"'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The TOML writer leaves out an absent value of a named field and refuses it elsewhere.'
-
-[[selector]]
-id = 'selector:isotrip-value:refuse-toml-compound'
-path = 'crates/isotrip-value/src/toml/write.rs'
-anchor = '"compound representable in TOML"'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The TOML writer refuses a compound that it does not carry, such as a variant.'
-
-[[selector]]
-id = 'selector:isotrip-value:refuse-toml-integer'
-path = 'crates/isotrip-value/src/toml/write.rs'
-anchor = '"signed 64-bit TOML integer"'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The TOML writer refuses an integer outside the signed 64-bit range.'
-
-[[selector]]
-id = 'selector:isotrip-value:refuse-toml-key'
-path = 'crates/isotrip-value/src/toml/write.rs'
-anchor = '"text TOML map key"'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The TOML writer refuses a map key that is not text.'
-
-[[selector]]
-id = 'selector:isotrip-value:refuse-toml-null'
-path = 'crates/isotrip-value/src/toml/write.rs'
-anchor = '"TOML value (null has no TOML spelling)"'
-count = 2
-state = 'bypass'
-kind = 'refusal'
-note = 'The TOML writer refuses an absent value and a unit outside a named field.'
-
-[[selector]]
-id = 'selector:isotrip-value:refuse-toml-root'
-path = 'crates/isotrip-value/src/toml/write.rs'
-anchor = 'return Err(ModelError::mismatch(path, "TOML root table"));'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The TOML writer refuses a root value that is no table.'
-
-[[selector]]
-id = 'selector:isotrip-value:refuse-toml-scalar'
-path = 'crates/isotrip-value/src/toml/write.rs'
-anchor = '"scalar representable in TOML"'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The TOML writer refuses a scalar that it does not carry, such as a byte string.'
-
-[[selector]]
 id = 'selector:isotrip-value:refuse-xml-absent-record'
 path = 'crates/isotrip-value/src/xml/write/emit.rs'
 anchor = 'return Err(self.mismatch("an XML record value"));'
@@ -1040,96 +925,6 @@ count = 1
 state = 'bypass'
 kind = 'refusal'
 note = 'The XML writer refuses a byte string and a temporal value.'
-
-[[selector]]
-id = 'selector:isotrip-value:refuse-yaml-bytes'
-path = 'crates/isotrip-value/src/yaml/writer.rs'
-anchor = '"YAML value other than bytes"'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The YAML writer refuses a byte string.'
-
-[[selector]]
-id = 'selector:isotrip-value:refuse-yaml-bytes-key'
-path = 'crates/isotrip-value/src/yaml/key.rs'
-anchor = '"YAML scalar key other than bytes"'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The YAML codec refuses a byte string as a key.'
-
-[[selector]]
-id = 'selector:isotrip-value:refuse-yaml-collection-key-read'
-path = 'crates/isotrip-value/src/yaml/reader.rs'
-anchor = 'Refusal::CollectionKey'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The YAML reader refuses a collection as a key.'
-
-[[selector]]
-id = 'selector:isotrip-value:refuse-yaml-collection-key-write'
-path = 'crates/isotrip-value/src/yaml/writer.rs'
-anchor = 'Refusal::CollectionKey'
-count = 2
-state = 'bypass'
-kind = 'refusal'
-note = 'The YAML writer refuses a collection as a key.'
-
-[[selector]]
-id = 'selector:isotrip-value:refuse-yaml-enum'
-path = 'crates/isotrip-value/src/yaml/writer.rs'
-anchor = '"external enum representation"'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The YAML writer refuses a variant without an external representation.'
-
-[[selector]]
-id = 'selector:isotrip-value:refuse-yaml-float'
-path = 'crates/isotrip-value/src/yaml/writer.rs'
-anchor = '"finite YAML float"'
-count = 2
-state = 'bypass'
-kind = 'refusal'
-note = 'The YAML writer refuses a float that is not finite.'
-
-[[selector]]
-id = 'selector:isotrip-value:refuse-yaml-null-option'
-path = 'crates/isotrip-value/src/yaml/writer.rs'
-anchor = 'Refusal::NullOption'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The YAML writer refuses a present option that holds an absent value.'
-
-[[selector]]
-id = 'selector:isotrip-value:refuse-yaml-temporal-key'
-path = 'crates/isotrip-value/src/yaml/key.rs'
-anchor = '"non-temporal YAML Core key"'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The YAML codec refuses a temporal value as a key.'
-
-[[selector]]
-id = 'selector:isotrip-value:refuse-yaml-temporal-read'
-path = 'crates/isotrip-value/src/yaml/reader.rs'
-anchor = '"non-temporal YAML Core scalar"'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The YAML reader refuses to read a temporal value.'
-
-[[selector]]
-id = 'selector:isotrip-value:refuse-yaml-temporal-write'
-path = 'crates/isotrip-value/src/yaml/writer.rs'
-anchor = '"non-temporal YAML Core scalar"'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The YAML writer refuses a temporal value.'
 
 [[selector]]
 id = 'selector:isotrip-value:stream-drain'
@@ -1229,51 +1024,6 @@ count = 1
 state = 'bypass'
 kind = 'refusal'
 note = 'The writer of an RDF body refuses a language tag that is not in lower case, where the specification states that a writer lowers it.'
-
-[[selector]]
-id = 'selector:isotrip-yaml:refuse-edit-inline-mapping'
-path = 'crates/isotrip-yaml/src/edit.rs'
-anchor = "if !indent.chars().all(|c| matches!(c, ' ' | '\\t' | '-')) {"
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'An edit adds a field only to a block mapping that begins its own line.'
-
-[[selector]]
-id = 'selector:isotrip-yaml:refuse-edit-scalar-style'
-path = 'crates/isotrip-yaml/src/edit.rs'
-anchor = 'if scalar.block.is_none() && node.tag.is_none() =>'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'An edit replaces a scalar only where it is neither a block scalar nor tagged.'
-
-[[selector]]
-id = 'selector:isotrip-yaml:refuse-edit-shared'
-path = 'crates/isotrip-yaml/src/edit.rs'
-anchor = "fn unshared<'a>("
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'An edit refuses an alias and a node that an alias refers to.'
-
-[[selector]]
-id = 'selector:isotrip-yaml:refuse-edit-stream'
-path = 'crates/isotrip-yaml/src/edit.rs'
-anchor = 'let [doc] = arena.documents() else {'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'An edit refuses a stream that does not hold exactly one document.'
-
-[[selector]]
-id = 'selector:isotrip-yaml:refuse-encoding'
-path = 'crates/isotrip-yaml/src/model.rs'
-anchor = 'let text = core::str::from_utf8(source.bytes).map_err(|error| YamlError::Utf8 {'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The document reader refuses a stream that is not UTF-8.'
 
 [[selector]]
 id = 'selector:isotrip:chain-inner'

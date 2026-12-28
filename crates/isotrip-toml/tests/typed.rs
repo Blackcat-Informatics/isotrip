@@ -5,7 +5,9 @@
 
 use std::borrow::Cow;
 
-use isotrip_value::toml::{Bounds, LocalDate, LocalDateTime, LocalTime, OffsetDateTime, Toml};
+use isotrip_tree::assignment::{
+    Assignment as Toml, Bounds, LocalDate, LocalDateTime, LocalTime, OffsetDateTime,
+};
 use isotrip_value::{
     Codec, Compound, Decode, Describe, Description, Encode, Event, InputLimits, Model, ModelError,
     ModelErrorKind, ModelPath, OrderedMap, PathSegment, ReadHint, Scalar, Shape, TemporalKind,

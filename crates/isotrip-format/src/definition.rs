@@ -6,9 +6,9 @@
 //! traverses its selected operations in reverse.
 
 use super::{
-    Amounts, Cancellation, Code, Column, Direction, Kind, LINES, LinesBinding, MATRIX,
-    MatrixBinding, OCTETS, OUTLINE, OctetsBinding, OutlineBinding, PARTS, PartBinding, Pin,
-    Quantity, ROWS, Store, TREE,
+    Amounts, Cancellation, Code, Column, DOCUMENTS, Direction, DocumentBinding, Kind, LINES,
+    LinesBinding, MATRIX, MatrixBinding, OCTETS, OUTLINE, OctetsBinding, OutlineBinding, PARTS,
+    PartBinding, Pin, Quantity, ROWS, Store, TREE,
 };
 use super::{canonical, unpack_with};
 use isotrip_value::Model;
@@ -134,6 +134,20 @@ pub enum Algorithm {
     DraftLines,
     /// Apply typed changes to a source span.
     ChangeLines,
+    /// Read hierarchical table declarations and key assignments.
+    TableAssignments,
+    /// Read ordered roots with anchors, tags and aliases.
+    DocumentStream,
+    /// Permit a typed date or time in a table assignment.
+    TemporalAssignment,
+    /// Read a reference to an earlier value.
+    AliasReference,
+    /// Permit another root in a stream.
+    NextDocument,
+    /// Insert an assignment into a table.
+    InsertAssignment,
+    /// Insert an entry into a mapping.
+    InsertEntry,
 }
 
 /// Versioned operation interface. Bounds refer to the caller's account.
@@ -193,8 +207,17 @@ impl Algorithm {
             | Self::BinaryBody
             | Self::Base64Body
             | Self::PrintableBody => (Bytes, Bytes, Quantity::Decoded),
-            Self::OrderedValues | Self::RepeatedKeys => (Bytes, Port::Tree, Quantity::Values),
-            Self::ReplaceScalar | Self::InsertMember => (Port::Tree, Port::Tree, Quantity::Work),
+            Self::TableAssignments
+            | Self::TemporalAssignment
+            | Self::DocumentStream
+            | Self::AliasReference
+            | Self::NextDocument
+            | Self::OrderedValues
+            | Self::RepeatedKeys => (Bytes, Port::Tree, Quantity::Values),
+            Self::ReplaceScalar
+            | Self::InsertMember
+            | Self::InsertAssignment
+            | Self::InsertEntry => (Port::Tree, Port::Tree, Quantity::Work),
         };
         OperationContract {
             algorithm: self,
@@ -209,6 +232,11 @@ impl Algorithm {
                 Self::FinalLine => Some((Self::Lines, Feature::UnterminatedLine)),
                 Self::LeadingMark => Some((Self::Lines, Feature::ByteOrderMark)),
                 Self::RepeatedKeys => Some((Self::OrderedValues, Feature::RepeatedKey)),
+                Self::TemporalAssignment => Some((Self::TableAssignments, Feature::TemporalValue)),
+                Self::AliasReference => Some((Self::DocumentStream, Feature::Alias)),
+                Self::InsertAssignment => Some((Self::TableAssignments, Feature::Insertion)),
+                Self::InsertEntry => Some((Self::DocumentStream, Feature::Insertion)),
+                Self::NextDocument => Some((Self::DocumentStream, Feature::FurtherDocument)),
                 Self::MixedEndings => Some((Self::TextRecords, Feature::AlternateEnding)),
                 Self::AuthorBlocks => Some((Self::BlockSpans, Feature::Authoring)),
                 Self::MaskCode => Some((Self::BlockSpans, Feature::CodeSpans)),
@@ -219,7 +247,7 @@ impl Algorithm {
                 Self::Base64Body => Some((Self::HeaderParts, Feature::Base64Transfer)),
                 Self::PrintableBody => Some((Self::HeaderParts, Feature::PrintableTransfer)),
                 Self::LastRecord => Some((Self::TextRecords, Feature::FinalRecord)),
-                Self::InsertMember => Some((Self::ReplaceScalar, Feature::Insertion)),
+                Self::InsertMember => Some((Self::OrderedValues, Feature::Insertion)),
                 _ => None,
             },
         }
@@ -533,6 +561,18 @@ pub enum Feature {
     CodeSpans,
     /// Author fresh lines.
     Draft,
+    /// An alias of an earlier occurrence.
+    Alias,
+    /// More than one document in a stream.
+    FurtherDocument,
+    /// A collection in a mapping key position.
+    CollectionKey,
+    /// A value beyond signed 64-bit integer storage.
+    WideInteger,
+    /// A document whose root is no table.
+    NonTableRoot,
+    /// A unit or omitted value with no declared spelling.
+    NullValue,
 }
 
 impl PageLayout {
@@ -632,6 +672,8 @@ impl TreeExtent {
 /// Traversals of an ordered tree. Empty chains withdraw individual directions.
 #[derive(Debug, Clone, PartialEq, Eq, Model)]
 pub struct TreeBinding {
+    /// Absolute identifier of the document in a standalone cover.
+    pub source: String,
     /// The accepted extent of the source cover.
     pub extent: TreeExtent,
     /// Maximum length of the profile name in the cover identity.
@@ -664,6 +706,8 @@ pub enum Storage {
     Parts(PartBinding),
     /// Section spans with exact source coverage.
     Outline(OutlineBinding),
+    /// Document trees with their original spelling.
+    Documents(DocumentBinding),
 }
 
 impl Storage {
@@ -678,6 +722,7 @@ impl Storage {
             Self::Matrix(_) => MATRIX,
             Self::Parts(_) => PARTS,
             Self::Outline(_) => OUTLINE,
+            Self::Documents(_) => DOCUMENTS,
         }
     }
 
@@ -692,6 +737,7 @@ impl Storage {
             Self::Matrix(binding) => &binding.read,
             Self::Parts(binding) => &binding.read,
             Self::Outline(binding) => &binding.read,
+            Self::Documents(binding) => &binding.read,
         }
     }
 
@@ -706,6 +752,7 @@ impl Storage {
             Self::Matrix(binding) => &binding.write,
             Self::Parts(binding) => &binding.write,
             Self::Outline(binding) => &binding.write,
+            Self::Documents(binding) => &binding.write,
         }
     }
 
@@ -715,6 +762,7 @@ impl Storage {
         match self {
             Self::Tree(binding) => &binding.edit,
             Self::Outline(binding) => &binding.edit,
+            Self::Documents(binding) => &binding.edit,
             Self::Rows(_) | Self::Octets(_) | Self::Lines(_) | Self::Matrix(_) | Self::Parts(_) => {
                 &[]
             }
@@ -740,6 +788,7 @@ impl Storage {
             Self::Matrix(binding) => &binding.exclusions,
             Self::Parts(binding) => &binding.exclusions,
             Self::Outline(binding) => &binding.exclusions,
+            Self::Documents(binding) => &binding.exclusions,
         }
     }
 
@@ -753,6 +802,7 @@ impl Storage {
             | Self::Tree(_)
             | Self::Matrix(_)
             | Self::Parts(_)
+            | Self::Documents(_)
             | Self::Outline(_) => &[],
         }
     }
@@ -767,6 +817,7 @@ impl Storage {
             | Self::Tree(_)
             | Self::Matrix(_)
             | Self::Parts(_)
+            | Self::Documents(_)
             | Self::Outline(_) => None,
         }
     }
@@ -1032,10 +1083,12 @@ impl Registry {
             Storage::Rows(_) => Ok(()),
             Storage::Matrix(binding) => binding.check(),
             Storage::Parts(binding) => binding.check(),
+            Storage::Documents(binding) => binding.check(),
             Storage::Outline(binding) => binding.check(),
             Storage::Tree(binding) => {
                 let extent = binding.extent;
-                if extent.max_values == 0
+                if binding.source.is_empty()
+                    || extent.max_values == 0
                     || extent.max_depth == 0
                     || extent.max_source_bytes == 0
                     || extent.max_source_bytes > u64::from(u32::MAX)
@@ -1147,7 +1200,11 @@ impl Registry {
             Storage::Parts(_) if steps == [Algorithm::HeaderParts] => Port::Parts,
             Storage::Matrix(_) if steps == [Algorithm::TextRecords] => Port::Matrix,
             Storage::Outline(binding) if binding.admits(direction, steps) => Port::Outline,
-            Storage::Outline(_) | Storage::Parts(_) | Storage::Matrix(_) => {
+            Storage::Documents(binding) if binding.admits(direction, steps) => Port::Tree,
+            Storage::Documents(_)
+            | Storage::Outline(_)
+            | Storage::Parts(_)
+            | Storage::Matrix(_) => {
                 return Err(Code::Capability);
             }
             Storage::Tree(binding) => {
@@ -1216,7 +1273,9 @@ impl Registry {
         }
         // A model that this language edition does not state is one that the
         // receiver lacks, and the stored member list of its storage is unknown.
-        if ![ROWS, OCTETS, LINES, TREE, MATRIX, PARTS, OUTLINE].contains(&spec.model.as_str()) {
+        if ![ROWS, OCTETS, LINES, TREE, MATRIX, PARTS, OUTLINE, DOCUMENTS]
+            .contains(&spec.model.as_str())
+        {
             return Err(Code::Capability);
         }
         // One selects the other: the stored form cannot say both.
@@ -1406,6 +1465,7 @@ impl Plan {
             | Storage::Lines(_)
             | Storage::Tree(_)
             | Storage::Matrix(_)
+            | Storage::Documents(_)
             | Storage::Outline(_)
             | Storage::Parts(_) => written == read,
         }

@@ -11,7 +11,7 @@ stored source digest.
 
 ## Opt-in
 
-Give the `Profile` an `isotrip_value::toml::Bounds` for source bytes, node
+Give the `Profile` an `isotrip_tree::assignment::Bounds` for source bytes, node
 count, nesting depth and model bytes. A file with many short keys can
 consume substantial node storage.
 

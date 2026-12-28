@@ -223,7 +223,9 @@ pub enum ReadHint {
 }
 
 impl ReadHint {
-    pub(crate) const fn shape(self) -> Option<Shape> {
+    /// Requested model shape, if known.
+    #[must_use]
+    pub const fn shape(self) -> Option<Shape> {
         if let Self::Value(shape) = self {
             Some(shape)
         } else {

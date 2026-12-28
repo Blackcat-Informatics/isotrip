@@ -4,7 +4,7 @@
 use std::borrow::Cow;
 
 use super::{Account, Accounted, Float, Kind, Node, Scalar};
-use crate::{
+use isotrip_value::{
     Compound, Event, ExternalEnumReader, ModelError, ModelPath, ReadHint, Scalar as EventScalar,
     Shape, TemporalKind, ValueReader,
 };
@@ -20,7 +20,7 @@ use crate::{
 pub type Reader = ExternalEnumReader<Accounted<Arena>>;
 
 /// A reader of validated nodes whose storage `max_model_bytes` bounds.
-pub(super) fn reader(nodes: Vec<Node>, max_model_bytes: u64) -> Reader {
+pub(crate) fn reader(nodes: Vec<Node>, max_model_bytes: u64) -> Reader {
     ExternalEnumReader::new(Accounted {
         account: Account::new(max_model_bytes),
         state: Arena {
@@ -95,7 +95,7 @@ impl Accounted<Arena> {
             ReadHint::Value(shape) => Some(shape),
             // A validated TOML value has a reading of any shape.
             ReadHint::Any | ReadHint::PassOver => None,
-            _ => return Err(ModelError::mismatch(path, "TOML value")),
+            _ => return Err(ModelError::mismatch(path, "table value")),
         };
         if let Some(shape) = shape {
             let wrapper = match shape {
@@ -142,7 +142,7 @@ impl Accounted<Arena> {
         let key = self.state.nodes[node]
             .key
             .as_mut()
-            .ok_or_else(|| ModelError::mismatch(path, "named TOML member"))?;
+            .ok_or_else(|| ModelError::mismatch(path, "named table member"))?;
         let key = std::mem::take(&mut key.decoded);
         read_text(key, hint, path).map(Event::Scalar)
     }
@@ -191,7 +191,7 @@ impl<'de> ValueReader<'de> for Accounted<Arena> {
             let key = self.state.nodes[child]
                 .key
                 .as_mut()
-                .ok_or_else(|| ModelError::mismatch(path, "named TOML member"))?;
+                .ok_or_else(|| ModelError::mismatch(path, "named table member"))?;
             let key = std::mem::take(&mut key.decoded);
             return Ok(Some(Event::Field(Cow::Owned(key))));
         }
@@ -233,7 +233,7 @@ fn read_scalar<'de>(
         Scalar::Integer(value) if matches!(shape, Some(Shape::Unsigned(_))) => {
             EventScalar::Unsigned(
                 u128::try_from(*value)
-                    .map_err(|_invalid| ModelError::mismatch(path, "nonnegative TOML integer"))?,
+                    .map_err(|_invalid| ModelError::mismatch(path, "nonnegative table integer"))?,
             )
         }
         Scalar::Integer(value) => EventScalar::Signed(i128::from(*value)),
@@ -271,7 +271,7 @@ fn read_float<'de>(
         )]
         let narrow = value as f32;
         if value.is_finite() && !narrow.is_finite() {
-            return Err(ModelError::mismatch(path, "single-precision TOML float"));
+            return Err(ModelError::mismatch(path, "single-precision table float"));
         }
         let narrow = if value.is_nan() {
             f32::NAN.copysign(if value.is_sign_negative() { -1.0 } else { 1.0 })
