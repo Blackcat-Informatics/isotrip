@@ -7,6 +7,8 @@ use purrdf_core::{IriError, RdfDiagnostic, cover::ReconstructError};
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum JsonError {
+    /// The selected structural definition refused this traversal.
+    Binding(isotrip_tree::Error),
     /// The original reader progress observer refused work at this byte offset.
     Interrupted {
         /// Byte where the original progress observer stopped the read.
@@ -64,6 +66,7 @@ pub enum JsonError {
 
 impl purrdf_hash::error::StructuredError for JsonError {
     purrdf_hash::error_visit! {
+        Binding(_error) => "json-cover-binding" {},
         Interrupted { at } => "json-cover-interrupted" { "at" => ByteCount(*at as u128) },
         Storage(cause) => "json-cover-storage" { "cause" => Cause(cause) },
         Iri(cause) => "json-cover-iri" { "cause" => Cause(cause) },
@@ -83,6 +86,7 @@ impl purrdf_hash::error::StructuredError for JsonError {
 impl std::fmt::Display for JsonError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::Binding(error) => error.fmt(f),
             Self::Interrupted { at } => write!(f, "JSON input progress interrupted at byte {at}"),
             Self::Storage(error) => write!(f, "JSON storage: {error}"),
             Self::Iri(error) => write!(f, "invalid JSON codec IRI: {error}"),
@@ -106,7 +110,7 @@ impl std::fmt::Display for JsonError {
     }
 }
 
-purrdf_hash::error_sources!(JsonError, Storage, Iri, Rdf, Cover);
+purrdf_hash::error_sources!(JsonError, Binding, Storage, Iri, Rdf, Cover);
 
 purrdf_lex::variant_from!(JsonError { Storage(purrdf_lex::allocation::StorageError) });
 
@@ -114,5 +118,23 @@ pub(crate) fn metadata(subject: &str, field: &'static str) -> JsonError {
     JsonError::Metadata {
         subject: subject.to_owned(),
         field,
+    }
+}
+
+impl From<isotrip_tree::Error> for JsonError {
+    fn from(error: isotrip_tree::Error) -> Self {
+        use isotrip_tree::ScanError;
+        let isotrip_tree::Error::Scan(error) = error else {
+            return Self::Binding(error);
+        };
+        match error {
+            ScanError::Interrupted { at } => Self::Interrupted { at },
+            ScanError::Storage(cause) => Self::Storage(cause),
+            ScanError::InvalidUtf8 { valid_up_to } => Self::InvalidUtf8 { valid_up_to },
+            ScanError::Syntax { at, expected } => Self::Syntax { at, expected },
+            ScanError::Limit { resource, limit } => Self::Limit { resource, limit },
+            ScanError::LoneSurrogate { at } => Self::LoneSurrogate { at },
+            ScanError::Trailing { at } => Self::Trailing { at },
+        }
     }
 }

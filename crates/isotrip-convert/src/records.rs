@@ -7,10 +7,6 @@ use super::{
 };
 use isotrip_ledger::LossGraphName;
 use isotrip_model::{ArchiveRows, Limits};
-use isotrip_value::{
-    Compound, Encode, Event, InputLimits, ModelError, ModelPath, OrderedMap, ValueWriter,
-    json::Json,
-};
 use purrdf_core::csv::{Dialect, FieldWriter, StringRecord};
 use purrdf_core::sink::TextOut;
 use purrdf_core::{RdfDataset, TermId, TermRef, datatype::XSD_STRING};
@@ -115,140 +111,16 @@ fn csv_within(rows: &[Vec<impl AsRef<str>>], limit: usize) -> Result<Written> {
     Ok(Written { bytes: out, lost })
 }
 
-/// One record as a map from field name to the cell in the same column.
-/// `order` lists the columns in ascending name order, one for each distinct name,
-/// and every listed column exists in `fields` and `row`.
-struct Record<'a, F, V> {
-    order: &'a [usize],
-    fields: &'a [F],
-    row: &'a [V],
-}
-
-impl<F: AsRef<str>, V: AsRef<str>> Encode for Record<'_, F, V> {
-    fn encode(
-        &self,
-        path: &ModelPath<'_>,
-        writer: &mut dyn ValueWriter,
-    ) -> std::result::Result<(), ModelError> {
-        writer.write(
-            path,
-            Event::Begin {
-                kind: Compound::Map,
-                members: Some(self.order.len()),
-            },
-        )?;
-        for (index, &column) in self.order.iter().enumerate() {
-            let at = path.index(index);
-            self.fields[column].as_ref().encode(&at, writer)?;
-            self.row[column].as_ref().encode(&at, writer)?;
-        }
-        writer.write(path, Event::End)
-    }
-}
-
-/// The columns in ascending name order. The last column of a repeated name
-/// stands for that name.
-fn name_order(fields: &[impl AsRef<str>]) -> Vec<usize> {
-    let name = |column: usize| fields[column].as_ref();
-    let mut order: Vec<usize> = (0..fields.len()).collect();
-    order.sort_unstable_by(|&a, &b| name(a).cmp(name(b)).then(b.cmp(&a)));
-    order.dedup_by(|later, kept| name(*later) == name(*kept));
-    order
-}
-
-fn json(rows: &[Vec<impl AsRef<str>>], limit: usize) -> Result<Written> {
-    let (fields, body) = rows.split_first().ok_or("expected a header")?;
-    // Bound repeated key comparisons before constructing the record maps.
-    let mut remaining = limit;
-    for field in fields {
-        let repeated = field.as_ref().len().saturating_mul(body.len());
-        remaining = remaining
-            .checked_sub(repeated)
-            .ok_or("JSON header byte limit")?;
-    }
-    let order = if body.is_empty() {
-        Vec::new()
-    } else {
-        name_order(fields)
-    };
-    let records: Vec<_> = body
-        .iter()
-        .map(|row| Record {
-            order: &order,
-            fields,
-            row,
-        })
-        .collect();
-    let codec = Json::default();
-    let mut output = super::limits::Output::new(limit);
-    isotrip_value::encode(&codec, &records, &mut output)?;
-    drop(records);
-    drop(order);
-    let bytes = output.result?;
-    let lost = check_json(&codec, &bytes, fields, body, limit)?;
-    Ok(Written { bytes, lost })
-}
-
-/// Reopen the encoded records and read each field against its source cell.
-/// Return the cells that the records do not carry; data records count from
-/// one. A column is carried only when a member of its own exists: of columns
-/// that share a name the encoder writes the last one, so each earlier one is
-/// lost whatever its value. A member that no column accounts for is an excess
-/// of its record.
-fn check_json(
-    codec: &Json,
-    bytes: &[u8],
-    fields: &[impl AsRef<str>],
-    body: &[Vec<impl AsRef<str>>],
-    limit: usize,
-) -> Result<Vec<(usize, Option<usize>)>> {
-    let checked: Vec<OrderedMap<Cow<'_, str>, Cow<'_, str>>> =
-        isotrip_value::decode(codec, bytes, InputLimits { max_bytes: limit })?;
-    let owners = name_order(fields);
-    let mut owned = vec![false; fields.len()];
-    for &column in &owners {
-        owned[column] = true;
-    }
-    let mut lost = Vec::new();
-    for (index, row) in body.iter().enumerate() {
-        let Some(record) = checked.get(index) else {
-            lost.push((index + 1, None));
-            continue;
-        };
-        for (column, (field, cell)) in fields.iter().zip(row).enumerate() {
-            let carried = owned[column]
-                && record.get(field.as_ref()).map(AsRef::as_ref) == Some(cell.as_ref());
-            if !carried {
-                lost.push((index + 1, Some(column)));
-            }
-        }
-        if record.iter().len() > owners.len() {
-            lost.push((index + 1, None));
-        }
-    }
-    lost.extend((body.len()..checked.len()).map(|index| (index + 1, None)));
-    Ok(lost)
-}
-
-/// Write a header and its rows as CSV, or as JSON records for any other format,
-/// within `limit` output bytes.
-fn tabular(rows: &[Vec<impl AsRef<str>>], format: &Format, limit: usize) -> Result<Written> {
-    if *format == Format::Csv {
-        csv_within(rows, limit)
-    } else {
-        json(rows, limit)
-    }
-}
-
 struct DisplayTerms<'a> {
     data: &'a RdfDataset,
     blanks: HashMap<TermId, usize>,
     remaining: usize,
+    depth: usize,
 }
 
 impl<'a> DisplayTerms<'a> {
     fn cell(&mut self, id: TermId, depth: usize) -> Result<Cow<'a, str>> {
-        if depth > 64 {
+        if depth > self.depth {
             return Err("nested triple term limit".into());
         }
         let text = match self.data.resolve(id) {
@@ -408,13 +280,26 @@ impl Charges {
     /// table that the writer reopened.
     pub(super) fn write(
         self,
+        engine: &Engine<'_>,
         step: &mut Step,
         rows: &[Vec<impl AsRef<str>>],
         format: &Format,
         limit: usize,
     ) -> Result<Vec<u8>> {
         self.predict(step);
-        let written = tabular(rows, format, limit)?;
+        let written = if let Format::Tree(alias) = format {
+            let written = engine
+                .tree(alias)?
+                .write_records(rows, limit, engine.stop)?;
+            Written {
+                bytes: written.bytes,
+                lost: written.lost,
+            }
+        } else if *format == Format::Csv {
+            csv_within(rows, limit)?
+        } else {
+            return Err(isotrip_format::Code::Capability.into());
+        };
         self.observe(step, rows, &written)?;
         Ok(written.bytes)
     }
@@ -506,6 +391,7 @@ impl Engine<'_> {
             data,
             blanks: HashMap::new(),
             remaining: limits.bytes,
+            depth: portable_limits().2.rdf.depth,
         };
         // A unit read from an Archive holds each row once, as an ordinary row,
         // in the order of a frozen dataset. Read every row family once in that
@@ -556,19 +442,19 @@ impl Engine<'_> {
         let mut charges = Charges::default();
         if *format == Format::Csv
             && let [document] = unit.assets()
-            && document.media == Format::Json.media()
+            && let Some(binding) = self.tree_media(&document.media)
             && isotrip_model::units_equal(
                 unit,
-                &self.read(Format::Json, &document.source)?,
+                &self.read(Format::Tree(binding.alias().clone()), &document.source)?,
                 portable_limits().2.comparison,
                 self.stop,
             )?
-            && let Some(rows) = json_records(&document.source)?
+            && let Some(rows) = binding.records(&document.source, self.stop)?
         {
             step.permit(&[report::SCHEMA, report::ASSET]);
             charges.charge(report::SCHEMA, "schema", 1, None);
             charges.assets(1);
-            return charges.write(step, &rows, format, portable_limits().0.bytes);
+            return charges.write(self, step, &rows, format, portable_limits().0.bytes);
         }
         if let [original, records] = unit.assets()
             && original.profile == 0
@@ -592,7 +478,7 @@ impl Engine<'_> {
             charges.assets(unit.assets().len());
             if *format != Format::Csv {
                 drop(verified);
-                return charges.write(step, &checked, format, portable_limits().0.bytes);
+                return charges.write(self, step, &checked, format, portable_limits().0.bytes);
             }
             charges.predict(step);
             charges.observe(step, &checked, &verified)?;
@@ -605,7 +491,7 @@ impl Engine<'_> {
             step.permit(&[report::ASSET]);
             let rows = parse_csv(&asset.source)?;
             charges.assets(unit.assets().len());
-            charges.write(step, &rows, format, portable_limits().0.bytes)
+            charges.write(self, step, &rows, format, portable_limits().0.bytes)
         } else {
             step.permit(&[
                 report::ASSET,
@@ -623,7 +509,13 @@ impl Engine<'_> {
             }
             charges.empty(data, &assertions.empty);
             charges.assets(unit.assets().len());
-            charges.write(step, &assertions.rows, format, portable_limits().0.bytes)
+            charges.write(
+                self,
+                step,
+                &assertions.rows,
+                format,
+                portable_limits().0.bytes,
+            )
         }
     }
 }
@@ -631,6 +523,7 @@ impl Engine<'_> {
 /// Write mapped records as readable text. An absent value is an empty string
 /// and a loss at its one-based cell number.
 pub(super) fn mapped_text(
+    engine: &Engine<'_>,
     format: &Format,
     names: &[&str],
     cells: Vec<Vec<Option<&str>>>,
@@ -651,81 +544,7 @@ pub(super) fn mapped_text(
             .into_iter()
             .map(|v| v.into_iter().map(Option::unwrap_or_default).collect()),
     );
-    charges.write(step, &rows, format, limits.bytes)
-}
-
-// Only select records when the source declares unambiguous object fields.
-// Other JSON documents retain the complete assertion export.
-fn json_records(bytes: &[u8]) -> Result<Option<Rows>> {
-    use isotrip_json::{Kind, Profile, SourceDocument, analyze};
-    let doc = analyze(
-        SourceDocument {
-            id: "urn:isotrip:source",
-            bytes,
-        },
-        &Profile::standard()?,
-    )?;
-    let mut names = Vec::new();
-    let mut rows = Vec::new();
-    let mut record = None;
-    // Names stay in their escaped pointer form, which is injective, until every
-    // record has matched them.
-    let mut first = std::collections::BTreeSet::new();
-    for (index, value) in doc.values().iter().enumerate() {
-        match value.kind() {
-            Kind::Array if index == 0 => continue,
-            Kind::Object
-                if index == 0
-                    || value.parent() == Some(0) && doc.values()[0].kind() == Kind::Array =>
-            {
-                if record.is_some() && rows.last().map(Vec::len) != Some(names.len()) {
-                    return Ok(None);
-                }
-                record = Some(index);
-                rows.push(Vec::new());
-                continue;
-            }
-            kind if kind.is_scalar() && record.is_some() && value.parent() == record => {}
-            _ => return Ok(None),
-        }
-        let key = value.path().rsplit('/').next().ok_or("missing JSON key")?;
-        if key.is_empty() {
-            return Ok(None);
-        }
-        if rows.len() == 1 {
-            if !first.insert(key) {
-                return Ok(None);
-            }
-            names.push(key);
-        } else if names.get(value.ordinal()) != Some(&key) {
-            return Ok(None);
-        }
-        let span = value.span();
-        let text = if value.kind() == Kind::String {
-            let start = span.start.checked_sub(1).ok_or("string start")?;
-            let input = bytes.get(start..=span.end).ok_or("string end")?;
-            isotrip_value::decode(
-                &Json::default(),
-                input,
-                InputLimits {
-                    max_bytes: portable_limits().0.bytes,
-                },
-            )?
-        } else {
-            doc.text().get(span).ok_or("invalid JSON span")?.to_owned()
-        };
-        rows.last_mut().ok_or("missing record")?.push(text);
-    }
-    if names.is_empty() || rows.last().map(Vec::len) != Some(names.len()) {
-        return Ok(None);
-    }
-    drop(first);
-    let header = names
-        .into_iter()
-        .map(|name| name.replace("~1", "/").replace("~0", "~"))
-        .collect();
-    rows.insert(0, header);
-    Ok(Some(rows))
+    charges.write(engine, step, &rows, format, limits.bytes)
 }
 
 #[cfg(test)]
@@ -739,38 +558,6 @@ mod tests {
         writer.write_record(["a", "b"], &mut out);
         writer.write_field("c", &mut out);
         assert!(out.result.is_err());
-    }
-
-    #[test]
-    fn json_limits_cover_repeated_keys_and_escapes() -> Result<()> {
-        let rows = [vec!["name"], vec!["a"], vec!["\""]];
-        let expected = br#"[{"name":"a"},{"name":"\""}]"#;
-        assert_eq!(json(&rows, expected.len())?.bytes, expected);
-        assert!(json(&rows, expected.len() - 1).is_err());
-        assert!(
-            json(&rows, 7)
-                .expect_err("repeated name")
-                .to_string()
-                .contains("header byte limit")
-        );
-        // A repeated field name writes its last column, and the reopened
-        // record lacks the first. An output refusal takes precedence.
-        let repeated = [vec!["a", "a"], vec!["1", "2"]];
-        assert_eq!(json(&repeated, 11)?.lost, [(1, Some(0))]);
-        assert!(json(&repeated, 10).is_err());
-        // The loss does not depend on the values: equal cells lose a column
-        // too, and each record of the table is charged.
-        let equal = [vec!["a", "a"], vec!["1", "1"], vec!["1", "2"]];
-        assert_eq!(json(&equal, 64)?.lost, [(1, Some(0)), (2, Some(0))]);
-        let distinct = [vec!["a", "b"], vec!["1", "1"]];
-        assert_eq!(json(&distinct, 64)?.lost, []);
-        // A member that no column accounts for is an excess of its record.
-        let fields = ["a"];
-        let body = [vec!["1"]];
-        let codec = Json::default();
-        let extra = br#"[{"a":"1","z":"2"}]"#;
-        assert_eq!(check_json(&codec, extra, &fields, &body, 64)?, [(1, None)]);
-        Ok(())
     }
 
     #[test]

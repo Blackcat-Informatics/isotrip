@@ -5,6 +5,21 @@
 
 ## Unreleased packages
 
+- [`isotrip-tree`](crates/isotrip-tree/src/lib.rs) binds ordered documents,
+  typed objects, matrices, named records and [edits](docs/capabilities/README.md#edit-a-document)
+  to registered definitions. Resolve the carrier with `Engine::endpoint`,
+  use `Format::Tree(alias)` or call `Format::tree()` for the installed
+  registration. These replace `Format::Json`. Supply `UnitOptions.tree`
+  when attaching a JSON asset. The host supplies it for command requests.
+  Register ordered documents on a custom host with `Physical::trees`.
+  Use `Binding::edit` or the `edit` command in place of `Document::edit`.
+  The RDF cover keeps its profile and document identifiers.
+- `isotrip-value` exposes `ObjectMapping` and the representation of a
+  typed refusal. `Sequence` encodes a borrowed slice as successive values.
+  The `json_record!` macro and the `json` module's `lex_record`, `Index`,
+  `index`, `record_string`, `tagged` and `write_record` leave the API.
+  Use the typed codec for application records.
+
 - `isotrip-value` uses `thin-rust-blake3` for layout pins. It shares
   `thin-rust-frame` with the JSON, Markdown, MIME, Org, TOML and YAML
   packages. Layout pins, document identities and length-prefixed stream
@@ -26,7 +41,7 @@
   place that the register missed and whose file the change leaves untouched. `make test` runs
   `python3 -B tools/behaviour.py` on one command with two supplied
   page definitions, a fresh carrier, a quoted climate projection, two
-  definitions of gzip members and two definitions of lines.
+  definitions of gzip members, two definitions of lines and two ordered tree definitions.
 - [`isotrip-format`](crates/isotrip-format/src/lib.rs) compiles portable
   definitions for Parquet, Arrow IPC and a delimited projection. The
   [command](examples/format-exchange.md) reads structural tables without a

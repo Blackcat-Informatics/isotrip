@@ -96,7 +96,7 @@ fn main() -> Result<(), Error> {
     )?;
     save(directory, "restored.parquet", &original)?;
 
-    let json = Format::Json.into();
+    let json = Format::tree().into();
     let product = engine.convert(
         &Format::Typed(isotrip_format::Alias::lookup("arrow")?).into(),
         &arrow,

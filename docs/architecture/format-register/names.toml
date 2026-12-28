@@ -32,8 +32,8 @@ bypass = 3
 [[name]]
 path = 'crates/isotrip-convert/src/documents.rs'
 token = 'json'
-count = 8
-bypass = 8
+count = 4
+bypass = 4
 
 [[name]]
 path = 'crates/isotrip-convert/src/documents.rs'
@@ -92,8 +92,8 @@ bypass = 2
 [[name]]
 path = 'crates/isotrip-convert/src/execute.rs'
 token = 'json'
-count = 2
-bypass = 2
+count = 1
+bypass = 1
 
 [[name]]
 path = 'crates/isotrip-convert/src/lib.rs'
@@ -106,12 +106,6 @@ path = 'crates/isotrip-convert/src/lib.rs'
 token = 'itp'
 count = 5
 bypass = 5
-
-[[name]]
-path = 'crates/isotrip-convert/src/lib.rs'
-token = 'json'
-count = 1
-bypass = 1
 
 [[name]]
 path = 'crates/isotrip-convert/src/plan.rs'
@@ -130,12 +124,6 @@ path = 'crates/isotrip-convert/src/plan.rs'
 token = 'itp'
 count = 5
 bypass = 5
-
-[[name]]
-path = 'crates/isotrip-convert/src/plan.rs'
-token = 'json'
-count = 7
-bypass = 7
 
 [[name]]
 path = 'crates/isotrip-convert/src/plan.rs'
@@ -247,12 +235,6 @@ count = 16
 bypass = 16
 
 [[name]]
-path = 'crates/isotrip-convert/src/records.rs'
-token = 'json'
-count = 17
-bypass = 17
-
-[[name]]
 path = 'crates/isotrip-convert/src/report.rs'
 token = 'json'
 count = 12
@@ -273,8 +255,8 @@ bypass = 2
 [[name]]
 path = 'crates/isotrip-convert/src/supplied.rs'
 token = 'json'
-count = 2
-bypass = 2
+count = 1
+bypass = 1
 
 [[name]]
 path = 'crates/isotrip-exchange/src/climate.rs'
@@ -520,8 +502,8 @@ bypass = 5
 [[name]]
 path = 'crates/isotrip-model/src/profiles.rs'
 token = 'json'
-count = 13
-bypass = 13
+count = 2
+bypass = 2
 
 [[name]]
 path = 'crates/isotrip-model/src/profiles.rs'
@@ -544,8 +526,8 @@ bypass = 5
 [[name]]
 path = 'crates/isotrip-model/src/unit.rs'
 token = 'json'
-count = 9
-bypass = 9
+count = 5
+bypass = 5
 
 [[name]]
 path = 'crates/isotrip-profile/src/execute.rs'
@@ -727,12 +709,6 @@ path = 'crates/isotrip-wire/src/file.rs'
 token = 'gpd'
 count = 1
 bypass = 1
-
-[[name]]
-path = 'crates/isotrip-wire/src/file.rs'
-token = 'json'
-count = 2
-bypass = 2
 
 [[name]]
 path = 'crates/isotrip/src/chain.rs'

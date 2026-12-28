@@ -13,6 +13,7 @@ live in [Core §§1–7](../../spec/fidelity/isotrip-fidelity-0.3.md) and
 | Discover | A build identifies its roles, routes, directions, limits and required dependencies. |
 | Inspect or open | Given bytes and an access policy, disclose what was checked, what was omitted and which commitments apply. |
 | Plan | Given a scope, forward and return comparisons, permitted methods, pins and budget, identify feasible candidates, unresolved conditions and [projected losses](../../spec/loss-ledger/README.md). |
+| [Edit](#edit-a-document) | Resolve changes against the original document and return the reopened product. |
 | Convert | Execute the selected direction. Return a status and report with any committed primary and witnesses. |
 | Recover | Use only the declared products and authorized interpretation context to reconstruct the selected object. |
 | Verify | Reopen actual artifacts from a separate invocation. Check the request, input, report, products, inverse, dependencies and claimed comparisons. |
@@ -26,6 +27,55 @@ ledger uses the shared Rust occurrence registry and follows the
 [conversion report](#conversion-reports) contract. Use the exact
 operation contract below for requests with explicit comparison and
 verification controls.
+
+## Edit a document
+
+Send one `edit` request to the [host command](../../bindings/README.md).
+The `carrier` names a registration. Supply the original bytes in lowercase
+hexadecimal as `source`. The optional [local authority](../../examples/format-exchange.md#supply-the-authority)
+can bind the registration to a pin through `storage`, withdraw operations
+and lower ceilings. This request replaces the first element of `[1]`.
+
+```json
+{"op":"edit","carrier":"json","source":"5b315d","changes":[
+  {"change":"set","at":{"path":[{"index":"0"}]},"value":{"integer":"2"}}
+]}
+```
+
+Each change has an action `change` and an address `at`. A `set` or
+`insert` supplies a `value`. An insertion in a named collection also
+supplies `name`. A `remove` takes only the address. Each address and
+value is an object whose one member names a form of the selected model.
+
+The ordered tree takes a `path` array. Start at the root with `[]`.
+Use `{"key":"a"}` for a decoded member name and `{"index":"0"}` for a
+zero-based array index in canonical decimal. The content forms are
+`text`, `boolean`, `integer`, `float` and `null`. Give numbers as
+decimal strings. The installed operations replace a scalar and insert
+a named scalar into an object. The [structural language](../../spec/formats/README.md#8-structural-language-1)
+states which features have operations.
+
+The command reads the source, resolves all changes against its original
+occurrences and preserves every byte outside the selected ranges. It
+reads the whole result again under the same definition and ceilings
+before returning it. An empty `changes` array returns the source after
+validation. The reply here is `{"primary":"5b325d","status":"edited"}`.
+An error returns no product. Editing writes no ledger or report.
+
+`Input` bounds the source, `Product` the result, and `Depth` and
+`Values` each scan. `Scratch` bounds the path and name text held.
+`Work` counts occurrences visited across reads and selection.
+
+| Condition | Error |
+| --- | --- |
+| A member outside the request contract | `E_ROUTE` |
+| Invalid hexadecimal source | `E_EVIDENCE` |
+| Unknown carrier, missing or incorrect pin, or definition for another carrier | `E_BIND` |
+| Missing edit chain, withdrawn operation, unsupported form or unavailable feature | `E_CAPABILITY` |
+| Explicit exclusion | `E_EXCLUDED` with the definition identifier in `record` |
+| Malformed source, unrepresentable content or malformed product | `E_TYPE` |
+| Missing, ambiguous or mistyped address, existing name, overlapping changes or two insertions at one place | `E_SELECTION` |
+| Exceeded ceiling | `E_LIMIT` |
 
 ## Conversion reports
 

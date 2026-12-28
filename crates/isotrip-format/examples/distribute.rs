@@ -198,6 +198,44 @@ fn lines() -> FormatSpec {
     spec
 }
 
+fn tree() -> FormatSpec {
+    use Feature::{
+        ByteString, NonFiniteNumber, NonTextKey, OtherTag, PresentNull, SurrogateName,
+        TemporalValue,
+    };
+    FormatSpec {
+        language: 1,
+        id: "https://isotrip.dev/format/json-1".into(),
+        revision: "1".into(),
+        edition: "rfc8259".into(),
+        model: isotrip_format::TREE.into(),
+        parts: part(),
+        columns: Vec::new(),
+        storage: Storage::Tree(isotrip_format::TreeBinding {
+            extent: isotrip_format::TreeExtent {
+                max_source_bytes: 16 * 1024 * 1024,
+                max_values: 1_048_576,
+                max_depth: 128,
+                max_pointer_bytes: 64 * 1024 * 1024,
+            },
+            profile_name_bytes: 1024,
+            read: vec![A::OrderedValues],
+            write: vec![A::OrderedValues],
+            edit: vec![A::OrderedValues, A::ReplaceScalar],
+            exclusions: [
+                ByteString,
+                TemporalValue,
+                NonTextKey,
+                PresentNull,
+                OtherTag,
+                NonFiniteNumber,
+                SurrogateName,
+            ]
+            .into(),
+        }),
+    }
+}
+
 fn add(store: &mut Store, spec: &FormatSpec) -> Result<Pin> {
     let (pin, data) = artifact(&spec.id, &spec.revision, spec)?;
     store.insert(pin.clone(), data);
@@ -264,6 +302,7 @@ fn publication() -> Result<Vec<u8>> {
         ("bytes", None, "application/octet-stream", octets()),
         ("gzip", Some("gz"), "application/gzip", members()),
         ("lines", None, "text/plain", lines()),
+        ("json", None, "application/json", tree()),
     ] {
         carriers.push(Registration {
             time: isotrip_format::TimeDisplay::Rfc3339,
@@ -289,7 +328,7 @@ fn publication() -> Result<Vec<u8>> {
             projection(&mut store)?,
         ],
     };
-    let (root, data) = artifact("https://isotrip.dev/catalog/tables", "2", &catalog)?;
+    let (root, data) = artifact("https://isotrip.dev/catalog/tables", "3", &catalog)?;
     store.insert(root.clone(), data);
     let distribution = Distribution {
         root,

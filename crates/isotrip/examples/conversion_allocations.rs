@@ -77,6 +77,7 @@ fn infer(
 /// Panics unless the admission decodes the file once and each export once.
 fn two_outputs(out: &mut std::fs::File, stop: &Cancellation) -> Result<(), Error> {
     let host = Physical::new(Amounts::PORTABLE)
+        .trees(vec![isotrip_tree::installed().clone()])
         .reading(Alias::lookup("parquet")?, read)
         .inferring(Alias::lookup("parquet")?, |codec, data, limits, stop| {
             infer(&codec, data, limits, stop)
@@ -90,7 +91,7 @@ fn two_outputs(out: &mut std::fs::File, stop: &Cancellation) -> Result<(), Error
         )?;
         let admitted = DECODES.load(Ordering::Relaxed);
         let csv = engine.export(&unit, &Format::Csv.into(), Preset::Useful)?;
-        let json = engine.export(&unit, &Format::Json.into(), Preset::Useful)?;
+        let json = engine.export(&unit, &Format::tree().into(), Preset::Useful)?;
         Ok::<_, Error>((admitted, csv.primary, json.primary))
     };
     run()?;
@@ -196,8 +197,8 @@ fn main() -> Result<(), Error> {
     let mut out = std::fs::File::create_new(path)?;
     for (name, source, format) in [
         ("rdf-csv", &rdf, Format::Csv),
-        ("rdf-json", &rdf, Format::Json),
-        ("csv-json", &records, Format::Json),
+        ("rdf-json", &rdf, Format::tree()),
+        ("csv-json", &records, Format::tree()),
         ("parquet-csv", &parquet, Format::Csv),
     ] {
         let target = format.into();

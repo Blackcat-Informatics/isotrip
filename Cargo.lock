@@ -37,6 +37,7 @@ dependencies = [
  "isotrip-octets",
  "isotrip-profile",
  "isotrip-rdf",
+ "isotrip-tree",
  "isotrip-wire",
  "purrdf-core",
  "purrdf-lex",
@@ -72,6 +73,7 @@ dependencies = [
  "isotrip-profile",
  "isotrip-rdf",
  "isotrip-toml",
+ "isotrip-tree",
  "isotrip-value",
  "isotrip-wire",
  "isotrip-yaml",
@@ -133,7 +135,8 @@ dependencies = [
 name = "isotrip-json"
 version = "0.1.0"
 dependencies = [
- "isotrip-value",
+ "isotrip-format",
+ "isotrip-tree",
  "purrdf-core",
  "purrdf-hash",
  "purrdf-lex",
@@ -194,6 +197,7 @@ dependencies = [
  "isotrip-format",
  "isotrip-gpd",
  "isotrip-octets",
+ "isotrip-tree",
  "purrdf-core",
  "purrdf-lex",
  "purrdf-rdf",
@@ -285,6 +289,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "isotrip-tree"
+version = "0.1.0"
+dependencies = [
+ "isotrip-core",
+ "isotrip-format",
+ "isotrip-value",
+ "purrdf-lex",
+]
+
+[[package]]
 name = "isotrip-value"
 version = "0.1.0"
 dependencies = [
@@ -306,6 +320,7 @@ dependencies = [
  "isotrip-format",
  "isotrip-model",
  "isotrip-octets",
+ "isotrip-tree",
  "purrdf-core",
  "purrdf-lex",
  "purrdf-rdf",

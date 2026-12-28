@@ -16,6 +16,7 @@ exclude = ["/examples", "/tests"]
 workspace = true
 
 [dependencies]
+isotrip-tree.workspace = true
 isotrip-format.workspace = true
 isotrip-json.workspace = true
 isotrip-ledger.workspace = true

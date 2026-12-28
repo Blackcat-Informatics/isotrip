@@ -15,7 +15,9 @@ surrogate escapes. Duplicate
 object member names are accepted and never overwrite a previous occurrence.
 Numbers retain their grammar-valid lexical spelling without numeric conversion.
 
-Profiles carry four limits, checked before exceeding them:
+The [ordered tree definition](../../spec/formats/README.md#8-structural-language-1)
+declares the four bounds of the profile. The reader applies any lower
+local ceilings without changing the profile identity.
 
 | Limit | Standard offer | Valid profile range |
 | --- | ---: | ---: |
@@ -149,8 +151,8 @@ matches. Only after every check succeeds does the function return the bytes.
 The [identity comparison](https://github.com/Blackcat-Informatics/isotrip/blob/main/conformance/identity/tests/identity.rs)
 runs this crate and `purrdf-json` 5.1.3 over one document. It requires the same
 profile identity, document identity, statements and recovered bytes. The
-tests in the crate source cover a lone surrogate in a member name, the
-escapes of a path and the pointer budget.
+[occurrence tests](../isotrip-tree/src/operation/mod.rs) cover a lone
+surrogate in a member name, the escapes of a path and the pointer budget.
 
 The frozen corpus and the adversarial tests of this contract are
 [`tests/roundtrip.rs`](tests/roundtrip.rs) and

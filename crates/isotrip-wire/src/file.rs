@@ -115,7 +115,7 @@ fn admission(source: UnitError, at: usize) -> Error {
         UnitError::Typed(Typed::Type(_)) => Code::Type,
         UnitError::Utf8 { .. } | UnitError::Typed(Typed::Utf8(_)) => Code::Utf8,
         UnitError::Profile { .. }
-        | UnitError::Json { .. }
+        | UnitError::Tree { .. }
         | UnitError::Csv { .. }
         | UnitError::Typed(Typed::Profile(_)) => Code::Profile,
         // The wire has no category of its own for a refusal of the operation
@@ -271,7 +271,7 @@ impl Reader<'_> {
             |error| {
                 let key = match &error {
                     UnitError::Utf8 { key, .. }
-                    | UnitError::Json { key, .. }
+                    | UnitError::Tree { key, .. }
                     | UnitError::Profile { key, .. }
                     | UnitError::Lines { key, .. }
                     | UnitError::Csv { key, .. } => Some(*key),

@@ -19,6 +19,7 @@ fn columnar(stop: &Cancellation, local: &crate::host::Local) -> Result<Vec<Value
             let direction = match route.direction {
                 Direction::Read => "read",
                 Direction::Write => "write",
+                Direction::Edit => "edit",
             };
             let binding = if route.binding_required {
                 "required"
@@ -76,10 +77,18 @@ impl<'a> Context<'a> {
         let mut routes = Vec::new();
         let mut add =
             |route: &str, from: &str, to: &str| routes.push(Value::array([route, from, to]));
-        add("csv-matrix-1", "csv-rect", "json-matrix");
-        add("matrix-csv-1", "json-matrix", "csv-rect");
-        add("matrix-arrow", "json-matrix", "arrow-matrix-1");
-        add("matrix-arrow", "arrow-matrix-1", "json-matrix");
+        let tree = local.tree(&isotrip_format::tree_definition().0.name)?;
+        let writes = tree.plan(Direction::Write).is_ok();
+        if writes {
+            add("csv-matrix-1", "csv-rect", "json-matrix");
+        }
+        if tree.plan(Direction::Read).is_ok() {
+            add("matrix-csv-1", "json-matrix", "csv-rect");
+            if writes {
+                add("matrix-arrow", "json-matrix", "arrow-matrix-1");
+                add("matrix-arrow", "arrow-matrix-1", "json-matrix");
+            }
+        }
         for format in FILES {
             add("itp-copy-1", format, format);
             for target in FILES {

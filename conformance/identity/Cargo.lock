@@ -26,10 +26,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "isotrip-core"
+version = "0.1.0"
+
+[[package]]
 name = "isotrip-derive"
 version = "0.1.0"
 dependencies = [
  "thin-rust-hex",
+]
+
+[[package]]
+name = "isotrip-format"
+version = "0.1.0"
+dependencies = [
+ "isotrip-core",
+ "isotrip-value",
+ "purrdf-lex",
+ "thin-rust-sha2",
 ]
 
 [[package]]
@@ -62,7 +76,8 @@ dependencies = [
 name = "isotrip-json"
 version = "0.1.0"
 dependencies = [
- "isotrip-value",
+ "isotrip-format",
+ "isotrip-tree",
  "purrdf-core",
  "purrdf-hash",
  "purrdf-lex",
@@ -114,6 +129,16 @@ dependencies = [
  "purrdf-lex",
  "purrdf-xsd",
  "thin-rust-frame",
+]
+
+[[package]]
+name = "isotrip-tree"
+version = "0.1.0"
+dependencies = [
+ "isotrip-core",
+ "isotrip-format",
+ "isotrip-value",
+ "purrdf-lex",
 ]
 
 [[package]]

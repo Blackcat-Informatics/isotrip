@@ -18,71 +18,33 @@ fn read<'de, T: isotrip_value::Decode<'de>>(
     decode(codec, input, InputLimits { max_bytes: 128 })
 }
 
-/// A recursive record can hit its nesting limit well before its byte ceiling.
+/// Nested typed records retain exact integers, escaped names and Unicode.
 #[test]
-fn recursive_record_depth_is_checked_before_descending() {
-    use isotrip_value::json::record_string;
-    use purrdf_lex::allocation::{CapacitySpace, StorageError};
-    struct Node {
-        children: Vec<Self>,
-    }
-    purrdf_lex::json_record!(impl ToJson for Node { "children" => children });
-    let mut root = Node {
-        children: Vec::new(),
-    };
-    let limit = purrdf_lex::json::Limits::DEFAULT.max_depth;
-    for _ in 1..limit / 2 {
-        root = Node {
-            children: vec![root],
-        };
-    }
-    assert!(record_string(&root).is_ok());
-    let too_deep = vec![root];
-    let StorageError::Capacity(error) = record_string(&too_deep).unwrap_err() else {
-        panic!("expected the record depth boundary");
-    };
-    assert_eq!(error.space, CapacitySpace::JsonRecordDepth);
-    assert_eq!(error.limit(), limit as u128);
-    assert_eq!(error.attempted(), limit as u128 + 1);
-}
-
-/// Declared JSON members keep the strict record's refusal priority, pointers,
-/// and exact bytes even when nested free-form numbers exceed machine widths.
-#[test]
-fn indexed_record_matches_strict_json() {
-    use isotrip_value::json::write_record;
-    use purrdf_lex::json::{
-        Value, WriteError,
-        record::{FromJson, to_vec},
-    };
-
-    #[derive(Debug)]
+fn typed_record_round_trip_and_admission() {
+    #[derive(Debug, PartialEq, isotrip_value::Model)]
     struct Row {
         count: u64,
-        label: Option<String>,
-        values: Vec<Value>,
+        values: Vec<OrderedMap<String, String>>,
     }
-    isotrip_value::json_record!(Row as "row" {
-        "count" => count: required, "a/b" => label: optional, "values" => values: defaulted,
-    });
-    let from = |source| Row::from_json(&purrdf_lex::json::read(source).unwrap());
-    let row = from(r#"{"values":[[{"key":"𝄞\t","value":1.2300e+999}]],"a/b":null,"count":18446744073709551615}"#).unwrap();
-    let expected = to_vec(&row);
+    let source = br#"{"count":18446744073709551615,"values":[{"a/b":"\ud834\udd1e\t"}]}"#;
+    let row: Row = read(&Json::default(), source).unwrap();
+    assert_eq!(row.count, u64::MAX);
+    let mut bytes = Vec::new();
+    encode(&Json::default(), &row, &mut bytes).unwrap();
     assert_eq!(
-        write_record(&row, expected.len()).unwrap().as_bytes(),
-        expected
+        bytes,
+        "{\"count\":18446744073709551615,\"values\":[{\"a/b\":\"𝄞\\t\"}]}".as_bytes()
     );
+    assert_eq!(row, read(&Json::default(), &bytes).unwrap());
     assert!(
-        matches!(write_record(&row, expected.len() - 1), Err(WriteError::Bytes { limit }) if limit == expected.len() as u64 - 1)
+        read::<Row>(
+            &Json::default(),
+            br#"{"count":0,"values":[{"a/b":"a","a\/b":"b"}]}"#
+        )
+        .is_err()
     );
-    assert_eq!(from(r#"{"count":0}"#).unwrap().values, Vec::<Value>::new());
-    let absent = from(r#"{"extra":1,"a/b":1,"a\/b":2}"#).unwrap_err();
-    assert_eq!(absent.message(), "missing field `count`");
-    let repeated = from(r#"{"extra":1,"a/b":1,"a\/b":2,"count":0}"#).unwrap_err();
-    assert_eq!(repeated.pointer(), "/a~1b");
-    assert_eq!(repeated.message(), "duplicate field `a/b`");
-    let unknown = from(r#"{"extra":1,"count":0,"other":2}"#).unwrap_err();
-    assert!(unknown.message().starts_with("unknown field `extra`"));
+    assert!(read::<Row>(&Json::new(purrdf_lex::json::Limits::with_depth(2)), source).is_err());
+    assert!(read::<Row>(&Json::default(), br#"{"values":[]}"#).is_err());
 }
 
 /// A derived field retains the complete integer and its conversion cause

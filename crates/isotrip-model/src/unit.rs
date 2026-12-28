@@ -66,11 +66,11 @@ pub enum UnitError {
         source: LinesError,
     },
     /// Ordered JSON failed lexical or structural validation.
-    Json {
+    Tree {
         /// One-based asset position.
         key: usize,
         /// Parser failure and position.
-        source: purrdf_lex::json::Error,
+        source: isotrip_tree::Error,
     },
     /// A CSV record failed grammar or width checks.
     Csv {
@@ -100,7 +100,7 @@ impl std::fmt::Display for UnitError {
             Self::Profile { key, reason, .. } => write!(f, "E_PROFILE at asset {key}: {reason}"),
             Self::Utf8 { key, source, .. } => write!(f, "E_UTF8 at asset {key}: {source}"),
             Self::Lines { key, source, .. } => write!(f, "lines of asset {key}: {source}"),
-            Self::Json { key, source, .. } => write!(f, "E_PROFILE at JSON asset {key}: {source}"),
+            Self::Tree { key, source, .. } => write!(f, "E_PROFILE at JSON asset {key}: {source}"),
             Self::Csv { key, source, .. } => write!(f, "E_PROFILE at CSV asset {key}: {source}"),
             Self::Typed(value) => write!(f, "typed interchange: {value}"),
             Self::Ownership => f.write_str("E_OWNERSHIP: generated graph conflict"),
@@ -118,7 +118,7 @@ impl std::error::Error for UnitError {
             Self::Interrupted(e) => std::error::Error::source(e),
             Self::Utf8 { source, .. } => Some(source),
             Self::Lines { source, .. } => Some(source),
-            Self::Json { source, .. } => Some(source),
+            Self::Tree { source, .. } => Some(source),
             Self::Csv { source, .. } => Some(source),
             Self::Typed(e) => Some(e),
             Self::Allocation(e) => Some(e),
@@ -198,6 +198,8 @@ pub struct UnitOptions<'a> {
     /// invariant that [`LineOperation`] states. Without one, such a source is
     /// refused with `E_CAPABILITY`.
     pub lines: Option<&'a dyn LineOperation>,
+    /// Traversal for ordered document assets. Without one these assets fail with a missing capability.
+    pub tree: Option<&'a isotrip_tree::Binding>,
 }
 
 impl From<Limits> for UnitOptions<'_> {
@@ -207,6 +209,7 @@ impl From<Limits> for UnitOptions<'_> {
             bounds: Bounds::default(),
             expected: &[],
             lines: None,
+            tree: None,
         }
     }
 }
@@ -297,7 +300,7 @@ impl Unit {
         let mut budget = options.input.start(stop);
         charge_dataset(&expanded, &mut budget)?;
         let mut builder = RdfDatasetBuilder::new();
-        let generated = profiles::generate(&assets, &mut builder, &mut budget, options)?;
+        let generated = profiles::generate(&assets, &mut builder, &mut budget, options, stop)?;
         let expected = freeze(builder)?;
         let explicit = verified_overlay(&expanded, &expected, &generated.names, stop)?;
         drop(expanded);
@@ -474,7 +477,7 @@ fn prepare(
     let mut budget = options.input.start(stop);
     charge_dataset(explicit, &mut budget)?;
     let mut builder = RdfDatasetBuilder::new();
-    let generated = profiles::generate(assets, &mut builder, &mut budget, options)?;
+    let generated = profiles::generate(assets, &mut builder, &mut budget, options, stop)?;
     reject_conflicts(explicit, &generated.names)?;
     Ok((builder, generated))
 }

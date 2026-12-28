@@ -6,7 +6,7 @@
 use super::ledger::Column;
 use super::routes::Side;
 use super::{Code, Context, Failure, Gap, Method, Recipe, Result, Witness, once};
-use isotrip_exchange::document::{items, string, strings, tuple};
+use isotrip_exchange::document::{items, string, tuple};
 use isotrip_model::csv_reader;
 use purrdf_lex::json::Value;
 use std::borrow::Cow;
@@ -122,13 +122,29 @@ impl Context<'_> {
         Ok((table, Shape("csv-shape-1".into(), flags)))
     }
 
+    fn matrix_binding(&self) -> Result<isotrip_tree::Binding> {
+        let binding = self
+            .file
+            .unit
+            .tree
+            .ok_or(isotrip_format::Code::Capability)?;
+        Ok(binding.within(isotrip_tree::Bounds {
+            max_values: u32::try_from(self.limits.items).unwrap_or(u32::MAX),
+            ..binding.bounds()
+        }))
+    }
+
     pub(super) fn matrix(&self, bytes: &[u8]) -> Result<Matrix> {
-        let rows = self.parse(bytes, Code::Profile, |v| items(v, strings))?;
-        let width = rows.first().map_or(0, Vec::len);
-        if rows.iter().any(|row| width == 0 || row.len() != width) {
-            return Err(Code::Profile.into());
-        }
-        Ok(rows)
+        self.input(bytes)?;
+        self.matrix_binding()?
+            .matrix(bytes, self.stop)
+            .map_err(|e| {
+                if e.code() == isotrip_format::Code::Type {
+                    Code::Profile.into()
+                } else {
+                    Failure::from(&e)
+                }
+            })
     }
 
     /// CSV text of `table`, all cells quoted unless `shape` states otherwise.
@@ -270,10 +286,8 @@ impl Context<'_> {
 
     /// Compact `[[cell, ...], ...]` text of a matrix.
     pub(super) fn cells(&self, rows: &[Vec<String>]) -> Result<Vec<u8>> {
-        self.serialize(false, |sink| {
-            sink.list(rows, |sink, row| {
-                sink.list(row, |sink, cell| sink.text(cell))
-            })
-        })
+        self.matrix_binding()?
+            .cells(rows, self.limits.bytes, self.stop)
+            .map_err(|e| Failure::from(&e))
     }
 }

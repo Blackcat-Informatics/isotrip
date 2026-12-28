@@ -137,6 +137,16 @@ impl From<isotrip_wire::Error> for Failure {
         // The wire states a refusal of the operation of lines as a source
         // grammar error. The host gives the code of its kind, as it does when
         // it admits the unit itself, and the definition that excludes the text.
+        if let Some(isotrip_model::UnitError::Tree { source, .. }) = error.unit()
+            && source.code() != isotrip_format::Code::Type
+        {
+            let refusal = Self::from(source);
+            return Self {
+                code: refusal.code,
+                record: refusal.record.or(record),
+                offset,
+            };
+        }
         match lines_refusal(&error).map(Self::from) {
             Some(refusal) => Self {
                 code: refusal.code,

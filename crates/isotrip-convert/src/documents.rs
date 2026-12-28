@@ -3,7 +3,7 @@
 
 use super::{Engine, Format, Result, Unit, check_size};
 use isotrip_rdf::{Source, Syntax};
-use isotrip_value::{Encode, json::Json, toml::Toml, yaml::Yaml};
+use isotrip_value::{Encode, toml::Toml, yaml::Yaml};
 use purrdf_core::RdfDataset;
 use std::sync::Arc;
 
@@ -19,8 +19,8 @@ impl Engine<'_> {
         preset: super::Preset,
     ) -> Result<super::Product> {
         let source = match target.format {
-            Format::Toml | Format::Yaml => &target.format,
-            _ => &Format::Json,
+            Format::Tree(_) | Format::Toml | Format::Yaml => &target.format,
+            _ => &Format::tree(),
         };
         self.export(&self.value(source, value)?, target, preset)
     }
@@ -30,9 +30,13 @@ impl Engine<'_> {
     /// Reject unsupported codecs or values and invalid document covers.
     pub fn value(&self, format: &Format, value: &(impl Encode + ?Sized)) -> Result<Unit> {
         self.stop.check()?;
-        let mut bytes = super::limits::Output::new(super::portable_limits().0.bytes);
+        let limit = super::portable_limits().0.bytes;
+        let mut bytes = super::limits::Output::new(limit);
         match format {
-            Format::Json => isotrip_value::encode(&Json::default(), value, &mut bytes)?,
+            Format::Tree(alias) => {
+                let source = self.tree(alias)?.encode(value, limit, self.stop)?;
+                return self.cover(format, source);
+            }
             Format::Toml => isotrip_value::encode(&Toml::default(), value, &mut bytes)?,
             Format::Yaml => {
                 Yaml::default().encode(value, &mut bytes)?;
@@ -49,12 +53,21 @@ impl Engine<'_> {
     pub(super) fn document(&self, format: &Format, bytes: &[u8]) -> Result<Arc<RdfDataset>> {
         let id = "urn:isotrip:source";
         let (data, verified) = match format {
-            Format::Json => {
+            Format::Tree(alias) => {
                 use isotrip_json as j;
-                let p = j::Profile::standard()?;
-                let doc = j::analyze(j::SourceDocument { id, bytes }, &p)?;
+                let binding = self.tree(alias)?;
+                let refused = |error| -> super::Error {
+                    match error {
+                        j::JsonError::Binding(cause) => cause.into(),
+                        j::JsonError::Limit { .. } => isotrip_format::Code::Limit.into(),
+                        other => other.into(),
+                    }
+                };
+                let p = j::Profile::for_binding(binding).map_err(refused)?;
+                let doc = j::analyze_with(j::SourceDocument { id, bytes }, &p, binding, self.stop)
+                    .map_err(refused)?;
                 let d = j::project(&doc, &p)?;
-                let text = j::decode_document(&d, doc.id(), &p)?;
+                let text = j::decode_with(&d, doc.id(), &p, binding, self.stop).map_err(refused)?;
                 (d, text.into_bytes())
             }
             Format::Toml => {

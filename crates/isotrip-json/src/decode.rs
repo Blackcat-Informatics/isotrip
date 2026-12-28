@@ -10,7 +10,7 @@ use purrdf_core::{
 };
 
 use crate::{
-    JsonError, Kind, Profile, SourceDocument, analyze,
+    JsonError, Kind, Profile, SourceDocument, analyze_with,
     error::metadata,
     profile::{RDF_TYPE, TERMS, XSD_INTEGER, XSD_STRING},
     project::{ID_ROOM, structure_id, value_id},
@@ -25,14 +25,33 @@ use crate::{
 /// structural metadata have all been verified.
 /// # Errors
 /// Reject inconsistent cover metadata, invalid ranges and a failed source check.
-#[expect(
-    clippy::too_many_lines,
-    reason = "Keep the ordered cover checks together with their shared cursor and error positions."
-)]
 pub fn decode_document(
     dataset: &RdfDataset,
     document: &str,
     profile: &Profile,
+) -> Result<String, JsonError> {
+    decode_with(
+        dataset,
+        document,
+        profile,
+        profile.traversal()?.as_ref(),
+        &isotrip_format::Cancellation::default(),
+    )
+}
+
+/// Reconstruct a closed cover and reopen it under the selected traversal.
+/// # Errors
+/// Reject invalid coverage, metadata, admission or identity.
+#[expect(
+    clippy::too_many_lines,
+    reason = "Keep the ordered cover checks together with their shared cursor and error positions."
+)]
+pub fn decode_with(
+    dataset: &RdfDataset,
+    document: &str,
+    profile: &Profile,
+    binding: &isotrip_tree::Binding,
+    stop: &isotrip_format::Cancellation,
 ) -> Result<String, JsonError> {
     BaseIri::parse(document).map_err(JsonError::Iri)?;
     let root_id = dataset
@@ -72,38 +91,40 @@ pub fn decode_document(
         }
     }
     let text = reconstruct(length, &digest, &spans).map_err(JsonError::Cover)?;
-    let model = analyze(
+    let model = analyze_with(
         SourceDocument {
             id: source,
             bytes: text.as_bytes(),
         },
         profile,
+        binding,
+        stop,
     )?;
     if model.id() != document {
         return Err(metadata(document, "document identity"));
     }
-    if nodes.len() != 1 + model.values.len() + model.runs.len() {
+    if nodes.len() != 1 + model.values().len() + model.structure().len() {
         return Err(metadata(document, "complete occurrence set"));
     }
-    for (index, value) in model.values.iter().enumerate() {
+    for (index, value) in model.values().iter().enumerate() {
         let mut buffer = [0; ID_ROOM];
         let id = value_id(&mut buffer, document, index);
         let facts = node(&nodes, &id)?;
         facts.expect_iri("type", profile.vocabulary().iri("Value"))?;
         facts.expect_number("occurrence", index)?;
-        facts.expect_number("byteStart", value.span.start)?;
-        facts.expect_number("byteEnd", value.span.end)?;
-        facts.expect_number("ordinal", value.ordinal)?;
+        facts.expect_number("byteStart", value.span().start)?;
+        facts.expect_number("byteEnd", value.span().end)?;
+        facts.expect_number("ordinal", value.ordinal())?;
         if let Some(size) = value.size() {
             facts.expect_number("size", size)?;
         }
-        if facts.string("kind")? != value.kind.name() {
+        if facts.string("kind")? != value.kind().name() {
             return Err(metadata(&id, "kind"));
         }
-        if facts.string("path")? != value.path {
+        if facts.string("path")? != value.path() {
             return Err(metadata(&id, "path"));
         }
-        match value.parent {
+        match value.parent() {
             Some(parent) => {
                 let mut buffer = [0; ID_ROOM];
                 facts.expect_iri("parent", &value_id(&mut buffer, document, parent))?;
@@ -111,7 +132,7 @@ pub fn decode_document(
             None => facts.expect_iri("parent", document)?,
         }
     }
-    for (index, run) in model.runs.iter().enumerate() {
+    for (index, run) in model.structure().iter().enumerate() {
         let mut buffer = [0; ID_ROOM];
         let facts = node(&nodes, &structure_id(&mut buffer, document, index))?;
         facts.expect_iri("type", profile.vocabulary().iri("Structure"))?;

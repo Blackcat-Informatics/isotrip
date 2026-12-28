@@ -20,6 +20,9 @@ pub const OCTETS: &str = "https://isotrip.dev/model/opaque-octets/1";
 /// Identity of the model of ordered lines of UTF-8 text.
 pub const LINES: &str = "https://isotrip.dev/model/ordered-lines/1";
 
+/// Identity of the ordered tree model. Nodes are occurrences, including repeated names.
+pub const TREE: &str = "https://isotrip.dev/model/ordered-tree/1";
+
 /// A validated catalog and the referenced storage definitions.
 #[derive(Debug, Clone)]
 pub struct Library {
@@ -410,6 +413,7 @@ impl super::Plan {
                     .map(|p| &p.protected_marker)
             || spec.storage.read().get(..markers) != base.storage.read().get(..markers)
             || (!spec.storage.write().is_empty() && spec.storage.write() != base.storage.write())
+            || (!spec.storage.edit().is_empty() && spec.storage.edit() != base.storage.edit())
             || spec.parts != base.parts
             || self.terminal() != *base.storage.read().last().ok_or(super::Code::Bind)?
         {
@@ -417,4 +421,22 @@ impl super::Plan {
         }
         Ok(())
     }
+}
+
+/// The registration and extent of the installed ordered value traversal.
+/// # Panics
+/// Panics if the embedded catalog lacks the traversal.
+#[must_use]
+#[expect(
+    clippy::expect_used,
+    reason = "The publisher verifies the embedded catalog."
+)]
+pub fn tree_definition() -> (&'static Alias, &'static super::TreeBinding) {
+    catalog()
+        .carriers()
+        .find_map(|(alias, spec)| match &spec.storage {
+            Storage::Tree(binding) if binding.read == [A::OrderedValues] => Some((alias, binding)),
+            _ => None,
+        })
+        .expect("the installed catalog contains the ordered tree")
 }

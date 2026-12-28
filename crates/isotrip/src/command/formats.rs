@@ -52,15 +52,33 @@ impl From<isotrip_octets::Error> for Failure {
     }
 }
 
+impl From<&isotrip_tree::Error> for Failure {
+    fn from(error: &isotrip_tree::Error) -> Self {
+        match error {
+            isotrip_tree::Error::Selection => Code::Selection.into(),
+            isotrip_tree::Error::Route => Code::Route.into(),
+            isotrip_tree::Error::Excluded(pin, _) => Self {
+                code: error.code().to_string(),
+                record: Some(pin.id.clone()),
+                offset: None,
+            },
+            _ => error.code().into(),
+        }
+    }
+}
+
 fn pin(value: &str, limit: usize) -> Result<Pin> {
     if value.len() / 2 > limit {
         return Err(Code::Limit.into());
     }
-    let bytes = decode(value)?;
-    unpack(&bytes, limit).map_err(Into::into)
+    let bytes = decode(value).map_err(|_pin| Code::Bind)?;
+    unpack(&bytes, limit).map_err(|code| match code {
+        isotrip_format::Code::Limit => Code::Limit.into(),
+        _ => Code::Bind.into(),
+    })
 }
 
-fn authority(fields: &mut Fields) -> Result<(Registry, Amounts)> {
+fn authority(fields: &mut Fields) -> Result<(Registry, Amounts, Amounts)> {
     let mut host = crate::host::operations();
     for name in fields.defaulted("without", strings).ok_or(Code::Schema)? {
         let op = host
@@ -71,13 +89,15 @@ fn authority(fields: &mut Fields) -> Result<(Registry, Amounts)> {
         host.remove(op);
     }
     let mut limits = Amounts::default();
+    let mut tree_limits = isotrip_tree::ceilings();
     for (name, value) in fields
         .defaulted("limits", |v| members(v, string))
         .ok_or(Code::Schema)?
     {
-        limits.set_named(&name, &value)?;
+        let quantity = limits.set_named(&name, &value)?;
+        tree_limits.set(quantity, tree_limits[quantity].min(limits[quantity]));
     }
-    Ok((host, limits))
+    Ok((host, limits, tree_limits))
 }
 
 fn store(fields: &mut Fields, limits: Amounts) -> Result<Store> {
@@ -101,11 +121,16 @@ fn store(fields: &mut Fields, limits: Amounts) -> Result<Store> {
 }
 
 pub(super) fn local(doc: &mut Value, stop: &crate::Cancellation) -> Result<crate::host::Local> {
+    let editing = doc["op"] == "edit";
     let Some(value) = doc.as_object_mut().and_then(|obj| obj.remove("authority")) else {
-        return Ok(crate::host::Local::installed(Amounts::default()));
+        return Ok(crate::host::Local {
+            tree_limits: isotrip_tree::ceilings(),
+            ..crate::host::Local::installed(Amounts::default())
+        });
     };
     let mut fields = Fields::of(value).ok_or(Code::Schema)?;
-    let (mut registry, mut limits) = authority(&mut fields)?;
+    let (mut registry, mut limits, mut tree_limits) = authority(&mut fields)?;
+    let work = limits[Quantity::Work];
     let aliases = fields
         .defaulted("storage", |v| members(v, string))
         .ok_or(Code::Schema)?;
@@ -136,10 +161,16 @@ pub(super) fn local(doc: &mut Value, stop: &crate::Cancellation) -> Result<crate
             storage.push((alias, plan));
         }
     }
-    fields.close().ok_or(Code::Schema)?;
+    fields
+        .close()
+        .ok_or(if editing { Code::Route } else { Code::Schema })?;
+    tree_limits
+        .spend(Quantity::Work, work - limits[Quantity::Work])
+        .map_err(|_limit| Code::Limit)?;
     Ok(crate::host::Local {
         registry,
         limits,
+        tree_limits,
         storage,
     })
 }
@@ -228,9 +259,15 @@ impl Context<'_> {
         for (alias, spec) in host.carriers() {
             let (pin, data) = isotrip_format::artifact(&spec.id, &spec.revision, spec.as_ref())?;
             let mut directions = Vec::new();
-            for (direction, name) in [(Direction::Read, "read"), (Direction::Write, "write")] {
+            for (direction, name) in [
+                (Direction::Read, "read"),
+                (Direction::Write, "write"),
+                (Direction::Edit, "edit"),
+            ] {
                 let available = match direction {
-                    Direction::Read => host.compile(spec.clone(), direction).map(drop),
+                    Direction::Read | Direction::Edit => {
+                        host.compile(spec.clone(), direction).map(drop)
+                    }
                     Direction::Write => {
                         isotrip_format::Directions::compile(host, spec.clone()).map(drop)
                     }
@@ -279,7 +316,7 @@ impl Context<'_> {
         let mut fields = Fields::of(doc).ok_or(Code::Schema)?;
         fields.required("op", string).ok_or(Code::Schema)?;
         let action = fields.required("action", string).ok_or(Code::Schema)?;
-        let (mut host, mut limits) = authority(&mut fields)?;
+        let (mut host, mut limits, _) = authority(&mut fields)?;
         if action == "discover" {
             if let Some(key) = fields.optional("catalog", string).ok_or(Code::Schema)? {
                 let files = store(&mut fields, limits)?;

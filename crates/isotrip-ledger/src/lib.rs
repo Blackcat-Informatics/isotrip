@@ -10,6 +10,8 @@ use purrdf_iri::json_escape::{JsonEscapes, push_body};
 
 mod completeness;
 pub mod conversion;
+#[cfg(test)]
+mod matrix_tests;
 mod occurrence;
 mod profile;
 mod typed;

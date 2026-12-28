@@ -123,7 +123,10 @@ pub fn portable_limits() -> (Limits, RdfLimits, FileLimits<'static>) {
             cells: 100_000,
             scratch: 32 << 20,
         },
-        unit: model.into(),
+        unit: isotrip_model::UnitOptions {
+            tree: Some(isotrip_tree::installed()),
+            ..model.into()
+        },
         comparison,
     };
     (limits, rdf, file)

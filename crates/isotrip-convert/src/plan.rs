@@ -20,8 +20,8 @@ pub enum Format {
     Typed(Alias),
     /// CSV records.
     Csv,
-    /// Ordinary JSON.
-    Json,
+    /// A registered ordered document.
+    Tree(Alias),
     /// TOML document.
     Toml,
     /// YAML stream.
@@ -35,15 +35,22 @@ pub enum Format {
 }
 
 impl Format {
+    /// The installed ordered document registration.
+    /// # Panics
+    /// Panics if the embedded catalog is invalid.
+    #[must_use]
+    pub fn tree() -> Self {
+        Self::Tree(isotrip_format::tree_definition().0.clone())
+    }
+
     /// Stable identifier for a conversion endpoint.
     #[must_use]
     pub fn name(&self) -> &str {
         match self {
             Self::Rdf(s) => s.token(),
             Self::Itp => "itp",
-            Self::Octets(codec) | Self::Typed(codec) => &codec.name,
+            Self::Octets(codec) | Self::Tree(codec) | Self::Typed(codec) => &codec.name,
             Self::Csv => "csv",
-            Self::Json => "json",
             Self::Toml => "toml",
             Self::Yaml => "yaml",
             Self::Markdown => "markdown",
@@ -53,9 +60,8 @@ impl Format {
     }
     pub(super) fn media(&self) -> &str {
         match self {
-            Self::Octets(codec) | Self::Typed(codec) => &codec.media,
+            Self::Octets(codec) | Self::Tree(codec) | Self::Typed(codec) => &codec.media,
             Self::Csv => "text/csv",
-            Self::Json => "application/json",
             Self::Toml => "application/toml",
             Self::Yaml => "application/yaml",
             Self::Markdown => "text/markdown",
@@ -115,6 +121,7 @@ impl From<Format> for Endpoint {
 pub(super) enum Named {
     /// A typed file of the rows model.
     Rows(Alias),
+    Tree(Alias),
     /// The model of opaque octets.
     Octets(Alias),
 }
@@ -132,7 +139,6 @@ impl Endpoint {
         let format = match parts.next() {
             Some("itp") => Format::Itp,
             Some("csv") => Format::Csv,
-            Some("json") => Format::Json,
             Some("toml") => Format::Toml,
             Some("yaml" | "yml") => Format::Yaml,
             Some("org") => Format::Org,
@@ -143,6 +149,7 @@ impl Endpoint {
             Some("nq" | "nquads12") => Format::Rdf(Syntax::NQuads),
             Some("nt" | "ntriples12") => Format::Rdf(Syntax::NTriples),
             Some(token) => match lookup(token) {
+                Some(Named::Tree(codec)) => Format::Tree(codec),
                 Some(Named::Rows(codec)) => Format::Typed(codec),
                 Some(Named::Octets(codec)) => Format::Octets(codec),
                 None => return Err(format!("unknown format {name}").into()),
@@ -172,6 +179,7 @@ impl Engine<'_> {
         match direction {
             Direction::Read => read_octets(plan, content, limits, self.stop)?,
             Direction::Write => write_octets(plan, content, limits, self.stop)?,
+            Direction::Edit => return Err(isotrip_format::Code::Capability.into()),
         };
         Ok(())
     }

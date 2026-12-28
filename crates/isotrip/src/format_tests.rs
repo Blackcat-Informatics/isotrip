@@ -1070,3 +1070,165 @@ fn the_order_of_a_catalog_does_not_name_the_octets() -> Check {
     assert_eq!(outcomes[0], outcomes[1]);
     Ok(())
 }
+
+fn tree_request(bytes: &[u8], changes: Vec<Value>) -> Value {
+    Value::from(
+        Object::new()
+            .with("op", "edit")
+            .with("carrier", "json")
+            .with("source", hex::encode(bytes))
+            .with("changes", Value::Array(changes)),
+    )
+}
+
+#[test]
+fn edits_select_the_original_tree_and_commit_only_a_reopened_product() {
+    let change = |text: &str| json::read(text).expect("change");
+    let replace = change(
+        r#"{"change":"set","at":{"path":[{"key":"a/b"},{"index":"0"}]},"value":{"text":"x\"y"}}"#,
+    );
+    let insert =
+        change(r#"{"change":"insert","at":{"path":[]},"name":"n","value":{"float":"-1.20e2"}}"#);
+    let source = br#" { "a\/b": ["old",null] } "#;
+    let edit = tree_request(source, vec![replace.clone(), insert.clone()]);
+    let result = run(&edit);
+    assert_eq!(
+        result["primary"],
+        hex::encode(br#" { "a\/b": ["x\"y",null] ,"n":-1.20e2} "#),
+        "{result}"
+    );
+    assert_eq!(result["status"], "edited");
+    assert_eq!(
+        run(&tree_request(source, vec![]))["primary"],
+        hex::encode(source)
+    );
+    let set = change(r#"{"change":"set","at":{"path":[{"key":"a"}]},"value":{"integer":"3"}}"#);
+    for (request, code) in [
+        (tree_request(b"{", vec![]), "E_TYPE"),
+        (
+            tree_request(source, vec![replace.clone(), replace]),
+            "E_SELECTION",
+        ),
+        (
+            tree_request(source, vec![insert.clone(), insert.clone()]),
+            "E_SELECTION",
+        ),
+        (tree_request(br#"{"n":null}"#, vec![insert]), "E_SELECTION"),
+        (
+            tree_request(br#"{"a":1,"\u0061":2}"#, vec![set.clone()]),
+            "E_SELECTION",
+        ),
+        (tree_request(b"[]", vec![set.clone()]), "E_SELECTION"),
+        (tree_request(br#"{"a":[]}"#, vec![set]), "E_CAPABILITY"),
+    ] {
+        let reply = run(&request);
+        assert_eq!(reply["error"]["code"], code, "{request} gave {reply}");
+        assert!(reply.get("primary").is_none());
+    }
+    check_edit_authority(edit);
+}
+
+fn check_edit_authority(mut edit: Value) {
+    let change = |text: &str| json::read(text).expect("authority");
+    for (quantity, limit) in [
+        ("Input", "1"),
+        ("Product", "1"),
+        ("Depth", "1"),
+        ("Scratch", "1"),
+        ("Values", "4"),
+        ("Work", "5"),
+    ] {
+        edit["authority"] = Object::new()
+            .with("limits", Object::new().with(quantity, limit))
+            .into();
+        let reply = run(&edit);
+        assert_eq!(reply["error"]["code"], "E_LIMIT", "{quantity} gave {reply}");
+    }
+    edit["authority"] = Object::new()
+        .with("without", Value::array(["ReplaceScalar"]))
+        .into();
+    assert_eq!(run(&edit)["error"]["code"], "E_CAPABILITY");
+    edit["authority"] = change(r#"{"storage":{"json":"00"},"store":{}}"#);
+    assert_eq!(run(&edit)["error"]["code"], "E_BIND");
+    edit["authority"] = change(r#"{"unknown":true}"#);
+    assert_eq!(run(&edit)["error"]["code"], "E_ROUTE");
+    edit["authority"] = Object::new().into();
+    edit["carrier"] = "missing".into();
+    assert_eq!(run(&edit)["error"]["code"], "E_BIND");
+}
+
+#[test]
+fn editing_refuses_unavailable_actions_and_invalid_content() {
+    let change = |text: &str| json::read(text).expect("change");
+    for (request, code) in [
+        (
+            tree_request(
+                b"1",
+                vec![change(r#"{"change":"remove","at":{"path":[]}}"#)],
+            ),
+            "E_CAPABILITY",
+        ),
+        (
+            tree_request(
+                b"1",
+                vec![change(
+                    r#"{"change":"set","at":{"path":[]},"value":{"integer":"01"}}"#,
+                )],
+            ),
+            "E_TYPE",
+        ),
+        (
+            tree_request(
+                b"1",
+                vec![change(
+                    r#"{"change":"set","at":{"path":[]},"value":{"null":null}}"#,
+                )],
+            ),
+            "E_CAPABILITY",
+        ),
+        (
+            tree_request(
+                b"1",
+                vec![change(
+                    r#"{"change":"set","at":{"path":[]},"value":{"other":1}}"#,
+                )],
+            ),
+            "E_CAPABILITY",
+        ),
+    ] {
+        let reply = run(&request);
+        assert_eq!(reply["error"]["code"], code, "{request} gave {reply}");
+        assert!(reply.get("primary").is_none());
+    }
+}
+
+#[test]
+fn ordered_documents_honor_local_limits_and_do_not_gate_unrelated_reads()
+-> std::result::Result<(), crate::convert::Error> {
+    use crate::convert::{Engine, Format, Physical, Preset};
+    let stop = Cancellation::default();
+    let mut limits = Amounts::PORTABLE;
+    limits.set(Quantity::Input, 0);
+    let engine = crate::engine(&stop, limits);
+    assert!(engine.read(Format::tree(), b"1").is_err());
+    limits.set(Quantity::Input, 1);
+    limits.set(Quantity::Product, 0);
+    let engine = crate::engine(&stop, limits);
+    let source = engine.read(Format::tree(), b"1")?;
+    assert!(
+        engine
+            .export(&source, &Format::tree().into(), Preset::Strict)
+            .is_err()
+    );
+    let engine = Engine::new(&stop).with_physical(Physical::new(limits));
+    engine.read(engine.endpoint("nq")?.format, b"")?;
+    assert!(engine.endpoint("json").is_err());
+    let deep = format!("{}0{}", "[".repeat(33), "]".repeat(33));
+    let mut request = transcode("json", "json", deep.as_bytes());
+    assert_eq!(run(&request)["status"], "converted");
+    request["authority"] = Object::new()
+        .with("limits", Object::new().with("Depth", "32"))
+        .into();
+    assert_eq!(run(&request)["error"]["code"], "E_LIMIT");
+    Ok(())
+}

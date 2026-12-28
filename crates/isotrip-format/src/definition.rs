@@ -6,8 +6,8 @@
 //! traverses its selected operations in reverse.
 
 use super::{
-    Amounts, Cancellation, Code, Column, Kind, LINES, LinesBinding, OCTETS, OctetsBinding, Pin,
-    Quantity, ROWS, Store,
+    Amounts, Cancellation, Code, Column, Direction, Kind, LINES, LinesBinding, OCTETS,
+    OctetsBinding, Pin, Quantity, ROWS, Store, TREE,
 };
 use super::{canonical, unpack_with};
 use isotrip_value::Model;
@@ -38,6 +38,8 @@ pub enum Port {
     Rows,
     /// UTF-8 text divided into ordered lines.
     Lines,
+    /// An ordered tree of occurrences with source ranges.
+    Tree,
 }
 
 /// An algorithm identity. Operand values belong to individual uses.
@@ -87,6 +89,14 @@ pub enum Algorithm {
     FinalLine,
     /// Accept a byte order mark at the start of text.
     LeadingMark,
+    /// Traverse ordered scalar, array and object occurrences.
+    OrderedValues,
+    /// Preserve multiple object members with the same decoded key.
+    RepeatedKeys,
+    /// Replace the source span of a scalar occurrence.
+    ReplaceScalar,
+    /// Add a named member at the end of an object.
+    InsertMember,
 }
 
 /// Versioned operation interface. Bounds refer to the caller's account.
@@ -130,6 +140,8 @@ impl Algorithm {
             Self::Members | Self::FurtherMembers => (Bytes, Bytes, Quantity::Decoded),
             Self::Lines | Self::FinalLine => (Bytes, Lines, Quantity::Rows),
             Self::LeadingMark => (Bytes, Lines, Quantity::Input),
+            Self::OrderedValues | Self::RepeatedKeys => (Bytes, Port::Tree, Quantity::Values),
+            Self::ReplaceScalar | Self::InsertMember => (Port::Tree, Port::Tree, Quantity::Work),
         };
         OperationContract {
             algorithm: self,
@@ -143,6 +155,8 @@ impl Algorithm {
                 Self::FurtherMembers => Some((Self::Members, Feature::FurtherMember)),
                 Self::FinalLine => Some((Self::Lines, Feature::UnterminatedLine)),
                 Self::LeadingMark => Some((Self::Lines, Feature::ByteOrderMark)),
+                Self::RepeatedKeys => Some((Self::OrderedValues, Feature::RepeatedKey)),
+                Self::InsertMember => Some((Self::ReplaceScalar, Feature::Insertion)),
                 _ => None,
             },
         }
@@ -410,6 +424,30 @@ pub enum Feature {
     UnterminatedLine,
     /// A byte order mark at the start of text.
     ByteOrderMark,
+    /// More than one occurrence of a decoded object name.
+    RepeatedKey,
+    /// An unpaired surrogate in an object name.
+    SurrogateName,
+    /// A byte sequence used as typed content.
+    ByteString,
+    /// A typed date or time with no declared text representation.
+    TemporalValue,
+    /// A key other than text.
+    NonTextKey,
+    /// An explicitly present option whose value also spells absence.
+    PresentNull,
+    /// A variant with a representation other than an external tag.
+    OtherTag,
+    /// A number outside the finite range.
+    NonFiniteNumber,
+    /// Add a member to an existing container.
+    Insertion,
+    /// Delete an occurrence.
+    Removal,
+    /// Replace an entire container.
+    CompositeTarget,
+    /// Supply null as the content of an edit.
+    NullContent,
 }
 
 impl PageLayout {
@@ -482,6 +520,47 @@ pub struct StorageBinding {
     pub dialect: Option<Dialect>,
 }
 
+/// Accepted structural extent committed by the identity of an ordered cover.
+/// A receiver may lower its own ceilings without changing this identity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Model)]
+pub struct TreeExtent {
+    /// Source octets.
+    pub max_source_bytes: u64,
+    /// Value occurrences, including the root.
+    pub max_values: u32,
+    /// Simultaneously open containers.
+    pub max_depth: u16,
+    /// Aggregate decoded path bytes.
+    pub max_pointer_bytes: u64,
+}
+
+impl TreeExtent {
+    /// The extent committed by the installed ordered tree cover.
+    /// # Panics
+    /// Panics if the installed catalog has no ordered tree.
+    #[must_use]
+    pub fn standard() -> Self {
+        super::tree_definition().1.extent
+    }
+}
+
+/// Traversals of an ordered tree. Empty chains withdraw individual directions.
+#[derive(Debug, Clone, PartialEq, Eq, Model)]
+pub struct TreeBinding {
+    /// The accepted extent of the source cover.
+    pub extent: TreeExtent,
+    /// Maximum length of the profile name in the cover identity.
+    pub profile_name_bytes: u32,
+    /// Source traversal, also required for an edit and for reopening a product.
+    pub read: Vec<Algorithm>,
+    /// Typed construction in outer to inner order.
+    pub write: Vec<Algorithm>,
+    /// Source traversal followed by the change operation.
+    pub edit: Vec<Algorithm>,
+    /// Features that the definition refuses even if the receiver implements them.
+    pub exclusions: BTreeSet<Feature>,
+}
+
 /// The physical representation of one model. The stored form of a definition
 /// writes the member list of the variant that its `model` member names.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -492,6 +571,8 @@ pub enum Storage {
     Octets(OctetsBinding),
     /// UTF-8 text as ordered lines.
     Lines(LinesBinding),
+    /// An ordered tree with independently selected edit operations.
+    Tree(TreeBinding),
 }
 
 impl Storage {
@@ -502,6 +583,7 @@ impl Storage {
             Self::Rows(_) => ROWS,
             Self::Octets(_) => OCTETS,
             Self::Lines(_) => LINES,
+            Self::Tree(_) => TREE,
         }
     }
 
@@ -512,6 +594,7 @@ impl Storage {
             Self::Rows(binding) => &binding.read,
             Self::Octets(binding) => &binding.read,
             Self::Lines(binding) => &binding.read,
+            Self::Tree(binding) => &binding.read,
         }
     }
 
@@ -522,6 +605,24 @@ impl Storage {
             Self::Rows(binding) => &binding.write,
             Self::Octets(binding) => &binding.write,
             Self::Lines(binding) => &binding.write,
+            Self::Tree(binding) => &binding.write,
+        }
+    }
+
+    /// Traversal of an editor, empty for a model or definition without edits.
+    #[must_use]
+    pub fn edit(&self) -> &[Algorithm] {
+        match self {
+            Self::Tree(binding) => &binding.edit,
+            Self::Rows(_) | Self::Octets(_) | Self::Lines(_) => &[],
+        }
+    }
+
+    fn steps(&self, direction: Direction) -> &[Algorithm] {
+        match direction {
+            Direction::Read => self.read(),
+            Direction::Write => self.write(),
+            Direction::Edit => self.edit(),
         }
     }
 
@@ -532,6 +633,7 @@ impl Storage {
             Self::Rows(binding) => &binding.exclusions,
             Self::Octets(binding) => &binding.exclusions,
             Self::Lines(binding) => &binding.exclusions,
+            Self::Tree(binding) => &binding.exclusions,
         }
     }
 
@@ -540,7 +642,7 @@ impl Storage {
     pub fn literals(&self) -> &[Vec<u8>] {
         match self {
             Self::Rows(binding) => &binding.literals,
-            Self::Octets(_) | Self::Lines(_) => &[],
+            Self::Octets(_) | Self::Lines(_) | Self::Tree(_) => &[],
         }
     }
 
@@ -549,7 +651,7 @@ impl Storage {
     pub const fn rows(&self) -> Option<&StorageBinding> {
         match self {
             Self::Rows(binding) => Some(binding),
-            Self::Octets(_) | Self::Lines(_) => None,
+            Self::Octets(_) | Self::Lines(_) | Self::Tree(_) => None,
         }
     }
 }
@@ -812,6 +914,20 @@ impl Registry {
     fn other_operands(storage: &Storage, steps: &[Algorithm]) -> Result<(), Code> {
         match storage {
             Storage::Rows(_) => Ok(()),
+            Storage::Tree(binding) => {
+                let extent = binding.extent;
+                if extent.max_values == 0
+                    || extent.max_depth == 0
+                    || extent.max_source_bytes == 0
+                    || extent.max_source_bytes > u64::from(u32::MAX)
+                    || extent.max_pointer_bytes == 0
+                    || extent.max_pointer_bytes > u64::from(u32::MAX)
+                    || binding.profile_name_bytes == 0
+                {
+                    return Err(Code::Schema);
+                }
+                Ok(())
+            }
             Storage::Octets(binding) => {
                 if let Some(members) = binding.members {
                     members.check()?;
@@ -894,12 +1010,9 @@ impl Registry {
 
     /// Check the traversal and the operands of the model of a definition in one
     /// direction, and return the operation that ends the traversal.
-    fn check_storage(&self, spec: &FormatSpec, writing: bool) -> Result<Algorithm, Code> {
-        let steps = if writing {
-            spec.storage.write()
-        } else {
-            spec.storage.read()
-        };
+    fn check_storage(&self, spec: &FormatSpec, direction: Direction) -> Result<Algorithm, Code> {
+        let writing = direction == Direction::Write;
+        let steps = spec.storage.steps(direction);
         if steps.is_empty() {
             return Err(Code::Capability);
         }
@@ -908,10 +1021,24 @@ impl Registry {
         if matches!(spec.storage, Storage::Lines(_)) && steps != [Algorithm::Lines] {
             return Err(Code::Capability);
         }
-        let end = match spec.storage {
+        let end = match &spec.storage {
             Storage::Rows(_) => Port::Rows,
             Storage::Octets(_) => Port::Bytes,
             Storage::Lines(_) => Port::Lines,
+            Storage::Tree(binding) => {
+                let scan = [Algorithm::OrderedValues];
+                let supported = match direction {
+                    Direction::Edit => {
+                        binding.read == scan
+                            && steps == [Algorithm::OrderedValues, Algorithm::ReplaceScalar]
+                    }
+                    Direction::Read | Direction::Write => steps == scan,
+                };
+                if !supported {
+                    return Err(Code::Capability);
+                }
+                Port::Tree
+            }
         };
         self.traversal(steps, spec.storage.literals(), writing, end)?;
         let terminal = steps.last().copied().ok_or(Code::Schema)?;
@@ -964,7 +1091,7 @@ impl Registry {
         }
         // A model that this language edition does not state is one that the
         // receiver lacks, and the stored member list of its storage is unknown.
-        if ![ROWS, OCTETS, LINES].contains(&spec.model.as_str()) {
+        if ![ROWS, OCTETS, LINES, TREE].contains(&spec.model.as_str()) {
             return Err(Code::Capability);
         }
         // One selects the other: the stored form cannot say both.
@@ -981,19 +1108,15 @@ impl Registry {
         ) {
             return Err(Code::Capability);
         }
-        let writing = direction == super::Direction::Write;
-        let terminal = self.check_storage(&spec, writing)?;
-        let steps = if writing {
-            spec.storage.write()
-        } else {
-            spec.storage.read()
-        };
+        let terminal = self.check_storage(&spec, direction)?;
+        let steps = spec.storage.steps(direction);
         let (pin, _) = artifact(&spec.id, &spec.revision, spec.as_ref())?;
         let extensions = self
             .contracts()
             .filter_map(|op| {
                 let (parent, feature) = op.extension?;
-                (!writing && steps.contains(&parent)).then_some((feature, op.algorithm))
+                (direction != Direction::Write && steps.contains(&parent))
+                    .then_some((feature, op.algorithm))
             })
             .collect();
         let plan = Plan {
@@ -1154,7 +1277,7 @@ impl Plan {
         let (written, read) = (self.storage().write(), reader.storage().read());
         match self.storage() {
             Storage::Rows(_) => written.iter().all(|op| read.contains(op)),
-            Storage::Octets(_) | Storage::Lines(_) => written == read,
+            Storage::Octets(_) | Storage::Lines(_) | Storage::Tree(_) => written == read,
         }
     }
 
@@ -1235,11 +1358,7 @@ impl Plan {
     /// Literal envelope fragments, in traversal order.
     pub fn envelope(&self) -> impl DoubleEndedIterator<Item = (Algorithm, &[u8])> {
         let storage = &self.spec.storage;
-        let ops = if self.direction == super::Direction::Read {
-            storage.read()
-        } else {
-            storage.write()
-        };
+        let ops = storage.steps(self.direction);
         ops.iter()
             .copied()
             .zip(storage.literals().iter().map(Vec::as_slice))

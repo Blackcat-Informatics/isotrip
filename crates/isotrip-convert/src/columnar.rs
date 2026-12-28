@@ -78,12 +78,13 @@ struct Octets {
     write: Option<Arc<Plan>>,
 }
 
-/// Locally authorized table and octet operations. No direction is installed by
+/// Locally authorized table, tree and octet operations. No direction is installed by
 /// default.
 #[derive(Clone)]
 pub struct Physical {
     bindings: Vec<(Alias, Functions)>,
     octets: Vec<Octets>,
+    trees: Option<Vec<isotrip_tree::Binding>>,
     whole_extent: std::result::Result<Alias, Code>,
     lines: std::result::Result<Arc<Plan>, Code>,
     limits: Amounts,
@@ -108,6 +109,7 @@ impl std::fmt::Debug for Physical {
                     .map(|entry| &entry.codec)
                     .collect::<Vec<_>>(),
             )
+            .field("trees", &self.trees)
             .field("whole_extent", &self.whole_extent)
             .field("lines", &self.lines.as_ref().map(|plan| plan.pin()))
             .field("limits", &self.limits)
@@ -119,13 +121,36 @@ impl Physical {
     /// Start with no physical operations and the receiver's explicit ceilings.
     #[must_use]
     pub const fn new(limits: Amounts) -> Self {
+        Self::configured(limits, Some(Vec::new()))
+    }
+
+    const fn configured(limits: Amounts, trees: Option<Vec<isotrip_tree::Binding>>) -> Self {
         Self {
             bindings: Vec::new(),
             octets: Vec::new(),
+            trees,
             whole_extent: Err(Code::Capability),
             lines: Err(Code::Capability),
             limits,
         }
+    }
+
+    /// The standalone engine borrows the portable document binding.
+    pub(super) const fn portable_documents() -> Self {
+        Self::configured(Amounts::ZERO, None)
+    }
+
+    /// Supply the ordered documents and their compiled ceilings to this receiver.
+    #[must_use]
+    pub fn trees(mut self, bindings: Vec<isotrip_tree::Binding>) -> Self {
+        self.trees = Some(bindings);
+        self
+    }
+
+    fn documents(&self) -> &[isotrip_tree::Binding] {
+        self.trees
+            .as_deref()
+            .unwrap_or_else(|| std::slice::from_ref(isotrip_tree::installed()))
     }
 
     fn get(&self, codec: &Alias) -> Functions {
@@ -348,6 +373,7 @@ const fn direction_name(direction: Direction) -> &'static str {
     match direction {
         Direction::Read => "read",
         Direction::Write => "write",
+        Direction::Edit => "edit",
     }
 }
 
@@ -474,13 +500,21 @@ impl Engine<'_> {
                 .iter()
                 .find(|entry| entry.codec.recognizes(token))
                 .map(|entry| Named::Octets(entry.codec.clone()));
-            octets.or_else(|| {
-                self.physical
-                    .bindings
-                    .iter()
-                    .find(|(a, _)| a.recognizes(token))
-                    .map(|(a, _)| Named::Rows(a.clone()))
-            })
+            octets
+                .or_else(|| {
+                    self.physical
+                        .documents()
+                        .iter()
+                        .find(|binding| binding.alias().recognizes(token))
+                        .map(|binding| Named::Tree(binding.alias().clone()))
+                })
+                .or_else(|| {
+                    self.physical
+                        .bindings
+                        .iter()
+                        .find(|(a, _)| a.recognizes(token))
+                        .map(|(a, _)| Named::Rows(a.clone()))
+                })
         })?;
         if matches!(endpoint.format, Format::Octets(_)) || !endpoint.layers.is_empty() {
             let whole = self.whole_extent()?;
@@ -493,6 +527,30 @@ impl Engine<'_> {
             }
         }
         Ok(endpoint)
+    }
+
+    pub(super) fn tree(&self, alias: &Alias) -> Result<&isotrip_tree::Binding> {
+        self.physical
+            .documents()
+            .iter()
+            .find(|binding| binding.alias() == alias)
+            .ok_or_else(|| Code::Capability.into())
+    }
+
+    pub(super) fn tree_media(&self, media: &str) -> Option<&isotrip_tree::Binding> {
+        self.physical
+            .documents()
+            .iter()
+            .find(|binding| binding.alias().media == media)
+    }
+
+    pub(super) fn document_pins(&self, format: &Format) -> Result<Option<Vec<Pin>>> {
+        if let Format::Tree(alias) = format {
+            return Ok(Some(vec![
+                self.tree(alias)?.plan(Direction::Write)?.pin().clone(),
+            ]));
+        }
+        Ok(None)
     }
 
     /// The registration that names uninterpreted octets.
@@ -530,6 +588,7 @@ impl Engine<'_> {
             .and_then(|entry| match direction {
                 Direction::Read => entry.read.as_deref(),
                 Direction::Write => entry.write.as_deref(),
+                Direction::Edit => None,
             })
             .ok_or_else(|| Code::Capability.into())
     }
@@ -704,6 +763,10 @@ impl<'a> Engine<'a> {
     /// the target's write direction. Another source, such as an archive,
     /// decides its needs once its source asset is known.
     pub(super) fn preflight(&self, source: &Format, target: &Format) -> Result<()> {
+        if let Format::Tree(alias) = source {
+            self.tree(alias)?.plan(Direction::Read)?;
+        }
+        self.document_pins(target)?;
         if source.codec().is_none() {
             return Ok(());
         }
@@ -954,6 +1017,16 @@ impl<'a> Engine<'a> {
     /// The pins of the binding that the engine holds for a typed format, in
     /// postorder, or `None` for another format.
     pub(super) fn pins(&self, format: &Format) -> Option<Vec<Pin>> {
+        if let Format::Tree(alias) = format {
+            return Some(vec![
+                self.tree(alias)
+                    .ok()?
+                    .plan(Direction::Write)
+                    .ok()?
+                    .pin()
+                    .clone(),
+            ]);
+        }
         self.binding(&format.codec()?).map(closure_pins)
     }
 

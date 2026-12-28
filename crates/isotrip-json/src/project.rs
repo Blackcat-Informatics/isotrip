@@ -38,9 +38,9 @@ pub fn project(document: &Document<'_>, profile: &Profile) -> Result<Arc<RdfData
         &format!("sha256:{}", document.digest.to_hex()),
         "digest",
     )?;
-    writer.number(root, "byteLength", document.text.len())?;
+    writer.number(root, "byteLength", document.text().len())?;
     writer.string(root, "profile", &profile.identity().to_hex())?;
-    let value_ids: Vec<_> = (0..document.values.len())
+    let value_ids: Vec<_> = (0..document.values().len())
         .map(|index| {
             let mut buffer = [0; ID_ROOM];
             writer
@@ -48,28 +48,32 @@ pub fn project(document: &Document<'_>, profile: &Profile) -> Result<Arc<RdfData
                 .intern_iri(&value_id(&mut buffer, document.id(), index))
         })
         .collect::<Result<_, _>>()?;
-    for (index, value) in document.values.iter().enumerate() {
+    for (index, value) in document.values().iter().enumerate() {
         let node = value_ids[index];
         writer.class(node, "Value")?;
         writer.link(node, "document", root)?;
-        writer.number(node, "byteStart", value.span.start)?;
-        writer.number(node, "byteEnd", value.span.end)?;
+        writer.number(node, "byteStart", value.span().start)?;
+        writer.number(node, "byteEnd", value.span().end)?;
         writer.number(node, "occurrence", index)?;
-        writer.number(node, "ordinal", value.ordinal)?;
+        writer.number(node, "ordinal", value.ordinal())?;
         writer.link(
             node,
             "parent",
-            value.parent.map_or(root, |parent| value_ids[parent]),
+            value.parent().map_or(root, |parent| value_ids[parent]),
         )?;
-        writer.string(node, "path", &value.path)?;
-        writer.string(node, "kind", value.kind.name())?;
-        if value.kind.is_scalar() {
-            writer.string(node, "text", &document.text[value.span.clone()])?;
+        writer.string(node, "path", value.path())?;
+        writer.string(node, "kind", value.kind().name())?;
+        if value.kind().is_scalar() {
+            writer.string(node, "text", &document.text()[value.span()])?;
         } else {
-            writer.number(node, "size", value.size as usize)?;
+            writer.number(
+                node,
+                "size",
+                value.size().ok_or(JsonError::ProfileMismatch)?,
+            )?;
         }
     }
-    for (index, run) in document.runs.iter().enumerate() {
+    for (index, run) in document.structure().iter().enumerate() {
         let mut buffer = [0; ID_ROOM];
         let node = writer
             .builder
@@ -81,7 +85,7 @@ pub fn project(document: &Document<'_>, profile: &Profile) -> Result<Arc<RdfData
         writer.typed(
             node,
             "verbatim",
-            &document.text[run.clone()],
+            &document.text()[run.clone()],
             "verbatimText",
         )?;
     }

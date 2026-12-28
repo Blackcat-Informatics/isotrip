@@ -154,7 +154,7 @@ To narrow a registered binding, include `authority.storage`, an object
 mapping its short name to an exact format pin. Include the artifact in
 `authority.store`. Keep the edition, part names, literal values, positions
 of the envelope markers and terminal read operation. Keep the complete
-writer traversal or omit it to allow reads alone. Reversible exchanges
+writer and edit traversals or omit either to withdraw it. Reversible exchanges
 require both directions.
 
 In a profile contract, list the profile closures in `context`, then the
@@ -178,7 +178,25 @@ Each option takes one quantity name and a canonical unsigned decimal.
 A repeated or unknown name is an error. An explicit `Input` also bounds
 the file read. Without that option the file read uses the ordinary
 document allowance. Command documents use `authority.limits` for the
-same settings. Unspecified quantities start at `Amounts::PORTABLE`.
+same settings. Unspecified quantities start at `Amounts::PORTABLE`,
+except that the document command uses the [ordered cover bounds](../crates/isotrip-json/SPEC.md#language-and-resource-limits)
+for tree input, output, depth, values and pointer text.
+
+## Supply an ordered tree
+
+The publisher writes `tree` and `tree-narrow` under `urn:example:tree`.
+Set `authority.storage.json` to the hexadecimal pin and place the
+corresponding hexadecimal declaration under that pin in `authority.store`.
+The same authority applies to `transcode`, [`edit`](../docs/capabilities/README.md#edit-a-document)
+and the matrix transfers.
+
+For [this document](../crates/isotrip/tests/ordered-tree.json), insert
+`{"change":"insert","at":{"path":[]},"name":"n","value":{"boolean":true}}`.
+The first definition admits the new member and keeps the escaped spelling
+of the second key. The second excludes `Insertion` and reports
+`E_EXCLUDED` with `urn:example:tree`. It also excludes `RepeatedKey`,
+so two spellings of the same decoded key fail on read. Withdrawing
+`InsertMember` under the first definition gives `E_CAPABILITY`.
 
 ## Supply a layer or lines
 
