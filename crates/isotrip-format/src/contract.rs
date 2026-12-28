@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
-//! Pinned, closed requests for interpreted row transfers.
+//! Closed requests, commands and replies for interpreted row transfers.
 use super::{
     Algorithm, Amounts, Cancellation, Code, Method, Pin, Quantity, Registry, Store, artifact, load,
 };
@@ -102,8 +102,10 @@ impl ContractSpec {
             omit_empty_waivers: false,
         }
     }
+}
 
-    fn check(&self, left: &mut Amounts) -> Result<(), Code> {
+impl Record for ContractSpec {
+    fn validate(&self, left: &mut Amounts) -> Result<(), Code> {
         let f = &self.fields;
         let names = [
             &f.language,
@@ -160,38 +162,46 @@ impl ContractSpec {
 /// A checked declaration and its exact portable identity.
 #[derive(Debug)]
 #[non_exhaustive]
-pub struct ContractPlan {
-    /// Exact declaration required for replay.
+pub struct RecordPlan<T> {
+    /// Exact declaration chosen by the receiver.
     pub pin: Pin,
-    /// Checked request structure and admission rules.
-    pub rules: ContractSpec,
+    /// Checked structure and admission rules.
+    pub rules: T,
 }
 
-impl ContractPlan {
-    fn open(
-        pin: &Pin,
-        store: &Store,
-        left: &mut Amounts,
-        stop: &Cancellation,
-    ) -> Result<Self, Code> {
-        let spec: ContractSpec = load(pin, store, left, stop)?;
-        spec.check(left)?;
+/// A checked preservation request grammar.
+pub type ContractPlan = RecordPlan<ContractSpec>;
+
+trait Record: isotrip_value::Encode + for<'a> isotrip_value::Decode<'a> {
+    fn validate(&self, left: &mut Amounts) -> Result<(), Code>;
+}
+
+impl<T> RecordPlan<T> {
+    fn open(pin: &Pin, store: &Store, left: &mut Amounts, stop: &Cancellation) -> Result<Self, Code>
+    where
+        T: Record,
+    {
+        let rules: T = load(pin, store, left, stop)?;
+        rules.validate(left)?;
         Ok(Self {
             pin: pin.clone(),
-            rules: spec,
+            rules,
         })
+    }
+
+    fn installed(id: &str, rules: &T) -> Result<Self, Code>
+    where
+        T: Record,
+    {
+        let (pin, bytes) = artifact(id, "1", rules)?;
+        let store = Store::from([(pin.clone(), bytes)]);
+        let mut left = Amounts::PORTABLE;
+        Self::open(&pin, &store, &mut left, &Cancellation::default())
     }
 }
 
 static INSTALLED: LazyLock<Result<ContractPlan, Code>> = LazyLock::new(|| {
-    let (pin, bytes) = artifact(
-        "https://isotrip.dev/contract/rows",
-        "1",
-        &ContractSpec::rows(),
-    )?;
-    let store = Store::from([(pin.clone(), bytes)]);
-    let mut left = Amounts::PORTABLE;
-    ContractPlan::open(&pin, &store, &mut left, &Cancellation::default())
+    RecordPlan::installed("https://isotrip.dev/contract/rows", &ContractSpec::rows())
 });
 
 impl Registry {
@@ -216,8 +226,8 @@ impl Registry {
         Ok(())
     }
 
-    fn require_contract(&self, plan: &ContractPlan) -> Result<(), Code> {
-        if !self.contracts().any(|op| op.algorithm == plan.rules.read) {
+    fn require_record(&self, operation: Algorithm) -> Result<(), Code> {
+        if !self.contracts().any(|op| op.algorithm == operation) {
             return Err(Code::Capability);
         }
         Ok(())
@@ -231,7 +241,7 @@ impl Registry {
             Some(plan) => plan.as_ref(),
             None => INSTALLED.as_ref().map_err(|code| *code)?,
         };
-        self.require_contract(plan)?;
+        self.require_record(plan.rules.read)?;
         Ok(plan)
     }
 }
@@ -243,5 +253,176 @@ impl ContractPlan {
     pub fn explicit_pin(&self) -> Result<Option<&Pin>, Code> {
         let installed = INSTALLED.as_ref().map_err(|code| *code)?;
         Ok((self.pin != installed.pin).then_some(&self.pin))
+    }
+}
+
+/// Operation requested by an exchange command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Model)]
+pub enum ExchangeAction {
+    /// Forecast the delivery.
+    Plan,
+    /// Produce the delivery and its evidence.
+    Convert,
+    /// Check evidence against the source.
+    Verify,
+    /// Reconstruct the source view from the delivery.
+    Recover,
+}
+
+/// Closed exchange payload shared by commands and replies. The host owns
+/// routing, grants, status and error diagnostics.
+#[derive(Debug, Clone, PartialEq, Eq, Model)]
+pub struct ProtocolSpec {
+    /// Declaration language edition.
+    pub language: u8,
+    /// Admit the command.
+    pub read: Algorithm,
+    /// Encode a successful reply.
+    pub write: Algorithm,
+    /// Action selector member.
+    pub action: String,
+    /// Admitted actions and their command spellings in discovery order.
+    pub actions: Vec<(String, ExchangeAction)>,
+    /// Preservation request.
+    pub contract: String,
+    /// Original or recovered input.
+    pub source: String,
+    /// Delivered file.
+    pub primary: String,
+    /// Supplement for recovery.
+    pub witness: String,
+    /// Projected account of preservation.
+    pub projection: String,
+    /// Realized account of preservation.
+    pub realization: String,
+    /// Commitment to the realization.
+    pub commitment: String,
+    /// Intermediate dataset.
+    pub rdf: String,
+    /// Logical rows.
+    pub rows: String,
+    /// Selected recovery method in a forecast.
+    pub method: String,
+}
+
+impl ProtocolSpec {
+    /// Installed exchange payload and action names.
+    #[must_use]
+    pub fn exchange() -> Self {
+        use ExchangeAction::{Convert, Plan, Recover, Verify};
+        Self {
+            language: 1,
+            read: Algorithm::ClosedRecord,
+            write: Algorithm::WriteRecord,
+            action: "action".into(),
+            actions: vec![
+                ("plan".into(), Plan),
+                ("convert".into(), Convert),
+                ("verify".into(), Verify),
+                ("recover".into(), Recover),
+            ],
+            contract: "contract".into(),
+            source: "source".into(),
+            primary: "primary".into(),
+            witness: "witness".into(),
+            projection: "projection".into(),
+            realization: "realization".into(),
+            commitment: "commitment".into(),
+            rdf: "rdf".into(),
+            rows: "rows".into(),
+            method: "method".into(),
+        }
+    }
+}
+
+impl Record for ProtocolSpec {
+    fn validate(&self, left: &mut Amounts) -> Result<(), Code> {
+        let fields = [
+            &self.action,
+            &self.contract,
+            &self.source,
+            &self.primary,
+            &self.witness,
+            &self.projection,
+            &self.realization,
+            &self.commitment,
+            &self.rdf,
+            &self.rows,
+            &self.method,
+        ];
+        left.spend(Quantity::Fields, fields.len())
+            .map_err(|_q| Code::Limit)?;
+        if self.language != 1
+            || self.read != Algorithm::ClosedRecord
+            || self.write != Algorithm::WriteRecord
+            || self.actions.is_empty()
+            || self.actions.len() > 4
+            || self.actions.iter().enumerate().any(|(i, (name, action))| {
+                self.actions[..i]
+                    .iter()
+                    .any(|(n, a)| n == name || a == action)
+            })
+            || fields.iter().enumerate().any(|(i, key)| {
+                fields[..i].contains(key)
+                    || matches!(
+                        key.as_str(),
+                        "op" | "authority"
+                            | "roots"
+                            | "methods"
+                            | "store"
+                            | "status"
+                            | "error"
+                            | "outer"
+                            | "steps"
+                    )
+            })
+            || fields
+                .into_iter()
+                .chain(self.actions.iter().map(|(k, _)| k))
+                .any(|s| s.is_empty() || s.chars().any(char::is_control))
+        {
+            return Err(Code::Schema);
+        }
+        Ok(())
+    }
+}
+
+static PROTOCOL: LazyLock<Result<RecordPlan<ProtocolSpec>, Code>> = LazyLock::new(|| {
+    RecordPlan::installed(
+        "https://isotrip.dev/protocol/exchange",
+        &ProtocolSpec::exchange(),
+    )
+});
+
+impl Registry {
+    /// Select a pinned grammar for the exchange command and reply payload.
+    /// # Errors
+    /// Reject duplicate selections, invalid pins, ambiguous or reserved names,
+    /// exhausted budgets and cancellation.
+    pub fn select_protocol(
+        &mut self,
+        pin: &Pin,
+        store: &Store,
+        left: &mut Amounts,
+        stop: &Cancellation,
+    ) -> Result<(), Code> {
+        if self.protocol.is_some() {
+            return Err(Code::Conflict);
+        }
+        self.protocol = Some(Arc::new(RecordPlan::open(pin, store, left, stop)?));
+        Ok(())
+    }
+
+    /// Resolve the command and reply payload under current permissions.
+    /// # Errors
+    /// Refuse an unavailable operation or an invalid installed declaration.
+    pub fn exchange_protocol(&self) -> Result<&RecordPlan<ProtocolSpec>, Code> {
+        let plan = match &self.protocol {
+            Some(plan) => plan.as_ref(),
+            None => PROTOCOL.as_ref().map_err(|code| *code)?,
+        };
+        self.require_record(plan.rules.read)?;
+        self.require_record(plan.rules.write)?;
+        Ok(plan)
     }
 }

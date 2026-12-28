@@ -295,26 +295,28 @@ id = 'direction:isotrip-exchange:exchange-command-read'
 path = 'crates/isotrip-exchange/src/lib.rs'
 anchor = 'pub fn execute(command: &[u8]'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:exchange:protocol-admission'
 format = 'profile exchange command'
 edition = ''
 direction = 'read'
 model = 'typed records'
 own = 'format'
-note = 'The profile command is read as JSON with a closed set of actions and answered in JSON.'
+note = 'The selected protocol assigns the closed payload and the admitted actions.'
 
 [[direction]]
 id = 'direction:isotrip-exchange:exchange-reply-write'
 path = 'crates/isotrip-exchange/src/lib.rs'
-anchor = 'let bytes = encode(reply, receiver.documents.bytes)?;'
+anchor = 'let bytes = encode(reply.into(), selected.documents.bytes)?;'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:exchange:protocol-admission'
 format = 'profile exchange reply'
 edition = ''
 direction = 'write'
 model = 'typed records'
 own = 'format'
-note = 'The profile command reply is written as JSON under the command ceiling.'
+note = 'The protocol assigns the members of the delivery, forecast and recovered input.'
 
 [[direction]]
 id = 'direction:isotrip-exchange:json-document-read'

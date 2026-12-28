@@ -163,16 +163,16 @@ count = 1
 
 [[row]]
 id = 'direction:isotrip-exchange:exchange-command-read'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-exchange/src/lib.rs'
 anchor = 'pub fn execute(command: &[u8]'
 count = 1
 
 [[row]]
 id = 'direction:isotrip-exchange:exchange-reply-write'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-exchange/src/lib.rs'
-anchor = 'let bytes = encode(reply, receiver.documents.bytes)?;'
+anchor = 'let bytes = encode(reply.into(), selected.documents.bytes)?;'
 count = 1
 
 [[row]]
@@ -1913,7 +1913,7 @@ count = 1
 
 [[row]]
 id = 'selector:isotrip-exchange:execute'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-exchange/src/lib.rs'
 anchor = 'pub fn execute('
 count = 1

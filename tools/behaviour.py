@@ -39,7 +39,8 @@ ELEMENTS = "case:events:element-admission"
 ITEMS = "case:events:item-admission"
 DATASETS = "case:datasets:direction-admission"
 CONTRACT = "case:exchange:contract-admission"
-REQUIRED = (CONTRACT, DATASETS, ELEMENTS, ITEMS, ASSIGNMENTS, STREAM, OUTLINE, PAGE_VERSIONS, TABLES, CLIMATE, MEMBERS, LINES, EDIT, TREE, MATRIX, PARTS)
+PROTOCOL = "case:exchange:protocol-admission"
+REQUIRED = (PROTOCOL, CONTRACT, DATASETS, ELEMENTS, ITEMS, ASSIGNMENTS, STREAM, OUTLINE, PAGE_VERSIONS, TABLES, CLIMATE, MEMBERS, LINES, EDIT, TREE, MATRIX, PARTS)
 JOINED = b"first member\nsecond member\n"
 PRODUCT = {"primary": b"AB\n\n~~\n".hex()}
 EXCLUDED = {
@@ -638,8 +639,8 @@ def check(root: Path, binary: Path) -> list[str]:
                               "toml", "TableAssignments", "TemporalAssignment", "InsertAssignment")
             observe_documents(root, binary, fixtures[STREAM].read_bytes(), Path(work),
                               "yaml", "DocumentStream", "AliasReference", "InsertEntry")
-        if fixtures[CONTRACT] != fixtures[CLIMATE]:
-            return ["the contract and climate cases require the same logical source"]
+        if not fixtures[PROTOCOL] == fixtures[CONTRACT] == fixtures[CLIMATE]:
+            return ["the protocol, contract and climate cases require the same logical source"]
         subprocess.run([
             sys.executable, "-B", root / "conformance/profile_exchange.py", binary,
             "--registered", fixtures[TABLES], fixtures[CLIMATE],

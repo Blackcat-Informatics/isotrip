@@ -243,14 +243,30 @@ fn every_published_definition_decodes_reencodes_and_matches_its_pin() {
         let written = if pin.id.starts_with("urn:example:mapping:") {
             let spec: MappingSpec = unpack(&bytes, bytes.len()).expect("a mapping");
             canonical(&spec)
-        } else if pin.id == "urn:example:preservation-request" {
-            let mut registry = Registry::new([Algorithm::ClosedRecord]);
+        } else if matches!(
+            pin.id.as_str(),
+            "urn:example:preservation-request" | "urn:example:exchange-protocol"
+        ) {
+            let mut registry = Registry::new([Algorithm::ClosedRecord, Algorithm::WriteRecord]);
             let mut budget = Amounts::PORTABLE;
             let files = crate::Store::from([(pin.clone(), bytes.clone())]);
-            registry
-                .select_contract(&pin, &files, &mut budget, &Cancellation::default())
-                .expect("contract declaration");
-            canonical(&registry.row_contract().expect("selected contract").rules)
+            let stop = Cancellation::default();
+            if pin.id == "urn:example:exchange-protocol" {
+                registry
+                    .select_protocol(&pin, &files, &mut budget, &stop)
+                    .expect("protocol declaration");
+                canonical(
+                    &registry
+                        .exchange_protocol()
+                        .expect("selected protocol")
+                        .rules,
+                )
+            } else {
+                registry
+                    .select_contract(&pin, &files, &mut budget, &stop)
+                    .expect("contract declaration");
+                canonical(&registry.row_contract().expect("selected contract").rules)
+            }
         } else {
             let spec: FormatSpec = unpack(&bytes, bytes.len()).expect("a definition");
             canonical(&spec)

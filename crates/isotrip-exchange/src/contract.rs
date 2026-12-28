@@ -25,9 +25,9 @@ pub(super) struct Authority {
 }
 
 /// Bind the exact request grammar to discovery or committed evidence.
-pub(super) fn identify(document: &mut Object, pin: &Pin) {
+pub(super) fn identify(document: &mut Object, field: &str, pin: &Pin) {
     document.insert(
-        "contractDefinition",
+        field,
         Value::array([
             pin.id.clone(),
             pin.revision.clone(),
@@ -486,7 +486,7 @@ impl Mapping<'_> {
     /// entries of `view` as its `entries` member.
     fn ledger(&self, mut document: Object, view: &Projection, verified: bool) -> Result<String> {
         if let Some(pin) = self.host.registry.row_contract()?.explicit_pin()? {
-            identify(&mut document, pin);
+            identify(&mut document, "contractDefinition", pin);
         }
         document.sort_keys();
         let mut out = String::from("{");
