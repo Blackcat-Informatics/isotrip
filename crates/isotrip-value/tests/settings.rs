@@ -34,6 +34,37 @@ enum Format {
 
 const FORMATS: [Format; 3] = [Format::Json, Format::Toml, Format::Yaml];
 
+#[test]
+fn toml_infinity_requires_an_explicit_spelling() -> Outcome<()> {
+    use isotrip_value::toml::{
+        Bounds, Error as ParseError, Float, Kind, Retain, Scalar, parse_bytes,
+    };
+    let read = |input| parse_bytes(input, Bounds::standard(), Retain::Nodes);
+    for text in ["x = 1e400", "x = -1e400"] {
+        assert!(
+            matches!(read(text.as_bytes()), Err(ParseError::Syntax { .. })),
+            "{text}"
+        );
+    }
+    let (_, (nodes, _, _)) = read(b"x = inf\ny = -inf\nz = 1.7976931348623157e308")?;
+    let floats: Vec<_> = nodes
+        .iter()
+        .filter_map(|node| match &node.kind {
+            Kind::Scalar(Scalar::Float(value)) => Some(*value),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        floats,
+        [
+            Float::Infinity { negative: false },
+            Float::Infinity { negative: true },
+            Float::Finite(f64::MAX)
+        ]
+    );
+    Ok(())
+}
+
 impl Format {
     fn write(self, value: &impl Encode) -> Outcome<String> {
         let mut out = Vec::new();

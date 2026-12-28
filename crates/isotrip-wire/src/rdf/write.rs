@@ -299,8 +299,10 @@ fn write_iri(out: &mut Encoder<'_>, previous: &[u8], iri: &str) -> Result<(), Er
 
 /// Encode the explicit RDF dataset in one independent uncompressed body.
 /// Include empty graph names, reifier and annotation assertions. Preserve term
-/// spelling and blank identity up to unit-wide renaming. No record framing,
-/// payload selector or source assets are included.
+/// spelling and blank identity up to unit-wide renaming. The dataset interner
+/// folds language tags to ASCII lowercase. Encoding checks this invariant
+/// and preserves the literal's lexical form. No record framing, payload
+/// selector or source assets are included.
 ///
 /// # Errors
 /// Returns a diagnostic for inadmissible language tags or RDF roles,

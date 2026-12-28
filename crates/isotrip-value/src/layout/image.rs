@@ -23,11 +23,14 @@ pub struct Epoch {
     pub sequence: u64,
 }
 
-/// The fields a relayout carried, initialized or dropped, by identifier.
+/// Field identifiers and element losses from a layout change.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct RelayoutReport {
-    /// Fields present in both layouts with one domain; their values moved.
+    /// Fields present in both layouts with one domain. The common prefix moved.
     pub carried: Vec<u32>,
+    /// Each shortened field as `(field identifier, omitted element count)`,
+    /// in the order of [`Self::carried`]. Absent elements count as positions.
+    pub truncated: Vec<(u32, u64)>,
     /// Fields new in the target layout; they start absent or zero.
     pub initialized: Vec<u32>,
     /// Fields of the source layout the target layout no longer declares.
@@ -530,7 +533,8 @@ impl<B: AsRef<[u8]>> StateImage<B> {
 
     /// Move the instance to another layout at the next epoch. Fields that
     /// keep their identifier and domain carry their values, up to the smaller
-    /// element count. Fields only the target declares start absent or zero.
+    /// element count. [`RelayoutReport::truncated`] records how many trailing
+    /// elements each shortened field loses. New elements start absent or zero.
     ///
     /// # Errors
     /// Returns [`AccessError::Incompatible`] when one identifier changes its
@@ -578,6 +582,9 @@ impl<B: AsRef<[u8]>> StateImage<B> {
                 next.store_checked(new_field, index, encoded)?;
             }
             memory.push(&mut report.carried, access.id)?;
+            if old.count > access.count {
+                memory.push(&mut report.truncated, (access.id, old.count - access.count))?;
+            }
         }
         for access in &self.layout.accesses {
             if access.kind != Kind::Presence && target.field(access.id).is_err() {
