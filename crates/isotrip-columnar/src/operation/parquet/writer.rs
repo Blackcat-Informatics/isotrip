@@ -3,12 +3,14 @@
 
 //! Emit an uncompressed data page per column in physical order.
 
+use super::super::{
+    Column, Columns, Cost, EncodeTime, Error, Kind, Quantity, Result, Source, Value, short,
+};
 use super::format::{
     ColumnChunk, ColumnMetaData, CompressionCodec, DataPageHeader, Encoding, FileMetaData, Noted,
     PageHeader, PageType, RowGroup,
 };
-use super::{coefficient_width, leaf, levels, maximum, path, schema};
-use crate::{Cell, Column, Columns, Error, Kind, Meter, Quantity, Result, Row, short};
+use super::{Coefficient, Layout, leaf, levels, maximum, path, schema};
 
 fn string(values: &mut Vec<u8>, text: &str) -> Result<()> {
     values.extend(short(text.len())?.to_le_bytes());
@@ -16,13 +18,19 @@ fn string(values: &mut Vec<u8>, text: &str) -> Result<()> {
     Ok(())
 }
 
-fn page(col: &Column<'_>, i: usize, rows: &[Row], meter: &mut Meter<'_>) -> Result<(i32, Vec<u8>)> {
+fn page(
+    col: &Column<'_>,
+    i: usize,
+    rows: &[impl Source],
+    layout: Layout<'_>,
+    meter: &mut impl EncodeTime,
+) -> Result<(i32, Vec<u8>)> {
     let list = matches!(col.kind, Kind::List);
     let max = maximum(col);
     let count = rows
         .iter()
-        .map(|row| match &row[i] {
-            Cell::List(elements) if !elements.is_empty() => elements.len(),
+        .map(|row| match row.value(i) {
+            Value::List(elements) if !elements.is_empty() => elements.len(),
             _ => 1,
         })
         .sum::<usize>();
@@ -33,17 +41,17 @@ fn page(col: &Column<'_>, i: usize, rows: &[Row], meter: &mut Meter<'_>) -> Resu
     let span = 4 + count * 2;
     let mut body = vec![0; (usize::from(list) + usize::from(max != 0)) * span];
     for row in rows {
-        meter.stop.check()?;
-        let cell = &row[i];
-        if let Cell::List(elements) = cell
+        meter.check()?;
+        let cell = row.value(i);
+        if let Value::List(elements) = cell
             && !elements.is_empty()
         {
             for (k, v) in elements.iter().enumerate() {
-                meter.stop.check()?;
+                meter.check()?;
                 repeats.push(u8::from(k != 0));
                 definitions.push(max - u8::from(v.is_none()));
                 if let Some(s) = v {
-                    meter.charge(Quantity::Product, 4 + s.len())?;
+                    meter.spend(Quantity::Product, 4 + s.len())?;
                     string(&mut body, s)?;
                 }
             }
@@ -53,50 +61,55 @@ fn page(col: &Column<'_>, i: usize, rows: &[Row], meter: &mut Meter<'_>) -> Resu
             repeats.push(0);
         }
         match cell {
-            Cell::Null => definitions.push(0),
-            Cell::List(_) => definitions.push(max - 2),
-            Cell::Text(s) => {
+            Value::Null => definitions.push(0),
+            Value::List(_) => definitions.push(max - 2),
+            Value::Text(s) => {
                 definitions.push(max);
-                meter.charge(Quantity::Product, 4 + s.len())?;
+                meter.spend(Quantity::Product, 4 + s.len())?;
                 string(&mut body, s)?;
             }
-            Cell::Scaled(v) => {
+            Value::Scaled(v) => {
                 definitions.push(max);
-                let width = usize::from(coefficient_width(meter.pages()?)?.bytes());
-                meter.charge(Quantity::Product, width)?;
-                body.extend_from_slice(&i64::from(*v).to_le_bytes()[..width]);
+                let width = if layout.decimal == Coefficient::I32 {
+                    4
+                } else {
+                    8
+                };
+                meter.spend(Quantity::Product, width)?;
+                body.extend_from_slice(&i64::from(v).to_le_bytes()[..width]);
             }
-            Cell::Utc(ms) => {
+            Value::Instant(ms) => {
                 definitions.push(max);
-                meter.charge(Quantity::Product, size_of_val(ms))?;
-                body.extend(meter.binding.epoch.write(*ms)?.to_le_bytes());
+                meter.spend(Quantity::Product, size_of_val(&ms))?;
+                body.extend(meter.ticks(ms)?.to_le_bytes());
             }
         }
     }
     let (repeated, defined) = body.split_at_mut(if list { span } else { 0 });
     if list {
-        meter.charge(Quantity::Product, 4 + repeats.len() * 2)?;
+        meter.spend(Quantity::Product, 4 + repeats.len() * 2)?;
         levels::write(&repeats, repeated)?;
     }
     if max != 0 {
-        meter.charge(Quantity::Product, 4 + definitions.len() * 2)?;
+        meter.spend(Quantity::Product, 4 + definitions.len() * 2)?;
         levels::write(&definitions, &mut defined[..span])?;
     }
     Ok((short(definitions.len())?, body))
 }
 
-fn group<'a, 'p: 'a>(
+fn group<'a>(
     out: &mut Vec<u8>,
-    columns: Columns<'a>,
-    rows: &[Row],
-    meter: &mut Meter<'p>,
+    columns: &'a impl Columns,
+    rows: &[impl Source],
+    layout: Layout<'a>,
+    meter: &mut impl EncodeTime,
 ) -> Result<RowGroup<'a>> {
     let first = out.len();
     let mut chunks = Vec::new();
     for (i, col) in columns.iter().enumerate() {
-        meter.at.field = Some(i);
+        meter.field(Some(i));
         let start = out.len();
-        let (count, body) = page(&col, i, rows, meter)?;
+        let (count, body) = page(&col, i, rows, layout, meter)?;
         let len = short(body.len())?;
         let header = PageHeader {
             type_: PageType::DATA_PAGE,
@@ -112,21 +125,21 @@ fn group<'a, 'p: 'a>(
             noted: Noted::default(),
         };
         header.write(out)?;
-        meter.charge(Quantity::Product, out.len() - start)?;
+        meter.spend(Quantity::Product, out.len() - start)?;
         out.extend_from_slice(&body);
         let n = i64::from(short(out.len() - start)?);
         let meta = ColumnMetaData {
-            type_: leaf(col.kind, meter.pages()?),
+            type_: leaf(col.kind, layout),
             encodings: vec![Encoding::PLAIN, Encoding::RLE],
-            path_in_schema: path(&col, meter)?,
+            path_in_schema: path(&col, layout),
             codec: CompressionCodec::UNCOMPRESSED,
             num_values: i64::from(count),
             total_uncompressed_size: n,
             total_compressed_size: n,
             data_page_offset: i64::from(short(
                 start
-                    .checked_add(meter.origin)
-                    .ok_or(Error::Limit(Quantity::Product))?,
+                    .checked_add(layout.origin)
+                    .ok_or(Error::Cost(Cost::Limit(Quantity::Product)))?,
             )?),
             encoding_stats: None,
             noted: Noted::default(),
@@ -145,24 +158,29 @@ fn group<'a, 'p: 'a>(
         num_rows: i64::from(short(rows.len())?),
         file_offset: Some(i64::from(short(
             first
-                .checked_add(meter.origin)
-                .ok_or(Error::Limit(Quantity::Product))?,
+                .checked_add(layout.origin)
+                .ok_or(Error::Cost(Cost::Limit(Quantity::Product)))?,
         )?)),
         total_compressed_size: Some(n),
     })
 }
 
-pub(crate) fn write(columns: Columns<'_>, rows: &[Row], meter: &mut Meter<'_>) -> Result<Vec<u8>> {
-    meter.charge(Quantity::Product, 4)?;
+pub(crate) fn write(
+    columns: &impl Columns,
+    rows: &[impl Source],
+    layout: Layout<'_>,
+    meter: &mut impl EncodeTime,
+) -> Result<Vec<u8>> {
+    meter.spend(Quantity::Product, 4)?;
     let mut out = Vec::new();
     let mut groups = Vec::new();
-    for chunk in rows.chunks(meter.plan.chunk_size(rows.len())) {
-        meter.charge(Quantity::Work, 1)?;
+    for chunk in rows.chunks(layout.chunk_size) {
+        meter.spend(Quantity::Work, 1)?;
         meter.reserve(columns.len(), size_of::<ColumnChunk<'_>>())?;
-        groups.push(group(&mut out, columns, chunk, meter)?);
+        groups.push(group(&mut out, columns, chunk, layout, meter)?);
     }
-    let pages = meter.pages()?;
-    let mut schema = schema(columns, meter)?;
+    let pages = layout;
+    let mut schema = schema(columns, layout)?;
     if !pages.annotate {
         for entry in &mut schema {
             entry.converted_type = None;
@@ -181,10 +199,11 @@ pub(crate) fn write(columns: Columns<'_>, rows: &[Row], meter: &mut Meter<'_>) -
     // The footer is measured and charged first, so the output grows once
     // and by exactly the footer and its trailer.
     let footer = metadata.encoded_len()?;
-    meter.charge(Quantity::Product, footer)?;
+    meter.spend(Quantity::Product, footer)?;
     out.reserve_exact(footer.saturating_add(8));
     metadata.write(&mut out)?;
-    let length = u32::try_from(footer).map_err(|_range| Error::Limit(Quantity::Scratch))?;
+    let length =
+        u32::try_from(footer).map_err(|_range| Error::Cost(Cost::Limit(Quantity::Scratch)))?;
     out.extend(length.to_le_bytes());
     Ok(out)
 }

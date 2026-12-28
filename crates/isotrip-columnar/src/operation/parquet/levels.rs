@@ -3,7 +3,7 @@
 
 //! Parquet hybrid runs. The final packed run can contain padding groups.
 
-use crate::{Error, Meter, Quantity, Result, ensure, number, short, take, word};
+use super::super::{Budget, Error, Quantity, Result, ensure, number, short, take, word};
 
 fn header(input: &mut &[u8]) -> Result<usize> {
     let mut value = 0usize;
@@ -28,9 +28,9 @@ pub(super) fn read(
     max: u8,
     n: usize,
     length: Option<usize>,
-    meter: &mut Meter<'_>,
+    meter: &mut impl Budget,
 ) -> Result<Vec<u8>> {
-    meter.charge(Quantity::Work, n)?;
+    meter.spend(Quantity::Work, n)?;
     if max == 0 {
         ensure(length.unwrap_or_default() == 0, "unexpected level data")?;
         return Ok(Vec::new());
@@ -43,13 +43,13 @@ pub(super) fn read(
     };
     let mut bytes = take(input, len)?;
     if let Some(levels) = singles(bytes, max, n) {
-        meter.stop.check()?;
+        meter.check()?;
         return Ok(levels);
     }
     let mut result = Vec::with_capacity(n);
     let width = if max == 1 { 1 } else { 2 };
     while result.len() < n {
-        meter.stop.check()?;
+        meter.check()?;
         let code = header(&mut bytes)?;
         let count = code >> 1;
         let left = n - result.len();

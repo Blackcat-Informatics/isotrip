@@ -5,11 +5,12 @@
 //! data pages and delimited records. An optional interpretation supplies
 //! semantic checks. The Arrow matrix route has its own comparison rules.
 
+mod binding;
 mod delimited;
 mod exchange;
-mod ipc;
+mod operation;
 pub use exchange::{Delivery, convert, recover, verify};
-mod parquet;
+use operation::{Budget, ipc, parquet};
 
 pub use ipc::{Fault as ArrayFault, Refusal as ArrayRefusal};
 pub use parquet::{
@@ -132,54 +133,6 @@ impl From<isotrip_format::Error> for Error {
 
 type Result<T> = std::result::Result<T, Error>;
 
-fn ensure(valid: bool, reason: &'static str) -> Result<()> {
-    if valid {
-        Ok(())
-    } else {
-        Err(Error::Invalid(reason))
-    }
-}
-
-fn size(value: impl TryInto<usize>) -> Result<usize> {
-    value
-        .try_into()
-        .map_err(|_range| Error::Invalid("negative or oversized count"))
-}
-
-fn short(value: usize) -> Result<i32> {
-    i32::try_from(value).map_err(|_range| Error::Limit(Quantity::Scratch))
-}
-
-fn take<'a>(bytes: &mut &'a [u8], count: usize) -> Result<&'a [u8]> {
-    let (head, tail) = bytes
-        .split_at_checked(count)
-        .ok_or(Error::Invalid("truncated field"))?;
-    *bytes = tail;
-    Ok(head)
-}
-
-fn word<const N: usize>(bytes: &mut &[u8]) -> Result<[u8; N]> {
-    take(bytes, N)?
-        .try_into()
-        .map_err(|_length| Error::Invalid("invalid word"))
-}
-
-fn number(bytes: &mut &[u8]) -> Result<usize> {
-    size(i32::from_le_bytes(word(bytes)?))
-}
-
-fn check_precision(precision: i32, bits: i32) -> Result<()> {
-    ensure(precision > 0, "invalid decimal precision")?;
-    let max = match bits {
-        32 => 9,
-        64 => 18,
-        128 => 38,
-        256 => 76,
-        _ => return Err(Error::Invalid("decimal width")),
-    };
-    ensure(precision <= max, "decimal precision exceeds its width")
-}
-
 struct Meter<'a> {
     /// The plan in use. Change it only through [`Meter::use_plan`], which keeps
     /// `binding` the binding of this plan.
@@ -239,62 +192,6 @@ impl<'a> Meter<'a> {
             .ok_or(Error::Contract(Code::Schema))
     }
 
-    fn scalar(&self, scalar: isotrip_format::Scalar, kind: Kind) -> Result<Kind> {
-        self.plan
-            .require_scalar(scalar)
-            .map_err(|_excluded| self.excluded("scalar operation excluded by definition"))?;
-        Ok(kind)
-    }
-
-    fn timestamp(&self, epoch: Epoch) -> Result<Kind> {
-        if self.binding.epoch != epoch {
-            return Err(self.excluded("timestamp unit differs from the binding"));
-        }
-        self.scalar(isotrip_format::Scalar::Milliseconds, Kind::Utc)
-    }
-
-    fn instant(&self, raw: [u8; 8]) -> Result<Cell> {
-        self.binding
-            .epoch
-            .read(i64::from_le_bytes(raw))
-            .map(Cell::Utc)
-            .map_err(|_remainder| {
-                self.unavailable(
-                    isotrip_format::Feature::TimeResolution,
-                    "instant between milliseconds",
-                )
-            })
-    }
-
-    fn decimal(
-        &self,
-        precision: i32,
-        scale: i32,
-        bits: i32,
-        width: isotrip_format::Width,
-    ) -> Result<Kind> {
-        check_precision(precision, bits)?;
-        if scale < 0 {
-            return Err(self.unavailable(
-                isotrip_format::Feature::NegativeScale,
-                "negative decimal scale",
-            ));
-        }
-        if scale > precision {
-            return Err(self.unavailable(
-                isotrip_format::Feature::ExcessScale,
-                "decimal scale above coefficient precision",
-            ));
-        }
-        if bits == 256 {
-            return Err(self.unavailable(isotrip_format::Feature::DecimalStorage, "decimal width"));
-        }
-        if precision != i32::from(self.binding.precision) || bits != 8 * i32::from(width.bytes()) {
-            return Err(self.excluded("decimal layout differs from the binding"));
-        }
-        self.scalar(isotrip_format::Scalar::Decimal, self.plan.decimal(scale)?)
-    }
-
     fn admit(&mut self, fields: &[Field]) -> Result<()> {
         if !self.plan.columns().is_empty() && fields != self.plan.columns() {
             return Err(self.excluded("declared columns differ"));
@@ -317,17 +214,7 @@ impl<'a> Meter<'a> {
                 .strip_prefix(marker)
                 .and_then(|rest| rest.strip_suffix(marker))
             {
-                let trailer = inner
-                    .last_chunk::<4>()
-                    .ok_or(Error::Invalid("missing footer length"))?;
-                let length = u32::from_le_bytes(*trailer) as usize;
-                ensure(
-                    length > 0 && length <= inner.len() - 4,
-                    "protected footer extent",
-                )?;
-                return Err(
-                    self.unavailable(isotrip_format::Feature::Protected, "protected footer")
-                );
+                parquet::protected(inner).map_err(|e| self.refusal(e))?;
             }
         }
         for (op, literal) in self.plan.envelope() {
@@ -355,51 +242,26 @@ impl<'a> Meter<'a> {
         self.left.set(Quantity::Scratch, limits[Quantity::Scratch]);
     }
 
-    fn reserve(&mut self, count: usize, size: usize) -> Result<()> {
-        let bytes = count
-            .checked_mul(size)
-            .ok_or(Error::Limit(Quantity::Scratch))?;
-        self.charge(Quantity::Scratch, bytes)
+    fn verified_table(
+        &mut self,
+        reader: &'a Plan,
+        fields: &[Field],
+        rows: &[Row],
+    ) -> Result<(Vec<u8>, Table)> {
+        let initial = self.left;
+        let bytes = emit(fields, rows, self)?;
+        self.verify(&initial);
+        self.use_plan(reader)?;
+        let (_, check) = decode(Some(fields), &bytes, self)?;
+        if check != rows {
+            return Err(Error::Invalid("physical round trip changed a value"));
+        }
+        Ok((bytes, check))
     }
 
     fn input(&mut self, n: usize) -> Result<()> {
         self.charge(Quantity::Input, n)?;
         self.charge(Quantity::Decoded, n)
-    }
-
-    fn columns(&mut self, n: usize) -> Result<()> {
-        short(n)?;
-        if n > self.left[Quantity::Fields] {
-            return Err(Error::Limit(Quantity::Fields));
-        }
-        self.reserve(n, 1024)
-    }
-
-    fn rows(&mut self, n: usize, width: usize) -> Result<()> {
-        short(n)?;
-        self.charge(Quantity::Rows, n)?;
-        self.reserve(n, 32)?;
-        self.cells(
-            n.checked_mul(width)
-                .ok_or(Error::Limit(Quantity::Scratch))?,
-        )
-    }
-
-    fn cells(&mut self, n: usize) -> Result<()> {
-        short(n)?;
-        self.charge(Quantity::Cells, n)?;
-        self.reserve(n, 96)
-    }
-
-    fn string(&mut self, n: usize) -> Result<()> {
-        short(n)?;
-        self.charge(Quantity::Text, n)?;
-        self.reserve(n, 4)
-    }
-
-    fn text(&mut self, bytes: &[u8]) -> Result<String> {
-        self.string(bytes.len())?;
-        Ok(std::str::from_utf8(bytes)?.to_owned())
     }
 }
 
@@ -423,8 +285,8 @@ impl<'a> Columns<'a> {
         }
     }
 
-    fn iter(self) -> impl Iterator<Item = Column<'a>> {
-        (0..self.len()).map(move |i| match self {
+    fn column(self, i: usize) -> Column<'a> {
+        match self {
             Self::Profile(fields) => Column {
                 name: Cow::Borrowed(&fields[i].name),
                 nullable: fields[i].nullable,
@@ -435,21 +297,28 @@ impl<'a> Columns<'a> {
                 nullable: false,
                 kind: &Kind::Text,
             },
-        })
+        }
+    }
+    fn iter(self) -> impl Iterator<Item = Column<'a>> {
+        (0..self.len()).map(move |i| self.column(i))
     }
 }
 
 fn domain(cell: &Cell, kind: &Kind, meter: &mut Meter<'_>) -> Result<()> {
     match (cell, kind) {
-        (Cell::Scaled(n), Kind::Scaled { low, high, .. }) => ensure(
-            n >= low
-                && n <= high
-                && n.unsigned_abs() < 10u32.pow(u32::from(meter.binding.precision)),
-            "decimal coefficient outside declaration",
-        ),
+        (Cell::Scaled(n), Kind::Scaled { low, high, .. })
+            if n < low
+                || n > high
+                || n.unsigned_abs() >= 10u32.pow(u32::from(meter.binding.precision)) =>
+        {
+            Err(Error::Invalid("decimal coefficient outside declaration"))
+        }
         (Cell::Text(label), Kind::Enum(labels)) => {
             meter.charge(Quantity::Work, labels.len())?;
-            ensure(labels.contains(label), "label outside enumeration")
+            labels
+                .contains(label)
+                .then_some(())
+                .ok_or(Error::Invalid("label outside enumeration"))
         }
         _ => Ok(()),
     }
@@ -461,7 +330,9 @@ fn validate(columns: Columns<'_>, table: &[Row], meter: &mut Meter<'_>) -> Resul
     for (i, row) in table.iter().enumerate() {
         meter.at.row = Some(i);
         meter.stop.check()?;
-        ensure(row.len() == columns.len(), "wrong row width")?;
+        if row.len() != columns.len() {
+            return Err(Error::Invalid("wrong row width"));
+        }
     }
     for (i, column) in columns.iter().enumerate() {
         meter.at.field = Some(i);
@@ -625,12 +496,10 @@ fn decode(
         Algorithm::Arrays => {
             if let Some(fields) = fields {
                 meter.admit(fields)?;
-                (Vec::new(), ipc::read(body, Some(fields), meter)?)
-            } else {
-                ipc::describe(body, meter)?
             }
+            meter.read_arrays(body, fields, false)?
         }
-        Algorithm::Plain => parquet::read(body, fields, meter)?,
+        Algorithm::Plain => meter.read_pages(body, fields)?,
         Algorithm::Delimited => {
             let fields = fields.ok_or(Error::Unsupported("missing declared columns"))?;
             meter.admit(fields)?;
@@ -671,8 +540,8 @@ fn emit(fields: &[Field], rows: &[Row], meter: &mut Meter<'_>) -> Result<Vec<u8>
         }
     }
     let body = match meter.plan.terminal() {
-        Algorithm::Arrays => ipc::write(columns, rows, meter)?,
-        Algorithm::Plain => parquet::write(columns, rows, meter)?,
+        Algorithm::Arrays => meter.write_arrays(columns, rows)?,
+        Algorithm::Plain => meter.write_pages(columns, rows)?,
         Algorithm::Delimited => delimited::write(fields, rows, meter)?,
         _ => return Err(Error::Unsupported("expected a typed target")),
     };
@@ -780,15 +649,10 @@ pub fn write_with(
     let binding = profile.binding();
     writer.check_alias(&binding.codec)?;
     physical(&binding, stop, writer, limits, |meter| {
-        let initial = meter.left;
         if !binding.directions.contains(&Direction::Write) {
             return Err(Error::Unsupported("write capability required"));
         }
-        let bytes = emit(binding.columns, rows, meter)?;
-        meter.verify(&initial);
-        meter.use_plan(reader)?;
-        let (_, check) = decode(Some(binding.columns), &bytes, meter)?;
-        ensure(check == rows, "physical round trip changed a value")?;
+        let (bytes, check) = meter.verified_table(reader, binding.columns, rows)?;
         profile.verify_rows(check, bytes.len(), require_support, stop)?;
         stop.check()?;
         Ok(bytes)
@@ -806,7 +670,9 @@ pub fn read_matrix(bytes: &[u8], limits: Amounts, stop: &Cancellation) -> Result
         shipped(&isotrip_format::matrix_binding(), Direction::Read)?,
     )?;
     meter.input(bytes.len())?;
-    let result = ipc::read(bytes, None, &mut meter)?
+    let result = meter
+        .read_arrays(bytes, None, true)?
+        .1
         .into_iter()
         .map(|row| {
             stop.check()?;
@@ -835,7 +701,9 @@ pub fn write_matrix(
 ) -> Result<Vec<u8>> {
     stop.check()?;
     let width = matrix.first().map_or(0, Vec::len);
-    ensure(matrix.is_empty() || width > 0, "empty matrix row")?;
+    if !matrix.is_empty() && width == 0 {
+        return Err(Error::Invalid("empty matrix row"));
+    }
     let mut meter = Meter::new(
         limits,
         stop,
@@ -844,27 +712,29 @@ pub fn write_matrix(
     meter.columns(width)?;
     meter.rows(matrix.len(), width)?;
     for row in matrix {
-        ensure(row.len() == width, "ragged matrix")?;
+        if row.len() != width {
+            return Err(Error::Invalid("ragged matrix"));
+        }
         for s in row {
             meter.string(s.len())?;
         }
     }
-    let bytes = ipc::write_matrix(width, matrix, &mut meter)?;
+    let bytes = meter.write_arrays(Columns::Matrix(width), matrix)?;
     meter.verify(&limits);
     meter.use_plan(shipped(&isotrip_format::matrix_binding(), Direction::Read)?)?;
     meter.input(bytes.len())?;
-    let reopened = ipc::read(&bytes, None, &mut meter)?;
-    ensure(
-        reopened.len() == matrix.len()
-            && reopened.iter().zip(matrix).all(|(cells, row)| {
-                cells.len() == row.len()
-                    && cells
-                        .iter()
-                        .zip(row)
-                        .all(|(cell, s)| matches!(cell, Cell::Text(text) if text==s))
-            }),
-        "matrix comparison failed",
-    )?;
+    let reopened = meter.read_arrays(&bytes, None, true)?.1;
+    if reopened.len() != matrix.len()
+        || !reopened.iter().zip(matrix).all(|(cells, row)| {
+            cells.len() == row.len()
+                && cells
+                    .iter()
+                    .zip(row)
+                    .all(|(cell, s)| matches!(cell, Cell::Text(text) if text==s))
+        })
+    {
+        return Err(Error::Invalid("matrix comparison failed"));
+    }
     stop.check()?;
     Ok(bytes)
 }
@@ -913,11 +783,7 @@ pub fn write_table(
 ) -> Result<Vec<u8>> {
     writer.check_reopen(reader)?;
     let mut meter = Meter::new(limits, stop, writer)?;
-    let bytes = emit(fields, rows, &mut meter)?;
-    meter.verify(&limits);
-    meter.use_plan(reader)?;
-    let (_, check) = decode(Some(fields), &bytes, &mut meter)?;
-    ensure(check == rows, "physical round trip changed a value")?;
+    let (bytes, _) = meter.verified_table(reader, fields, rows)?;
     stop.check()?;
     Ok(bytes)
 }

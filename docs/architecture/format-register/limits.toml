@@ -36,7 +36,7 @@ note = 'A collision of a temporary name is retried a fixed number of times and t
 
 [[limit]]
 id = 'limit:isotrip-columnar:charge-scratch'
-path = 'crates/isotrip-columnar/src/lib.rs'
+path = 'crates/isotrip-columnar/src/operation/mod.rs'
 anchor = 'self.reserve(n, 1024)'
 count = 1
 state = 'annotation'
@@ -47,7 +47,7 @@ note = 'The meter charges a fixed scratch cost per element against the scratch c
 
 [[limit]]
 id = 'limit:isotrip-columnar:footer-share'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
+path = 'crates/isotrip-columnar/src/operation/parquet/reader.rs'
 anchor = 'pub(crate) const FOOTER_SHARE: usize = 8'
 count = 1
 state = 'annotation'
@@ -58,8 +58,8 @@ note = 'The share derives from the scratch ceiling of the caller and bounds the 
 
 [[limit]]
 id = 'limit:isotrip-columnar:footer-share-use'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = 'Quantity::Scratch] / FOOTER_SHARE'
+path = 'crates/isotrip-columnar/src/operation/parquet/reader.rs'
+anchor = 'Quantity::Scratch) / FOOTER_SHARE'
 count = 1
 state = 'annotation'
 class = 'accounting'
@@ -69,7 +69,7 @@ note = 'The footer reader takes its allowance as the fixed share of the remainin
 
 [[limit]]
 id = 'limit:isotrip-columnar:page-share'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
+path = 'crates/isotrip-columnar/src/operation/parquet/reader.rs'
 anchor = 'const PAGE_SHARE: usize = 128'
 count = 1
 state = 'annotation'
@@ -80,8 +80,8 @@ note = 'The share derives from the scratch ceiling of the caller and bounds ever
 
 [[limit]]
 id = 'limit:isotrip-columnar:page-share-use'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = 'Quantity::Scratch] / PAGE_SHARE'
+path = 'crates/isotrip-columnar/src/operation/parquet/reader.rs'
+anchor = 'Quantity::Scratch) / PAGE_SHARE'
 count = 1
 state = 'annotation'
 class = 'accounting'
@@ -91,7 +91,7 @@ note = 'The page header reader takes its allowance as the fixed share of the rem
 
 [[limit]]
 id = 'limit:isotrip-columnar:thrift-allowance'
-path = 'crates/isotrip-columnar/src/parquet/thrift.rs'
+path = 'crates/isotrip-columnar/src/operation/parquet/thrift.rs'
 anchor = 'if size > self.limit'
 count = 1
 state = 'annotation'
@@ -102,7 +102,7 @@ note = 'The reader checks each declared size against the allowance that it was g
 
 [[limit]]
 id = 'limit:isotrip-columnar:thrift-charge'
-path = 'crates/isotrip-columnar/src/parquet/format.rs'
+path = 'crates/isotrip-columnar/src/operation/parquet/format.rs'
 anchor = 'const OCTETS: usize = $octets;'
 count = 1
 state = 'annotation'
@@ -113,7 +113,7 @@ note = 'The Thrift reader charges a fixed number of octets for each decoded item
 
 [[limit]]
 id = 'limit:isotrip-columnar:thrift-field-id'
-path = 'crates/isotrip-columnar/src/parquet/thrift.rs'
+path = 'crates/isotrip-columnar/src/operation/parquet/thrift.rs'
 anchor = 'const MAX_FIELD_ID: i32 = 32_767'
 count = 1
 state = 'annotation'

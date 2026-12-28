@@ -117,10 +117,7 @@ impl<'a> Table<'a> {
     /// The root table of a buffer.
     #[cfg(test)]
     pub(super) fn root(buf: &'a [u8]) -> Result<Self> {
-        Self::bounded(
-            buf,
-            isotrip_format::Amounts::PORTABLE[isotrip_format::Quantity::Depth],
-        )
+        Self::bounded(buf, usize::MAX)
     }
 
     pub(super) fn bounded(buf: &'a [u8], depth: usize) -> Result<Self> {

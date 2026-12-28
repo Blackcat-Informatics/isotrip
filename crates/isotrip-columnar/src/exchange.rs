@@ -3,6 +3,7 @@
 
 //! Execute a checked structural mapping and compare the primary before recovery.
 
+use super::operation::Budget;
 use super::{
     Cancellation, Cell, Code, Columns, Field, Meter, Quantity, Result, Row, Table, decode, emit,
     validate,

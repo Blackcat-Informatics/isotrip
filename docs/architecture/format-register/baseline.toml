@@ -24,42 +24,42 @@ count = 1
 [[row]]
 id = 'direction:isotrip-columnar:arrow-read'
 state = 'definition'
-path = 'crates/isotrip-columnar/src/ipc.rs'
-anchor = 'pub(super) fn read('
+path = 'crates/isotrip-columnar/src/operation/ipc.rs'
+anchor = 'pub(crate) fn read<'
 count = 1
 
 [[row]]
 id = 'direction:isotrip-columnar:arrow-schema-read'
 state = 'definition'
-path = 'crates/isotrip-columnar/src/ipc.rs'
-anchor = 'pub(super) fn overlay('
+path = 'crates/isotrip-columnar/src/operation/ipc.rs'
+anchor = 'pub(crate) fn overlay<'
 count = 1
 
 [[row]]
 id = 'direction:isotrip-columnar:arrow-write'
 state = 'definition'
-path = 'crates/isotrip-columnar/src/ipc/writer.rs'
+path = 'crates/isotrip-columnar/src/operation/ipc/writer.rs'
 anchor = 'pub(crate) fn write('
 count = 1
 
 [[row]]
 id = 'direction:isotrip-columnar:parquet-infer'
 state = 'definition'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = 'fn infer('
+path = 'crates/isotrip-columnar/src/operation/parquet/reader.rs'
+anchor = 'fn infer<'
 count = 1
 
 [[row]]
 id = 'direction:isotrip-columnar:parquet-read'
 state = 'definition'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = 'pub(crate) fn read('
+path = 'crates/isotrip-columnar/src/operation/parquet/reader.rs'
+anchor = 'pub(crate) fn read<'
 count = 1
 
 [[row]]
 id = 'direction:isotrip-columnar:parquet-write'
 state = 'definition'
-path = 'crates/isotrip-columnar/src/parquet/writer.rs'
+path = 'crates/isotrip-columnar/src/operation/parquet/writer.rs'
 anchor = 'pub(crate) fn write('
 count = 1
 
@@ -990,56 +990,56 @@ count = 1
 [[row]]
 id = 'limit:isotrip-columnar:charge-scratch'
 state = 'annotation'
-path = 'crates/isotrip-columnar/src/lib.rs'
+path = 'crates/isotrip-columnar/src/operation/mod.rs'
 anchor = 'self.reserve(n, 1024)'
 count = 1
 
 [[row]]
 id = 'limit:isotrip-columnar:footer-share'
 state = 'annotation'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
+path = 'crates/isotrip-columnar/src/operation/parquet/reader.rs'
 anchor = 'pub(crate) const FOOTER_SHARE: usize = 8'
 count = 1
 
 [[row]]
 id = 'limit:isotrip-columnar:footer-share-use'
 state = 'annotation'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = 'Quantity::Scratch] / FOOTER_SHARE'
+path = 'crates/isotrip-columnar/src/operation/parquet/reader.rs'
+anchor = 'Quantity::Scratch) / FOOTER_SHARE'
 count = 1
 
 [[row]]
 id = 'limit:isotrip-columnar:page-share'
 state = 'annotation'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
+path = 'crates/isotrip-columnar/src/operation/parquet/reader.rs'
 anchor = 'const PAGE_SHARE: usize = 128'
 count = 1
 
 [[row]]
 id = 'limit:isotrip-columnar:page-share-use'
 state = 'annotation'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = 'Quantity::Scratch] / PAGE_SHARE'
+path = 'crates/isotrip-columnar/src/operation/parquet/reader.rs'
+anchor = 'Quantity::Scratch) / PAGE_SHARE'
 count = 1
 
 [[row]]
 id = 'limit:isotrip-columnar:thrift-allowance'
 state = 'annotation'
-path = 'crates/isotrip-columnar/src/parquet/thrift.rs'
+path = 'crates/isotrip-columnar/src/operation/parquet/thrift.rs'
 anchor = 'if size > self.limit'
 count = 1
 
 [[row]]
 id = 'limit:isotrip-columnar:thrift-charge'
 state = 'annotation'
-path = 'crates/isotrip-columnar/src/parquet/format.rs'
+path = 'crates/isotrip-columnar/src/operation/parquet/format.rs'
 anchor = 'const OCTETS: usize = $octets;'
 count = 1
 
 [[row]]
 id = 'limit:isotrip-columnar:thrift-field-id'
 state = 'annotation'
-path = 'crates/isotrip-columnar/src/parquet/thrift.rs'
+path = 'crates/isotrip-columnar/src/operation/parquet/thrift.rs'
 anchor = 'const MAX_FIELD_ID: i32 = 32_767'
 count = 1
 
@@ -2355,28 +2355,28 @@ count = 1
 [[row]]
 id = 'selector:isotrip-columnar:ipc-end-marker'
 state = 'definition'
-path = 'crates/isotrip-columnar/src/ipc.rs'
-anchor = 'meter.feature(Feature::ImplicitEnd,'
+path = 'crates/isotrip-columnar/src/binding.rs'
+anchor = 'self.plan.feature(Feature::ImplicitEnd)'
 count = 1
 
 [[row]]
 id = 'selector:isotrip-columnar:parquet-annotation'
 state = 'definition'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
+path = 'crates/isotrip-columnar/src/operation/parquet/reader.rs'
 anchor = 'if let Some((union, field)) = unknown_member'
 count = 1
 
 [[row]]
 id = 'selector:isotrip-columnar:parquet-page-v2'
 state = 'definition'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = 'if !meter.binding.read.contains(&levels)'
+path = 'crates/isotrip-columnar/src/binding.rs'
+anchor = 'if !self.binding.read.contains(&levels)'
 count = 1
 
 [[row]]
 id = 'selector:isotrip-columnar:parquet-schema-read'
 state = 'definition'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
+path = 'crates/isotrip-columnar/src/operation/parquet/reader.rs'
 anchor = 'ensure(*actual == target, "Parquet schema or annotation mismatch")?;'
 count = 1
 

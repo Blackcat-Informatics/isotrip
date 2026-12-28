@@ -4,6 +4,7 @@
 //! Acceptance boundaries shared by the independent native carriers.
 
 use super::*;
+use crate::operation::{number, short};
 use isotrip_profile::{Pin, Profile, Store};
 use thin_rust_sha2::Sha256;
 
@@ -114,6 +115,34 @@ fn complete_files_preserve_order_and_nested_nulls_and_reject_trailing_data() {
             assert!(read(&p, Source::from_bytes(codec.clone(), &bytes), false, &stop).is_err());
         }
     }
+}
+
+#[test]
+fn a_null_list_hides_its_children_but_the_reader_checks_and_charges_them() {
+    let mut bytes = *include_bytes!("../tests/files/nulls.arrow");
+    // Exchange the validity of rows 0 and 7. The null count stays the same
+    // and the offsets of the null list still span the child "yz".
+    assert_eq!(bytes[1176], 0xee);
+    bytes[1176] = 0x6f;
+    let stop = Cancellation::default();
+    let codec = Alias::lookup("arrow").expect("installed carrier");
+    let plan = shipped(&codec, Direction::Read).expect("array reader");
+    let mut limits = Amounts::default();
+    // Column names take 21 bytes, id and label take 29 and the children take 4.
+    limits.set(Quantity::Text, 54);
+    let (_, rows) = describe(plan, &bytes, limits, &stop).expect("valid hidden child");
+    assert_eq!(rows[0][4], Cell::List(Vec::new()));
+    assert_eq!(rows[7][4], Cell::Null);
+    bytes[1274] = 0xff;
+    assert!(matches!(
+        describe(plan, &bytes, limits, &stop),
+        Err(Error::Utf8(_))
+    ));
+    limits.set(Quantity::Text, 53);
+    assert!(matches!(
+        describe(plan, &bytes, limits, &stop),
+        Err(Error::Limit(Quantity::Text))
+    ));
 }
 
 #[test]

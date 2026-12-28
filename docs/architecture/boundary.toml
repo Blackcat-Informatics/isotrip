@@ -9,3 +9,8 @@
 path = 'crates/isotrip-octets'
 operation = ['src/operation/']
 binding = ['src/entry.rs', 'src/lib.rs', 'src/lines.rs', 'src/members.rs']
+
+[[package]]
+path = 'crates/isotrip-columnar'
+operation = ['src/operation/']
+binding = ['src/binding.rs', 'src/delimited.rs', 'src/exchange.rs', 'src/lib.rs']

@@ -1132,7 +1132,7 @@ mod tests {
     use super::super::thrift::written;
     use super::*;
 
-    const PYARROW: &[u8] = include_bytes!("../../../isotrip/tests/list-v2.parquet");
+    const PYARROW: &[u8] = include_bytes!("../../../../isotrip/tests/list-v2.parquet");
 
     fn leaf(name: &str, type_: Type, logical: LogicalType) -> SchemaElement<'_> {
         SchemaElement {

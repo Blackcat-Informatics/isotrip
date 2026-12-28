@@ -29,8 +29,8 @@ note = 'The matrix writer emits the fixed string column schema and compares the 
 
 [[direction]]
 id = 'direction:isotrip-columnar:arrow-read'
-path = 'crates/isotrip-columnar/src/ipc.rs'
-anchor = 'pub(super) fn read('
+path = 'crates/isotrip-columnar/src/operation/ipc.rs'
+anchor = 'pub(crate) fn read<'
 count = 1
 state = 'definition'
 case = 'case:columnar:table-exchange'
@@ -42,8 +42,8 @@ note = 'The stream reader checks the declared metadata, field types and presence
 
 [[direction]]
 id = 'direction:isotrip-columnar:arrow-schema-read'
-path = 'crates/isotrip-columnar/src/ipc.rs'
-anchor = 'pub(super) fn overlay('
+path = 'crates/isotrip-columnar/src/operation/ipc.rs'
+anchor = 'pub(crate) fn overlay<'
 count = 1
 state = 'definition'
 case = 'case:columnar:table-exchange'
@@ -55,7 +55,7 @@ note = 'The embedded schema disposition selects the schema reader. It checks the
 
 [[direction]]
 id = 'direction:isotrip-columnar:arrow-write'
-path = 'crates/isotrip-columnar/src/ipc/writer.rs'
+path = 'crates/isotrip-columnar/src/operation/ipc/writer.rs'
 anchor = 'pub(crate) fn write('
 count = 1
 state = 'definition'
@@ -68,8 +68,8 @@ note = 'The writer uses the declared batch size, field types and child names.'
 
 [[direction]]
 id = 'direction:isotrip-columnar:parquet-infer'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = 'fn infer('
+path = 'crates/isotrip-columnar/src/operation/parquet/reader.rs'
+anchor = 'fn infer<'
 count = 1
 state = 'definition'
 case = 'case:columnar:table-exchange'
@@ -81,8 +81,8 @@ note = 'The structural reader describes the file under its definition without as
 
 [[direction]]
 id = 'direction:isotrip-columnar:parquet-read'
-path = 'crates/isotrip-columnar/src/parquet/reader.rs'
-anchor = 'pub(crate) fn read('
+path = 'crates/isotrip-columnar/src/operation/parquet/reader.rs'
+anchor = 'pub(crate) fn read<'
 count = 1
 state = 'definition'
 case = 'case:columnar:table-exchange'
@@ -94,7 +94,7 @@ note = 'The reader follows the declared envelope, page versions, logical annotat
 
 [[direction]]
 id = 'direction:isotrip-columnar:parquet-write'
-path = 'crates/isotrip-columnar/src/parquet/writer.rs'
+path = 'crates/isotrip-columnar/src/operation/parquet/writer.rs'
 anchor = 'pub(crate) fn write('
 count = 1
 state = 'definition'

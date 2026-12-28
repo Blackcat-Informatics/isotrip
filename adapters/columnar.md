@@ -23,6 +23,33 @@ conclusions. Physical identity requires separate evidence.
 | `parquet-1` | One unencrypted file with contiguous column chunks in physical row group order, uncompressed V1 or V2 data pages, PLAIN values and hybrid RLE and packed levels | V1, one data page per column and one group for nonempty input |
 | `arrow-matrix-1` | The IPC subset above with the [matrix schema](../spec/fidelity/isotrip-fidelity-0.3.md#n2-other-matrix-and-typed-operations) | One batch or an empty schema with no batches |
 
+## Operations and bindings
+
+The [byte operations](../crates/isotrip-columnar/src/operation/mod.rs)
+check framing, extents, physical types and counts. The
+[binding](../crates/isotrip-columnar/src/binding.rs) supplies typed
+operands from a compiled definition. It interprets the physical fields,
+applies exclusions and attaches the definition and location to a refusal.
+Structural reads, profile reads and matrix reads use the same array
+schema traversal. The operation lends field names from the metadata and
+leaves the stream at the first batch or end marker.
+
+The page operation keeps the footer live while the binding checks the
+columns. It asks for admission before decoding an embedded schema and
+charges scratch before allocating the decoded bytes. The binding passes
+those bytes to the array schema operation and compares each field with
+the page columns before reading the row groups. Both operations use the
+same remaining allowance and cancellation request.
+
+The receiver owns the rows. A reader gives it each cell by row and field,
+and lends text for the duration of the call. A list starts with a list
+cell followed by its elements, including null elements. An empty list has
+no elements. A null list gives the receiver one null cell. The array
+reader still checks and charges any child values its offsets span.
+Writers borrow the columns and cell values from the source.
+
+## Physical layouts
+
 IPC buffers can retain unused capacity after slicing. Charge all declared
 bytes, and read only the slots described by the field nodes and offsets.
 Reject trailing bytes outside the stream.
