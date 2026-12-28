@@ -521,6 +521,7 @@ fn a_changed_blank_label_is_refused() -> Result<()> {
             exclusions: product.exclusions.clone(),
             dependencies: product.dependencies.clone(),
             admission: product.admission.clone(),
+            part_source: product.part_source.clone(),
             policy: product.policy,
             selection: product.selection,
         };

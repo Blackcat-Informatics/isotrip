@@ -393,6 +393,13 @@ impl Context<'_> {
         if let Some(interrupt) = error.downcast_ref::<isotrip_model::Interrupt>() {
             return Err((*interrupt).into());
         }
+        if let Some(parts) = error.downcast_ref::<isotrip_parts::Error>() {
+            let mut failure = Failure::from(parts.code());
+            if let isotrip_parts::Error::Excluded(pin) = parts {
+                failure.record = Some(pin.id.clone());
+            }
+            return Err(failure);
+        }
         if let Some(tree) = error.downcast_ref::<isotrip_tree::Error>() {
             return Err(tree.into());
         }

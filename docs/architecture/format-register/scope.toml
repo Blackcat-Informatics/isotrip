@@ -73,7 +73,12 @@ note = 'It holds the Markdown slicer and its authoring path. The Markdown gramma
 [[package]]
 prefix = 'crates/isotrip-mime/'
 names = ['mime']
-note = 'It holds the MIME parser, projection and reconstruction.'
+note = 'It projects the MIME occurrence tree and verifies its exact cover.'
+
+[[package]]
+prefix = 'crates/isotrip-parts/src/operation/'
+names = ['mime']
+note = 'The header operation recognizes the MIME version field and retains the transfer diagnostic identifiers.'
 
 [[package]]
 prefix = 'crates/isotrip-octets/'

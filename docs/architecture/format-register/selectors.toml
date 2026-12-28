@@ -619,24 +619,6 @@ kind = 'table'
 note = 'The registry lists the transcode pairs of the codecs by name.'
 
 [[selector]]
-id = 'selector:isotrip-mime:refuse-transfer'
-path = 'crates/isotrip-mime/src/transfer.rs'
-anchor = 'TransferEncoding::Unknown(field) => Err(DecodeError::Unsupported(field)),'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The MIME decoder refuses a transfer encoding that it does not know.'
-
-[[selector]]
-id = 'selector:isotrip-mime:transfer-table'
-path = 'crates/isotrip-mime/src/parse.rs'
-anchor = 'Some(b"quoted-printable") => TransferEncoding::QuotedPrintable,'
-count = 1
-state = 'bypass'
-kind = 'table'
-note = 'The parser knows five transfer encodings by name and records every other token as a problem.'
-
-[[selector]]
 id = 'selector:isotrip-model:asset-media'
 path = 'crates/isotrip-model/src/profiles.rs'
 anchor = '(1 | 4, "application/json") | (2, "text/csv") | (3, "text/plain" | "text/markdown")'

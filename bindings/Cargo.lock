@@ -42,6 +42,7 @@ dependencies = [
  "isotrip-matrix",
  "isotrip-model",
  "isotrip-octets",
+ "isotrip-parts",
  "isotrip-profile",
  "isotrip-rdf",
  "isotrip-tree",
@@ -90,6 +91,7 @@ dependencies = [
  "isotrip-model",
  "isotrip-octets",
  "isotrip-org",
+ "isotrip-parts",
  "isotrip-profile",
  "isotrip-rdf",
  "isotrip-toml",
@@ -197,10 +199,11 @@ dependencies = [
 name = "isotrip-mime"
 version = "0.1.0"
 dependencies = [
+ "isotrip-format",
+ "isotrip-parts",
  "purrdf-core",
  "purrdf-hash",
  "purrdf-lex",
- "purrdf-xsd",
  "thin-rust-frame",
  "thin-rust-hex",
 ]
@@ -238,6 +241,16 @@ dependencies = [
  "purrdf-xsd",
  "thin-rust-frame",
  "thin-rust-sha2",
+]
+
+[[package]]
+name = "isotrip-parts"
+version = "0.1.0"
+dependencies = [
+ "isotrip-format",
+ "purrdf-hash",
+ "purrdf-lex",
+ "purrdf-xsd",
 ]
 
 [[package]]

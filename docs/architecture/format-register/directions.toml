@@ -647,48 +647,52 @@ id = 'direction:isotrip-mime:mime-cover'
 path = 'crates/isotrip-mime/src/decode.rs'
 anchor = 'pub fn decode_document('
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:parts:transfer-admission'
 format = 'MIME'
 edition = 'RFC 2045'
 direction = 'cover'
 model = 'source-bearing unit'
-note = 'The original octets are reconstructed from the RDF byte cover.'
+note = 'The selected traversal verifies reconstructed bytes and all projected occurrences.'
 
 [[direction]]
 id = 'direction:isotrip-mime:mime-describe'
 path = 'crates/isotrip-mime/src/project.rs'
 anchor = 'pub fn project('
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:parts:transfer-admission'
 format = 'MIME'
 edition = 'RFC 2045'
 direction = 'describe'
 model = 'graph'
-note = 'The message cover is described as RDF with the fixed vocabulary of this package.'
+note = 'The declared vocabulary maps the ordered occurrences and original byte spans.'
 
 [[direction]]
 id = 'direction:isotrip-mime:mime-read'
 path = 'crates/isotrip-mime/src/parse.rs'
 anchor = "pub fn analyze<'a>("
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:parts:transfer-admission'
 format = 'MIME'
 edition = 'RFC 2045'
 direction = 'read'
 model = 'ordered tree'
-note = 'The message reader applies the fixed header, boundary and part grammar.'
+note = 'A registered header traversal partitions physical lines and walks nested bodies.'
 
 [[direction]]
 id = 'direction:isotrip-mime:mime-transfer-read'
 path = 'crates/isotrip-mime/src/model.rs'
 anchor = 'pub fn decoded_attachment('
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:parts:transfer-admission'
 format = 'MIME'
 edition = 'RFC 2045'
 direction = 'decode'
 model = 'octets'
-note = 'One part is decoded by the transfer encodings that the code lists.'
+note = 'The selected transfer operation validates the body and supplies decoded bytes for the digest or attachment.'
 
 [[direction]]
 id = 'direction:isotrip-model:asset-csv-describe'

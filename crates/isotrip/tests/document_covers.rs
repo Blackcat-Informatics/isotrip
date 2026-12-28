@@ -4,7 +4,10 @@
 //! A source cover must preserve the bytes and agree with the document structure.
 
 use isotrip::convert::{Error, Preset, Refusal, Unit, portable_limits};
-use isotrip::{Cancellation, engine, format::Amounts};
+use isotrip::{
+    Cancellation, engine,
+    format::{Amounts, Code, Quantity},
+};
 use purrdf_core::TermRef;
 use std::sync::Arc;
 use thin_rust_sha2::Sha256;
@@ -38,9 +41,7 @@ fn linked(unit: &Unit, subject: &str, predicate: &str, object: &str) -> bool {
 #[test]
 fn mime_recovers_opaque_bytes_and_identifies_only_the_decoded_part() -> Result<(), Error> {
     // The binary bytes also break the enclosing part's default 7bit encoding.
-    let source = b"Content-Type: multipart/mixed; boundary=B\r\n\r\n\
-                  --B\r\nContent-Transfer-Encoding: base64\r\n\r\nYQ==\r\n\
-                  --B\r\nContent-Transfer-Encoding: x-unknown\r\n\r\n\x00\xff\r\n--B--\r\n";
+    let source = include_bytes!("parts.eml");
     let stop = Cancellation::default();
     let engine = engine(&stop, Amounts::PORTABLE);
     let message = engine.endpoint("eml")?;
@@ -54,6 +55,37 @@ fn mime_recovers_opaque_bytes_and_identifies_only_the_decoded_part() -> Result<(
     assert_eq!(refusal.occurrence, "asset 1");
 
     let product = engine.convert(&message, source, &trig, Preset::Sidecar)?;
+    let mut smaller = Amounts::PORTABLE;
+    smaller.set(Quantity::Values, 2);
+    let constrained = isotrip::engine(&stop, smaller);
+    let refused = constrained
+        .recover(&product, &trig)
+        .expect_err("three parts");
+    assert_eq!(refused.downcast_ref::<Code>(), Some(&Code::Limit));
+    let installed = isotrip_parts::installed();
+    let mut spec = isotrip_format::definition(installed.alias()).ok_or("part definition")?;
+    spec.id = "urn:alternative:parts".into();
+    let isotrip_format::Storage::Parts(controls) = &mut spec.storage else {
+        return Err("expected part controls".into());
+    };
+    controls.write.clear();
+    let other = isotrip_parts::Binding::compile(
+        &isotrip_parts::registry(),
+        installed.alias().clone(),
+        Arc::new(spec),
+        Amounts::PORTABLE,
+    )?;
+    let changed = isotrip::convert::Engine::new(&stop)
+        .with_physical(isotrip::convert::Physical::new(Amounts::PORTABLE).parts(vec![other]));
+    let checked = changed.read(message.format.clone(), source)?;
+    let write = changed
+        .export(&checked, &message, Preset::Strict)
+        .expect_err("read only");
+    assert_eq!(write.downcast_ref::<Code>(), Some(&Code::Capability));
+    let refused = changed
+        .recover(&product, &trig)
+        .expect_err("another definition");
+    assert_eq!(refused.downcast_ref::<Code>(), Some(&Code::Bind));
     let unit = engine.recover(&product, &trig)?;
     let encodings = literals(&unit, "https://w3id.org/purrdf/mime#transferEncoding");
     let digests = literals(&unit, "https://w3id.org/purrdf/mime#decodedDigest");

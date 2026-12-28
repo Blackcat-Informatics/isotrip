@@ -286,3 +286,25 @@ tracks the directions that still need definitions. The optional
 [semantic profile language](../profiles/README.md) and the type declaration
 `gpd-2007-v1` of the [fidelity contract](../fidelity/isotrip-fidelity-0.3.md)
 supply interpretations with separate authority.
+
+### Ordered parts
+
+An [ordered part definition](../../crates/isotrip-format/src/parts.rs)
+selects `HeaderParts` to scan a message and reopen its exact source.
+Each part retains its parent, ordinal and absolute ranges. The root is
+at depth zero. The definition selects the implicit transfer and maps
+case-insensitive declarations to body decoders. An excluded transfer or
+nested part gives `E_EXCLUDED` with the definition identity. A missing
+decoder gives `E_CAPABILITY`. Unknown declarations and malformed bodies
+remain visible as defects unless the definition excludes the observation.
+Only complete successful transfers yield decoded digests.
+
+The [cover identity](../../crates/isotrip-mime/SPEC.md#cover-and-identities)
+commits to the declared name, vocabulary and five extents. The receiver
+applies its own ceilings independently. Charge `Fields` per header,
+`Values` per part, `Work` for each visited part extent and `Decoded`
+for bytes emitted during transfer validation. Bound the projected graph
+by `Quads` and the reconstructed source by `Input` and `Product`.
+Exact export requires a writer and one asset whose reread reproduces the
+whole unit. Sidecar recovery checks the selected definition pin and the
+same correspondence before replay.

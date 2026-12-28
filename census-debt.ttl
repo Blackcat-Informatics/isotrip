@@ -1,5 +1,5 @@
 VERSION "1.2"
-BASE <https://blackcatinformatics.ca/.well-known/genid/raf-report/d428644fd413b2a9ad8633953709a8d451328cfd7a62eafb2b9bc1c3536d76ab>
+BASE <https://blackcatinformatics.ca/.well-known/genid/raf-report/0301c428beb1d4c38ad14efb7c578466b15f204c0c10a69142c244bc2e4e4e34>
 <> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://blackcatinformatics.ca/raf/report/1#DebtRecord> .
 <> <https://blackcatinformatics.ca/raf/report/1#excludeDir> "bindings" .
 <> <https://blackcatinformatics.ca/raf/report/1#normalForm> "1"^^<http://www.w3.org/2001/XMLSchema#integer> .
@@ -68,9 +68,6 @@ BASE <https://blackcatinformatics.ca/.well-known/genid/raf-report/d428644fd413b2
 <#debt/body/isotrip_markdown::model::Document::structure_text,isotrip_markdown::syntax::SyntaxDocument::spelling> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://blackcatinformatics.ca/raf/report/1#BodyDebt> .
 <#debt/body/isotrip_markdown::model::Document::structure_text,isotrip_markdown::syntax::SyntaxDocument::spelling> <https://blackcatinformatics.ca/raf/report/1#memberSymbol> "isotrip_markdown::model::Document::structure_text" .
 <#debt/body/isotrip_markdown::model::Document::structure_text,isotrip_markdown::syntax::SyntaxDocument::spelling> <https://blackcatinformatics.ca/raf/report/1#memberSymbol> "isotrip_markdown::syntax::SyntaxDocument::spelling" .
-<#debt/body/isotrip_markdown::model::Document::structures,isotrip_mime::model::Document::structures> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://blackcatinformatics.ca/raf/report/1#BodyDebt> .
-<#debt/body/isotrip_markdown::model::Document::structures,isotrip_mime::model::Document::structures> <https://blackcatinformatics.ca/raf/report/1#memberSymbol> "isotrip_markdown::model::Document::structures" .
-<#debt/body/isotrip_markdown::model::Document::structures,isotrip_mime::model::Document::structures> <https://blackcatinformatics.ca/raf/report/1#memberSymbol> "isotrip_mime::model::Document::structures" .
 <#debt/body/isotrip_markdown::model::MalformedRow::line,isotrip_markdown::model::Unit::quote> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://blackcatinformatics.ca/raf/report/1#BodyDebt> .
 <#debt/body/isotrip_markdown::model::MalformedRow::line,isotrip_markdown::model::Unit::quote> <https://blackcatinformatics.ca/raf/report/1#memberSymbol> "isotrip_markdown::model::MalformedRow::line" .
 <#debt/body/isotrip_markdown::model::MalformedRow::line,isotrip_markdown::model::Unit::quote> <https://blackcatinformatics.ca/raf/report/1#memberSymbol> "isotrip_markdown::model::Unit::quote" .

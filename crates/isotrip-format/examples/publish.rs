@@ -213,6 +213,19 @@ fn matrices(path: &Path) -> Result<()> {
     Ok(())
 }
 
+fn parts(path: &Path) -> Result<()> {
+    let mut spec = definition(&Alias::lookup("mime")?).ok_or(Code::Capability)?;
+    spec.id = "urn:example:parts".into();
+    store(path, "parts", &spec)?;
+    spec.revision = "2".into();
+    let Storage::Parts(binding) = &mut spec.storage else {
+        return Err(Code::Schema.into());
+    };
+    binding.exclusions.insert(Feature::Base64Transfer);
+    store(path, "parts-narrow", &spec)?;
+    Ok(())
+}
+
 fn main() -> Result<()> {
     let folder = env::args_os()
         .nth(1)
@@ -242,6 +255,7 @@ fn main() -> Result<()> {
     text_lines(path)?;
     trees(path)?;
     matrices(path)?;
+    parts(path)?;
     mapping(
         path,
         "forward",

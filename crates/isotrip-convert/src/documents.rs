@@ -86,24 +86,7 @@ impl Engine<'_> {
                 let text = y::decode_stream(&d, doc.id(), &p)?;
                 (Arc::new(d), text.into_bytes())
             }
-            Format::Mime => {
-                use isotrip_mime as m;
-                let p = m::Profile::new(
-                    "isotrip",
-                    m::Vocabulary::standard()?,
-                    m::Limits {
-                        source_bytes: Some(8 << 20),
-                        headers: Some(100_000),
-                        parts: Some(10_000),
-                        depth: Some(64),
-                        line_bytes: Some(8 << 20),
-                    },
-                )?;
-                let doc = m::analyze(m::SourceDocument { id, bytes }, &p)?;
-                let d = m::project(&doc, &p)?;
-                let text = m::decode_document(&d, doc.id(), &p)?;
-                (d, text)
-            }
+            Format::Parts(alias) => self.part_document(self.parts(alias)?, bytes)?,
             Format::Org => {
                 use isotrip_org as o;
                 let p = o::Profile::new(
@@ -127,6 +110,41 @@ impl Engine<'_> {
             return Err("document cover mismatch".into());
         }
         Ok(data)
+    }
+
+    fn part_document(
+        &self,
+        binding: &isotrip_parts::Binding,
+        bytes: &[u8],
+    ) -> Result<(Arc<RdfDataset>, Vec<u8>)> {
+        use isotrip_mime as m;
+        use m::MimeError::{Binding, Limit};
+        let refused = |error| -> super::Error {
+            match error {
+                Binding(cause) => cause.into(),
+                Limit { .. } => isotrip_format::Code::Limit.into(),
+                other => other.into(),
+            }
+        };
+        let controls = binding.controls()?;
+        let p = m::Profile::new(
+            &controls.profile,
+            m::Vocabulary::under(&controls.namespace)?,
+            controls.extent,
+        )?;
+        let doc = m::analyze_with(
+            m::SourceDocument {
+                id: &controls.source,
+                bytes,
+            },
+            &p,
+            binding,
+            self.stop,
+        )
+        .map_err(refused)?;
+        let d = m::project_with(&doc, &p, self.stop).map_err(refused)?;
+        let text = m::decode_with(&d, doc.id(), &p, binding, self.stop).map_err(refused)?;
+        Ok((d, text))
     }
 
     fn markdown(&self, id: &str, bytes: &[u8]) -> Result<(Arc<RdfDataset>, Vec<u8>)> {

@@ -26,7 +26,9 @@ of the RDF model either. [`isotrip-matrix`](isotrip-matrix/src/lib.rs)
 checks rectangular text, writes named records and restores the original
 spelling from a witness. [`isotrip-tree`](isotrip-tree/src/lib.rs) reads,
 writes and edits ordered trees without RDF. [`isotrip-json`](isotrip-json/SPEC.md)
-binds their occurrences to the RDF byte cover. [`isotrip-profile`](isotrip-profile/src/lib.rs)
+binds their occurrences to the RDF byte cover. [`isotrip-parts`](isotrip-parts/src/lib.rs)
+reads nested parts and decodes their bodies without RDF. [`isotrip-mime`](isotrip-mime/SPEC.md)
+projects and verifies the exact byte cover. [`isotrip-profile`](isotrip-profile/src/lib.rs)
 checks optional interpretations. [`isotrip-exchange`](isotrip-exchange/src/lib.rs)
 compares profiled tables and verifies losses using the operations that
 the host supplies.
@@ -69,6 +71,8 @@ flowchart TD
     Convert --> Markdown[isotrip-markdown]
     Convert --> Org[isotrip-org]
     Convert --> MIME[isotrip-mime]
+    API & Convert & MIME --> Parts[isotrip-parts]
+    Parts & MIME --> Format
     API & Convert & Model & Wire --> Matrix[isotrip-matrix]
     Matrix --> Format
     API & Convert & Model & Wire & JSON --> Tree[isotrip-tree]

@@ -85,12 +85,6 @@ bypass = 5
 
 [[name]]
 path = 'crates/isotrip-convert/src/plan.rs'
-token = 'eml'
-count = 1
-bypass = 1
-
-[[name]]
-path = 'crates/isotrip-convert/src/plan.rs'
 token = 'itp'
 count = 5
 bypass = 5
@@ -106,12 +100,6 @@ path = 'crates/isotrip-convert/src/plan.rs'
 token = 'md'
 count = 1
 bypass = 1
-
-[[name]]
-path = 'crates/isotrip-convert/src/plan.rs'
-token = 'mime'
-count = 6
-bypass = 6
 
 [[name]]
 path = 'crates/isotrip-convert/src/plan.rs'

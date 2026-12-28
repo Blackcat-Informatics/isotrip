@@ -359,28 +359,28 @@ count = 1
 
 [[row]]
 id = 'direction:isotrip-mime:mime-cover'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-mime/src/decode.rs'
 anchor = 'pub fn decode_document('
 count = 1
 
 [[row]]
 id = 'direction:isotrip-mime:mime-describe'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-mime/src/project.rs'
 anchor = 'pub fn project('
 count = 1
 
 [[row]]
 id = 'direction:isotrip-mime:mime-read'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-mime/src/parse.rs'
 anchor = "pub fn analyze<'a>("
 count = 1
 
 [[row]]
 id = 'direction:isotrip-mime:mime-transfer-read'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-mime/src/model.rs'
 anchor = 'pub fn decoded_attachment('
 count = 1
@@ -1037,13 +1037,6 @@ anchor = 'md::slice_markdown('
 count = 1
 
 [[row]]
-id = 'limit:isotrip-convert:documents-mime'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/documents.rs'
-anchor = 'headers: Some(100_000)'
-count = 1
-
-[[row]]
 id = 'limit:isotrip-convert:documents-org'
 state = 'bypass'
 path = 'crates/isotrip-convert/src/documents.rs'
@@ -1445,36 +1438,29 @@ count = 1
 [[row]]
 id = 'limit:isotrip-mime:boundary'
 state = 'annotation'
-path = 'crates/isotrip-mime/src/parse.rs'
+path = 'crates/isotrip-parts/src/operation/parse.rs'
 anchor = 'boundary.len() > 70'
 count = 1
 
 [[row]]
 id = 'limit:isotrip-mime:encoded-line'
 state = 'annotation'
-path = 'crates/isotrip-mime/src/parse.rs'
+path = 'crates/isotrip-parts/src/operation/parse.rs'
 anchor = '.len() > 76'
 count = 1
 
 [[row]]
 id = 'limit:isotrip-mime:encoded-word'
 state = 'annotation'
-path = 'crates/isotrip-mime/src/transfer.rs'
+path = 'crates/isotrip-parts/src/operation/transfer.rs'
 anchor = 'word.len() > 75'
 count = 1
 
 [[row]]
 id = 'limit:isotrip-mime:line'
 state = 'annotation'
-path = 'crates/isotrip-mime/src/transfer.rs'
+path = 'crates/isotrip-parts/src/operation/transfer.rs'
 anchor = 'line_bytes > 998'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-mime:unbounded'
-state = 'bypass'
-path = 'crates/isotrip-mime/src/profile.rs'
-anchor = 'pub const fn unbounded() -> Self'
 count = 1
 
 [[row]]
@@ -2035,13 +2021,6 @@ id = 'route:integrations:asset-profile-list'
 state = 'bypass'
 path = 'integrations/README.md'
 anchor = 'Profiles 00 through 03 cover opaque bytes, ordered JSON, rectangular'
-count = 1
-
-[[row]]
-id = 'route:integrations:document-covers'
-state = 'bypass'
-path = 'integrations/README.md'
-anchor = 'JSON, YAML, TOML, Markdown, Org and MIME use checked source covers.'
 count = 1
 
 [[row]]
@@ -2616,20 +2595,6 @@ id = 'selector:isotrip-ledger:transcode-entries'
 state = 'bypass'
 path = 'crates/isotrip-ledger/src/lib.rs'
 anchor = 'fn transcode_and_shapes_entries() -> Vec<LossEntry> {'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-mime:refuse-transfer'
-state = 'bypass'
-path = 'crates/isotrip-mime/src/transfer.rs'
-anchor = 'TransferEncoding::Unknown(field) => Err(DecodeError::Unsupported(field)),'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-mime:transfer-table'
-state = 'bypass'
-path = 'crates/isotrip-mime/src/parse.rs'
-anchor = 'Some(b"quoted-printable") => TransferEncoding::QuotedPrintable,'
 count = 1
 
 [[row]]
@@ -3363,11 +3328,6 @@ count = 5
 bypass = 5
 
 [[name]]
-id = 'name:crates/isotrip-convert/src/plan.rs:eml'
-count = 1
-bypass = 1
-
-[[name]]
 id = 'name:crates/isotrip-convert/src/plan.rs:itp'
 count = 5
 bypass = 5
@@ -3381,11 +3341,6 @@ bypass = 7
 id = 'name:crates/isotrip-convert/src/plan.rs:md'
 count = 1
 bypass = 1
-
-[[name]]
-id = 'name:crates/isotrip-convert/src/plan.rs:mime'
-count = 6
-bypass = 6
 
 [[name]]
 id = 'name:crates/isotrip-convert/src/plan.rs:nq'

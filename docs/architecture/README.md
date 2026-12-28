@@ -362,6 +362,13 @@ passes the address and value forms of an edit to the binding. The
 [JSON cover](../../crates/isotrip-json/SPEC.md) projects the resulting
 tree to RDF and verifies the inverse under the same profile identity.
 
+[`isotrip-parts`](../../crates/isotrip-parts/src/lib.rs) gives the reader
+ordered ranges of headers, parts and boundaries without an RDF model.
+The [operations](../../crates/isotrip-parts/src/operation/mod.rs) scan the
+original bytes and visit decoded bodies. The binding selects the transfer
+operation for each declaration. The [MIME cover](../../crates/isotrip-mime/SPEC.md)
+projects these occurrences and verifies the reconstructed source.
+
 [`boundary.toml`](boundary.toml) lists the files of the two parts of each
 adapter package that is split. `python3 -B tools/check.py boundary` checks
 them, and `make policy` runs it. It reads the source files that the name scan

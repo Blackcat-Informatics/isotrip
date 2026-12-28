@@ -20,6 +20,7 @@ pub(crate) fn operations() -> Registry {
         .join(isotrip_octets::registry())
         .and_then(|r| r.join(isotrip_tree::registry()))
         .and_then(|r| r.join(isotrip_matrix::registry()))
+        .and_then(|r| r.join(isotrip_parts::registry()))
         .expect("INVARIANT: no operation belongs to two packages")
 }
 
@@ -28,6 +29,7 @@ pub(crate) struct Local {
     pub limits: Amounts,
     pub tree_limits: Amounts,
     pub matrix_limits: Amounts,
+    pub part_limits: Amounts,
     pub storage: Vec<(Alias, isotrip_format::Plan)>,
 }
 
@@ -37,6 +39,7 @@ impl Local {
             registry: operations(),
             tree_limits: limits,
             matrix_limits: limits,
+            part_limits: limits,
             limits,
             storage: Vec::new(),
         }
@@ -109,10 +112,20 @@ impl Local {
         let mut lines = Vec::new();
         let mut trees = Vec::new();
         let mut matrices = Vec::new();
+        let mut parts = Vec::new();
         for (alias, spec) in self.registry.carriers() {
             let selected = self.selected(alias, spec);
             match &selected.storage {
                 Storage::Rows(_) => (),
+                Storage::Parts(_) => {
+                    parts.push(isotrip_parts::Binding::compile(
+                        &self.registry,
+                        alias.clone(),
+                        selected,
+                        self.part_limits,
+                    )?);
+                    continue;
+                }
                 Storage::Matrix(_) => {
                     matrices.push(isotrip_matrix::Binding::compile(
                         &self.registry,
@@ -168,6 +181,7 @@ impl Local {
         let host = host.lines(compile_lines(&self.registry, lines)?);
         Ok(host
             .trees(trees)
+            .parts(parts)
             .matrices(matrices)
             .whole_extent(octets_name(&whole)))
     }
@@ -244,9 +258,11 @@ pub(crate) fn installed_lines() -> Result<&'static Plan, Code> {
 fn profile_framing() -> Result<LineFraming, Code> {
     match installed_lines()?.storage() {
         Storage::Lines(binding) => Ok(binding.framing),
-        Storage::Rows(_) | Storage::Octets(_) | Storage::Tree(_) | Storage::Matrix(_) => {
-            Err(Code::Capability)
-        }
+        Storage::Rows(_)
+        | Storage::Octets(_)
+        | Storage::Tree(_)
+        | Storage::Matrix(_)
+        | Storage::Parts(_) => Err(Code::Capability),
     }
 }
 
@@ -359,6 +375,7 @@ pub fn physical(registry: Registry, limits: Amounts) -> Result<Physical, Code> {
         limits,
         tree_limits: limits,
         matrix_limits: limits,
+        part_limits: limits,
         storage: Vec::new(),
     }
     .physical()

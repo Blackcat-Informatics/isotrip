@@ -69,6 +69,7 @@ pub struct Product {
     /// product embeds none of them.
     pub dependencies: Vec<[u8; 32]>,
     admission: Vec<Step>,
+    part_source: Option<(isotrip_format::Alias, isotrip_format::Pin)>,
     policy: Preset,
     selection: View,
 }
@@ -362,17 +363,11 @@ impl<'a> Engine<'a> {
         format: &Format,
         step: &mut Step,
     ) -> Result<Vec<u8>> {
+        if let Format::Parts(alias) = format {
+            self.parts(alias)?.plan(isotrip_format::Direction::Write)?;
+        }
         self.document_pins(format)?;
-        if let [asset] = unit.assets()
-            && asset.media == format.media()
-            && !matches!(format, Format::Matrix(alias) if alias != isotrip_matrix::installed().alias() || self.companion().is_err())
-            && units_equal(
-                unit,
-                &self.read(format.clone(), &asset.source)?,
-                portable_limits().2.comparison,
-                self.stop,
-            )?
-        {
+        if let Some(asset) = self.matching_source(unit, format)? {
             if let Format::Matrix(alias) = format {
                 self.matrix(alias)?.check_product(&asset.source)?;
             }
@@ -387,6 +382,24 @@ impl<'a> Engine<'a> {
         } else {
             Err("document requires its matching verified source cover".into())
         }
+    }
+
+    fn matching_source<'u>(&self, unit: &'u Unit, format: &Format) -> Result<Option<&'u Asset>> {
+        let [asset] = unit.assets() else {
+            return Ok(None);
+        };
+        if asset.media != format.media()
+            || matches!(format, Format::Matrix(alias) if self.matrix(alias)?.asset().is_err())
+        {
+            return Ok(None);
+        }
+        Ok(units_equal(
+            unit,
+            &self.read(format.clone(), &asset.source)?,
+            portable_limits().2.comparison,
+            self.stop,
+        )?
+        .then_some(asset))
     }
 
     fn publish<V: FallibleDatasetView>(
@@ -440,6 +453,7 @@ impl<'a> Engine<'a> {
             exclusions: Vec::new(),
             dependencies: Vec::new(),
             admission: Vec::new(),
+            part_source: None,
             policy: preset,
             selection: View::Expanded,
         })
@@ -521,6 +535,7 @@ impl<'a> Engine<'a> {
                 exclusions: Vec::new(),
                 dependencies: Vec::new(),
                 admission,
+                part_source: None,
                 policy: preset,
                 selection: View::Expanded,
             });
@@ -549,6 +564,13 @@ impl<'a> Engine<'a> {
                 Err(error) => error,
             }
         })?;
+        if let Format::Parts(alias) = &source.format {
+            let pin = self
+                .parts(alias)?
+                .plan(isotrip_format::Direction::Read)?
+                .pin();
+            result.part_source = Some((alias.clone(), pin.clone()));
+        }
         result.admission = ledger.steps.clone();
         ledger.steps.append(&mut result.ledger.steps);
         result.ledger = ledger;
@@ -602,6 +624,14 @@ impl<'a> Engine<'a> {
             .as_deref()
             .ok_or("missing recovery archive")?;
         let unit = self.read(Format::Itp, witness)?;
+        if let Some((alias, pin)) = &product.part_source {
+            let plan = self.parts(alias)?.plan(isotrip_format::Direction::Read)?;
+            if plan.pin() != pin {
+                return Err(isotrip_format::Code::Bind.into());
+            }
+            self.matching_source(&unit, &Format::Parts(alias.clone()))?
+                .ok_or(isotrip_format::Code::Evidence)?;
+        }
         let expected = replay(&unit)?;
         if expected.primary != product.primary
             || expected.witness != product.witness

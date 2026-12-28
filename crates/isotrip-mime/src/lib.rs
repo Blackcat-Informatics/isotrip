@@ -15,21 +15,28 @@
 
 mod decode;
 mod error;
+mod identity;
 mod model;
 mod parse;
 mod profile;
 mod project;
-mod transfer;
 
 #[cfg(test)]
 mod ownership_tests;
 
-pub use decode::decode_document;
-pub use error::{MimeError, TransferFailure};
-pub use model::{
-    DecodedAttachment, Document, Header, MediaType, Part, Problem, ProblemKind, SourceDocument,
-    Structure, StructureKind, TransferEncoding,
+pub use decode::{decode_document, decode_with};
+pub use error::MimeError;
+pub use isotrip_parts::{
+    Header, MediaType, Part, Problem, ProblemKind, Structure, StructureKind, TransferEncoding,
+    TransferFailure,
 };
-pub use parse::analyze;
+pub use model::{DecodedAttachment, Document, SourceDocument};
+pub use parse::{analyze, analyze_with};
 pub use profile::{Limits, Profile, STANDARD_NAMESPACE, Vocabulary};
-pub use project::project;
+pub use project::{project, project_with};
+
+fn check(stop: &isotrip_format::Cancellation) -> Result<(), MimeError> {
+    stop.check().map_err(|_cancelled| {
+        MimeError::Binding(isotrip_parts::Error::Contract(isotrip_format::Code::Cancel))
+    })
+}

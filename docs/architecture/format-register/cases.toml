@@ -4,6 +4,12 @@
 # The behaviour cases that `tools/behaviour.py` runs on one built command.
 
 [[case]]
+id = 'case:parts:transfer-admission'
+state = 'met'
+fixture = 'crates/isotrip/tests/parts.eml'
+note = 'Supply definitions that admit and exclude the same base64 child of a multipart source. Withdraw its decoder and the header traversal, lower the receiver ceilings and check every octet of the exact export including an unknown transfer.'
+
+[[case]]
 id = 'case:parquet:page-version-admission'
 state = 'met'
 fixture = 'crates/isotrip/tests/list-v2.parquet'

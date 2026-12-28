@@ -134,17 +134,6 @@ value = 'no ceiling beyond the byte size of the source'
 note = 'The engine reads Markdown through the entry that fixes unbounded syntax limits.'
 
 [[limit]]
-id = 'limit:isotrip-convert:documents-mime'
-path = 'crates/isotrip-convert/src/documents.rs'
-anchor = 'headers: Some(100_000)'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'ceilings of the MIME document profile'
-value = '8 MiB of source, 100,000 headers, 10,000 parts, depth 64 and 8 MiB per line'
-note = 'The engine writes the MIME ceilings as literals and the caller cannot set them.'
-
-[[limit]]
 id = 'limit:isotrip-convert:documents-org'
 path = 'crates/isotrip-convert/src/documents.rs'
 anchor = 'nodes: 100_000'
@@ -773,7 +762,7 @@ note = 'The scan charges a fixed number of work units against the work ceiling o
 
 [[limit]]
 id = 'limit:isotrip-mime:boundary'
-path = 'crates/isotrip-mime/src/parse.rs'
+path = 'crates/isotrip-parts/src/operation/parse.rs'
 anchor = 'boundary.len() > 70'
 count = 1
 state = 'annotation'
@@ -784,7 +773,7 @@ note = 'RFC 2046 bounds the boundary of a multipart body, and a longer one is re
 
 [[limit]]
 id = 'limit:isotrip-mime:encoded-line'
-path = 'crates/isotrip-mime/src/parse.rs'
+path = 'crates/isotrip-parts/src/operation/parse.rs'
 anchor = '.len() > 76'
 count = 1
 state = 'annotation'
@@ -795,7 +784,7 @@ note = 'RFC 2047 bounds a header line that holds an encoded word, and a longer l
 
 [[limit]]
 id = 'limit:isotrip-mime:encoded-word'
-path = 'crates/isotrip-mime/src/transfer.rs'
+path = 'crates/isotrip-parts/src/operation/transfer.rs'
 anchor = 'word.len() > 75'
 count = 1
 state = 'annotation'
@@ -806,7 +795,7 @@ note = 'RFC 2047 bounds an encoded word.'
 
 [[limit]]
 id = 'limit:isotrip-mime:line'
-path = 'crates/isotrip-mime/src/transfer.rs'
+path = 'crates/isotrip-parts/src/operation/transfer.rs'
 anchor = 'line_bytes > 998'
 count = 1
 state = 'annotation'
@@ -814,17 +803,6 @@ class = 'invariant'
 quantity = 'bytes of a line of a body'
 value = '998'
 note = 'RFC 5322 bounds a line, and a longer line is reported as a transfer failure.'
-
-[[limit]]
-id = 'limit:isotrip-mime:unbounded'
-path = 'crates/isotrip-mime/src/profile.rs'
-anchor = 'pub const fn unbounded() -> Self'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'ceilings of the MIME profile'
-value = 'none'
-note = 'The code holds a preset that the caller selects and that admits by memory alone.'
 
 [[limit]]
 id = 'limit:isotrip-model:engine-limit'

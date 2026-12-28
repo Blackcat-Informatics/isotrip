@@ -7,7 +7,7 @@
 
 use super::{
     Amounts, Cancellation, Code, Column, Direction, Kind, LINES, LinesBinding, MATRIX,
-    MatrixBinding, OCTETS, OctetsBinding, Pin, Quantity, ROWS, Store, TREE,
+    MatrixBinding, OCTETS, OctetsBinding, PARTS, PartBinding, Pin, Quantity, ROWS, Store, TREE,
 };
 use super::{canonical, unpack_with};
 use isotrip_value::Model;
@@ -42,6 +42,8 @@ pub enum Port {
     Tree,
     /// Rectangular text cells with optional spelling information.
     Matrix,
+    /// A source with ordered fields and nested body ranges.
+    Parts,
 }
 
 /// An algorithm identity. Operand values belong to individual uses.
@@ -105,6 +107,18 @@ pub enum Algorithm {
     MixedEndings,
     /// Admit a final record without a line ending.
     LastRecord,
+    /// Partition headers and nested body ranges.
+    HeaderParts,
+    /// Read seven-bit text.
+    SevenBitBody,
+    /// Read eight-bit text.
+    EightBitBody,
+    /// Read unchanged binary octets.
+    BinaryBody,
+    /// Read base64 groups.
+    Base64Body,
+    /// Read quoted printable text.
+    PrintableBody,
 }
 
 /// Versioned operation interface. Bounds refer to the caller's account.
@@ -145,12 +159,19 @@ impl Algorithm {
                 (Values, Port::Cell, Quantity::Cells)
             }
             Self::Delimited => (Bytes, Rows, Quantity::Cells),
-            Self::Members | Self::FurtherMembers => (Bytes, Bytes, Quantity::Decoded),
             Self::Lines | Self::FinalLine => (Bytes, Lines, Quantity::Rows),
             Self::LeadingMark => (Bytes, Lines, Quantity::Input),
             Self::TextRecords | Self::MixedEndings | Self::LastRecord => {
                 (Bytes, Port::Matrix, Quantity::Cells)
             }
+            Self::HeaderParts => (Bytes, Port::Parts, Quantity::Values),
+            Self::Members
+            | Self::FurtherMembers
+            | Self::SevenBitBody
+            | Self::EightBitBody
+            | Self::BinaryBody
+            | Self::Base64Body
+            | Self::PrintableBody => (Bytes, Bytes, Quantity::Decoded),
             Self::OrderedValues | Self::RepeatedKeys => (Bytes, Port::Tree, Quantity::Values),
             Self::ReplaceScalar | Self::InsertMember => (Port::Tree, Port::Tree, Quantity::Work),
         };
@@ -168,6 +189,11 @@ impl Algorithm {
                 Self::LeadingMark => Some((Self::Lines, Feature::ByteOrderMark)),
                 Self::RepeatedKeys => Some((Self::OrderedValues, Feature::RepeatedKey)),
                 Self::MixedEndings => Some((Self::TextRecords, Feature::AlternateEnding)),
+                Self::SevenBitBody => Some((Self::HeaderParts, Feature::SevenBit)),
+                Self::EightBitBody => Some((Self::HeaderParts, Feature::EightBit)),
+                Self::BinaryBody => Some((Self::HeaderParts, Feature::BinaryTransfer)),
+                Self::Base64Body => Some((Self::HeaderParts, Feature::Base64Transfer)),
+                Self::PrintableBody => Some((Self::HeaderParts, Feature::PrintableTransfer)),
                 Self::LastRecord => Some((Self::TextRecords, Feature::FinalRecord)),
                 Self::InsertMember => Some((Self::ReplaceScalar, Feature::Insertion)),
                 _ => None,
@@ -463,6 +489,20 @@ pub enum Feature {
     NullContent,
     /// An admitted noncanonical line ending on a record.
     AlternateEnding,
+    /// A body encoded as seven-bit text.
+    SevenBit,
+    /// A body encoded as eight-bit text.
+    EightBit,
+    /// A body encoded as unchanged binary octets.
+    BinaryTransfer,
+    /// A body encoded as base64 groups.
+    Base64Transfer,
+    /// A body encoded as quoted printable text.
+    PrintableTransfer,
+    /// A declaration with no recognized transfer operation.
+    UnknownTransfer,
+    /// A nested message or multipart body.
+    NestedParts,
 }
 
 impl PageLayout {
@@ -590,6 +630,8 @@ pub enum Storage {
     Tree(TreeBinding),
     /// Rectangular text with quoting and line endings.
     Matrix(MatrixBinding),
+    /// Ordered headers, nested parts and transfer encodings.
+    Parts(PartBinding),
 }
 
 impl Storage {
@@ -602,6 +644,7 @@ impl Storage {
             Self::Lines(_) => LINES,
             Self::Tree(_) => TREE,
             Self::Matrix(_) => MATRIX,
+            Self::Parts(_) => PARTS,
         }
     }
 
@@ -614,6 +657,7 @@ impl Storage {
             Self::Lines(binding) => &binding.read,
             Self::Tree(binding) => &binding.read,
             Self::Matrix(binding) => &binding.read,
+            Self::Parts(binding) => &binding.read,
         }
     }
 
@@ -626,6 +670,7 @@ impl Storage {
             Self::Lines(binding) => &binding.write,
             Self::Tree(binding) => &binding.write,
             Self::Matrix(binding) => &binding.write,
+            Self::Parts(binding) => &binding.write,
         }
     }
 
@@ -634,7 +679,9 @@ impl Storage {
     pub fn edit(&self) -> &[Algorithm] {
         match self {
             Self::Tree(binding) => &binding.edit,
-            Self::Rows(_) | Self::Octets(_) | Self::Lines(_) | Self::Matrix(_) => &[],
+            Self::Rows(_) | Self::Octets(_) | Self::Lines(_) | Self::Matrix(_) | Self::Parts(_) => {
+                &[]
+            }
         }
     }
 
@@ -655,6 +702,7 @@ impl Storage {
             Self::Lines(binding) => &binding.exclusions,
             Self::Tree(binding) => &binding.exclusions,
             Self::Matrix(binding) => &binding.exclusions,
+            Self::Parts(binding) => &binding.exclusions,
         }
     }
 
@@ -663,7 +711,9 @@ impl Storage {
     pub fn literals(&self) -> &[Vec<u8>] {
         match self {
             Self::Rows(binding) => &binding.literals,
-            Self::Octets(_) | Self::Lines(_) | Self::Tree(_) | Self::Matrix(_) => &[],
+            Self::Octets(_) | Self::Lines(_) | Self::Tree(_) | Self::Matrix(_) | Self::Parts(_) => {
+                &[]
+            }
         }
     }
 
@@ -672,7 +722,9 @@ impl Storage {
     pub const fn rows(&self) -> Option<&StorageBinding> {
         match self {
             Self::Rows(binding) => Some(binding),
-            Self::Octets(_) | Self::Lines(_) | Self::Tree(_) | Self::Matrix(_) => None,
+            Self::Octets(_) | Self::Lines(_) | Self::Tree(_) | Self::Matrix(_) | Self::Parts(_) => {
+                None
+            }
         }
     }
 }
@@ -936,6 +988,7 @@ impl Registry {
         match storage {
             Storage::Rows(_) => Ok(()),
             Storage::Matrix(binding) => binding.check(),
+            Storage::Parts(binding) => binding.check(),
             Storage::Tree(binding) => {
                 let extent = binding.extent;
                 if extent.max_values == 0
@@ -1047,8 +1100,9 @@ impl Registry {
             Storage::Rows(_) => Port::Rows,
             Storage::Octets(_) => Port::Bytes,
             Storage::Lines(_) => Port::Lines,
+            Storage::Parts(_) if steps == [Algorithm::HeaderParts] => Port::Parts,
             Storage::Matrix(_) if steps == [Algorithm::TextRecords] => Port::Matrix,
-            Storage::Matrix(_) => return Err(Code::Capability),
+            Storage::Parts(_) | Storage::Matrix(_) => return Err(Code::Capability),
             Storage::Tree(binding) => {
                 let scan = [Algorithm::OrderedValues];
                 let supported = match direction {
@@ -1115,7 +1169,7 @@ impl Registry {
         }
         // A model that this language edition does not state is one that the
         // receiver lacks, and the stored member list of its storage is unknown.
-        if ![ROWS, OCTETS, LINES, TREE, MATRIX].contains(&spec.model.as_str()) {
+        if ![ROWS, OCTETS, LINES, TREE, MATRIX, PARTS].contains(&spec.model.as_str()) {
             return Err(Code::Capability);
         }
         // One selects the other: the stored form cannot say both.
@@ -1301,9 +1355,11 @@ impl Plan {
         let (written, read) = (self.storage().write(), reader.storage().read());
         match self.storage() {
             Storage::Rows(_) => written.iter().all(|op| read.contains(op)),
-            Storage::Octets(_) | Storage::Lines(_) | Storage::Tree(_) | Storage::Matrix(_) => {
-                written == read
-            }
+            Storage::Octets(_)
+            | Storage::Lines(_)
+            | Storage::Tree(_)
+            | Storage::Matrix(_)
+            | Storage::Parts(_) => written == read,
         }
     }
 

@@ -198,6 +198,48 @@ fn lines() -> FormatSpec {
     spec
 }
 
+fn parts() -> FormatSpec {
+    use isotrip_format::{PartBinding, PartExtent, TransferRule};
+    FormatSpec {
+        language: 1,
+        id: "https://isotrip.dev/format/mime-1".into(),
+        revision: "1".into(),
+        edition: "mime-1".into(),
+        model: isotrip_format::PARTS.into(),
+        parts: part(),
+        columns: Vec::new(),
+        storage: Storage::Parts(PartBinding {
+            source: "urn:isotrip:source".into(),
+            profile: "isotrip".into(),
+            namespace: "https://w3id.org/purrdf/mime#".into(),
+            extent: PartExtent {
+                source_bytes: Some(8 << 20),
+                headers: Some(100_000),
+                parts: Some(10_000),
+                depth: Some(64),
+                line_bytes: Some(8 << 20),
+            },
+            implicit: A::SevenBitBody,
+            transfers: [
+                ("7bit", A::SevenBitBody),
+                ("8bit", A::EightBitBody),
+                ("binary", A::BinaryBody),
+                ("base64", A::Base64Body),
+                ("quoted-printable", A::PrintableBody),
+            ]
+            .into_iter()
+            .map(|(name, operation)| TransferRule {
+                name: name.into(),
+                operation,
+            })
+            .collect(),
+            read: vec![A::HeaderParts],
+            write: vec![A::HeaderParts],
+            exclusions: BTreeSet::new(),
+        }),
+    }
+}
+
 fn matrix() -> FormatSpec {
     use isotrip_format::{MatrixBinding, MatrixMapping, Recovery};
     FormatSpec {
@@ -344,6 +386,7 @@ fn publication() -> Result<Vec<u8>> {
         ("lines", None, "text/plain", lines()),
         ("json", None, "application/json", tree()),
         ("csv", None, "text/csv", matrix()),
+        ("mime", Some("eml"), "message/rfc822", parts()),
     ] {
         carriers.push(Registration {
             time: isotrip_format::TimeDisplay::Rfc3339,
@@ -369,7 +412,7 @@ fn publication() -> Result<Vec<u8>> {
             projection(&mut store)?,
         ],
     };
-    let (root, data) = artifact("https://isotrip.dev/catalog/tables", "4", &catalog)?;
+    let (root, data) = artifact("https://isotrip.dev/catalog/tables", "5", &catalog)?;
     store.insert(root.clone(), data);
     let distribution = Distribution {
         root,

@@ -31,7 +31,13 @@ pub(crate) fn profile() -> Profile {
     Profile::new(
         "original",
         Vocabulary::under("https://example.org/mime#").unwrap(),
-        Limits::unbounded(),
+        Limits {
+            source_bytes: None,
+            line_bytes: None,
+            headers: None,
+            parts: None,
+            depth: None,
+        },
     )
     .unwrap()
 }
@@ -133,10 +139,8 @@ fn transfer_allocation_tracks_outputs_rather_than_escape_density() {
             .unwrap();
             let analysis = window.close();
             assert_eq!(document.problems(), []);
-            let part = &document.parts()[0];
             let window = CurrentThreadWindow::open();
-            crate::transfer::visit(&source[part.body.clone()], &part.transfer_encoding, |_| {})
-                .unwrap();
+            document.tree.visit(0, |_| {}).unwrap();
             let validation = window.close();
             assert_eq!(
                 validation,
@@ -153,7 +157,7 @@ fn transfer_allocation_tracks_outputs_rather_than_escape_density() {
             );
             assert!(extraction.requested_bytes <= 2 * u64::try_from(expected.len()).unwrap());
             let window = CurrentThreadWindow::open();
-            let digest = document.decoded_digest(part).unwrap();
+            let digest = document.decoded_digest(0).unwrap();
             let digest_work = window.close();
             assert_eq!(digest, attachment.digest);
             assert_eq!(
@@ -178,11 +182,11 @@ fn an_unsupported_declaration_is_refused_without_a_copy() {
     )
     .unwrap();
     let window = CurrentThreadWindow::open();
-    let rejected = unknown.decoded_digest(&unknown.parts()[0]).unwrap_err();
+    let rejected = unknown.decoded_digest(0).unwrap_err();
     assert_eq!(window.close(), Measurement::default());
     assert!(matches!(
         rejected,
-        crate::transfer::DecodeError::Unsupported(_)
+        isotrip_parts::DecodeError::Unsupported(_)
     ));
     assert!(
         unknown
@@ -247,10 +251,10 @@ fn transfer_failures_discard_partial_payloads_and_digests_at_original_offsets() 
         .unwrap();
         for failure in [
             document.decoded_attachment(0).map(|_| ()),
-            document
-                .decoded_digest(&document.parts()[0])
-                .map(|_| ())
-                .map_err(|error| error.retain(0, document.parts()[0].body.start)),
+            document.decoded_digest(0).map(|_| ()).map_err(|error| {
+                let (at, cause) = error.retain(document.parts()[0].body.start);
+                MimeError::Transfer { part: 0, at, cause }
+            }),
         ] {
             match failure.unwrap_err() {
                 MimeError::Transfer {
@@ -263,14 +267,26 @@ fn transfer_failures_discard_partial_payloads_and_digests_at_original_offsets() 
             }
         }
     }
+}
+
+#[test]
+fn quoted_printable_joins_soft_breaks_and_discards_trailing_space() {
+    let profile = profile();
     for (body, decoded) in [
         (b"a=62=\r\nc \t\r\nx \t".as_slice(), b"abc\r\nx".as_slice()),
         (b"=3d=5F", b"=_"),
     ] {
-        assert_eq!(
-            crate::transfer::decode(body, &Encoding::QuotedPrintable).unwrap(),
-            decoded
-        );
+        let mut bytes = b"Content-Transfer-Encoding: quoted-printable\r\n\r\n".to_vec();
+        bytes.extend_from_slice(body);
+        let document = analyze(
+            SourceDocument {
+                id: "urn:example:transfer",
+                bytes: &bytes,
+            },
+            &profile,
+        )
+        .unwrap();
+        assert_eq!(document.decoded_attachment(0).unwrap().bytes, decoded);
     }
 }
 
@@ -340,12 +356,28 @@ fn profile_refusals_keep_the_caller_operands() {
     let limited = |headers| {
         let limits = Limits {
             headers: Some(headers),
-            ..Limits::unbounded()
+            ..Limits {
+                source_bytes: None,
+                line_bytes: None,
+                headers: None,
+                parts: None,
+                depth: None,
+            }
         };
         Profile::new("limited", selected.vocabulary().clone(), limits).unwrap()
     };
     assert!(matches!(
-        Profile::new("", selected.vocabulary().clone(), Limits::unbounded()),
+        Profile::new(
+            "",
+            selected.vocabulary().clone(),
+            Limits {
+                source_bytes: None,
+                line_bytes: None,
+                headers: None,
+                parts: None,
+                depth: None
+            }
+        ),
         Err(MimeError::EmptyProfile)
     ));
     let source = SourceDocument {

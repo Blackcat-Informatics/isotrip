@@ -14,6 +14,8 @@ mod limits;
 mod matrix;
 pub use matrix::{MATRIX, MatrixBinding, MatrixMapping, Recovery};
 mod octets;
+mod parts;
+pub use parts::{PARTS, PartBinding, PartExtent, TransferRule};
 mod portable;
 mod stored;
 pub use evidence::{Evidence, Residual};
@@ -207,20 +209,28 @@ pub enum Code {
     Evidence,
 }
 
+impl Code {
+    /// Stable identifier for structured diagnostics.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Schema => "E_SCHEMA",
+            Self::Bind => "E_BIND",
+            Self::Conflict => "E_CONFLICT",
+            Self::Capability => "E_CAPABILITY",
+            Self::Excluded => "E_EXCLUDED",
+            Self::Type => "E_TYPE",
+            Self::Constraint => "E_CONSTRAINT",
+            Self::Limit => "E_LIMIT",
+            Self::Cancel => "E_CANCEL",
+            Self::Evidence => "E_EVIDENCE",
+        }
+    }
+}
+
 impl std::fmt::Display for Code {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Schema => f.write_str("E_SCHEMA"),
-            Self::Bind => f.write_str("E_BIND"),
-            Self::Conflict => f.write_str("E_CONFLICT"),
-            Self::Capability => f.write_str("E_CAPABILITY"),
-            Self::Excluded => f.write_str("E_EXCLUDED"),
-            Self::Type => f.write_str("E_TYPE"),
-            Self::Constraint => f.write_str("E_CONSTRAINT"),
-            Self::Limit => f.write_str("E_LIMIT"),
-            Self::Cancel => f.write_str("E_CANCEL"),
-            Self::Evidence => f.write_str("E_EVIDENCE"),
-        }
+        f.pad(self.name())
     }
 }
 

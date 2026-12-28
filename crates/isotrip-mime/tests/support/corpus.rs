@@ -13,7 +13,13 @@ pub(crate) fn serialization_transcript() -> String {
     let profile = Profile::new(
         "original",
         Vocabulary::under("https://example.org/mime#").unwrap(),
-        Limits::unbounded(),
+        Limits {
+            source_bytes: None,
+            line_bytes: None,
+            headers: None,
+            parts: None,
+            depth: None,
+        },
     )
     .unwrap();
     let corpus = [

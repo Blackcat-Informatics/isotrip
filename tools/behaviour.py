@@ -31,7 +31,8 @@ LINES_PRODUCT_SHA256 = "e9e96755de6db57bd1a7257e23226200274748e8e9cf603a22b5b36d
 EDIT = "case:tree:edit-admission"
 TREE = "case:tree:document-admission"
 MATRIX = "case:matrix:spelling-admission"
-REQUIRED = (PAGE_VERSIONS, TABLES, CLIMATE, MEMBERS, LINES, EDIT, TREE, MATRIX)
+PARTS = "case:parts:transfer-admission"
+REQUIRED = (PAGE_VERSIONS, TABLES, CLIMATE, MEMBERS, LINES, EDIT, TREE, MATRIX, PARTS)
 JOINED = b"first member\nsecond member\n"
 PRODUCT = {"primary": b"AB\n\n~~\n".hex()}
 EXCLUDED = {
@@ -362,6 +363,34 @@ def observe_matrix(root, binary, source, pages, work):
             raise ValueError(f"advertised {route} after withdrawal of {operation}")
 
 
+def observe_parts(root, binary, source, work):
+    """Exercise part admission, transfer authority and exact export on the same message."""
+    request = {"op": "transcode", "from": "eml", "to": "mime+strict", "source": source.hex()}
+
+    def run(name="parts", **authority):
+        pin = artifact(root, name, "pin")
+        scope = dict(authority, storage={"mime": pin}, store={pin: artifact(root, name, "cbor")})
+        return invoke(binary, work, dict(request, authority=scope))
+
+    success = {"status": "converted", "primary": source.hex()}
+    expect(run(), success)
+    expect(run("parts-narrow"), {"status": "error", "error": {
+        "code": "E_EXCLUDED", "record": "urn:example:parts", "offset": None}})
+    expect(run(without=["Base64Body"]), WITHDRAWN)
+    discover = {"op": "format", "action": "discover"}
+    for withdrawn, directions in [([], ["read", "write"]), (["HeaderParts"], [])]:
+        reply = invoke(binary, work, dict(discover, without=withdrawn))
+        expect(reply["definitions"]["mime"], {"directions": directions})
+
+    def bounded(**limits):
+        return invoke(binary, work, dict(request, authority=dict(limits=limits)))
+
+    expect(bounded(Values="3", Depth="1", Decoded="1", Product=str(len(source))), success)
+    for limits in (dict(Values="2"), dict(Depth="0"), dict(Decoded="0"),
+                   dict(Work=str(len(source))), dict(Product=str(len(source) - 1)), dict(Quads="0")):
+        expect(bounded(**limits), OVER_CEILING)
+
+
 def check(root: Path, binary: Path) -> list[str]:
     """Require the registered behaviour on the public command."""
     try:
@@ -387,6 +416,7 @@ def check(root: Path, binary: Path) -> list[str]:
                 return ["the ordered tree cases require one shared source"]
             observe_tree(root, binary, fixtures[TREE].read_bytes(), Path(work))
             observe_matrix(root, binary, fixtures[MATRIX].read_bytes(), pages, Path(work))
+            observe_parts(root, binary, fixtures[PARTS].read_bytes(), Path(work))
         subprocess.run([
             sys.executable, "-B", root / "conformance/profile_exchange.py", binary,
             "--registered", fixtures[TABLES], fixtures[CLIMATE],

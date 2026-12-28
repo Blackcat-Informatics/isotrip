@@ -1,13 +1,9 @@
-// SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc. <paudley@blackcatinformatics.ca>
+// SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
-use purrdf_core::{BaseIri, ContentDigest};
-use thin_rust_frame::{Domain, frame_le};
-
 use crate::MimeError;
-
-const PROFILE_DOMAIN: Domain = Domain::new(b"purrdf-mime/profile/v1");
-const DOCUMENT_DOMAIN: Domain = Domain::new(b"purrdf-mime/document/v1");
+pub use isotrip_format::PartExtent as Limits;
+use purrdf_core::{BaseIri, ContentDigest};
 
 /// An offered standard namespace, used only through explicit selection.
 pub const STANDARD_NAMESPACE: &str = "https://w3id.org/purrdf/mime#";
@@ -110,52 +106,6 @@ impl Vocabulary {
     }
 }
 
-/// Caller-declared maxima; None means memory is the only limit for that resource.
-/// There are no compiled message, header, part, depth or line-length ceilings.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Limits {
-    /// Whole source bytes.
-    pub source_bytes: Option<u64>,
-    /// All header occurrences across all parts.
-    pub headers: Option<u64>,
-    /// All part occurrences, including the root and nested messages.
-    pub parts: Option<u64>,
-    /// Nesting depth; the root has depth zero.
-    pub depth: Option<u64>,
-    /// Physical line payload bytes, excluding its line ending.
-    pub line_bytes: Option<u64>,
-}
-
-impl Limits {
-    /// Explicitly select memory-only admission for every resource.
-    #[must_use]
-    pub const fn unbounded() -> Self {
-        Self {
-            source_bytes: None,
-            headers: None,
-            parts: None,
-            depth: None,
-            line_bytes: None,
-        }
-    }
-
-    pub(crate) fn check(
-        limit: Option<u64>,
-        actual: u64,
-        resource: &'static str,
-    ) -> Result<(), MimeError> {
-        if let Some(limit) = limit.filter(|limit| actual > *limit) {
-            Err(MimeError::Limit {
-                resource,
-                limit,
-                actual,
-            })
-        } else {
-            Ok(())
-        }
-    }
-}
-
 /// Immutable explicit profile whose identity includes every caller-selected knob.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Profile {
@@ -179,24 +129,17 @@ impl Profile {
         if name.is_empty() {
             return Err(MimeError::EmptyProfile);
         }
-        let mut preimage = PROFILE_DOMAIN.as_bytes().to_vec();
-        frame_le(&mut preimage, name.as_bytes());
-        frame_le(&mut preimage, vocabulary.base().as_bytes());
-        for value in [
-            limits.source_bytes,
-            limits.headers,
-            limits.parts,
-            limits.depth,
-            limits.line_bytes,
-        ] {
-            match value {
-                None => preimage.push(0),
-                Some(maximum) => {
-                    preimage.push(1);
-                    preimage.extend_from_slice(&maximum.to_le_bytes());
-                }
-            }
-        }
+        let preimage = crate::identity::profile(
+            &name,
+            vocabulary.base(),
+            [
+                limits.source_bytes,
+                limits.headers,
+                limits.parts,
+                limits.depth,
+                limits.line_bytes,
+            ],
+        );
         let identity = ContentDigest::of(&preimage);
         Ok(Self {
             name,
@@ -228,10 +171,7 @@ impl Profile {
     }
 
     pub(crate) fn document_id(&self, source: &str, digest: ContentDigest) -> String {
-        let mut preimage = DOCUMENT_DOMAIN.as_bytes().to_vec();
-        frame_le(&mut preimage, source.as_bytes());
-        frame_le(&mut preimage, self.identity.to_hex().as_bytes());
-        frame_le(&mut preimage, digest.to_hex().as_bytes());
+        let preimage = crate::identity::document(source, &self.identity.to_hex(), &digest.to_hex());
         format!("urn:purrdf:mime:{}", ContentDigest::of(&preimage).to_hex())
     }
 }

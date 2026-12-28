@@ -10,6 +10,7 @@ members = [
     "crates/isotrip-mime",
     "crates/isotrip-yaml",
     "crates/isotrip-toml",
+    "crates/isotrip-parts",
     "crates/isotrip-matrix",
     "crates/isotrip-tree",
     "crates/isotrip-json",
@@ -45,6 +46,7 @@ isotrip-ledger = { path = "crates/isotrip-ledger", version = "=0.1.0" }
 isotrip-mime = { path = "crates/isotrip-mime", version = "=0.1.0" }
 isotrip-yaml = { path = "crates/isotrip-yaml", version = "=0.1.0" }
 isotrip-toml = { path = "crates/isotrip-toml", version = "=0.1.0" }
+isotrip-parts = { path = "crates/isotrip-parts", version = "=0.1.0" }
 isotrip-matrix = { path = "crates/isotrip-matrix", version = "=0.1.0" }
 isotrip-tree = { path = "crates/isotrip-tree", version = "=0.1.0" }
 isotrip-json = { path = "crates/isotrip-json", version = "=0.1.0" }

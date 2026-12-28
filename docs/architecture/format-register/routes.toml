@@ -132,14 +132,6 @@ state = 'bypass'
 note = 'The asset profiles are listed by format.'
 
 [[route]]
-id = 'route:integrations:document-covers'
-path = 'integrations/README.md'
-anchor = 'JSON, YAML, TOML, Markdown, Org and MIME use checked source covers.'
-count = 1
-state = 'bypass'
-note = 'A list fixes which documents are carried as verified covers.'
-
-[[route]]
 id = 'route:integrations:gzip-suffix'
 path = 'integrations/README.md'
 anchor = 'Append `.gz` once per gzip layer'

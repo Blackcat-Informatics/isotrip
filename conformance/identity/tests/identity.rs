@@ -102,7 +102,7 @@ fn mime_profile_document_and_attachment() {
         ($mime:ident) => {{
             let limits = $mime::Limits {
                 parts: Some(8),
-                ..$mime::Limits::unbounded()
+                source_bytes:None, line_bytes:None, headers:None, depth:None,
             };
             let vocabulary = $mime::Vocabulary::standard().unwrap();
             let profile = $mime::Profile::new("comparison", vocabulary, limits).unwrap();
