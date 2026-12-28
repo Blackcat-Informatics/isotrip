@@ -617,9 +617,9 @@ fn patches_are_bound_to_their_epoch_and_layout() {
     assert_eq!(next.as_bytes()[30], 46);
 }
 
-/// Moving to a layout with a longer array carries every value, starts the
-/// new elements absent and advances the epoch. Shortening reports the
-/// omitted positions of each data field. A change of domain is refused.
+/// A longer array keeps every value and advances the epoch. New temperature
+/// readings start absent. A shorter array reports the omitted positions of
+/// each data field. A change of domain is refused.
 #[test]
 fn a_layout_change_creates_the_next_epoch() {
     let layout = compile(pairs_spec(32));
