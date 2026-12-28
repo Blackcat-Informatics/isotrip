@@ -3,9 +3,23 @@
 
 //! File and foreign host conversion through the shared intermediate.
 use crate::convert::{Cancellation, Engine, Physical, Typed};
-use isotrip_format::{Alias, Amounts, Code, Directions, Interpretation, Registry};
+use isotrip_format::{
+    Algorithm, Alias, Amounts, Code, Direction, Directions, FormatSpec, Interpretation,
+    LineFraming, Plan, Registry, Storage,
+};
 use isotrip_profile::Source;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
+
+/// Every operation that the packages of this build provide.
+#[expect(
+    clippy::expect_used,
+    reason = "Each package registers its own operations, and the tests of the installed engine join them."
+)]
+pub(crate) fn operations() -> Registry {
+    isotrip_columnar::registry()
+        .join(isotrip_octets::registry())
+        .expect("INVARIANT: no operation belongs to two packages")
+}
 
 pub(crate) struct Local {
     pub registry: Registry,
@@ -16,7 +30,7 @@ pub(crate) struct Local {
 impl Local {
     pub(crate) fn installed(limits: Amounts) -> Self {
         Self {
-            registry: isotrip_columnar::registry(),
+            registry: operations(),
             limits,
             storage: Vec::new(),
         }
@@ -31,37 +45,145 @@ impl Local {
         }
     }
 
+    /// The definition that the receiver selected for a registration.
+    fn selected(&self, alias: &Alias, spec: &Arc<FormatSpec>) -> Arc<FormatSpec> {
+        self.storage
+            .iter()
+            .find(|(key, _)| key == alias)
+            .map_or_else(|| Arc::clone(spec), |(_, reader)| reader.definition())
+    }
+
     pub(crate) fn physical(&self) -> Result<Physical, Code> {
         let mut host = Physical::new(self.limits);
+        // The registrations whose definition takes the whole extent alone.
+        let mut whole = Vec::new();
+        // The definitions of the model of lines.
+        let mut lines = Vec::new();
         for (alias, spec) in self.registry.carriers() {
-            let selected = self
-                .storage
-                .iter()
-                .find(|(key, _)| key == alias)
-                .map_or_else(|| Arc::clone(spec), |(_, reader)| reader.definition());
+            let selected = self.selected(alias, spec);
+            match &selected.storage {
+                Storage::Rows(_) => (),
+                Storage::Octets(_) => {
+                    if takes_whole_extent(&selected) {
+                        whole.push(alias.clone());
+                    }
+                    host = install_octets(&self.registry, host, alias, selected)?;
+                    continue;
+                }
+                // No endpoint of this build carries ordered lines. The
+                // definition serves the sources of the lines profile, whose
+                // specification fixes where a line ends. A definition with
+                // another framing describes other lines and does not qualify.
+                Storage::Lines(binding) => {
+                    if profile_framing() == Ok(binding.framing) {
+                        lines.push(selected);
+                    }
+                    continue;
+                }
+            }
             match Directions::compile(&self.registry, Arc::clone(&selected)) {
                 Ok(pair) => {
                     host =
                         install_reader(host, alias, Arc::new(pair.reader().clone()), self.limits);
                     host = install_writer(host, alias, Arc::new(pair), self.limits);
                 }
-                Err(Code::Capability) => {
-                    match self
-                        .registry
-                        .compile(selected, isotrip_format::Direction::Read)
-                    {
-                        Ok(reader) => {
-                            host = install_reader(host, alias, Arc::new(reader), self.limits);
-                        }
-                        Err(Code::Capability) => host = host.register(alias.clone()),
-                        Err(code) => return Err(code),
+                Err(Code::Capability) => match self.registry.compile(selected, Direction::Read) {
+                    Ok(reader) => {
+                        host = install_reader(host, alias, Arc::new(reader), self.limits);
                     }
-                }
+                    Err(Code::Capability) => host = host.register(alias.clone()),
+                    Err(code) => return Err(code),
+                },
                 Err(code) => return Err(code),
             }
         }
-        Ok(host)
+        let host = host.lines(compile_lines(&self.registry, lines)?);
+        Ok(host.whole_extent(match whole.as_slice() {
+            [only] => Ok(only.clone()),
+            [] => Err(Code::Capability),
+            _ => Err(Code::Conflict),
+        }))
     }
+}
+
+/// The plan of the one definition of the model of lines that offers a reader.
+/// A definition whose read traversal is withdrawn divides no source and is no
+/// candidate. The inner error says why the receiver has none: no definition
+/// or operation is available, or several definitions qualify.
+fn compile_lines(
+    registry: &Registry,
+    mut definitions: Vec<Arc<FormatSpec>>,
+) -> Result<Result<Plan, Code>, Code> {
+    definitions.retain(|spec| !spec.storage.read().is_empty());
+    if definitions.len() > 1 {
+        return Ok(Err(Code::Conflict));
+    }
+    let Some(spec) = definitions.pop() else {
+        return Ok(Err(Code::Capability));
+    };
+    match registry.compile(spec, Direction::Read) {
+        Ok(plan) => Ok(Ok(plan)),
+        Err(Code::Capability) => Ok(Err(Code::Capability)),
+        Err(code) => Err(code),
+    }
+}
+
+/// The plan of lines of the installed definition, for the file routes of a
+/// command, which take no registration from a request.
+#[expect(
+    clippy::expect_used,
+    reason = "The embedded catalog is immutable and checked by the publication test."
+)]
+pub(crate) fn installed_lines() -> Result<&'static Plan, Code> {
+    static PLAN: LazyLock<Result<Plan, Code>> = LazyLock::new(|| {
+        let registry = operations();
+        let definitions = registry
+            .carriers()
+            .filter(|(_, spec)| matches!(spec.storage, Storage::Lines(_)))
+            .map(|(_, spec)| Arc::clone(spec))
+            .collect();
+        compile_lines(&registry, definitions).expect("invalid embedded storage definitions")
+    });
+    PLAN.as_ref().map_err(|code| *code)
+}
+
+/// The framing of the lines profile: that of the installed definition of the
+/// model of lines.
+fn profile_framing() -> Result<LineFraming, Code> {
+    match installed_lines()?.storage() {
+        Storage::Lines(binding) => Ok(binding.framing),
+        Storage::Rows(_) | Storage::Octets(_) => Err(Code::Capability),
+    }
+}
+
+/// Whether the definition is of opaque octets and both of its chains are the
+/// whole extent alone.
+fn takes_whole_extent(spec: &FormatSpec) -> bool {
+    let chain = [Algorithm::WholeExtent];
+    matches!(
+        &spec.storage,
+        Storage::Octets(binding) if binding.read == chain && binding.write == chain
+    )
+}
+
+/// Compile the plans of a definition of opaque octets. A writer is installed
+/// only where its reader can reopen what it writes.
+fn install_octets(
+    registry: &Registry,
+    host: Physical,
+    alias: &Alias,
+    spec: Arc<FormatSpec>,
+) -> Result<Physical, Code> {
+    let (reader, writer) = match Directions::compile(registry, Arc::clone(&spec)) {
+        Ok(pair) => (Some(pair.reader().clone()), Some(pair.writer().clone())),
+        Err(Code::Capability) => match registry.compile(spec, Direction::Read) {
+            Ok(reader) => (Some(reader), None),
+            Err(Code::Capability) => (None, None),
+            Err(code) => return Err(code),
+        },
+        Err(code) => return Err(code),
+    };
+    Ok(host.octets(alias.clone(), reader, writer))
 }
 
 fn install_reader(
@@ -71,7 +193,10 @@ fn install_reader(
     limits: Amounts,
 ) -> Physical {
     let read = Arc::clone(&reader);
-    let structural = reader.binding().dialect.is_none() || !reader.columns().is_empty();
+    let structural = reader
+        .binding()
+        .is_ok_and(|binding| binding.dialect.is_none())
+        || !reader.columns().is_empty();
     let host = host.reading(alias.clone(), move |profile, bytes, stop| {
         let source = Source::from_bytes(profile.codec(), bytes);
         let projection = isotrip_columnar::read_with(&read, profile, source, limits, false, stop)?;

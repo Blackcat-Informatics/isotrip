@@ -17,6 +17,12 @@ when the caller only requests the explicit view.
 Use `UnitOptions` to require independent schema pins by source key and
 set numeric and depth limits. Passing `Limits` alone selects default
 type limits without an external pin. Keep the source commitment separate.
+The model divides no text into lines itself. A caller that admits a unit
+with a source of profile 03 supplies the operation in `UnitOptions.lines`,
+for example an `isotrip_convert::LineReader` over the plan of a definition
+of lines. Without it the source is refused as a missing operation, which
+`Limits` alone never supplies. The ceilings of the operation are the input
+bounds of the unit: its octets, and its items for the count of lines.
 After admission, `Unit::typed(1)` selects the checked value for the first
 source if bound. Use `gpd::Engine::write_view` to serialize it and
 `Unit::from_typed` to construct a new JSON source and binding. Recover
@@ -123,7 +129,9 @@ cargo run --manifest-path bindings/Cargo.toml -p isotrip-cli -- convert bytes by
 | `+sidecar` | Include a checked source archive when the projection loses information. |
 | `+archive` | Include the archive even for exact projections. |
 
-Append `.gz` once per gzip layer before the tradeoff suffix. A witness
+Append `.gz` once per gzip layer before the tradeoff suffix. The suffix
+of any other registered definition of opaque octets names a layer in the
+same way, and `.bytes` names one that changes no octet. A witness
 uses the output path with `.itp` appended. The CLI prints a summary on
 stderr. The optional last argument names a JSON ledger or a TriG report
 in the interchange vocabulary, both defined by the
@@ -131,6 +139,23 @@ in the interchange vocabulary, both defined by the
 Every successful operation returns a ledger, including exact conversions.
 Each step records the permitted losses, the prediction, the observed
 occurrences and the occurrences remaining after recovery.
+
+Opaque octets and every layer run from definitions that the registry
+selects by name: `bytes`, `gzip` and its spelling `gz`. Each reads and writes
+under the ceilings of the request. The command line starts at 1 MiB for
+`Input`, `Decoded` and `Product`. Raise a ceiling with `--limit Quantity=COUNT`
+once per quantity, or with the member `limits` of the action `format` and of
+`authority` in the command `transcode`, which maps a quantity name to a
+canonical decimal string. A cut or damaged member is refused with `E_TYPE`,
+a ceiling with `E_LIMIT`, a feature that the definition excludes with
+`E_EXCLUDED` and an operation that the registry lacks with `E_CAPABILITY`.
+A host that links its own registry with `isotrip::physical` joins
+`isotrip_octets::registry()` first, or these names answer `E_CAPABILITY`.
+A definition of lines that a request supplies in `authority.storage` is
+read by `transcode` from an `itp` archive, under the bounds of the unit
+that `portable_limits()` states. The file routes run the installed
+definition. The [format exchange guide](../examples/format-exchange.md)
+shows how to supply a definition.
 
 A conversion is refused when its observation exceeds its contract, its
 prediction or its policy, or when the target cannot hold the selection. A
@@ -162,8 +187,10 @@ the status `error` and the code that the
 the refusal. An unavailable physical direction returns `E_CAPABILITY`.
 Physical failures keep their specific codes, including `E_TYPE` for
 malformed data, `E_EXCLUDED` for an excluded feature and `E_LIMIT` for
-an exhausted allowance. Other conversion errors, including unknown
-routes, return `E_ROUTE`.
+an exhausted allowance. A conversion that fails in an operation of
+octets or of lines replies with the code of that failure, as the
+paragraph on opaque octets states. Other conversion errors, including
+unknown routes, return `E_ROUTE`.
 
 A reply holds at most 64 MiB. A conversion whose
 [report](../docs/capabilities/README.md#report-size) does not fit replies

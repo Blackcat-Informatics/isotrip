@@ -240,7 +240,10 @@ narrow definition must refuse the version 2 page and identify the
 definition. PyArrow and the standard library check both typed directions
 and the delimited projections. A fresh catalog registers an independently
 framed stream and changes the climate projection on the same binary.
-The climate case checks the ledger and both recovery methods. The [public example](examples/format-exchange.md) shows how
+The climate case checks the ledger and both recovery methods. Two definitions
+of gzip members decide whether a file of two members converts, and two
+definitions of lines decide whether an archive whose last line has no
+separator is admitted. The [public example](examples/format-exchange.md) shows how
 to publish and supply the definitions.
 
 ### Duplicate code
@@ -302,7 +305,7 @@ for the domains and fields of the pins and for the eight-byte length in
 use the same framing library for their identities. The SHA-2 digests that isotrip
 computes itself come from `thin-rust-sha2`, and the hexadecimal text that
 it renders and reads itself comes from `thin-rust-hex`. The gzip layer of
-a conversion endpoint comes from `thin-rust-deflate`. The content digest
+a conversion endpoint, in `isotrip-octets`, comes from `thin-rust-deflate`. The content digest
 of the RDF model is `purrdf_core::ContentDigest`, and PurRDF computes it
 and its hexadecimal text. One decode in `isotrip-mime` uses
 `purrdf_hash::hex`, because `TransferFailure` holds its error as a cause.

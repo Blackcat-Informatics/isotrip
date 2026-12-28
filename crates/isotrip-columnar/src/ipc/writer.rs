@@ -193,7 +193,7 @@ impl Batch {
 }
 
 pub(crate) fn write(columns: Columns<'_>, rows: &[Row], meter: &mut Meter<'_>) -> Result<Vec<u8>> {
-    let binding = meter.plan.binding();
+    let binding = meter.binding;
     write_batch(columns, rows, meter, |batch, i, kind, rows, stop| {
         batch.column(i, kind, rows, binding, stop)
     })
@@ -223,7 +223,7 @@ fn write_batch<T>(
 ) -> Result<Vec<u8>> {
     meter.charge(Quantity::Product, 8)?;
     let element = FieldSpec {
-        name: &meter.plan.binding().element,
+        name: &meter.binding.element,
         nullable: true,
         physical: Type::Utf8,
         child: None,
@@ -234,7 +234,7 @@ fn write_batch<T>(
             &col.name,
             col.kind,
             col.nullable,
-            meter.plan.binding(),
+            meter.binding,
             &element,
         ));
     }

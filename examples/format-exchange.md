@@ -180,6 +180,28 @@ the file read. Without that option the file read uses the ordinary
 document allowance. Command documents use `authority.limits` for the
 same settings. Unspecified quantities start at `Amounts::PORTABLE`.
 
+## Supply a layer or lines
+
+The installed catalog holds the definitions `bytes`, `gzip` and `lines`. A
+`transcode` request narrows or replaces one of them with `authority.storage`,
+which maps the short name to the exact pin of a definition, and with the
+definition in `authority.store`. The publisher writes five such definitions
+beside the others.
+
+| Definitions | Identity | Request | Result |
+| --- | --- | --- | --- |
+| `members` and `single-member` | `urn:example:members` | `from` `gzip`, `to` `bytes`, with the file [`two-members.gz`](../crates/isotrip/tests/two-members.gz) as `source` | `members` converts both members. `single-member` excludes a further member and refuses with `E_EXCLUDED` and its identity in `record`. |
+| `stored-members` and `members` | `urn:example:members` | `from` `bytes`, `to` `bytes.gz`, with any octets as `source`, then `from` `bytes.gz`, `to` `bytes` with the product | `stored-members` states level 0, and its layer holds the source octets verbatim. `members` states level 6 and codes them. Each layer reads back to the source. |
+| `text-lines` and `ended-lines` | `urn:example:lines` | `from` `itp`, `to` `nq`, with the archive [`unterminated-line.itp`](../crates/isotrip/tests/unterminated-line.itp) as `source` | `text-lines` admits the last line without a separator. `ended-lines` excludes it and refuses with `E_EXCLUDED` and its identity in `record`. |
+
+`without` set to `["Members"]` or `["Lines"]` withdraws the operation and
+gives `E_CAPABILITY`. `limits` with `Decoded` below the decoded size of the
+file, 27 octets here, gives `E_LIMIT`, and at that size the file converts.
+The lines of a unit that this route reads are bounded by the unit bounds of
+`portable_limits()`, and the file routes run the installed definition of
+lines. `python3 -B tools/behaviour.py` runs these requests on the built
+command.
+
 Reproduce the installed distribution in a new file and compare it with
 the embedded publication.
 

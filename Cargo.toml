@@ -17,6 +17,7 @@ members = [
     "crates/isotrip-derive",
     "crates/isotrip",
     "crates/isotrip-columnar",
+    "crates/isotrip-octets",
     "crates/isotrip-core",
     "crates/isotrip-format",
     "crates/isotrip-exchange",
@@ -49,6 +50,7 @@ isotrip-value = { path = "crates/isotrip-value", version = "=0.1.0" }
 isotrip-derive = { path = "crates/isotrip-derive", version = "=0.1.0" }
 isotrip-exchange = { path = "crates/isotrip-exchange", version = "=0.1.0" }
 isotrip-columnar = { path = "crates/isotrip-columnar", version = "=0.1.0" }
+isotrip-octets = { path = "crates/isotrip-octets", version = "=0.1.0" }
 isotrip-wire = { path = "crates/isotrip-wire", version = "=0.1.0" }
 isotrip-rdf = { path = "crates/isotrip-rdf", version = "=0.1.0" }
 isotrip-profile = { path = "crates/isotrip-profile", version = "=0.1.0" }
@@ -62,7 +64,7 @@ purrdf-datalog = "5.1.3"
 purrdf-events = "5.1.3"
 purrdf-testkit = "5.1.3"
 thin-rust-blake3 = "0.1.0"
-thin-rust-deflate = "0.1.0"
+thin-rust-deflate = "0.1.2"
 thin-rust-error = "0.1.0"
 thin-rust-frame = "0.1.0"
 thin-rust-hex = "0.1.0"

@@ -11,14 +11,21 @@ pub use catalog::{
 mod evidence;
 mod host;
 mod limits;
+mod octets;
 mod portable;
+mod stored;
 pub use evidence::{Evidence, Residual};
 pub use host::{Directions, Tables};
+pub use octets::{LineFraming, LinesBinding, MemberSequence, OctetsBinding};
 pub use portable::{bounded, canonical, unpack, unpack_with};
 mod shipped;
-pub use shipped::{BINDINGS, Library, ROWS, catalog, definition, matrix_binding, records};
+pub use shipped::{
+    BINDINGS, LINES, Library, OCTETS, ROWS, catalog, definition, matrix_binding, records,
+};
 mod definition;
 pub use definition::*;
+#[cfg(test)]
+mod tests;
 
 pub use isotrip_core::Cancellation;
 pub use limits::{Amounts, Quantity};

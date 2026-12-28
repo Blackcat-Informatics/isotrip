@@ -10,8 +10,7 @@ use std::borrow::Cow;
 
 fn controls(meter: &Meter<'_>) -> Result<Dialect> {
     meter
-        .plan
-        .binding()
+        .binding
         .dialect
         .ok_or(Error::Invalid("missing record controls"))
 }

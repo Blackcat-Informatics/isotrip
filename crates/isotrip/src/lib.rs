@@ -117,12 +117,37 @@ impl From<Code> for Failure {
     }
 }
 
+/// The refusal of the operation of lines that a wire error reports. An
+/// interrupt is none, because the wire code states it.
+fn lines_refusal(error: &isotrip_wire::Error) -> Option<&isotrip_model::LinesError> {
+    match error.unit() {
+        Some(isotrip_model::UnitError::Lines { source, .. })
+            if !matches!(source, isotrip_model::LinesError::Interrupted(_)) =>
+        {
+            Some(source)
+        }
+        _ => None,
+    }
+}
+
 impl From<isotrip_wire::Error> for Failure {
     fn from(error: isotrip_wire::Error) -> Self {
-        Self {
-            code: error.code.to_string(),
-            record: error.record.map(|n| n.to_string()),
-            offset: Some(error.offset.to_string()),
+        let record = error.record.map(|n| n.to_string());
+        let offset = Some(error.offset.to_string());
+        // The wire states a refusal of the operation of lines as a source
+        // grammar error. The host gives the code of its kind, as it does when
+        // it admits the unit itself, and the definition that excludes the text.
+        match lines_refusal(&error).map(Self::from) {
+            Some(refusal) => Self {
+                code: refusal.code,
+                record: refusal.record.or(record),
+                offset,
+            },
+            None => Self {
+                code: error.code.to_string(),
+                record,
+                offset,
+            },
         }
     }
 }

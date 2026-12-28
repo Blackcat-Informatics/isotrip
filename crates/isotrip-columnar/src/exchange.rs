@@ -139,11 +139,11 @@ pub fn convert(plan: &ExchangePlan, source: &[u8], stop: &Cancellation) -> Resul
     let (input, output, reopen) = plan.directions();
     let mut meter = Meter::new(limits, stop, input)?;
     let (schema, rows) = decode(None, source, &mut meter)?;
-    meter.plan = output;
+    meter.use_plan(output)?;
     let bound = bind(mapping, &schema, &mut meter)?;
     let selected = project(&bound, &rows, &mut meter)?;
     let primary = emit(&bound.target, &selected, &mut meter)?;
-    meter.plan = reopen;
+    meter.use_plan(reopen)?;
     let (_, actual) = decode(Some(&bound.target), &primary, &mut meter)?;
     if actual != selected {
         return Err(Code::Evidence.into());
@@ -157,7 +157,7 @@ pub fn convert(plan: &ExchangePlan, source: &[u8], stop: &Cancellation) -> Resul
     drop(restored);
     // Replay validates the entire inverse, including cells absent from the
     // primary. Admit that work and the source-free reply before committing.
-    meter.plan = input;
+    meter.use_plan(input)?;
     validate(Columns::Profile(&schema), &rows, &mut meter)?;
     let encoded = bounded(
         &rows,
@@ -231,12 +231,12 @@ fn returned(
         None
     };
     meter.admit(&report.schema)?;
-    meter.plan = output;
+    meter.use_plan(output)?;
     let bound = bind(mapping, &report.schema, &mut meter)?;
     if report.omitted != omissions(&bound, &report.schema) {
         return Err(Code::Evidence.into());
     }
-    meter.plan = reopen;
+    meter.use_plan(reopen)?;
     let (_, values) = decode(Some(&bound.target), &delivery.primary, &mut meter)?;
     if values.len() as u64 != report.count {
         return Err(Code::Evidence.into());
@@ -250,7 +250,7 @@ fn returned(
         return Err(Code::Evidence.into());
     }
     let rows = restore(&bound, values, delivery.witness.as_deref(), &mut meter)?;
-    meter.plan = input;
+    meter.use_plan(input)?;
     validate(Columns::Profile(&report.schema), &rows, &mut meter)?;
     if Sha256::digest(&bounded(&rows, meter.left[Quantity::Scratch])?) != report.cells
         || expected.is_some_and(|original| original != rows)

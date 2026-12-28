@@ -16,7 +16,7 @@ use crate::{
     rdf::prefix::{self, Explicit},
     unpack,
 };
-use isotrip_model::{Unit, UnitError, UnitOptions};
+use isotrip_model::{LinesError, Unit, UnitError, UnitOptions};
 
 /// Per-stage limits for one standalone file, including external schema pins.
 #[derive(Clone, Copy, Debug)]
@@ -118,6 +118,15 @@ fn admission(source: UnitError, at: usize) -> Error {
         | UnitError::Json { .. }
         | UnitError::Csv { .. }
         | UnitError::Typed(Typed::Profile(_)) => Code::Profile,
+        // The wire has no category of its own for a refusal of the operation
+        // of lines. The source of the error keeps its kind.
+        UnitError::Lines { source: lines, .. } => match lines {
+            LinesError::Interrupted(e) => return Error::interrupt(*e, at),
+            LinesError::Type(_)
+            | LinesError::Excluded(_)
+            | LinesError::Capability(_)
+            | LinesError::Conflict(_) => Code::Profile,
+        },
         UnitError::Allocation(_) | UnitError::Storage(_) | UnitError::Typed(Typed::Limit(_)) => {
             Code::Limit
         }
@@ -264,6 +273,7 @@ impl Reader<'_> {
                     UnitError::Utf8 { key, .. }
                     | UnitError::Json { key, .. }
                     | UnitError::Profile { key, .. }
+                    | UnitError::Lines { key, .. }
                     | UnitError::Csv { key, .. } => Some(*key),
                     _ => None,
                 };

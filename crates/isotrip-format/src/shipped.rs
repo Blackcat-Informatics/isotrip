@@ -4,7 +4,8 @@
 //! Load registrations and their exact publications under local authority.
 use super::{
     Algorithm as A, Alias, Amounts, Binding, Cancellation, Catalog, Code, Direction, Disposition,
-    FormatSpec, Import, Pin, Quantity, Registration, Registry, Scalar, StorageBinding, Store,
+    FormatSpec, Import, Pin, Quantity, Registration, Registry, Scalar, Storage, StorageBinding,
+    Store,
     definition::{load, load_format},
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -12,6 +13,12 @@ use std::sync::{Arc, LazyLock};
 
 /// Identity of the ordered, typed row model.
 pub const ROWS: &str = "https://isotrip.dev/model/ordered-rows/1";
+
+/// Identity of the model of opaque octets.
+pub const OCTETS: &str = "https://isotrip.dev/model/opaque-octets/1";
+
+/// Identity of the model of ordered lines of UTF-8 text.
+pub const LINES: &str = "https://isotrip.dev/model/ordered-lines/1";
 
 /// A validated catalog and the referenced storage definitions.
 #[derive(Debug, Clone)]
@@ -27,7 +34,8 @@ impl Library {
     /// store. Charged resources are shared across the entire catalog.
     /// # Errors
     /// Reject a changed pin, duplicate name or media type, incomplete mapping,
-    /// exhausted account or cancellation.
+    /// exhausted account or cancellation. A projection onto a definition of
+    /// a model other than rows is an unavailable capability.
     pub fn open(
         root: &Pin,
         store: &Store,
@@ -83,6 +91,9 @@ impl Library {
                     return Err(Code::Schema);
                 }
                 let spec = library.storage(&p.target, store, left, stop)?;
+                if spec.storage.rows().is_none() {
+                    return Err(Code::Capability);
+                }
                 if !spec.columns.is_empty()
                     && !spec.columns.iter().eq(p.fields.iter().map(|f| &f.column))
                 {
@@ -197,14 +208,16 @@ pub fn matrix_binding() -> Alias {
 pub static BINDINGS: LazyLock<Vec<Binding>> = LazyLock::new(|| Registry::default().bindings());
 
 impl Registry {
-    /// Logical names and all declared directions for this receiver.
+    /// Logical names and all declared directions of the definitions of rows
+    /// in this receiver. A definition of another model binds no table.
     #[must_use]
     pub fn bindings(&self) -> Vec<Binding> {
         self.carriers()
+            .filter(|(_, spec)| spec.storage.rows().is_some())
             .flat_map(|(codec, spec)| {
                 [
-                    (Direction::Read, &spec.storage.read),
-                    (Direction::Write, &spec.storage.write),
+                    (Direction::Read, spec.storage.read()),
+                    (Direction::Write, spec.storage.write()),
                 ]
                 .into_iter()
                 .filter(|(_, operations)| !operations.is_empty())
@@ -271,23 +284,30 @@ pub fn definition(codec: &Alias) -> Option<FormatSpec> {
 impl Registry {
     /// Install an independently authorized additional library for this receiver.
     /// # Errors
-    /// Reject a conflicting binding or an import with missing carriers.
+    /// Reject a conflicting binding or an import with missing carriers. An
+    /// import relates tables, so an endpoint of a model other than rows is an
+    /// unavailable capability.
     pub fn extend(&mut self, library: Library) -> Result<(), Code> {
         if self.library.is_some()
             || library
                 .carriers()
                 .any(|(alias, _)| catalog().conflicts(alias))
-            || library.imports.iter().any(|entry| {
-                catalog().imports.iter().any(|i| i.name == entry.name)
-                    || entry.roots.iter().any(|name| {
-                        !catalog()
-                            .carriers()
-                            .chain(library.carriers())
-                            .any(|(alias, _)| alias.name == *name)
-                    })
-            })
+            || library
+                .imports
+                .iter()
+                .any(|entry| catalog().imports.iter().any(|i| i.name == entry.name))
         {
             return Err(Code::Conflict);
+        }
+        for name in library.imports.iter().flat_map(|entry| &entry.roots) {
+            let (_, spec) = catalog()
+                .carriers()
+                .chain(library.carriers())
+                .find(|(alias, _)| alias.name == *name)
+                .ok_or(Code::Conflict)?;
+            if spec.storage.rows().is_none() {
+                return Err(Code::Capability);
+            }
         }
         self.library = Some(Arc::new(library));
         Ok(())
@@ -336,7 +356,7 @@ pub fn records(id: String, dialect: super::Dialect) -> FormatSpec {
             role: super::Role::Primary,
         }],
         columns: Vec::new(),
-        storage: StorageBinding {
+        storage: Storage::Rows(StorageBinding {
             read: vec![A::Delimited],
             write: vec![A::Delimited],
             literals: Vec::new(),
@@ -353,7 +373,7 @@ pub fn records(id: String, dialect: super::Dialect) -> FormatSpec {
             embedded: Disposition::Refuse,
             metadata: Disposition::Refuse,
             dialect: Some(dialect),
-        },
+        }),
     }
 }
 
@@ -374,15 +394,24 @@ impl super::Plan {
         let spec = self.definition();
         // A reader may narrow page admission, but it must consume each
         // marker at the same end of the carrier as the registered reader.
-        let markers = base.storage.literals.len();
+        let markers = base.storage.literals().len();
         if spec.edition != base.edition
-            || spec.storage.literals != base.storage.literals
-            || spec.storage.pages.as_ref().map(|p| &p.protected_marker)
-                != base.storage.pages.as_ref().map(|p| &p.protected_marker)
-            || spec.storage.read.get(..markers) != base.storage.read.get(..markers)
-            || (!spec.storage.write.is_empty() && spec.storage.write != base.storage.write)
+            || spec.model != base.model
+            || spec.storage.literals() != base.storage.literals()
+            || spec
+                .storage
+                .rows()
+                .and_then(|b| b.pages.as_ref())
+                .map(|p| &p.protected_marker)
+                != base
+                    .storage
+                    .rows()
+                    .and_then(|b| b.pages.as_ref())
+                    .map(|p| &p.protected_marker)
+            || spec.storage.read().get(..markers) != base.storage.read().get(..markers)
+            || (!spec.storage.write().is_empty() && spec.storage.write() != base.storage.write())
             || spec.parts != base.parts
-            || self.terminal() != *base.storage.read.last().ok_or(super::Code::Bind)?
+            || self.terminal() != *base.storage.read().last().ok_or(super::Code::Bind)?
         {
             return Err(super::Code::Bind);
         }

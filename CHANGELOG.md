@@ -19,7 +19,8 @@
   which `make policy` runs, lets the set of those places only shrink, apart from a
   place that the register missed and whose file the change leaves untouched. `make test` runs
   `python3 -B tools/behaviour.py` on one command with two supplied
-  page definitions, a fresh carrier and a quoted climate projection.
+  page definitions, a fresh carrier, a quoted climate projection, two
+  definitions of gzip members and two definitions of lines.
 - [`isotrip-format`](crates/isotrip-format/src/lib.rs) compiles portable
   definitions for Parquet, Arrow IPC and a delimited projection. The
   [command](examples/format-exchange.md) reads structural tables without a
@@ -40,6 +41,66 @@
   `PageRefusal`, `PageAnnotation` and `PageUnion` for page metadata.
   A definition exclusion gives
   `E_EXCLUDED` and an unavailable operation gives `E_CAPABILITY`.
+- [`isotrip-octets`](crates/isotrip-octets/src/lib.rs) is a new package.
+  Opaque octets, UTF-8 lines and gzip members are definitions that a name
+  selects. The registrations `bytes`, `gzip`, which `gz` also spells, and
+  `lines` of the embedded catalog name them, and the catalog is at revision
+  2. Their media types are `application/octet-stream`, `application/gzip`
+  and `text/plain`, so a supplied catalog that binds one of the three to a
+  carrier of its own is refused as a conflict. The host joins the operations of `isotrip-octets` to its registry. A
+  caller of `isotrip::physical` that wants them joins
+  `isotrip_octets::registry()` itself; without them the names answer
+  `E_CAPABILITY`. `Format::Bytes`, `Encoding` and `Endpoint::encodings` are
+  gone. Use `Format::Octets` and `Endpoint::layers`, which hold the `Alias`
+  of a registered definition, and install the plans with `Physical::octets`,
+  `Physical::whole_extent` and `Physical::lines`. The suffix `.bytes` names a
+  layer of opaque octets that changes no octet. A cut member is refused with
+  `E_TYPE`, where the command answered `E_ROUTE`. A definition that excludes
+  a feature gives `E_EXCLUDED` and a missing operation gives `E_CAPABILITY`.
+  Discovery of the action `format` lists the six operations of the package,
+  and the entries of `bytes`, `gzip` and `lines` list their directions.
+- `isotrip-octets` uses the checked member headers and boundaries of
+  `thin-rust-deflate` 0.1.2. The decoder reads each gzip header once and
+  stops for the admission decision before it decodes the content.
+- A chain of rows that holds an operation of octets is refused as a missing
+  capability. A definition of octets whose reader and writer differ in the
+  number or the order of their steps publishes no writer and is refused as a
+  conflict.
+- A mapping, an import and a projection relate definitions of rows. An
+  endpoint of another model is refused as a missing capability when the
+  mapping is resolved or the catalog is installed, and a definition of
+  another model is no logical binding of a table.
+- The removal of a layer from a source states no prediction, observation or
+  recovery in the report. It stated an exact step without a comparison of
+  the layer with its content. The addition of a layer to a target stays
+  exact, because the engine reads the product back and compares it.
+- An endpoint of octets and every layer take the ceilings of the request,
+  where each layer took the fixed ceilings of `portable_limits()`. The
+  default of the command line is 1 MiB for `Input`, `Decoded` and `Product`,
+  so a raw or compressed conversion of more than 1 MiB is refused with
+  `E_LIMIT` until the caller raises them. Pass `--limit Quantity=COUNT` to
+  `isotrip convert`, or the member `limits` in the request of the action
+  `format` and in `authority` of the command `transcode`.
+- The model divides no text into lines itself. `UnitOptions` gains the field
+  `lines`, which holds the operation that divides a source of the lines
+  profile. Without it, `Unit::attach`, `Unit::validate` and `Unit::lift`
+  refuse such a source as a missing operation, `UnitError::Lines` with the
+  kind `LinesError::Capability`. This includes `isotrip_wire::Reader` and
+  `write_unit` under `portable_limits()` alone, and `Engine::new` without
+  `with_physical`. The host supplies the operation from the one definition
+  of the model of lines in its registry: none gives `E_CAPABILITY` and
+  several give `E_CONFLICT`. A definition qualifies only with the framing
+  of the profile, which is that of the installed definition, and with a
+  read traversal. A receiver built with `isotrip::physical` holds
+  it in `Physical::lines`. The ceilings of the operation are the input
+  bounds of the unit: its octets, and its items for the count of lines. The
+  diagnostic list of the wire gains no code. A reader of the wire reports a
+  refusal of the operation of lines as `E_PROFILE` and keeps the kind in the
+  cause, which `isotrip_wire::Error::unit` returns. The command replies with
+  the code of the kind on the file routes and on `transcode`, and an
+  exclusion names the definition in `record`. A definition of lines that a
+  request supplies is read by `transcode` from an `itp` archive; the file
+  routes run the installed definition.
 - The Parquet reader of `isotrip-columnar` refuses a member of
   `LogicalType` or of `TimeUnit` that release 2.10.0 of the format does
   not name as `Code::Capability` instead of `Code::Type`, in both readers.
@@ -81,14 +142,13 @@
   [benchmark document](benchmarks/README.md#limits-of-the-taken-suites) states
   the question, the cost and the exception to the testing rules for each. No
   codec changes.
-- The gzip layer of a conversion endpoint in `isotrip-convert` comes from
-  `thin-rust-deflate`. No public type of isotrip names a type of either
-  deflate package, and no byte that isotrip writes changes, nor which input
-  it accepts or refuses. The boxed error of a refused gzip layer holds
-  `thin_rust_deflate::Error` in place of `purrdf_deflate::Error`, so a
-  caller that downcasts it names the other type, and it implements
-  `thin_rust_error::StructuredError` and not the PurRDF trait. The text of
-  each such refusal ends in ` at input byte N`, the offset of the fault.
+- The gzip layer of a conversion endpoint comes from `thin-rust-deflate`,
+  through `isotrip-octets`, and no byte that isotrip writes changes. The
+  boxed error of a refused gzip layer is `isotrip_octets::Error`, whose
+  variant `Member` holds `thin_rust_deflate::Error` in place of
+  `purrdf_deflate::Error`, so a caller that downcasts it names another type.
+  The text of each such refusal begins with `E_TYPE` and ends in
+  ` at input byte N`, the offset of the fault.
   Bytes after the last member that begin no other member read `bytes after
   the last gzip member do not begin another member at input byte N`. A
   stream that ends inside a dynamic block can read `unassigned code-length

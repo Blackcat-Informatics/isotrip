@@ -23,7 +23,7 @@ use purrdf_lex::{
     scan::{find_byte, find_byte2},
 };
 
-use crate::{Asset, UnitError, UnitOptions};
+use crate::{Asset, LineOperation, LinesError, UnitError, UnitOptions};
 
 pub(super) struct Generated {
     pub(super) names: Vec<String>,
@@ -137,7 +137,7 @@ pub(super) fn generate(
             match asset.profile {
                 1 => out.json(text)?,
                 2 => out.csv(text)?,
-                3 => out.lines(text)?,
+                3 => out.lines(text, options.lines)?,
                 4 => out.bind(asset, assets, &digests, &mut typed, options)?,
 
                 _ => return Err(profile_error("unknown profile")),
@@ -284,20 +284,30 @@ impl Emitter<'_, '_> {
         Ok(self.builder.intern_iri(text)?)
     }
 
-    fn lines(&mut self, text: &str) -> Result<(), UnitError> {
-        let mut start = 0usize;
-        let mut count = 0;
-        for (index, line) in text.split_inclusive('\n').enumerate() {
-            let end = start.checked_add(line.len()).ok_or(Interrupt::Bytes)?;
-            let id = self.node(format_args!("/l/{index}"))?;
-            self.integer(id, "index", index)?;
-            self.integer(id, "start", start)?;
-            self.integer(id, "end", end)?;
-            self.string(id, "value", line)?;
-            start = end;
-            count = index.checked_add(1).ok_or(Interrupt::Items)?;
+    fn lines(
+        &mut self,
+        text: &str,
+        operation: Option<&dyn LineOperation>,
+    ) -> Result<(), UnitError> {
+        let key = self.key;
+        let refused = |source| match source {
+            LinesError::Interrupted(interrupt) => UnitError::Interrupted(interrupt),
+            source => UnitError::Lines { key, source },
+        };
+        let lines = operation
+            .ok_or_else(|| {
+                LinesError::Capability("E_CAPABILITY: no operation of lines is supplied".into())
+            })
+            .and_then(|operation| operation.split(text))
+            .map_err(refused)?;
+        for line in &lines {
+            let id = self.node(format_args!("/l/{}", line.index))?;
+            self.integer(id, "index", line.index)?;
+            self.integer(id, "start", line.start)?;
+            self.integer(id, "end", line.end)?;
+            self.string(id, "value", line.value)?;
         }
-        self.integer(self.root, "lines", count)
+        self.integer(self.root, "lines", lines.len())
     }
 
     fn csv(&mut self, text: &str) -> Result<(), UnitError> {

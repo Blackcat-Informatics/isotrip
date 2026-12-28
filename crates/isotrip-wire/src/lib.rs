@@ -181,6 +181,14 @@ impl Code {
 }
 
 impl Error {
+    /// The refusal of the unit admission that this error reports, with its
+    /// kind and asset. `None` when the failure did not come from admitting the
+    /// unit, and for an interrupt, which only [`code`](Self::code) states.
+    #[must_use]
+    pub fn unit(&self) -> Option<&isotrip_model::UnitError> {
+        self.source.as_ref()?.get_ref()?.downcast_ref()
+    }
+
     fn in_record(mut self, index: usize) -> Self {
         self.record = Some(index);
         self

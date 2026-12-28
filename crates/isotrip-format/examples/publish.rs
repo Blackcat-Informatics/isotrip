@@ -5,8 +5,9 @@
 //! Each artifact comes with its exact, canonical CBOR pin.
 use isotrip_core as _;
 use isotrip_format::{
-    Algorithm, Alias, Code, Column, Dialect, Epoch, FieldBinding, FormatSpec, Inverse, Kind, Loss,
-    MappingSpec, Pin, Scalar, Width, artifact, canonical, definition, records,
+    Algorithm, Alias, Code, Column, Dialect, Epoch, Feature, FieldBinding, FormatSpec, Inverse,
+    Kind, Loss, MappingSpec, Pin, Scalar, Storage, StorageBinding, Width, artifact, canonical,
+    definition, records,
 };
 use isotrip_value::Encode;
 use purrdf_lex as _;
@@ -24,6 +25,14 @@ fn publish(path: &Path, name: &str, id: &str, revision: &str, value: &impl Encod
 
 fn store(path: &Path, name: &str, spec: &FormatSpec) -> Result<Pin> {
     publish(path, name, &spec.id, &spec.revision, spec)
+}
+
+/// The rows storage of a definition that holds the rows model.
+fn rows(spec: &mut FormatSpec) -> Result<&mut StorageBinding> {
+    let Storage::Rows(binding) = &mut spec.storage else {
+        return Err(Code::Capability.into());
+    };
+    Ok(binding)
 }
 
 fn mapping(
@@ -87,15 +96,18 @@ fn timeseries(path: &Path, mut stream: FormatSpec, mut pages: FormatSpec) -> Res
     ];
     let text = store(path, "samples", &samples)?;
     stream.id = "urn:example:timed".into();
-    stream.storage.array_decimal = Width::I64;
-    stream.storage.epoch = Epoch::Microseconds;
-    stream.storage.zone = isotrip_format::Zone::EtcUtc;
-    stream.storage.types = [Scalar::Milliseconds, Scalar::Decimal].into();
-    pages.storage.types.clone_from(&stream.storage.types);
+    let timed = rows(&mut stream)?;
+    timed.array_decimal = Width::I64;
+    timed.epoch = Epoch::Microseconds;
+    timed.zone = isotrip_format::Zone::EtcUtc;
+    timed.types = [Scalar::Milliseconds, Scalar::Decimal].into();
+    let types = timed.types.clone();
+    rows(&mut pages)?.types = types;
     let arrays = store(path, "timed", &stream)?;
     pages.id = "urn:example:long".into();
-    pages.storage.pages.as_mut().ok_or(Code::Schema)?.decimal = isotrip_format::Leaf::I64;
-    pages.storage.epoch = Epoch::Microseconds;
+    let long = rows(&mut pages)?;
+    long.pages.as_mut().ok_or(Code::Schema)?.decimal = isotrip_format::Leaf::I64;
+    long.epoch = Epoch::Microseconds;
     let integers = store(path, "long", &pages)?;
     for (id, src, dst) in [
         ("encode", &text, &arrays),
@@ -115,6 +127,44 @@ fn timeseries(path: &Path, mut stream: FormatSpec, mut pages: FormatSpec) -> Res
     Ok(())
 }
 
+/// Three definitions of compressed members under one identity of their own. The
+/// first reads every member, the second excludes a further member, and the third
+/// writes its member stored, at level 0.
+fn members(path: &Path) -> Result<()> {
+    let mut spec = definition(&Alias::lookup("gzip")?).ok_or(Code::Capability)?;
+    spec.id = "urn:example:members".into();
+    store(path, "members", &spec)?;
+    spec.revision = "2".into();
+    let Storage::Octets(binding) = &mut spec.storage else {
+        return Err(Code::Schema.into());
+    };
+    binding.exclusions.insert(Feature::FurtherMember);
+    store(path, "single-member", &spec)?;
+    spec.revision = "3".into();
+    let Storage::Octets(binding) = &mut spec.storage else {
+        return Err(Code::Schema.into());
+    };
+    binding.exclusions.clear();
+    binding.members.as_mut().ok_or(Code::Schema)?.level = 0;
+    store(path, "stored-members", &spec)?;
+    Ok(())
+}
+
+/// Two definitions of lines under one identity of their own. The first admits a
+/// last line without a separator, and the second excludes it.
+fn text_lines(path: &Path) -> Result<()> {
+    let mut spec = definition(&Alias::lookup("lines")?).ok_or(Code::Capability)?;
+    spec.id = "urn:example:lines".into();
+    store(path, "text-lines", &spec)?;
+    spec.revision = "2".into();
+    let Storage::Lines(binding) = &mut spec.storage else {
+        return Err(Code::Schema.into());
+    };
+    binding.exclusions.insert(Feature::UnterminatedLine);
+    store(path, "ended-lines", &spec)?;
+    Ok(())
+}
+
 fn main() -> Result<()> {
     let folder = env::args_os()
         .nth(1)
@@ -123,16 +173,25 @@ fn main() -> Result<()> {
     fs::create_dir(path)?;
     let mut pages = definition(&Alias::lookup("parquet")?).ok_or(Code::Capability)?;
     pages.id = "urn:example:pages".into();
-    pages.storage.group_rows = Some(2);
+    rows(&mut pages)?.group_rows = Some(2);
     let wide = store(path, "wide", &pages)?;
     pages.revision = "2".into();
-    pages.storage.read.retain(|op| *op != Algorithm::LevelsV2);
+    rows(&mut pages)?
+        .read
+        .retain(|op| *op != Algorithm::LevelsV2);
     let narrow = store(path, "narrow", &pages)?;
     let mut stream = definition(&Alias::lookup("arrow")?).ok_or(Code::Capability)?;
     stream.id = "urn:example:batches".into();
-    stream.storage.group_rows = Some(1);
+    rows(&mut stream)?.group_rows = Some(1);
     let batches = store(path, "stream", &stream)?;
     timeseries(path, stream, pages)?;
+    // The shipped definitions of the models over octets.
+    for name in ["bytes", "gzip", "lines"] {
+        let shipped = definition(&Alias::lookup(name)?).ok_or(Code::Capability)?;
+        store(path, name, &shipped)?;
+    }
+    members(path)?;
+    text_lines(path)?;
     mapping(
         path,
         "forward",

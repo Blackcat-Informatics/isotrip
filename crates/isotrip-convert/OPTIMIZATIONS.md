@@ -70,7 +70,8 @@ new file from its rows.
 Choose `Preset::Useful` when declared losses are acceptable and recovery
 evidence is unnecessary. An RDF target of a carrier without assets freezes
 nothing unless the preset is `Archive`. Inspect `Ledger::steps` or `Ledger::counts`
-without serializing the report. Each gzip layer needs its own output buffer. A CSV or
+without serializing the report. Each gzip layer needs its own output buffer, bounded by the
+`Input`, `Decoded` and `Product` ceilings of the request. A CSV or
 JSON assertion export, and a mapped export, of a dataset with reifiers or annotations
 sorts the identifiers of every row once, 16 bytes for each row, so that it reads the
 rows in the order of the Archive writer. A CSV or JSON export of a typed unit sorts

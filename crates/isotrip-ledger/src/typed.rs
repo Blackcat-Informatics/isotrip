@@ -36,6 +36,14 @@ fn losses(codec: &Alias) -> impl Iterator<Item = LossDefinition> + '_ {
         })
 }
 
+/// The installed carriers whose definitions are of the rows model.
+fn rows_carriers() -> impl Iterator<Item = &'static Alias> {
+    catalog()
+        .carriers()
+        .filter(|(_, spec)| spec.storage.rows().is_some())
+        .map(|(codec, _)| codec)
+}
+
 /// Register the loss codes of a validated physical target.
 /// # Errors
 /// Reject any conflict with the builtin loss vocabulary.
@@ -43,7 +51,8 @@ pub fn typed_profile(codec: &Alias) -> Result<LossProfile, crate::LossProfileErr
     LossProfile::builtin().extend(losses(codec))
 }
 
-/// The builtin loss profile extended with [`TYPED_FILE`] for each installed carrier.
+/// The builtin loss profile extended with [`TYPED_FILE`] for each installed
+/// carrier of the rows model.
 ///
 /// Predict, check and render every ledger that can hold a typed file step in
 /// this profile, through the `_in` forms such as
@@ -62,7 +71,7 @@ pub fn typed_profile(codec: &Alias) -> Result<LossProfile, crate::LossProfileErr
 pub fn isotrip_profile() -> &'static LossProfile {
     static PROFILE: OnceLock<LossProfile> = OnceLock::new();
     PROFILE.get_or_init(|| {
-        let definitions = catalog().carriers().flat_map(|(codec, _)| losses(codec));
+        let definitions = rows_carriers().flat_map(losses);
         LossProfile::builtin()
             .extend(definitions)
             .unwrap_or_else(|conflict| panic!("isotrip loss profile: {conflict}"))
@@ -71,7 +80,7 @@ pub fn isotrip_profile() -> &'static LossProfile {
 
 #[cfg(test)]
 mod tests {
-    use super::{SCALE, TYPED_FILE, catalog, isotrip_profile};
+    use super::{SCALE, TYPED_FILE, isotrip_profile, rows_carriers};
     use crate::{
         LossEntry, LossLedger, LossProfile, LossSite, LossSubject, check_ledger_sound,
         check_ledger_sound_in,
@@ -90,7 +99,7 @@ mod tests {
         assert_eq!(added, [("unit", "arrow"), ("unit", "parquet")]);
         let mut expected: Vec<&str> = TYPED_FILE.iter().map(|&(code, _)| code).collect();
         expected.sort_unstable();
-        for to in catalog().carriers().map(|(c, _)| c.name.as_str()) {
+        for to in rows_carriers().map(|c| c.name.as_str()) {
             let codes: Vec<&str> = profile.codes_for("unit", to).collect();
             assert_eq!(codes, expected, "{to}");
         }

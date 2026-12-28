@@ -5,12 +5,13 @@
 use isotrip_core as _;
 use isotrip_format::{
     Algorithm as A, Catalog, Column, Dialect, Disposition, Distribution, Epoch, Feature,
-    FormatSpec, Import, Kind, Method, PageLayout, Part, Pin, ProjectionSpec, ROWS, Registration,
-    Role, Scalar, Selected, StorageBinding, Store, Width, artifact, canonical, records, unpack,
+    FormatSpec, Import, Kind, LINES, LineFraming, LinesBinding, MemberSequence, Method, OCTETS,
+    OctetsBinding, PageLayout, Part, Pin, ProjectionSpec, ROWS, Registration, Role, Scalar,
+    Selected, Storage, StorageBinding, Store, Width, artifact, canonical, records, unpack,
 };
 use isotrip_value as _;
 use purrdf_lex as _;
-use std::{env, fs, io::Write};
+use std::{collections::BTreeSet, env, fs, io::Write};
 use thin_rust_sha2 as _;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -28,7 +29,7 @@ fn arrays() -> FormatSpec {
             role: Role::Primary,
         }],
         columns: Vec::new(),
-        storage: StorageBinding {
+        storage: Storage::Rows(StorageBinding {
             read: traversal.clone(),
             write: traversal,
             literals: Vec::new(),
@@ -66,15 +67,17 @@ fn arrays() -> FormatSpec {
             embedded: Disposition::Refuse,
             metadata: Disposition::Skip,
             dialect: None,
-        },
+        }),
     }
 }
 
-fn pages() -> FormatSpec {
+fn pages() -> Result<FormatSpec> {
     let mut spec = arrays();
     spec.id = "https://isotrip.dev/format/parquet-1".into();
     spec.edition = "parquet-1".into();
-    let s = &mut spec.storage;
+    let Storage::Rows(s) = &mut spec.storage else {
+        return Err("the arrays definition holds the rows model".into());
+    };
     s.literals = vec![b"PAR1".to_vec(), b"PAR1".to_vec()];
     s.read = vec![
         A::Prefix,
@@ -130,6 +133,67 @@ fn pages() -> FormatSpec {
         repeated: "list".into(),
         legacy: Disposition::Skip,
         annotate: true,
+    });
+    Ok(spec)
+}
+
+fn part() -> Vec<Part> {
+    vec![Part {
+        name: "primary".into(),
+        role: Role::Primary,
+    }]
+}
+
+/// Opaque octets: the whole extent in both directions.
+fn octets() -> FormatSpec {
+    FormatSpec {
+        language: 1,
+        id: "https://isotrip.dev/format/octets-1".into(),
+        revision: "1".into(),
+        edition: "octets-1".into(),
+        model: OCTETS.into(),
+        parts: part(),
+        columns: Vec::new(),
+        storage: Storage::Octets(OctetsBinding {
+            read: vec![A::WholeExtent],
+            write: vec![A::WholeExtent],
+            exclusions: BTreeSet::new(),
+            members: None,
+        }),
+    }
+}
+
+/// The compression layer: a sequence of members in both directions. A reader
+/// admits further members and skips the optional header fields, and a writer
+/// uses the default level.
+fn members() -> FormatSpec {
+    let mut spec = octets();
+    spec.id = "https://isotrip.dev/format/gzip-1".into();
+    spec.edition = "gzip-1".into();
+    spec.storage = Storage::Octets(OctetsBinding {
+        read: vec![A::Members],
+        write: vec![A::Members],
+        exclusions: BTreeSet::new(),
+        members: Some(MemberSequence {
+            level: 6,
+            metadata: Disposition::Skip,
+        }),
+    });
+    spec
+}
+
+/// Ordered lines: the line feed ends a line and stays part of it, and nothing
+/// is excluded.
+fn lines() -> FormatSpec {
+    let mut spec = octets();
+    spec.id = "https://isotrip.dev/format/lines-1".into();
+    spec.edition = "lines-1".into();
+    spec.model = LINES.into();
+    spec.storage = Storage::Lines(LinesBinding {
+        read: vec![A::Lines],
+        write: vec![A::Lines],
+        exclusions: BTreeSet::new(),
+        framing: LineFraming { separator: b'\n' },
     });
     spec
 }
@@ -189,14 +253,22 @@ fn projection(store: &mut Store) -> Result<Import> {
 fn publication() -> Result<Vec<u8>> {
     let mut store = Store::new();
     let mut carriers = Vec::new();
-    for (name, media, spec) in [
-        ("parquet", "application/vnd.apache.parquet", pages()),
-        ("arrow", "application/vnd.apache.arrow.stream", arrays()),
+    for (name, alternate, media, spec) in [
+        ("parquet", None, "application/vnd.apache.parquet", pages()?),
+        (
+            "arrow",
+            Some("arrow-ipc"),
+            "application/vnd.apache.arrow.stream",
+            arrays(),
+        ),
+        ("bytes", None, "application/octet-stream", octets()),
+        ("gzip", Some("gz"), "application/gzip", members()),
+        ("lines", None, "text/plain", lines()),
     ] {
         carriers.push(Registration {
             time: isotrip_format::TimeDisplay::Rfc3339,
             name: name.into(),
-            alternate: (name == "arrow").then(|| "arrow-ipc".into()),
+            alternate: alternate.map(Into::into),
             token: spec.edition.clone(),
             media: media.into(),
             pin: add(&mut store, &spec)?,
@@ -217,7 +289,7 @@ fn publication() -> Result<Vec<u8>> {
             projection(&mut store)?,
         ],
     };
-    let (root, data) = artifact("https://isotrip.dev/catalog/tables", "1", &catalog)?;
+    let (root, data) = artifact("https://isotrip.dev/catalog/tables", "2", &catalog)?;
     store.insert(root.clone(), data);
     let distribution = Distribution {
         root,

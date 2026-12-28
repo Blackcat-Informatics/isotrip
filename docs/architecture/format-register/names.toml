@@ -127,18 +127,6 @@ bypass = 1
 
 [[name]]
 path = 'crates/isotrip-convert/src/plan.rs'
-token = 'gz'
-count = 1
-bypass = 1
-
-[[name]]
-path = 'crates/isotrip-convert/src/plan.rs'
-token = 'gzip'
-count = 10
-bypass = 10
-
-[[name]]
-path = 'crates/isotrip-convert/src/plan.rs'
 token = 'itp'
 count = 5
 bypass = 5
@@ -230,12 +218,6 @@ bypass = 7
 [[name]]
 path = 'crates/isotrip-convert/src/plan.rs'
 token = 'yml'
-count = 1
-bypass = 1
-
-[[name]]
-path = 'crates/isotrip-convert/src/prepared.rs'
-token = 'gzip'
 count = 1
 bypass = 1
 

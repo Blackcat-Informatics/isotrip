@@ -14,8 +14,8 @@ use purrdf_core::{
 use purrdf_lex::allocation::{Admission, Memory, Resident, StorageError};
 
 use crate::{
-    ArchiveRows, Cancellation, ComparisonError, ComparisonLimits, Interrupt, Limits,
-    datasets_equal, profiles, unit_blank_label,
+    ArchiveRows, Cancellation, ComparisonError, ComparisonLimits, Interrupt, Limits, LineOperation,
+    LinesError, datasets_equal, profiles, unit_blank_label,
 };
 
 /// One source witness. Equality includes profile, exact media and every byte.
@@ -57,6 +57,14 @@ pub enum UnitError {
         /// Decoder failure including the valid prefix length.
         source: std::str::Utf8Error,
     },
+    /// The lines of a source were not produced. A source of the lines profile
+    /// is refused this way when the caller supplies no operation of lines.
+    Lines {
+        /// One-based asset position.
+        key: usize,
+        /// The refusal of the operation, with its kind.
+        source: LinesError,
+    },
     /// Ordered JSON failed lexical or structural validation.
     Json {
         /// One-based asset position.
@@ -91,6 +99,7 @@ impl std::fmt::Display for UnitError {
             Self::Interrupted(e) => std::fmt::Display::fmt(e, f),
             Self::Profile { key, reason, .. } => write!(f, "E_PROFILE at asset {key}: {reason}"),
             Self::Utf8 { key, source, .. } => write!(f, "E_UTF8 at asset {key}: {source}"),
+            Self::Lines { key, source, .. } => write!(f, "lines of asset {key}: {source}"),
             Self::Json { key, source, .. } => write!(f, "E_PROFILE at JSON asset {key}: {source}"),
             Self::Csv { key, source, .. } => write!(f, "E_PROFILE at CSV asset {key}: {source}"),
             Self::Typed(value) => write!(f, "typed interchange: {value}"),
@@ -108,6 +117,7 @@ impl std::error::Error for UnitError {
         match self {
             Self::Interrupted(e) => std::error::Error::source(e),
             Self::Utf8 { source, .. } => Some(source),
+            Self::Lines { source, .. } => Some(source),
             Self::Json { source, .. } => Some(source),
             Self::Csv { source, .. } => Some(source),
             Self::Typed(e) => Some(e),
@@ -184,6 +194,10 @@ pub struct UnitOptions<'a> {
     pub bounds: Bounds,
     /// Required pins. Empty means no external schema commitment.
     pub expected: &'a [(usize, &'a str)],
+    /// The operation that divides a source of the lines profile, under the
+    /// invariant that [`LineOperation`] states. Without one, such a source is
+    /// refused with `E_CAPABILITY`.
+    pub lines: Option<&'a dyn LineOperation>,
 }
 
 impl From<Limits> for UnitOptions<'_> {
@@ -192,6 +206,7 @@ impl From<Limits> for UnitOptions<'_> {
             input,
             bounds: Bounds::default(),
             expected: &[],
+            lines: None,
         }
     }
 }

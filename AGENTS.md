@@ -15,17 +15,19 @@ Find reproducibility experiments in `binary-study/`, `stream-study/`, and
 
 ## Foundations
 
-Four rules bound every change. Their reasons, the tests of the first, the
-third and the fourth and the present state are in the
+Four rules bound every change. Their reasons, their tests and the present
+state are in the
 [architecture](docs/architecture/README.md#foundations).
 
 - **The typed model stands alone.** The model and its derive are usable
   without RDF. Add no PurRDF dependency to `isotrip-value` or
   `isotrip-derive`, and tie no new typed reader or writer to the RDF model.
-- **isotrip owns the model, the derive and the account of loss.** The basic
-  readers and writers of JSON, TOML and YAML belong in `thin-rust`. Add no
-  new general reader or writer here, and use the `thin-rust` one once it
-  exists.
+- **isotrip owns the model, the derive and the account of loss.** The readers
+  and writers of general formats belong in `thin-rust`, and those of the RDF
+  syntaxes in PurRDF. Add no new general reader or writer here, and use the
+  `thin-rust` one once it exists. Split the code of a format that isotrip
+  still holds into operations and bindings, as the
+  [boundary](docs/architecture/README.md#operations-and-bindings) states.
 - **Every outside crate needs approval.** A package that belongs to none of
   PurRDF, thin-rust, EntailKit, GMEOW Ontology and isotrip enters a manifest
   only with approval, stated in the pull request. Name each new package in

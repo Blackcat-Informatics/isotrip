@@ -40,6 +40,7 @@ dependencies = [
  "isotrip-exchange",
  "isotrip-format",
  "isotrip-model",
+ "isotrip-octets",
  "isotrip-profile",
  "isotrip-rdf",
  "isotrip-wire",
@@ -83,6 +84,7 @@ dependencies = [
  "isotrip-markdown",
  "isotrip-mime",
  "isotrip-model",
+ "isotrip-octets",
  "isotrip-org",
  "isotrip-profile",
  "isotrip-rdf",
@@ -93,7 +95,6 @@ dependencies = [
  "purrdf-core",
  "purrdf-sparql-algebra",
  "purrdf-sparql-eval",
- "thin-rust-deflate",
  "thin-rust-sha2",
 ]
 
@@ -198,6 +199,15 @@ dependencies = [
  "isotrip-gpd",
  "purrdf-core",
  "purrdf-lex",
+]
+
+[[package]]
+name = "isotrip-octets"
+version = "0.1.0"
+dependencies = [
+ "isotrip-core",
+ "isotrip-format",
+ "thin-rust-deflate",
 ]
 
 [[package]]
@@ -710,9 +720,9 @@ checksum = "3f9c4b665704c042d4b043e753ed72f0cbd33889707230c3ebd0285e35f3d460"
 
 [[package]]
 name = "thin-rust-deflate"
-version = "0.1.0"
+version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a1c9b9452a9f6a4885d46c7f67f108ecb24e077cadad14efadd8c2f4336ed937"
+checksum = "4e30e2af0d135823b03c56c84d9c4244b28871ce5ca067fb392bfc9c17bed29c"
 dependencies = [
  "thin-rust-crc32",
  "thin-rust-error",

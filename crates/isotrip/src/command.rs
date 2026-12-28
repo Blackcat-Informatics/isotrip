@@ -375,8 +375,22 @@ impl Context<'_> {
                         Ok(physical) => return Err((*physical).into()),
                         Err(other) => other,
                     };
+                    let error = match error.downcast::<isotrip_octets::Error>() {
+                        Ok(octets) => return Err((*octets).into()),
+                        Err(other) => other,
+                    };
                     let error = match error.downcast::<isotrip_format::Code>() {
                         Ok(code) => return Err((*code).into()),
+                        Err(other) => other,
+                    };
+                    // An archive whose lines the definition of the receiver
+                    // does not admit.
+                    let error: crate::convert::Error = match error.downcast::<isotrip_wire::Error>()
+                    {
+                        Ok(wire) if super::lines_refusal(&wire).is_some() => {
+                            return Err((*wire).into());
+                        }
+                        Ok(wire) => wire,
                         Err(other) => other,
                     };
                     if matches!(

@@ -3,7 +3,8 @@
 
 use super::*;
 use crate::{Envelope, Limits, Record, encode, write_unit};
-use isotrip_model::{ComparisonLimits, units_equal};
+use isotrip_format::{Alias, Amounts, Direction, definition};
+use isotrip_model::{Asset, ComparisonLimits, Line, LineOperation, LinesError, units_equal};
 use std::io::Read;
 
 const WORK: Limits = Limits {
@@ -26,6 +27,34 @@ const COMPARE: ComparisonLimits = ComparisonLimits {
     label_bytes: 128 << 20,
     credit: 100_000_000,
 };
+
+/// The operation of lines of the shipped definition, as a receiver binds it.
+#[derive(Debug)]
+struct Framing;
+
+impl LineOperation for Framing {
+    fn split<'t>(&self, text: &'t str) -> std::result::Result<Vec<Line<'t>>, LinesError> {
+        let failed = |error: Box<dyn std::error::Error + Send + Sync>| LinesError::Type(error);
+        let codec = Alias::lookup("lines").map_err(|code| failed(code.to_string().into()))?;
+        let spec = definition(&codec).ok_or_else(|| failed("no definition".into()))?;
+        let plan = isotrip_octets::registry()
+            .compile(std::sync::Arc::new(spec), Direction::Read)
+            .map_err(|code| failed(code.to_string().into()))?;
+        let stop = Cancellation::default();
+        let lines = isotrip_octets::read_lines(&plan, text.as_bytes(), Amounts::PORTABLE, &stop)
+            .map_err(|error| failed(error.into()))?;
+        Ok(lines
+            .into_iter()
+            .enumerate()
+            .map(|(index, line)| Line {
+                index,
+                start: line.range.start,
+                end: line.range.end,
+                value: line.value,
+            })
+            .collect())
+    }
+}
 
 fn reader(mode: Mode, store: &PriorStore) -> Reader<'_> {
     Reader {
@@ -54,7 +83,10 @@ fn reader(mode: Mode, store: &PriorStore) -> Reader<'_> {
                 cells: 4096,
                 scratch: 64 << 20,
             },
-            unit: WORK.into(),
+            unit: UnitOptions {
+                lines: Some(&Framing),
+                ..WORK.into()
+            },
         },
     }
 }
@@ -156,6 +188,41 @@ fn authorized_prelude_is_required_for_complete_recovery() {
             .code,
         Code::Prior
     );
+}
+
+/// An operation of lines of a receiver that has none to run.
+#[derive(Debug)]
+struct Unavailable;
+
+impl LineOperation for Unavailable {
+    fn split<'t>(&self, _text: &'t str) -> std::result::Result<Vec<Line<'t>>, LinesError> {
+        Err(LinesError::Capability("no operation".into()))
+    }
+}
+
+#[test]
+fn a_refusal_of_the_lines_operation_is_a_grammar_error_that_keeps_its_kind() {
+    let stop = Cancellation::default();
+    let asset = Asset {
+        profile: 3,
+        media: "text/plain".into(),
+        source: b"x\n".to_vec(),
+    };
+    let body = assets::encode(&asset, WORK, &stop).expect("asset");
+    let records = vec![raw(0x30, 1, &body)];
+    let bytes = encode(&Envelope::Archive(records), FRAME, &stop).expect("file");
+    let store = PriorStore::new();
+    let mut options = reader(Mode::Archive, &store);
+    options.limits.unit.lines = Some(&Unavailable);
+    let error = options.open(&bytes, &stop).expect_err("refused");
+    assert_eq!(error.code, Code::Profile);
+    assert!(matches!(
+        error.unit(),
+        Some(UnitError::Lines {
+            key: 1,
+            source: LinesError::Capability(_)
+        })
+    ));
 }
 
 fn raw(kind: u8, key: u64, stored: &[u8]) -> Record<'_> {

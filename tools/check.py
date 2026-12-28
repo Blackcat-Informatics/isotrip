@@ -1,7 +1,10 @@
 # SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
 # SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
-"""Check the workspace, its outside packages, the format register and staged prose from the root."""
+"""Check the workspace, its outside packages, the format register and staged prose from the root.
+
+The check `boundary` holds each file of an adapter package to its part, operation or binding.
+"""
 
 import argparse
 from collections import Counter, defaultdict
@@ -12,6 +15,7 @@ import subprocess
 import tomllib
 from typing import NamedTuple
 
+import boundary
 import formats
 
 # The root workspace, the host bindings and the conformance program. Each has a lockfile.
@@ -175,6 +179,7 @@ def workspace() -> None:
     for package, checks in (
         ("isotrip-format", (check_reasoner_free, check_structural, check_codec_free)),
         ("isotrip-columnar", (check_reasoner_free, check_structural)),
+        ("isotrip-octets", (check_reasoner_free, check_structural, check_codec_free)),
         ("isotrip-exchange", (check_reasoner_free, check_codec_free)),
         ("isotrip-convert", (check_reasoner_free, check_codec_free)),
         ("isotrip", (check_reasoner_free,)),
@@ -478,6 +483,6 @@ def outside() -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     checks = {"documents": documents, "workspace": workspace, "outside": outside,
-              "formats": formats.run_check}
+              "formats": formats.run_check, "boundary": boundary.run_check}
     parser.add_argument("check", choices=checks)
     checks[parser.parse_args().check]()

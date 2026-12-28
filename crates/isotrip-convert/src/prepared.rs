@@ -688,7 +688,10 @@ impl Prepared {
     /// The SHA-256 identity of everything the plan binds: the declared
     /// columns and their resolution, the schema, the selection, the
     /// dependencies, the authorization, the target and its binding, the
-    /// limits, the direction, and the notes of supplied bindings.
+    /// limits, the direction, and the notes of supplied bindings. A typed
+    /// target enters with the pins of its binding. Each layer of the target
+    /// enters by the name of its registration alone: the definition that an
+    /// engine holds for that name is no part of the identity.
     #[must_use]
     pub const fn identity(&self) -> [u8; 32] {
         self.sealed.identity
@@ -860,7 +863,7 @@ fn bound_bytes(bound: &Bound) -> usize {
     let pins = bound.pins.as_deref().unwrap_or_default().iter();
     list_bytes(bound.schema.predicates())
         + bound.dependencies.len() * size_of::<[u8; 32]>()
-        + bound.target.encodings.len() * size_of::<super::Encoding>()
+        + bound.target.layers.len() * size_of::<super::Alias>()
         + pins
             .map(|pin| size_of::<Pin>() + pin.id.len() + pin.revision.len())
             .sum::<usize>()
@@ -992,9 +995,9 @@ fn identity(
     })?;
     out.t(bound.preset.name())?;
     out.t(bound.target.format.name())?;
-    count(&mut out, bound.target.encodings.len())?;
-    for _ in &bound.target.encodings {
-        out.t("gzip")?;
+    count(&mut out, bound.target.layers.len())?;
+    for layer in &bound.target.layers {
+        out.t(&layer.name)?;
     }
     match &bound.pins {
         Some(pins) => {

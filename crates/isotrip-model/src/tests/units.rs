@@ -3,12 +3,13 @@
 
 use std::{num::NonZeroU64, sync::Arc};
 
+use isotrip_format::{Alias, Amounts, Code, Direction, Feature, Plan, Storage, definition};
 use purrdf_core::{RdfDataset, RdfDatasetBuilder, TermId, ir::import::DatasetImporter};
 
 use super::{LIMITS, trig};
 use crate::{
-    Asset, Cancellation, Interrupt, Limits, Unit, UnitError, datasets_equal, intern_unit_blank,
-    units_equal,
+    Asset, Cancellation, Interrupt, Limits, Line, LineOperation, LinesError, Unit, UnitError,
+    UnitOptions, datasets_equal, intern_unit_blank, units_equal,
 };
 
 fn asset(profile: u8, media: &str, source: &[u8]) -> Asset {
@@ -19,14 +20,113 @@ fn asset(profile: u8, media: &str, source: &[u8]) -> Asset {
     }
 }
 
+/// The operation of lines of one definition, as a receiver binds it.
+#[derive(Debug)]
+struct Framing(Plan);
+
+impl Framing {
+    /// The shipped definition of lines, without the features of `excluded`.
+    fn shipped(excluded: &[Feature]) -> Self {
+        let codec = Alias::lookup("lines").expect("shipped carrier");
+        let mut spec = definition(&codec).expect("shipped definition");
+        let Storage::Lines(binding) = &mut spec.storage else {
+            panic!("definition of lines");
+        };
+        binding.exclusions.extend(excluded.iter().copied());
+        let registry = isotrip_octets::registry();
+        Self(
+            registry
+                .compile(Arc::new(spec), Direction::Read)
+                .expect("plan"),
+        )
+    }
+}
+
+impl LineOperation for Framing {
+    fn split<'t>(&self, text: &'t str) -> Result<Vec<Line<'t>>, LinesError> {
+        let stop = Cancellation::default();
+        let lines = isotrip_octets::read_lines(&self.0, text.as_bytes(), Amounts::PORTABLE, &stop)
+            .map_err(|error| match error.code() {
+                Code::Excluded => LinesError::Excluded(error.into()),
+                _ => LinesError::Type(error.into()),
+            })?;
+        Ok(lines
+            .into_iter()
+            .enumerate()
+            .map(|(index, line)| Line {
+                index,
+                start: line.range.start,
+                end: line.range.end,
+                value: line.value,
+            })
+            .collect())
+    }
+}
+
+fn options(lines: &dyn LineOperation) -> UnitOptions<'_> {
+    UnitOptions {
+        lines: Some(lines),
+        ..LIMITS.input.into()
+    }
+}
+
 fn attach(overlay: &str, assets: Vec<Asset>) -> Unit {
+    let lines = Framing::shipped(&[]);
     Unit::attach(
         trig(overlay),
         assets,
-        LIMITS.input,
+        options(&lines),
         &Cancellation::default(),
     )
     .expect("attach")
+}
+
+/// The model divides no text itself: the rows of a source of the lines profile
+/// are those of the supplied operation, and its refusal keeps its kind.
+#[test]
+fn a_lines_source_needs_the_supplied_operation_and_keeps_its_refusal() {
+    let stop = Cancellation::default();
+    let empty = trig("{}");
+    let terminated = [asset(3, "text/plain", b"a\nb\n")];
+    assert!(matches!(
+        Unit::validate(&empty, &terminated, LIMITS.input, &stop),
+        Err(UnitError::Lines {
+            key: 1,
+            source: LinesError::Capability(_)
+        })
+    ));
+    let strict = Framing::shipped(&[Feature::UnterminatedLine]);
+    assert!(matches!(
+        Unit::validate(
+            &empty,
+            &[asset(3, "text/plain", b"a\nb")],
+            options(&strict),
+            &stop
+        ),
+        Err(UnitError::Lines {
+            key: 1,
+            source: LinesError::Excluded(_)
+        })
+    ));
+    let unit = Unit::attach(
+        Arc::clone(&empty),
+        terminated.to_vec(),
+        options(&strict),
+        &stop,
+    )
+    .expect("terminated text");
+    let l = "911169ddaaf146aff539f58c26c489af3b892dff0fe283c1c264c65ae5aa59a2";
+    let base = "https://isotrip.dev/0.2/a";
+    let expected = trig(&format!(
+        r#"@prefix v: <https://isotrip.dev/0.2/v#> .
+        @prefix l: <{base}/1/{l}/l/> .
+        <{base}/1/{l}/view> {{
+          <{base}/1/{l}> v:profile 3 ; v:media "text/plain" ; v:bytes 4 ; v:sha256 "{l}" ; v:lines 2 .
+          l:0 v:index 0 ; v:start 0 ; v:end 2 ; v:value "a\n" .
+          l:1 v:index 1 ; v:start 2 ; v:end 4 ; v:value "b\n" .
+        }}"#
+    ));
+    assert!(datasets_equal(unit.expanded(), &expected, LIMITS, &stop).expect("rows"));
 }
 
 #[test]
@@ -54,7 +154,7 @@ fn equality_separates_order_metadata_source_and_overlay() {
     let lifted = Unit::lift(
         Arc::clone(first.expanded()),
         first.assets().to_vec(),
-        LIMITS.input,
+        options(&Framing::shipped(&[])),
         &stop,
     )
     .expect("lift");
@@ -198,7 +298,8 @@ fn profile_graphs_preserve_occurrences_cells_and_byte_locations() {
     let mut limits = LIMITS;
     limits.input.bytes = 65_536;
     assert!(datasets_equal(unit.expanded(), &expected, limits, &stop).expect("graphs"));
-    let recovered = Unit::lift(expected, assets.clone(), LIMITS.input, &stop).expect("lift");
+    let lines = Framing::shipped(&[]);
+    let recovered = Unit::lift(expected, assets.clone(), options(&lines), &stop).expect("lift");
     assert_eq!(recovered.assets(), assets);
 }
 

@@ -8,6 +8,7 @@ mod documents;
 mod execute;
 mod fields;
 mod limits;
+mod lines;
 mod plan;
 mod prepared;
 mod rdf_report;
@@ -33,7 +34,8 @@ pub use isotrip_rdf::{Exclusion, View};
 pub use isotrip_value as value;
 use isotrip_wire::{Mode, PriorStore, Reader, write_unit};
 pub use limits::portable_limits;
-pub use plan::{Encoding, Endpoint, Format, Preset};
+pub use lines::LineReader;
+pub use plan::{Endpoint, Format, Preset};
 pub use prepared::{
     Column, Flow, MapRefusal, Mapping, Mismatch, Notes, Overlap, Prepared, Presented, Read, Schema,
 };
@@ -50,7 +52,7 @@ type Result<T> = std::result::Result<T, Error>;
 /// A checked primary and the evidence for the complete path.
 #[derive(Debug)]
 pub struct Product {
-    /// Target bytes, including requested encodings.
+    /// Target bytes, including requested layers.
     pub primary: Vec<u8>,
     /// A self-contained archive when recovery needs one.
     pub witness: Option<Vec<u8>>,
@@ -90,8 +92,8 @@ pub struct Engine<'a> {
 
 impl<'a> Engine<'a> {
     /// Use the portable document codecs. The engine has no physical columnar
-    /// function and no declared binding until
-    /// [`with_physical`](Self::with_physical) and
+    /// function, no name for octets or for a layer and no declared binding
+    /// until [`with_physical`](Self::with_physical) and
     /// [`with_binding`](Self::with_binding) supply them.
     #[must_use]
     pub const fn new(stop: &'a Cancellation) -> Self {
@@ -147,7 +149,9 @@ impl<'a> Engine<'a> {
         if format.codec().is_none() {
             check_size(bytes)?;
         }
-        let limits = portable_limits().2;
+        let mut limits = portable_limits().2;
+        let lines = self.line_reader(limits.unit.input);
+        limits.unit.lines = Some(&lines);
         match format {
             Format::Typed(alias) => self.admit_file(alias, bytes),
             Format::Itp => Ok(Reader {
@@ -164,7 +168,7 @@ impl<'a> Engine<'a> {
                 bytes,
                 base: None,
             })?),
-            Format::Bytes => Err("raw bytes require a byte target".into()),
+            Format::Octets(_) => Err("raw bytes require a byte target".into()),
             _ => self.cover(&format, bytes.to_vec()),
         }
     }
@@ -182,9 +186,14 @@ impl<'a> Engine<'a> {
             media: format.media().to_owned(),
             source,
         };
+        self.attach(data, vec![asset])
+    }
+
+    /// Attach assets to a dataset under the bounds of a unit.
+    fn attach(&self, data: Arc<RdfDataset>, assets: Vec<Asset>) -> Result<Unit> {
         Ok(Unit::attach(
             data,
-            vec![asset],
+            assets,
             portable_limits().2.unit,
             self.stop,
         )?)
@@ -208,15 +217,13 @@ impl<'a> Engine<'a> {
     /// # Errors
     /// Reject invalid units, cancellation and resource exhaustion.
     pub fn archive(&self, unit: &Unit) -> Result<Vec<u8>> {
-        Ok(write_unit(
-            unit,
-            Mode::Archive,
-            portable_limits().2,
-            self.stop,
-        )?)
+        let mut limits = portable_limits().2;
+        let lines = self.line_reader(limits.unit.input);
+        limits.unit.lines = Some(&lines);
+        Ok(write_unit(unit, Mode::Archive, limits, self.stop)?)
     }
 
-    /// Convert a decoded intermediate, applying encodings from inside out.
+    /// Convert a decoded intermediate, applying layers from inside out.
     /// The unit is the carrier of its expanded view: this is
     /// [`Engine::export_view`] over [`Carrier::unit`].
     /// # Errors
@@ -227,7 +234,7 @@ impl<'a> Engine<'a> {
         self.export_view(&Carrier::unit(unit, View::Expanded), target, preset)
     }
 
-    /// Convert the selected dataset of a carrier, applying encodings from inside
+    /// Convert the selected dataset of a carrier, applying layers from inside
     /// out. A native RDF target writes the unit the carrier already holds, or
     /// else reads the view directly. Every other target, the validation of
     /// declared assets and a witness that the preset requests freeze the view
@@ -304,7 +311,7 @@ impl<'a> Engine<'a> {
                 exclusions = native.exclusions;
                 native.value
             }
-            Format::Bytes => return Err("select a document format for a unit".into()),
+            Format::Octets(_) => return Err("select a document format for a unit".into()),
             format => {
                 self.document_cover(self.freeze(carrier)?, carrier.selection, &format, step)?
             }
@@ -401,7 +408,7 @@ impl<'a> Engine<'a> {
         step.recover(witness.is_some());
         step.seal(&primary, witness.as_deref());
         ledger.steps.push(step);
-        let primary = target.encode(primary, &mut ledger, self.stop)?;
+        let primary = self.encode_layers(target, primary, &mut ledger)?;
         Ok(Product {
             primary,
             witness,
@@ -460,34 +467,31 @@ impl<'a> Engine<'a> {
         let mut ledger = prior.clone();
         ledger.begin_operation();
         self.preflight(&source.format, &target.format)?;
-        let bytes = source.decode(bytes, &mut ledger, self.stop)?;
-        if source.format == Format::Bytes && target.format == Format::Bytes {
+        let bytes = self.decode_layers(source, bytes, &mut ledger)?;
+        if matches!(source.format, Format::Octets(_)) && matches!(target.format, Format::Octets(_))
+        {
             let bytes = bytes.into_owned();
             let witness = if preset == Preset::Archive {
                 let asset = Asset {
                     profile: 0,
-                    media: "application/octet-stream".into(),
+                    media: source.format.media().to_owned(),
                     source: bytes.clone(),
                 };
-                let unit = Unit::attach(
-                    purrdf_core::RdfDatasetBuilder::new().freeze()?,
-                    vec![asset],
-                    portable_limits().2.unit,
-                    self.stop,
-                )?;
+                let unit =
+                    self.attach(purrdf_core::RdfDatasetBuilder::new().freeze()?, vec![asset])?;
                 Some(self.archive(&unit)?)
             } else {
                 None
             };
             let admission = ledger.steps.clone();
-            let mut step = Step::new("bytes", "bytes", preset);
+            let mut step = Step::new(source.format.name(), target.format.name(), preset);
             step.operation = Operation::Exact;
             step.exact();
             ledger.check(&step)?;
             step.seal(&bytes, witness.as_deref());
             ledger.steps.push(step);
             return Ok(Product {
-                primary: target.encode(bytes, &mut ledger, self.stop)?,
+                primary: self.encode_layers(target, bytes, &mut ledger)?,
                 witness,
                 ledger,
                 exclusions: Vec::new(),
@@ -534,11 +538,12 @@ impl<'a> Engine<'a> {
     /// repeats, for example in an engine without the binding.
     pub fn recover(&self, product: &Product, target: &Endpoint) -> Result<Unit> {
         self.recover_with(product, |unit| {
-            if target.format == Format::Bytes {
+            if matches!(target.format, Format::Octets(_)) {
                 let [asset] = unit.assets() else {
                     return Err("missing original bytes".into());
                 };
-                return self.convert(&Format::Bytes.into(), &asset.source, target, product.policy);
+                let content = target.format.clone().into();
+                return self.convert(&content, &asset.source, target, product.policy);
             }
             let carrier = Carrier::unit(unit, product.selection);
             self.export_view(&carrier, target, product.policy)

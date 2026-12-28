@@ -71,6 +71,11 @@ names = ['mime']
 note = 'It holds the MIME parser, projection and reconstruction.'
 
 [[package]]
+prefix = 'crates/isotrip-octets/'
+names = ['gz', 'gzip']
+note = 'It binds the gzip decoder and implements the operations over octets and lines.'
+
+[[package]]
 prefix = 'crates/isotrip-org/'
 names = ['org']
 note = 'It holds the Org cover, projection and authoring path.'

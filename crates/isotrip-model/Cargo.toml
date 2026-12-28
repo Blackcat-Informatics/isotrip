@@ -22,4 +22,6 @@ purrdf-core.workspace = true
 purrdf-lex.workspace = true
 
 [dev-dependencies]
+isotrip-format.workspace = true
+isotrip-octets.workspace = true
 purrdf-rdf.workspace = true

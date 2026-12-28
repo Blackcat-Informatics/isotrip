@@ -20,3 +20,15 @@ id = 'case:climate:delimited-inverse'
 state = 'met'
 fixture = 'profiles/climate/rows.json'
 note = 'Supply a catalog with a new field order and a quoted time. Reopen the primary and verify the omissions, context pin and residual inverse. Check archival recovery under the installed definition.'
+
+[[case]]
+id = 'case:octets:member-admission'
+state = 'met'
+fixture = 'crates/isotrip/tests/two-members.gz'
+note = 'Two definitions of gzip members supplied after the build, one that reads every member and one that excludes a further member, decide whether this file of two members converts. Withdraw the operation of members, and set the ceiling of decoded octets one below and at the decoded size. A target name with the suffix `.gz` writes a layer that reads back to its source. A third definition that differs in the level of the write, 0 against 6, decides whether the layer holds the source octets verbatim. Withdraw the operation of members from the write.'
+
+[[case]]
+id = 'case:lines:final-line-admission'
+state = 'met'
+fixture = 'crates/isotrip/tests/unterminated-line.itp'
+note = 'Two definitions of lines supplied after the build, one that admits a last line without a separator and one that excludes it, decide whether this archive with such a line is admitted. Withdraw the operation of lines.'

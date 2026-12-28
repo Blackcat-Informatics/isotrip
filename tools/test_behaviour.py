@@ -44,6 +44,58 @@ class JudgeTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.observe(DELIVERY, behaviour.EXCLUDED, {"status": "error"})
 
+    def test_every_observation_of_the_members_is_required(self):
+        def observe(replies):
+            with patch.object(behaviour, "layered", return_value={}), patch.object(
+                behaviour, "invoke", side_effect=replies
+            ):
+                behaviour.observe_members(None, None, None, None)
+
+        joined = {"status": "converted", "primary": behaviour.JOINED.hex()}
+        stored = {"status": "converted", "primary": (b"<" + behaviour.JOINED + b">").hex()}
+        coded = {"status": "converted", "primary": "01"}
+        met = [
+            joined, behaviour.SINGLE_MEMBER, behaviour.WITHDRAWN, behaviour.OVER_CEILING, joined,
+            stored, joined, coded, joined, behaviour.WITHDRAWN,
+        ]
+        observe(met)
+        first = dict(joined, primary=b"first member\n".hex())
+        other = dict(
+            behaviour.SINGLE_MEMBER,
+            error=dict(behaviour.SINGLE_MEMBER["error"], record="other"),
+        )
+        for index, bad in [
+            (0, first), (0, behaviour.SINGLE_MEMBER), (1, joined), (1, other),
+            (2, joined), (2, behaviour.OVER_CEILING), (3, joined), (3, behaviour.WITHDRAWN),
+            (4, first), (4, behaviour.OVER_CEILING),
+            (5, coded), (5, behaviour.WITHDRAWN), (6, first), (7, stored),
+            (7, behaviour.WITHDRAWN), (8, first), (9, joined), (9, coded),
+        ]:
+            with self.subTest(index=index, reply=bad), self.assertRaises(ValueError):
+                observe(met[:index] + [bad] + met[index + 1:])
+
+    def test_every_observation_of_the_lines_is_required(self):
+        def observe(replies):
+            with patch.object(behaviour, "stored", return_value={}), patch.object(
+                behaviour, "invoke", side_effect=replies
+            ), patch.object(
+                behaviour, "LINES_PRODUCT_SHA256", hashlib.sha256(b"\x01").hexdigest()
+            ):
+                behaviour.observe_lines(None, None, None, None)
+
+        converted = {"status": "converted", "primary": "01"}
+        met = [converted, behaviour.ENDED_LINES, behaviour.WITHDRAWN]
+        observe(met)
+        error = behaviour.ENDED_LINES["error"]
+        for index, bad in [
+            (0, dict(converted, primary="02")), (0, behaviour.ENDED_LINES),
+            (1, converted), (1, dict(behaviour.ENDED_LINES, error=dict(error, record=None))),
+            (1, dict(behaviour.ENDED_LINES, error=dict(error, code="E_ROUTE"))),
+            (2, converted), (2, behaviour.ENDED_LINES),
+        ]:
+            with self.subTest(index=index, reply=bad), self.assertRaises(ValueError):
+                observe(met[:index] + [bad] + met[index + 1:])
+
     def test_another_fixture_fails_before_any_run(self):
         """A different file could pass the case without exercising a version 2 page."""
         with tempfile.TemporaryDirectory() as directory:
