@@ -374,12 +374,26 @@ impl Context<'_> {
                 Err(error) => return self.transcode_error(error),
             };
         let ledger = self.ledger_value(converted.ledger.json())?;
-        self.reply(&[
+        let reader = match converted.document_reader() {
+            Some((alias, pin)) if converted.witness.is_some() => Value::from(
+                Object::new()
+                    .with("carrier", alias.name.as_str())
+                    .with("pin", hex::encode(&isotrip_format::canonical(pin)?)),
+            ),
+            _ => Value::Null,
+        };
+        let fields = [
+            ("documentReader", Field::Value(&reader)),
             ("ledger", Field::Value(&ledger)),
             ("primary", Field::Hex(&converted.primary)),
             ("status", Field::Text("converted")),
             ("witness", product(converted.witness.as_deref())),
-        ])
+        ];
+        self.reply(if reader == Value::Null {
+            &fields[1..]
+        } else {
+            &fields
+        })
     }
 
     fn transcode_error(&self, error: crate::convert::Error) -> Result<Vec<u8>> {

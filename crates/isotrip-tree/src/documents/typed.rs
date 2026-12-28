@@ -16,17 +16,17 @@ use isotrip_value::{
 };
 use std::error::Error as _;
 
-fn failure(plan: &Plan, error: ModelError) -> Error {
+fn classified(plan: &Plan, error: &ModelError) -> Option<Error> {
     if let Some((representation, _)) = error.representation()
         && let Some((_, feature)) = REPRESENTATIONS.iter().find(|(r, _)| *r == representation)
     {
-        return refusal(plan, *feature);
+        return Some(refusal(plan, *feature));
     }
     if matches!(
         error.kind(),
         ModelErrorKind::Storage(_) | ModelErrorKind::InputLimit { .. }
     ) {
-        return Code::Limit.into();
+        return Some(Code::Limit.into());
     }
     if let Some(cause) = error.source() {
         if cause.is::<assignment::Limit>()
@@ -35,7 +35,7 @@ fn failure(plan: &Plan, error: ModelError) -> Error {
                 Some(stream::key::Refusal::Depth { .. } | stream::key::Refusal::Output { .. })
             )
         {
-            return Code::Limit.into();
+            return Some(Code::Limit.into());
         }
         if matches!(
             cause.downcast_ref::<lex::EmitError>(),
@@ -45,20 +45,26 @@ fn failure(plan: &Plan, error: ModelError) -> Error {
                     | lex::EmitError::Storage(_)
             )
         ) {
-            return Code::Limit.into();
+            return Some(Code::Limit.into());
         }
         if let Some(e) = cause.downcast_ref::<lex::Error>() {
-            return scan_error(e).into();
+            return Some(scan_error(e).into());
         }
     }
-    Error::Model(error)
+    None
+}
+
+fn failure(plan: &Plan, error: ModelError) -> Error {
+    classified(plan, &error).unwrap_or(Error::Model(error))
 }
 
 fn stream_error(plan: &Plan, error: stream::Error) -> Error {
-    match error.kind {
+    match &error.kind {
         stream::ErrorKind::Cancelled => Code::Cancel.into(),
-        stream::ErrorKind::Model(error) => failure(plan, error),
-        stream::ErrorKind::Syntax(error) => scan_error(&error).into(),
+        stream::ErrorKind::Model(cause) => {
+            classified(plan, cause).unwrap_or_else(|| Error::TypedStream(Box::new(error)))
+        }
+        stream::ErrorKind::Syntax(error) => scan_error(error).into(),
         stream::ErrorKind::OutputDocuments { .. } => Code::Limit.into(),
         stream::ErrorKind::MissingDocument | stream::ErrorKind::MultipleDocuments => {
             Code::Type.into()

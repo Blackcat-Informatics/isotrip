@@ -64,7 +64,8 @@ pub fn ceilings() -> Amounts {
                 .max(d.model_bytes)
                 .max(s.projection_bytes)
                 .max(s.decode_bytes)
-                .max(s.partition_bytes),
+                .max(s.partition_bytes)
+                .max(s.numeric_bytes),
         ),
         (Quantity::Work, s.numeric_work),
     ] {
@@ -218,7 +219,12 @@ impl Binding {
             let scratch = s
                 .partition_bytes
                 .max(s.decode_bytes)
-                .max(s.projection_bytes);
+                .max(s.projection_bytes)
+                .max(s.numeric_bytes);
+            limits.set(
+                Quantity::Work,
+                limits[Quantity::Work].max(s.numeric_work as usize),
+            );
             limits.set(
                 Quantity::Scratch,
                 limits[Quantity::Scratch].max(scratch as usize),

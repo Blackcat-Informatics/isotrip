@@ -482,6 +482,11 @@ def observe_documents(root, binary, source, work, name, scan, feature, insert):
     excluded = {"status": "error", "error": {
         "code": "E_EXCLUDED", "record": "urn:example:" + name, "offset": None}}
     expect(run(exact), {"status": "converted", "primary": source.hex()})
+    sidecar = run(dict(exact, to="trig+sidecar"))
+    expect(sidecar, {"status": "converted", "documentReader": {
+        "carrier": name, "pin": artifact(root, name, "pin")}})
+    if not sidecar.get("witness"):
+        raise ValueError("missing document witness")
     for request in (exact, rewrite, edit):
         expect(run(request, "-narrow"), excluded)
         expect(run(request, without=[scan]), WITHDRAWN)

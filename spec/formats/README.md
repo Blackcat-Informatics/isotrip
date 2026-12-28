@@ -385,5 +385,8 @@ or archive recovery. The resident unit carries the registration and the
 selected pin through export, including mapped export. Recovery checks
 both, reopens the sole asset and compares the entire unit before replay.
 The recovered unit retains the same requirement. The archive stores the
-datasets and assets alone. The command's `primary`, `witness` and `ledger`
-cannot establish which definition admitted the source.
+datasets and assets alone. A `transcode` reply with a source document
+witness includes `documentReader`. Its `carrier` names the registration and
+its `pin` holds the canonical pin in hexadecimal. A returned occurrence
+in the ledger records retention in the reopened archive. To verify recovery,
+supply the selected definition and retain the product for replay.

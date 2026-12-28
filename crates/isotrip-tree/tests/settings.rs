@@ -885,6 +885,30 @@ fn selected_bindings_preserve_borrowed_scalars_and_present_null_refusals() -> Ou
         [Cow::Borrowed("first"), Cow::Borrowed("second")]
     ));
 
+    let err = stream
+        .decode_stream::<u8>(b"---\n1\n---\n256\n", &stop)
+        .expect_err("second integer exceeds u8");
+    assert_eq!(err.code(), isotrip_format::Code::Type);
+    let TreeError::TypedStream(error) = err else {
+        return Err("missing stream location".into());
+    };
+    assert_eq!(error.document(), Some(2));
+    assert_eq!(error.position().map(|p| p.offset), Some(10));
+
+    let mut expanded = documents::streams().0.clone();
+    let isotrip_format::DocumentRules::Stream(extent) = &mut expanded.rules else {
+        return Err("missing stream extent".into());
+    };
+    extent.numeric_work = u32::MAX;
+    extent.numeric_bytes = u32::MAX;
+    let expanded = documents::Binding::standalone(expanded)?;
+    for key in [
+        isotrip_format::Quantity::Scratch,
+        isotrip_format::Quantity::Work,
+    ] {
+        assert_eq!(expanded.limits()[key], u32::MAX as usize);
+    }
+
     let mut controls = documents::assignments().clone();
     controls.exclusions.remove(&Feature::NullValue);
     let tables = documents::Binding::standalone(controls)?;

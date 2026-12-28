@@ -346,6 +346,8 @@ pub enum Error {
     Assignment(assignment::Error),
     /// A document stream with its native source location.
     Stream(operation::flow::lex::Error),
+    /// Typed failure with its document number and read position or write progress.
+    TypedStream(Box<stream::Error>),
     /// The first invalid byte sequence of a stream.
     Utf8(std::str::Utf8Error),
     /// Explicit exclusion with the selected definition and feature.
@@ -387,6 +389,7 @@ impl std::fmt::Display for Error {
             Self::Assignment(error) => error.fmt(f),
             Self::Stream(error) => error.fmt(f),
             Self::Utf8(error) => error.fmt(f),
+            Self::TypedStream(error) => error.fmt(f),
             Self::Model(error) => error.fmt(f),
             Self::Selection => f.write_str("invalid occurrence selection"),
             Self::Route => f.write_str("invalid change request"),
@@ -401,6 +404,7 @@ impl std::error::Error for Error {
             Self::Assignment(error) => Some(error),
             Self::Stream(error) => Some(error),
             Self::Utf8(error) => Some(error),
+            Self::TypedStream(error) => Some(error.as_ref()),
             Self::Model(error) => Some(error),
             _ => None,
         }
