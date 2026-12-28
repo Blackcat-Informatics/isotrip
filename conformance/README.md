@@ -32,10 +32,9 @@ To run them alone, use this command.
 cargo test --locked --release --manifest-path conformance/identity/Cargo.toml --target-dir target/identity
 ```
 
-The other side is PurRDF 5.1.3 from the registry. The package pins those
-crates exactly, and the pins do not move with the PurRDF requirement of the
-libraries. A PurRDF release whose document crates build on the isotrip
-crates would compare isotrip with itself.
+The other side uses exact pins to the PurRDF 5.1.5 document crates from the
+registry. Advance the pins only to a release that implements the document
+codecs independently of isotrip.
 
 The package is never published. It is a separate workspace with its own
 lockfile, so the libraries never depend on the PurRDF document crates.

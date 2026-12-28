@@ -986,7 +986,7 @@ the cases of the file `crates/markdown/tests/slicer.rs` of PurRDF at revision
 runs it against this crate. The
 [identity comparison](https://github.com/Blackcat-Informatics/isotrip/blob/main/conformance/identity/tests/identity.rs)
 of this repository also requires the claims and the two profile identities of
-`purrdf-markdown` 5.1.3 for two documents.
+`purrdf-markdown` 5.1.5 for two documents.
 
 **Determinism is normative.** The same source bytes under the same
 profile MUST produce byte-identical output, on every run, on every host

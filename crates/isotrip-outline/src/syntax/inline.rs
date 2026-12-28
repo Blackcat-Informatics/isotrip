@@ -4,10 +4,10 @@ use super::{
     BlockKind, HtmlAttribute, Inline, InlineKind, Link, LinkPart, ReferenceDefinition, Span,
     SyntaxDocument, SyntaxError, budget::Budget, span,
 };
-use purrdf_hash::fixed::hash_one as hash_of;
 use purrdf_lex::html::{Mode, resolution_layout, resolve_preallocated};
 use std::borrow::Cow;
 use std::ops::Range;
+use thin_rust_fixed_hash::hash_one as hash_of;
 
 pub(super) struct Input {
     pub(super) text: String,

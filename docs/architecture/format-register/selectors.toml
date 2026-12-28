@@ -520,15 +520,6 @@ kind = 'table'
 note = 'The capabilities of each codec are a closed match on its name.'
 
 [[selector]]
-id = 'selector:isotrip-ledger:carries-empty-graphs'
-path = 'crates/isotrip-ledger/src/lib.rs'
-anchor = 'fn carries_empty_named_graphs(name: &str) -> bool {'
-count = 1
-state = 'bypass'
-kind = 'table'
-note = 'The registry decides by codec name which formats carry an empty named graph.'
-
-[[selector]]
 id = 'selector:isotrip-ledger:pair-loss'
 path = 'crates/isotrip-ledger/src/lib.rs'
 anchor = 'pub fn pair_loss_ledger(from: &str, to: &str) -> LossLedger {'

@@ -1009,20 +1009,6 @@ const NAMED_GRAPH_DROPPED_NOTE: &str = "The target syntax has no named-graph con
      DROPPED entirely — statement and graph name alike — and only the default graph \
      survives. The quads are NOT folded into the default graph.";
 
-/// `true` when the syntax codec can write a named graph that holds no row: `TriG`'s
-/// `<g> { }`, the JSON-LD family's `{"@id": g, "@graph": []}`, `TriX`'s empty
-/// `<graph>` element and a PACK's zero-row named partition. N-Quads names a graph
-/// only on a row, the single-graph syntaxes have no graph construct, and the frozen GTS
-/// payload has no declarations slot.
-///
-/// Panics on unknown codec name.
-fn carries_empty_named_graphs(name: &str) -> bool {
-    matches!(
-        canonical_codec_name(name),
-        "trig" | "jsonld" | "jsonld-star" | "yaml-ld-star" | "trix" | "pack" | "itp"
-    )
-}
-
 /// The note on every registered [`LOSS_EMPTY_NAMED_GRAPH_DROPPED`] row.
 const EMPTY_NAMED_GRAPH_DROPPED_NOTE: &str = "A named graph the source declares without any row has no spelling in the target \
      syntax, which names a graph only on a row or has no named-graph construct; each such \
@@ -1033,13 +1019,14 @@ const EMPTY_NAMED_GRAPH_DROPPED_NOTE: &str = "A named graph the source declares 
 /// whose target cannot. Registry-only — [`pair_loss_ledger`] never emits it, because
 /// the loss belongs to the datasets that declare an empty graph, not to the pair.
 fn empty_named_graph_entries() -> Vec<LossEntry> {
+    let profile = purrdf_core::loss::LossProfile::builtin();
     let mut entries = Vec::new();
     for &from in SYNTAX_CODECS {
-        if !carries_empty_named_graphs(from) {
-            continue;
-        }
         for &to in SYNTAX_CODECS {
-            if carries_empty_named_graphs(to) {
+            if profile
+                .description(from, to, LOSS_EMPTY_NAMED_GRAPH_DROPPED)
+                .is_none()
+            {
                 continue;
             }
             entries.push(LossEntry {

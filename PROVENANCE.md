@@ -72,7 +72,7 @@ at revision `fddc38f678c0b5da682d93d4200b608b4b33ece2`,
 © 2026 Blackcat Informatics® Inc. Each keeps the license of its donor file.
 Each donor file has the same text at the PurRDF release 5.1.3. The
 [identity comparison](conformance/identity/tests/identity.rs) runs the
-document crates of that release beside the crates of this repository. The
+pinned registry document crates beside the crates of this repository. The
 history lists the PurRDF commits that changed the donor file, oldest first.
 
 | File | Donor file | License | History in PurRDF |

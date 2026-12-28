@@ -2430,13 +2430,6 @@ anchor = 'fn capabilities(name: &str) -> Capabilities {'
 count = 1
 
 [[row]]
-id = 'selector:isotrip-ledger:carries-empty-graphs'
-state = 'bypass'
-path = 'crates/isotrip-ledger/src/lib.rs'
-anchor = 'fn carries_empty_named_graphs(name: &str) -> bool {'
-count = 1
-
-[[row]]
 id = 'selector:isotrip-ledger:pair-loss'
 state = 'bypass'
 path = 'crates/isotrip-ledger/src/lib.rs'
@@ -3386,8 +3379,8 @@ bypass = 21
 
 [[name]]
 id = 'name:crates/isotrip-ledger/src/lib.rs:itp'
-count = 3
-bypass = 3
+count = 2
+bypass = 2
 
 [[name]]
 id = 'name:crates/isotrip-ledger/src/lib.rs:json'
@@ -3396,8 +3389,8 @@ bypass = 145
 
 [[name]]
 id = 'name:crates/isotrip-ledger/src/lib.rs:jsonld'
-count = 9
-bypass = 9
+count = 7
+bypass = 7
 
 [[name]]
 id = 'name:crates/isotrip-ledger/src/lib.rs:markdown'
@@ -3436,8 +3429,8 @@ bypass = 3
 
 [[name]]
 id = 'name:crates/isotrip-ledger/src/lib.rs:trig'
-count = 4
-bypass = 4
+count = 3
+bypass = 3
 
 [[name]]
 id = 'name:crates/isotrip-ledger/src/lib.rs:turtle'
@@ -3451,8 +3444,8 @@ bypass = 3
 
 [[name]]
 id = 'name:crates/isotrip-ledger/src/lib.rs:yaml'
-count = 4
-bypass = 4
+count = 3
+bypass = 3
 
 [[name]]
 id = 'name:crates/isotrip-ledger/src/occurrence.rs:gts'

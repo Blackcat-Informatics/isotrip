@@ -3,7 +3,10 @@
 
 # Changelog
 
-## Unreleased packages
+## Packages 0.2.0
+
+- The Rust workspaces use PurRDF 5.1.5. Markdown reference lookup uses
+  `thin-rust-fixed-hash`.
 
 - [`isotrip-matrix`](crates/isotrip-matrix/src/lib.rs) binds text matrices,
   named records and spelling recovery to a registered definition. Replace

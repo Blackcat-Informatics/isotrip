@@ -57,19 +57,18 @@ isotrip-org = { path = "../../crates/isotrip-org" }
 isotrip-toml = { path = "../../crates/isotrip-toml" }
 isotrip-value = { path = "../../crates/isotrip-value" }
 isotrip-yaml = { path = "../../crates/isotrip-yaml" }
-purrdf-core = "5.1.3"
-purrdf-hash = "5.1.3"
-purrdf-lex = "5.1.3"
-purrdf-rdf = "5.1.3"
-purrdf-testkit = "5.1.3"
-thin-rust-alloc-probe = "0.1.0"
-# The reference side is PurRDF 5.1.3 from the registry and never moves. A
-# PurRDF release whose document crates build on the isotrip crates would turn
-# this into a comparison of isotrip with itself.
-purrdf-json = "=5.1.3"
-purrdf-markdown = "=5.1.3"
-purrdf-mime = "=5.1.3"
-purrdf-model = "=5.1.3"
-purrdf-org = "=5.1.3"
-purrdf-toml = "=5.1.3"
-purrdf-yaml = "=5.1.3"
+purrdf-core = "5.1.5"
+purrdf-hash = "5.1.5"
+purrdf-lex = "5.1.5"
+purrdf-rdf = "5.1.5"
+purrdf-testkit = "5.1.5"
+thin-rust-alloc-probe = "0.1.1"
+# Pin the reference side to a registry release that implements the document
+# codecs independently of isotrip.
+purrdf-json = "=5.1.5"
+purrdf-markdown = "=5.1.5"
+purrdf-mime = "=5.1.5"
+purrdf-model = "=5.1.5"
+purrdf-org = "=5.1.5"
+purrdf-toml = "=5.1.5"
+purrdf-yaml = "=5.1.5"

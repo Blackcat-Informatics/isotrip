@@ -277,8 +277,8 @@ bypass = 21
 [[name]]
 path = 'crates/isotrip-ledger/src/lib.rs'
 token = 'itp'
-count = 3
-bypass = 3
+count = 2
+bypass = 2
 
 [[name]]
 path = 'crates/isotrip-ledger/src/lib.rs'
@@ -289,8 +289,8 @@ bypass = 145
 [[name]]
 path = 'crates/isotrip-ledger/src/lib.rs'
 token = 'jsonld'
-count = 9
-bypass = 9
+count = 7
+bypass = 7
 
 [[name]]
 path = 'crates/isotrip-ledger/src/lib.rs'
@@ -337,8 +337,8 @@ bypass = 3
 [[name]]
 path = 'crates/isotrip-ledger/src/lib.rs'
 token = 'trig'
-count = 4
-bypass = 4
+count = 3
+bypass = 3
 
 [[name]]
 path = 'crates/isotrip-ledger/src/lib.rs'
@@ -355,8 +355,8 @@ bypass = 3
 [[name]]
 path = 'crates/isotrip-ledger/src/lib.rs'
 token = 'yaml'
-count = 4
-bypass = 4
+count = 3
+bypass = 3
 
 [[name]]
 path = 'crates/isotrip-ledger/src/occurrence.rs'
