@@ -279,15 +279,16 @@ note = 'The projection selects columns by name, predicate and units and writes t
 [[direction]]
 id = 'direction:isotrip-exchange:contract-read'
 path = 'crates/isotrip-exchange/src/contract.rs'
-anchor = 'fn read(value: Value) -> Option<Self>'
+anchor = 'fn read(value: Value, rules: &ContractSpec)'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:exchange:contract-admission'
 format = 'isotrip-ledger-1 contract'
 edition = '1'
 direction = 'read'
 model = 'typed records'
 own = 'format'
-note = 'The exchange reads a stored contract by its fixed members.'
+note = 'The receiver selects a pinned assignment of member names, method names, waiver presence and exclusions.'
 
 [[direction]]
 id = 'direction:isotrip-exchange:exchange-command-read'

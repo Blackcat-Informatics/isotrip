@@ -325,6 +325,18 @@ fn documents(path: &Path) -> Result<()> {
     configured_trees(path)?;
     datasets(path)?;
     event_mappings(path)?;
+    let mut request = isotrip_format::ContractSpec::rows();
+    request.fields.input = "sourceDigest".into();
+    request.omit_empty_waivers = true;
+    for (label, method) in &mut request.vocabulary {
+        if *method == isotrip_format::Method::Residual {
+            *label = "joinByRow".into();
+        }
+    }
+    let id = "urn:example:preservation-request";
+    publish(path, "request", id, "1", &request)?;
+    request.methods.remove(&isotrip_format::Method::Residual);
+    publish(path, "request-narrow", id, "2", &request)?;
     Ok(())
 }
 

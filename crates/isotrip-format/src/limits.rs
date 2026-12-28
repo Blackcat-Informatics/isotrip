@@ -135,6 +135,13 @@ impl Amounts {
         Ok(())
     }
 
+    /// Portable per-document ceilings for the interpreted exchange envelope.
+    /// Charge the command and each evidence record separately.
+    pub const EXCHANGE_DOCUMENT: isotrip_core::Limits = isotrip_core::Limits {
+        bytes: 16 << 20,
+        items: 1 << 18,
+    };
+
     /// Explicit portable receiver preset, adjustable before use.
     pub const PORTABLE: Self = {
         use Quantity::{Checks, Depth, Digits, Edges, Facts, Fields, Path, Pins, Scratch, Work};
