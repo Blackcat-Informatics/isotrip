@@ -73,8 +73,15 @@ page has been read as plain data, a positive count for any other kind or
 encoding contradicts those pages and gives `E_TYPE`.
 
 The chunk must list the plain value encoding when it holds plain pages.
-It can omit the level encoding. Version 1 states the level encodings in
-the page header and version 2 fixes them. Read exactly the declared number
+It can omit the level encoding. The version 1
+[page header](https://github.com/apache/parquet-format/blob/apache-parquet-format-2.10.0/src/main/thrift/parquet.thrift#L576-L588)
+requires an encoding for both definition and repetition levels.
+[Nested Encoding](https://github.com/apache/parquet-format/blob/apache-parquet-format-2.10.0/README.md#nested-encoding)
+permits only `RLE` and `BIT_PACKED`. Any other encoding gives `E_TYPE`,
+even when the column omits the corresponding
+[level data](https://github.com/apache/parquet-format/blob/apache-parquet-format-2.10.0/README.md#data-pages).
+The reader accepts `RLE` and reports `BIT_PACKED` through `LevelEncoding`.
+Version 2 fixes both encodings to `RLE`. Read exactly the declared number
 of levels. The last packed run can include whole padding groups. Its full
 extent must fit in the level stream and no run may follow the last level.
 A repeated run has no padding.
@@ -213,8 +220,13 @@ tag, the expected nodes and buffers and valid stored ranges. Its payload
 requires a decompressor. All supported types have fixed buffer counts,
 so a nonempty vector of variadic counts contradicts the schema.
 
-Check the type, name, nullability, dictionary reference and metadata
-vector of each field before reporting a feature of that field. Without
+Check the schema's references to the fields, metadata and features
+vectors before reporting an unsupported byte order. For each field,
+including a list child, check the type, name, nullability, dictionary
+reference and metadata vector before reporting a feature of that field.
+Checking a metadata vector includes checking every entry, its required
+key and its optional value. Charge each entry and its text once, even
+when the same field also requires a type or dictionary decision. Without
 declared columns, a missing, empty or repeated column name needs
 `FieldIdentity`. A page file without columns needs `EmptyPageSchema`.
 A valid microsecond instant between model milliseconds needs

@@ -37,7 +37,29 @@ fn time_unit(epoch: Epoch) -> i16 {
     }
 }
 
-// Most tables have no metadata; they pay a test and no call.
+/// Check all entries once, retaining only the decision needed after type
+/// and dictionary admission. An extension in one entry cannot hide damage
+/// in a later entry.
+enum Metadata {
+    Empty,
+    Ordinary,
+    Extension,
+}
+
+impl Metadata {
+    fn admit(self, meter: &impl Visitor) -> Result<()> {
+        if matches!(self, Self::Empty) {
+            return Ok(());
+        }
+        meter.metadata()?;
+        if matches!(self, Self::Extension) {
+            return Err(Error::Unsupported(Feature::Extension, "extension type"));
+        }
+        Ok(())
+    }
+}
+
+// Most tables have no metadata and pay only a test.
 #[expect(
     clippy::inline_always,
     reason = "measured in retired instructions for each record batch"
@@ -45,30 +67,32 @@ fn time_unit(epoch: Epoch) -> i16 {
 #[inline(always)]
 fn metadata<'a>(
     values: Option<impl Iterator<Item = std::result::Result<KeyValue<'a>, Refusal>>>,
-    meter: &mut impl Visitor,
-) -> Result<()> {
+    meter: &mut impl Budget,
+) -> Result<Metadata> {
     match values {
         Some(values) => entries(values, meter),
-        None => Ok(()),
+        None => Ok(Metadata::Empty),
     }
 }
 
 fn entries<'a>(
     values: impl Iterator<Item = std::result::Result<KeyValue<'a>, Refusal>>,
-    meter: &mut impl Visitor,
-) -> Result<()> {
+    meter: &mut impl Budget,
+) -> Result<Metadata> {
+    let mut found = Metadata::Empty;
     for item in values {
         meter.spend(Quantity::Work, 1)?;
         let (key, value) = item?.pair()?;
         let key = key.ok_or(Error::Invalid("metadata key"))?;
         let value = value.unwrap_or_default();
         meter.spend(Quantity::Work, key.len().saturating_add(value.len()))?;
-        meter.metadata()?;
         if key.starts_with("ARROW:extension:") {
-            return Err(Error::Unsupported(Feature::Extension, "extension type"));
+            found = Metadata::Extension;
+        } else if matches!(found, Metadata::Empty) {
+            found = Metadata::Ordinary;
         }
     }
-    Ok(())
+    Ok(found)
 }
 
 #[derive(Clone, Copy)]
@@ -127,7 +151,7 @@ fn message<'a>(
     if version != format::V5 {
         return Err(Error::Unsupported(Feature::EarlierVersion, "IPC version"));
     }
-    metadata(msg.custom_metadata()?, meter)?;
+    metadata(msg.custom_metadata()?, meter)?.admit(meter)?;
     Ok(Some((header, body)))
 }
 
@@ -141,11 +165,13 @@ fn field<'a, V: Visitor>(
     let nullable = item.nullable()?;
     let dictionary = item.has_dictionary()?;
     let values = item.custom_metadata()?;
-    let kind = physical_kind(item, meter)?;
+    let physical = checked_type(item)?;
+    let metadata = metadata(values, meter)?;
+    let kind = physical_kind(item, physical, meter)?;
     if dictionary {
         return Err(Error::Unsupported(Feature::Dictionary, "IPC dictionary"));
     }
-    metadata(values, meter)?;
+    metadata.admit(meter)?;
     Ok((name, nullable, kind))
 }
 
@@ -169,8 +195,12 @@ fn checked_type(item: format::Field<'_>) -> Result<Type<'_>> {
     Ok(physical)
 }
 
-fn physical_kind<V: Visitor>(item: format::Field<'_>, meter: &mut V) -> Result<V::Type> {
-    match checked_type(item)? {
+fn physical_kind<V: Visitor>(
+    item: format::Field<'_>,
+    physical: Type<'_>,
+    meter: &mut V,
+) -> Result<V::Type> {
+    match physical {
         Type::Utf8 => meter.interpret(Physical::Text),
         Type::Timestamp { unit, timezone } => meter.interpret(Physical::Timestamp {
             epoch: match unit {
@@ -189,7 +219,7 @@ fn physical_kind<V: Visitor>(item: format::Field<'_>, meter: &mut V) -> Result<V
             let name = child.name()?;
             let nullable = child.nullable()?;
             let dictionary = child.has_dictionary()?;
-            let values = child.custom_metadata()?;
+            let metadata = metadata(child.custom_metadata()?, meter)?;
             if physical != Type::Utf8 || !nullable {
                 return Err(Error::Unsupported(Feature::ListChild, "list element type"));
             }
@@ -197,7 +227,7 @@ fn physical_kind<V: Visitor>(item: format::Field<'_>, meter: &mut V) -> Result<V
             if dictionary {
                 return Err(Error::Unsupported(Feature::Dictionary, "IPC dictionary"));
             }
-            metadata(values, meter)?;
+            metadata.admit(meter)?;
             meter.interpret(Physical::List)
         }
         Type::Decimal {
@@ -218,11 +248,15 @@ fn physical_kind<V: Visitor>(item: format::Field<'_>, meter: &mut V) -> Result<V
 }
 
 fn schema_options(actual: Schema<'_>, meter: &mut impl Visitor) -> Result<()> {
-    if actual.endianness()? != format::LITTLE {
+    let order = actual.endianness()?;
+    let values = actual.custom_metadata()?;
+    let features = actual.features()?;
+    let metadata = metadata(values, meter)?;
+    if order != format::LITTLE {
         return Err(Error::Unsupported(Feature::BigEndian, "IPC byte order"));
     }
-    metadata(actual.custom_metadata()?, meter)?;
-    if actual.features()?.is_some_and(|v| !v.is_empty()) {
+    metadata.admit(meter)?;
+    if features.is_some_and(|v| !v.is_empty()) {
         return Err(Error::Unsupported(
             Feature::SchemaFeatures,
             "IPC schema features",
