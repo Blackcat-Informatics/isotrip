@@ -87,6 +87,19 @@ fn mime_recovers_opaque_bytes_and_identifies_only_the_decoded_part() -> Result<(
         .expect_err("another definition");
     assert_eq!(refused.downcast_ref::<Code>(), Some(&Code::Bind));
     let unit = engine.recover(&product, &trig)?;
+    let absent = isotrip::convert::Engine::new(&stop)
+        .with_physical(isotrip::convert::Physical::new(Amounts::PORTABLE));
+    let direct = engine.read(message.format.clone(), source)?;
+    for exported in [
+        engine.export(&direct, &trig, Preset::Sidecar)?,
+        engine.export(&unit, &trig, Preset::Archive)?,
+    ] {
+        let refused = changed.recover(&exported, &trig).expect_err("changed pin");
+        assert_eq!(refused.downcast_ref::<Code>(), Some(&Code::Bind));
+        let refused = absent.recover(&exported, &trig).expect_err("no reader");
+        assert_eq!(refused.downcast_ref::<Code>(), Some(&Code::Capability));
+        engine.recover(&exported, &trig)?;
+    }
     let encodings = literals(&unit, "https://w3id.org/purrdf/mime#transferEncoding");
     let digests = literals(&unit, "https://w3id.org/purrdf/mime#decodedDigest");
     let [(part, digest)] = digests.as_slice() else {

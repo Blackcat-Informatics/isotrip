@@ -145,7 +145,8 @@ pub fn visit_claims<E>(
         .collect();
     // Index borrowed rows. A wide row has one handle per matched verse,
     // and its reified terms live only while spelling the current claim.
-    let mut matches = Vec::new();
+    let count = document.citations().iter().map(|r| r.lifted().len()).sum();
+    let mut matches = Vec::with_capacity(count);
     for row in document.citations() {
         matches.extend(row.lifted().iter().map(|&(_, unit)| (unit, row)));
     }
@@ -247,45 +248,71 @@ struct CitationEdge<'d> {
     reified: Vec<String>,
 }
 
-/// Charge the repeated row preimage, anchor terms, source paths and
-/// statement storage before adding another match. Each anchor occurs both
-/// on the unit and inside a triple term on the citation.
+/// Bound the canonical escapes in a typed literal, including its delimiters.
+fn literal_bytes(value: &str, datatype: &str) -> usize {
+    value.chars().fold(datatype.len() + 6, |total, c| {
+        total.saturating_add(match c {
+            '"' | '\\' => 2,
+            c if c.is_control() => 6,
+            c => c.len_utf8(),
+        })
+    })
+}
+
+/// Bound the storage and work repeated for each verse the row matches.
+/// A rendered anchor and its triple term stay live while the framed row
+/// and triple terms are copied and hashed for the citation identity.
 pub(super) fn edge_cost(
     row: &crate::dialect::RawRow,
     profile: &Profile,
     id: &str,
 ) -> (usize, usize) {
     let v = &profile.vocabulary;
-    let node = v.node_base.len()
-        + crate::identity::CITATION_KIND.as_str().len()
-        + crate::DIGEST_ALGORITHM.len()
-        + 2
-        + 2 * size_of::<[u8; 32]>();
-    let anchor_base = profile
-        .canon_base
-        .as_ref()
-        .map_or(v.dt_anchor.len(), String::len);
-    let anchor = node + v.cites.len() + anchor_base;
-    let targets = row.anchors.len().saturating_mul(anchor);
-    let paths = row
-        .sources
-        .len()
-        .saturating_mul(v.dt_path.len() + v.canon_source.len());
-    let work = (row.end - row.start)
-        .saturating_add(id.len())
-        .saturating_add(node)
-        .saturating_add(targets)
-        .saturating_add(paths);
-    let lines = row
+    let kind = crate::identity::CITATION_KIND.as_str().len();
+    let digest = size_of::<[u8; 32]>();
+    let suffix = crate::DIGEST_ALGORITHM.len() + 2 + 2 * digest;
+    let node = v.node_base.len() + kind + suffix;
+    let unit = v.node_base.len() + UNIT_KIND.as_str().len() + suffix;
+    // Seven framed fields, including two offsets and two digests.
+    let identity = 7 * 8 + kind + id.len() + 16 + 2 * digest + crate::DIGEST_ALGORITHM.len();
+    let mut framed = (row.end - row.start).saturating_add(16 + unit);
+    let mut terms = 0_usize;
+    let mut lines =
+        2 * node + crate::RDF_TYPE.len() + v.citation_class.len() + v.in_unit.len() + unit + 22;
+    for anchor in &row.anchors {
+        let object = profile.canon_base.as_ref().map_or_else(
+            || literal_bytes(anchor, &v.dt_anchor),
+            |base| base.len() + anchor.len() + 2,
+        );
+        let reified = object.saturating_add(unit + v.cites.len() + 14);
+        framed = framed.saturating_add(8).saturating_add(reified);
+        terms = terms.saturating_add(object).saturating_add(reified);
+        lines = lines
+            .saturating_add(unit + v.cites.len() + node + crate::RDF_REIFIES.len() + 18)
+            .saturating_add(object)
+            .saturating_add(reified);
+    }
+    for path in &row.sources {
+        let object = literal_bytes(path, &v.dt_path);
+        terms = terms.saturating_add(object);
+        lines = lines
+            .saturating_add(node + v.canon_source.len() + 9)
+            .saturating_add(object);
+    }
+    let preimages = framed.saturating_add(identity);
+    // The writer builds terms, copies them to sorted lines and joins the claim.
+    let copies = terms.saturating_add(lines).saturating_mul(2);
+    let work = copies.saturating_add(preimages.saturating_mul(2));
+    let strings = row
         .anchors
         .len()
-        .saturating_mul(2)
+        .saturating_mul(4)
         .saturating_add(row.sources.len())
-        .saturating_add(2);
-    let scratch = work
-        .saturating_mul(2)
-        .saturating_add(lines.saturating_mul(node + size_of::<String>()))
-        .saturating_add(size_of::<(u64, usize)>() + size_of::<(usize, &Citation)>());
+        .saturating_add(3);
+    let scratch = copies
+        .saturating_add(preimages)
+        .saturating_add(strings.saturating_mul(size_of::<String>()))
+        .saturating_add(size_of::<(usize, &Citation)>());
     (work, scratch)
 }
 

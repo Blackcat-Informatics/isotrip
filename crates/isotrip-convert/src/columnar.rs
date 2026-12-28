@@ -622,10 +622,16 @@ impl Engine<'_> {
         &self,
         format: &Format,
         direction: Direction,
-    ) -> Result<Option<&Plan>> {
+    ) -> Result<Option<(&Alias, &Plan)>> {
         Ok(match format {
-            Format::Parts(alias) => Some(self.parts(alias)?.plan(direction)?),
-            Format::Outline(alias) => Some(self.outline(alias)?.plan(direction)?),
+            Format::Parts(alias) => {
+                let binding = self.parts(alias)?;
+                Some((binding.alias(), binding.plan(direction)?))
+            }
+            Format::Outline(alias) => {
+                let binding = self.outline(alias)?;
+                Some((binding.alias(), binding.plan(direction)?))
+            }
             _ => None,
         })
     }

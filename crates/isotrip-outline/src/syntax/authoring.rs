@@ -261,7 +261,7 @@ fn comments(
                 .memory(|m| purrdf_lex::html::comment_body_with_memory(&input.text[at..], m))?;
             at += count;
             if closed {
-                budget.push(
+                budget.occurrence(
                     found,
                     AuthoringComment {
                         source: span(start, input.map[at - 1] + 1),

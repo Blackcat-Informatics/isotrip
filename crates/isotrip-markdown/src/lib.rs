@@ -529,7 +529,7 @@ fn analyze_syntax_validated<'a>(
     if let Some(base) = canon {
         validate_anchors(&reading, base)?;
     }
-    let (document, cost) = Document::assemble(id, syntax, &reading, profile, quads, stopped)?;
+    let (document, cost) = Document::assemble(id, syntax, reading, profile, quads, stopped)?;
     // The write side of the codec, held in every build: a document is
     // admitted only if the spans its projection will emit decode back
     // to these very bytes under the kernel's cover law. A defect here

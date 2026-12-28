@@ -470,6 +470,15 @@ impl Vocabulary {
         Ok(())
     }
 
+    pub(crate) fn distinct_predicates(&self) -> bool {
+        let mut fields = self.fields();
+        fields.sort_unstable_by_key(|&(_, iri)| iri);
+        fields.windows(2).all(|pair| pair[0].1 != pair[1].1)
+            && fields
+                .iter()
+                .all(|&(_, iri)| iri != crate::RDF_TYPE && iri != crate::RDF_REIFIES)
+    }
+
     /// The one base every IRI is derived from by the local names, when
     /// there is one: the compact form of the stage description.
     fn common_base(&self) -> Option<&str> {

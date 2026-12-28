@@ -472,3 +472,48 @@ fn repeated_ranges_are_charged_for_each_matching_verse_before_rendering() {
     };
     assert!(text[position.byte..].starts_with(row));
 }
+
+#[test]
+fn a_long_anchor_charges_each_lift_for_its_rendering_and_preimage() {
+    use isotrip_markdown::{MarkdownError, SyntaxError, SyntaxLimits, analyze_syntax_with, syntax};
+    use std::fmt::Write as _;
+    let mut text = String::from("# T\n\n");
+    for verse in 1..=32 {
+        writeln!(text, "{verse}. Verse.\n").unwrap();
+    }
+    text.push_str("## Concordance\n\n| Verses | Canon source | Anchors |\n| --- | --- | --- |\n");
+    let anchor = "a".repeat(8192);
+    writeln!(text, "| 1–32 | `atlas/a.ttl` | `{anchor}` |").unwrap();
+    let scan = syntax(&text, SyntaxLimits::portable()).unwrap();
+    let profile = v1();
+    let (doc, _) = analyze_syntax_with(GUIDE_ID, &scan, &profile, None, &|| false).unwrap();
+    assert_eq!(doc.citations()[0].lifted().len(), 32);
+    for resource in ["work", "auxiliary bytes"] {
+        let mut limits = SyntaxLimits::portable();
+        let copies = 32 * anchor.len() * 4;
+        if resource == "work" {
+            limits.work = scan.work + copies as u64;
+        } else {
+            limits.auxiliary_bytes = scan.auxiliary_bytes + copies;
+        }
+        let bounded = syntax(&text, limits).unwrap();
+        assert!(matches!(
+            analyze_syntax_with(GUIDE_ID, &bounded, &profile, None, &|| false),
+            Err(MarkdownError::Syntax(SyntaxError::Limit { resource: actual, .. })) if actual == resource
+        ));
+    }
+}
+
+#[test]
+fn a_shared_predicate_counts_an_equal_offset_once() {
+    use isotrip_markdown::{SyntaxLimits, analyze_syntax_with, render, syntax};
+    let mut profile = v1();
+    profile.vocabulary.scalar_start = profile.vocabulary.byte_start.clone();
+    let scan = syntax("body", SyntaxLimits::portable()).unwrap();
+    let (doc, _) = analyze_syntax_with(GUIDE_ID, &scan, &profile, None, &|| false).unwrap();
+    let actual = render(&doc)
+        .iter()
+        .map(|claim| claim.turtle.lines().count())
+        .sum();
+    analyze_syntax_with(GUIDE_ID, &scan, &profile, Some(actual), &|| false).unwrap();
+}

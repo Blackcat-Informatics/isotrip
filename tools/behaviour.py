@@ -417,6 +417,9 @@ def observe_outline(root, binary, source, work):
     heading, = run("markdown", request)["headings"]
     expect(heading, {"text": "Meeting", "level": "2", "start": "0"})
     expect(run("markdown", request, without=["AuthorBlocks"]), WITHDRAWN)
+    for occurrence in (b"<!--x-->\n", b'<a href="x">\n', b"[ref]: target\n"):
+        expect(run("markdown", dict(request, source=occurrence.hex()),
+                   limits={"Values": "0"}), OVER_CEILING)
     scalar = {"op": "mask", "carrier": "md", "text": "a`hidden`b`unfinished"}
     expect(run("markdown", scalar), {"status": "masked", "text": "a b`unfinished"})
     expect(run("markdown", scalar, without=["MaskCode"]), WITHDRAWN)

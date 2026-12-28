@@ -26,7 +26,7 @@ pub use fields::{
     Binding, Field, Inference, InferenceError, InferenceLimits, Resolution, Semantics, correspond,
 };
 pub use isotrip_ledger as loss;
-use isotrip_model::{Asset, units_equal};
+use isotrip_model::{Asset, DocumentSource, units_equal};
 pub use isotrip_model::{Cancellation, Stop, Unit};
 pub use isotrip_profile::Kind;
 use isotrip_rdf::{Adapter, Source};
@@ -69,7 +69,7 @@ pub struct Product {
     /// product embeds none of them.
     pub dependencies: Vec<[u8; 32]>,
     admission: Vec<Step>,
-    document_source: Option<(Format, isotrip_format::Pin)>,
+    document_source: Option<Arc<DocumentSource>>,
     policy: Preset,
     selection: View,
 }
@@ -194,7 +194,14 @@ impl<'a> Engine<'a> {
             media: format.media().to_owned(),
             source,
         };
-        self.attach(data, vec![asset])
+        let unit = self.attach(data, vec![asset])?;
+        let Some((alias, plan)) = self.source_plan(format, isotrip_format::Direction::Read)? else {
+            return Ok(unit);
+        };
+        Ok(unit.with_document_source(Arc::new(DocumentSource {
+            alias: alias.clone(),
+            pin: plan.pin().clone(),
+        }))?)
     }
 
     /// Attach assets to a dataset under the bounds of a unit.
@@ -412,6 +419,7 @@ impl<'a> Engine<'a> {
         let mut product = self.publish_with(archive, target, preset, step, primary)?;
         product.dependencies = carrier.dependencies.to_vec();
         product.selection = carrier.selection;
+        product.document_source = carrier.frozen().and_then(Unit::document_source).cloned();
         Ok(product)
     }
 
@@ -562,9 +570,6 @@ impl<'a> Engine<'a> {
                 Err(error) => error,
             }
         })?;
-        if let Some(plan) = self.source_plan(&source.format, isotrip_format::Direction::Read)? {
-            result.document_source = Some((source.format.clone(), plan.pin().clone()));
-        }
         result.admission = ledger.steps.clone();
         ledger.steps.append(&mut result.ledger.steps);
         result.ledger = ledger;
@@ -617,16 +622,20 @@ impl<'a> Engine<'a> {
             .witness
             .as_deref()
             .ok_or("missing recovery archive")?;
-        let unit = self.read(Format::Itp, witness)?;
-        if let Some((format, pin)) = &product.document_source {
-            let plan = self
-                .source_plan(format, isotrip_format::Direction::Read)?
+        let mut unit = self.read(Format::Itp, witness)?;
+        if let Some(source) = &product.document_source {
+            let endpoint = self
+                .endpoint(&source.alias.name)
+                .map_err(|_missing| isotrip_format::Code::Capability)?;
+            let (alias, plan) = self
+                .source_plan(&endpoint.format, isotrip_format::Direction::Read)?
                 .ok_or(isotrip_format::Code::Bind)?;
-            if plan.pin() != pin {
+            if alias != &source.alias || plan.pin() != &source.pin {
                 return Err(isotrip_format::Code::Bind.into());
             }
-            self.matching_source(&unit, format)?
+            self.matching_source(&unit, &endpoint.format)?
                 .ok_or(isotrip_format::Code::Evidence)?;
+            unit = unit.with_document_source(Arc::clone(source))?;
         }
         let expected = replay(&unit)?;
         if expected.primary != product.primary

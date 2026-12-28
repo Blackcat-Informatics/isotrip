@@ -177,6 +177,12 @@ operation and, when present, the complete writer and edit traversals.
 An empty traversal withdraws that direction. A reversible exchange
 requires both reading and writing.
 
+Opening a catalog validates all its entries. An unsupported model
+rejects the whole catalog, including otherwise readable entries.
+Install compatible readers before distributing a catalog that uses
+new models. Keep the prior catalog root and its referenced store
+together and restore both when rolling back the reader.
+
 Count both mapping references against `Edges`, even when their pins
 match. Within a mapping or catalog, deduct the columns of each distinct
 storage declaration and the fields of each mapping or projection from
@@ -313,8 +319,7 @@ applies its own ceilings independently. Charge `Fields` per header,
 for bytes emitted during transfer validation. Bound the projected graph
 by `Quads` and the reconstructed source by `Input` and `Product`.
 Exact export requires a writer and one asset whose reread reproduces the
-whole unit. Sidecar recovery checks the selected definition pin and the
-same correspondence before replay.
+whole unit.
 
 ### Outlines
 
@@ -340,6 +345,15 @@ in the title.
 The reader charges `Work` and bounds source bytes, storage, occurrences,
 nesting, projection statements and reconstructed bytes. An exact writer
 requires the same scan as its reader. Its source asset must agree with
-the entire unit on reread. Recovery checks the source definition pin and
-repeats that comparison before replay. A native graph export accounts for
+the entire unit on reread. A native graph export accounts for
 each omitted source asset in the shared loss ledger.
+
+### Recovery of part trees and outlines
+
+Keep the Rust `Product` and the selected reader definition for sidecar
+or archive recovery. The resident unit carries the registration and the
+selected pin through export, including mapped export. Recovery checks
+both, reopens the sole asset and compares the entire unit before replay.
+The recovered unit retains the same requirement. The archive stores the
+datasets and assets alone. The command's `primary`, `witness` and `ledger`
+cannot establish which definition admitted the source.

@@ -573,11 +573,21 @@ struct Projection<'s> {
     syntax: &'s crate::SyntaxDocument<'s>,
     stopped: &'s dyn Fn() -> bool,
     quad_limit: Option<usize>,
+    distinct_predicates: bool,
     minimum: usize,
     cost: crate::ProjectionCost,
 }
 
 impl Projection<'_> {
+    fn reserve<T>(&mut self, at: usize, items: &mut Vec<T>) -> Result<(), MarkdownError> {
+        if items.len() == items.capacity() {
+            let growth = items.len().max(1);
+            self.charge(at, 0, growth.saturating_mul(size_of::<T>()), 0)?;
+            items.reserve_exact(growth);
+        }
+        Ok(())
+    }
+
     fn charge(
         &mut self,
         at: usize,
@@ -588,7 +598,14 @@ impl Projection<'_> {
         if (self.stopped)() {
             return Err(MarkdownError::Syntax(crate::SyntaxError::Cancelled));
         }
-        self.minimum = self.minimum.saturating_add(quads);
+        // Aliased predicates can collapse equal objects on the same subject.
+        // Count one statement per node until the claim writer deduplicates it.
+        let distinct = if self.distinct_predicates {
+            quads
+        } else {
+            quads.min(1)
+        };
+        self.minimum = self.minimum.saturating_add(distinct);
         self.cost.work = self.cost.work.saturating_add(work);
         self.cost.auxiliary_bytes = self.cost.auxiliary_bytes.saturating_add(scratch);
         self.syntax
@@ -868,7 +885,7 @@ impl<'a> Document<'a> {
     pub(crate) fn assemble(
         id: &'a str,
         syntax: &crate::SyntaxDocument<'a>,
-        reading: &Reading,
+        mut reading: Reading,
         profile: &Profile,
         quads: Option<usize>,
         stopped: &dyn Fn() -> bool,
@@ -878,28 +895,29 @@ impl<'a> Document<'a> {
             syntax,
             stopped,
             quad_limit: quads,
+            distinct_predicates: quads.is_none() || profile.vocabulary.distinct_predicates(),
             minimum: 0,
             cost: crate::ProjectionCost::default(),
         };
-        budget.charge(0, 0, 0, 5 + usize::from(reading.title.is_some()))?;
-        let sections = assemble_sections(reading, source.len());
-        for section in &sections {
-            budget.charge(
-                section.heading_span().range().start,
-                0,
-                size_of::<Section>(),
-                10 + usize::from(section.parent().is_some()),
-            )?;
-        }
-        let units = assemble_units(source, reading, profile, &mut budget)?;
-        let structures = structure_spans(&sections, &units, source.len() as u64);
         budget.charge(
             0,
             0,
-            size_of_val(structures.as_slice()),
-            structures.len().saturating_mul(7),
+            reading
+                .title
+                .as_ref()
+                .map_or(0, String::capacity)
+                .saturating_add(
+                    reading
+                        .defective_rows
+                        .len()
+                        .saturating_mul(size_of::<MalformedRow<'_>>()),
+                ),
+            5 + usize::from(reading.title.is_some()),
         )?;
-        let citations = assemble_citations(reading, &units, profile, id, &mut budget)?;
+        let sections = assemble_sections(&mut reading, source.len(), &mut budget)?;
+        let units = assemble_units(source, &reading, profile, &mut budget)?;
+        let structures = structure_spans(&sections, &units, source.len() as u64, &mut budget)?;
+        let citations = assemble_citations(&reading, &units, profile, id, &mut budget)?;
         let malformed_rows = reading
             .defective_rows
             .iter()
@@ -914,7 +932,7 @@ impl<'a> Document<'a> {
                 id,
                 source,
                 profile: profile.clone(),
-                title: reading.title.clone(),
+                title: reading.title,
                 sections,
                 units,
                 structures,
@@ -934,25 +952,34 @@ impl<'a> Document<'a> {
 /// overlap of a split's continuation and the nesting of nothing are
 /// both absorbed by the same rule: the cursor only ever moves forward,
 /// to the furthest end seen.
-fn structure_spans(sections: &[Section], units: &[Unit<'_>], len: u64) -> Vec<Span> {
-    let mut covered: Vec<Span> = units
-        .iter()
-        .map(Unit::span)
-        .chain(sections.iter().map(Section::heading_span))
-        .collect();
-    covered.sort_unstable_by_key(|s| (s.start, s.end));
+fn structure_spans(
+    sections: &[Section],
+    units: &[Unit<'_>],
+    len: u64,
+    budget: &mut Projection<'_>,
+) -> Result<Vec<Span>, MarkdownError> {
+    let mut headings = sections.iter().map(Section::heading_span).peekable();
+    let mut pieces = units.iter().map(Unit::span).peekable();
     let mut out = Vec::new();
-    let mut cursor = 0u64;
-    for span in covered {
-        if span.start > cursor {
-            out.push(Span::new(cursor, span.start));
+    let mut cursor = 0;
+    loop {
+        let span = match (headings.peek(), pieces.peek()) {
+            (Some(h), Some(p)) if h.start <= p.start => headings.next(),
+            (_, Some(_)) => pieces.next(),
+            _ => headings.next(),
+        };
+        let start = span.map_or(len, |s| s.start);
+        if cursor < start {
+            let gap = Span::new(cursor, start);
+            let at = gap.range().start;
+            budget.charge(at, 0, 0, 7)?;
+            budget.reserve(at, &mut out)?;
+            out.push(gap);
         }
+        let Some(span) = span else { break };
         cursor = cursor.max(span.end);
     }
-    if cursor < len {
-        out.push(Span::new(cursor, len));
-    }
-    out
+    Ok(out)
 }
 
 /// A section runs to the next section at its level or above, and its
@@ -987,39 +1014,52 @@ fn structure_spans(sections: &[Section], units: &[Unit<'_>], len: u64) -> Vec<Sp
 /// in force are exactly those with no later section at their level or
 /// above — and the vector suite holds them to one answer over generated
 /// level sequences rather than trusting them to stay in step.
-fn assemble_sections(reading: &Reading, len: usize) -> Vec<Section> {
-    let raw = &reading.sections;
+fn assemble_sections(
+    reading: &mut Reading,
+    len: usize,
+    budget: &mut Projection<'_>,
+) -> Result<Vec<Section>, MarkdownError> {
+    let raw = std::mem::take(&mut reading.sections);
+    // Parent links form the open stack. Count children before reserving
+    // their lists so each list holds exactly its admitted indices.
+    for s in &raw {
+        let bytes = size_of::<Section>() + size_of::<usize>();
+        budget.charge(s.start, 0, bytes.saturating_add(s.heading.capacity()), 10)?;
+    }
+    let mut counts = vec![0_usize; raw.len()];
     let mut sections: Vec<Section> = Vec::with_capacity(raw.len());
-    let mut stack: Vec<usize> = Vec::new();
-    for (index, s) in raw.iter().enumerate() {
-        while let Some(&open) = stack.last() {
-            if raw[open].level < s.level {
+    let mut parent: Option<usize> = None;
+    for (index, s) in raw.into_iter().enumerate() {
+        while let Some(open) = parent {
+            if sections[open].level < s.level {
                 break;
             }
-            stack.pop();
             sections[open].span.end = s.start as u64;
+            parent = sections[open].parent;
+        }
+        if let Some(open) = parent {
+            budget.charge(s.start, 0, size_of::<usize>(), 1)?;
+            counts[open] += 1;
         }
         sections.push(Section {
             level: s.level,
             ordinal: index as u64,
-            parent: stack.last().copied(),
+            parent,
             children: Vec::new(),
-            heading: s.heading.clone(),
-            // Open to the document's end; a later section that closes
-            // this one overwrites it, and one that never comes leaves
-            // the section running to the end, which is the law.
+            heading: s.heading,
             span: Span::new(s.start as u64, len as u64),
             heading_span: Span::new(s.start as u64, s.line_end as u64),
             movement: s.movement,
         });
-        stack.push(index);
+        parent = Some(index);
     }
-    for index in 0..sections.len() {
+    for (index, count) in counts.into_iter().enumerate() {
+        sections[index].children = Vec::with_capacity(count);
         if let Some(parent) = sections[index].parent {
             sections[parent].children.push(index);
         }
     }
-    sections
+    Ok(sections)
 }
 
 /// Each unit the reader stated, through the split law, with its scalar
@@ -1051,7 +1091,8 @@ fn assemble_units<'a>(
                 + usize::from(raw.verse.is_some())
                 + usize::from(!raw.lineage.is_empty())
                 + usize::from(previous.is_some());
-            budget.charge(start, end - start, size_of::<Unit<'_>>(), statements)?;
+            budget.charge(start, end - start, 0, statements)?;
+            budget.reserve(start, &mut units)?;
             units.push(Unit {
                 context_bytes: profile.context_bytes,
                 source,
@@ -1139,16 +1180,17 @@ fn assemble_citations(
                 if let Some(gap) = open
                     && gap < verse
                 {
-                    budget.charge(row.start, 0, size_of::<(u64, u64)>(), 0)?;
+                    budget.reserve(row.start, &mut unmatched)?;
                     unmatched.push((gap, verse - 1));
                 }
+                budget.reserve(row.start, &mut lifted)?;
                 lifted.push((verse, unit));
                 open = verse.checked_add(1);
             }
             if let Some(gap) = open
                 && gap <= row.last
             {
-                budget.charge(row.start, 0, size_of::<(u64, u64)>(), 0)?;
+                budget.reserve(row.start, &mut unmatched)?;
                 unmatched.push((gap, row.last));
             }
             Ok(Citation {

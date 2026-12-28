@@ -217,6 +217,17 @@ impl From<Limits> for UnitOptions<'_> {
     }
 }
 
+/// The reader required to verify a document cover during recovery.
+/// This requirement travels with a resident unit. Archive bytes and logical
+/// equality cover the datasets and assets alone.
+#[derive(Debug)]
+pub struct DocumentSource {
+    /// The registration used to select the reader.
+    pub alias: isotrip_format::Alias,
+    /// The selected definition, including any local restriction.
+    pub pin: isotrip_format::Pin,
+}
+
 /// Immutable §U.1 views and their admitted assets. Each asset owns one
 /// graph in the expanded view. No owned graph occurs in the explicit view.
 #[derive(Debug)]
@@ -226,6 +237,7 @@ pub struct Unit {
     assets: Vec<Asset>,
     names: Vec<String>,
     typed: std::collections::BTreeMap<usize, Typed>,
+    document_source: Option<Arc<DocumentSource>>,
 }
 
 impl Unit {
@@ -275,6 +287,7 @@ impl Unit {
             assets,
             names: generated.names,
             typed: generated.typed,
+            document_source: None,
         })
     }
 
@@ -318,7 +331,32 @@ impl Unit {
             assets,
             names: generated.names,
             typed: generated.typed,
+            document_source: None,
         })
+    }
+
+    /// Require recovery to reopen the sole document asset with this reader.
+    /// The declaration alone proves no correspondence with the dataset.
+    /// # Errors
+    /// Return a binding error for a second declaration, a different media
+    /// type or any number of assets other than one.
+    pub fn with_document_source(
+        mut self,
+        source: Arc<DocumentSource>,
+    ) -> Result<Self, isotrip_format::Code> {
+        if self.document_source.is_some()
+            || !matches!(self.assets(), [asset] if asset.media == source.alias.media)
+        {
+            return Err(isotrip_format::Code::Bind);
+        }
+        self.document_source = Some(source);
+        Ok(self)
+    }
+
+    /// The reader required for document recovery, if declared.
+    #[must_use]
+    pub fn document_source(&self) -> Option<&Arc<DocumentSource>> {
+        self.document_source.as_ref()
     }
 
     /// Return the checked typed value for the one-based source key, if bound.

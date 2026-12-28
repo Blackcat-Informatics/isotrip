@@ -234,13 +234,27 @@ impl Engine<'_> {
             for (q, amount) in [
                 (Quantity::Work, lines.len()),
                 (Quantity::Quads, lines.lines().count()),
-                (Quantity::Scratch, lines.len()),
             ] {
                 left.spend(q, amount).map_err(|_cause| Code::Limit)?;
             }
-            triples
-                .try_reserve(lines.len())
-                .map_err(|_cause| Code::Limit)?;
+            // The current claim stays live until its bytes reach the output.
+            // Only output capacity remains charged between claims.
+            let available = left[Quantity::Scratch]
+                .checked_sub(lines.capacity())
+                .ok_or(Code::Limit)?;
+            let capacity = triples.capacity();
+            let needed = triples.len().checked_add(lines.len()).ok_or(Code::Limit)?;
+            if needed > capacity {
+                let growth = (needed - capacity).max(capacity.min(available));
+                if growth > available {
+                    return Err(Code::Limit.into());
+                }
+                left.spend(Quantity::Scratch, growth)
+                    .map_err(|_cause| Code::Limit)?;
+                triples
+                    .try_reserve_exact(capacity - triples.len() + growth)
+                    .map_err(|_cause| Code::Limit)?;
+            }
             triples.push_str(&lines);
             Ok(())
         })?;

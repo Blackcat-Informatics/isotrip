@@ -606,7 +606,7 @@ fn html(
             )?;
             let name =
                 input.source(at + attr.source.start..at + attr.source.start + attr.name.len());
-            budget.push(&mut doc.attributes, HtmlAttribute { name, value })?;
+            budget.occurrence(&mut doc.attributes, HtmlAttribute { name, value })?;
         }
     }
     let end = at + tag.source.end;
@@ -1017,7 +1017,7 @@ pub(super) fn authoring_attributes<'a>(
             ValueSyntax::Raw,
             budget,
         )?;
-        budget.push(
+        budget.occurrence(
             links,
             AuthoringLink {
                 source: input.source(attr.source),
@@ -1104,7 +1104,7 @@ pub(super) fn authoring_definition<'a>(
     let title = parsed_title
         .map(|(range, _)| part(doc, input, range, budget))
         .transpose()?;
-    budget.push(
+    budget.occurrence(
         links,
         AuthoringLink {
             source: input.source(from..finish),

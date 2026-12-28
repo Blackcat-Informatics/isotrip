@@ -217,6 +217,7 @@ name = "isotrip-model"
 version = "0.1.0"
 dependencies = [
  "isotrip-core",
+ "isotrip-format",
  "isotrip-gpd",
  "isotrip-matrix",
  "isotrip-tree",
