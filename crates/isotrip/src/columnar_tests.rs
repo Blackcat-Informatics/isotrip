@@ -223,7 +223,10 @@ fn mapping() -> Vec<Field> {
 }
 
 fn mapped_unit(engine: &Engine<'_>, trig: &str) -> Outcome<Unit> {
-    engine.read(Format::Rdf(isotrip_rdf::Syntax::TriG), trig.as_bytes())
+    engine.read(
+        Format::Rdf(isotrip_format::Alias::lookup("trig")?),
+        trig.as_bytes(),
+    )
 }
 
 /// The typed rows of `TRIG` under `FLAT`: the absent value is a null.
@@ -279,7 +282,10 @@ fn typed_mapping_writes_both_files_and_reports_losses_at_their_cells() -> Outcom
 
         // The RDF report classifies the spelling loss as lexical.
         let trig = product.ledger.trig()?;
-        let report = engine.read(Format::Rdf(isotrip_rdf::Syntax::TriG), trig.as_bytes())?;
+        let report = engine.read(
+            Format::Rdf(isotrip_format::Alias::lookup("trig")?),
+            trig.as_bytes(),
+        )?;
         let data = report.explicit();
         let ends = |id, suffix: &str| matches!(data.resolve(id), purrdf_core::TermRef::Iri(iri) if iri.ends_with(suffix));
         assert!(
@@ -302,7 +308,9 @@ fn typed_mapping_writes_both_files_and_reports_losses_at_their_cells() -> Outcom
 #[test]
 fn a_typed_mapping_stays_within_the_ceilings_of_its_binding() -> Outcome {
     let stop = Cancellation::default();
-    let host = Physical::new(Amounts::PORTABLE).writing(Alias::lookup("parquet")?, rows_written);
+    let host = Physical::new(Amounts::PORTABLE)
+        .datasets(isotrip_rdf::installed().to_vec())
+        .writing(Alias::lookup("parquet")?, rows_written);
     let typed = |error: Error| {
         error
             .downcast::<TypedRefusal>()
@@ -711,7 +719,7 @@ fn a_typed_export_reports_an_overlay_and_refuses_a_forged_record_asset() -> Outc
     let unit = engine.read(carrier("parquet"), &parquet)?;
     let limits = portable_limits().2.unit;
     let note = br#"<urn:x> <urn:note> "kept only in the overlay" ."#;
-    let overlay = engine.read(Format::Rdf(isotrip_rdf::Syntax::TriG), note)?;
+    let overlay = engine.read(Format::Rdf(isotrip_format::Alias::lookup("trig")?), note)?;
     let assets = unit.assets().to_vec();
     let overlaid = Unit::attach(overlay.explicit().clone(), assets, limits, &stop)?;
     let product = engine.export(&overlaid, &carrier("arrow").into(), Preset::Useful)?;

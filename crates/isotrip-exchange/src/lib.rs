@@ -39,6 +39,16 @@ impl std::fmt::Debug for Receiver<'_> {
 }
 
 impl Receiver<'_> {
+    fn intermediary(&self) -> Result<isotrip_rdf::Binding> {
+        let expected = isotrip_rdf::internal(isotrip_format::DatasetUse::Exchange);
+        let syntax = isotrip_rdf::bindings(self.registry, self.storage, self.limits)?
+            .into_iter()
+            .find(|b| b.alias() == expected.alias())
+            .ok_or(Code::Bind)?;
+        syntax.plan(isotrip_format::Direction::Write)?;
+        Ok(syntax)
+    }
+
     fn directions(&self, alias: &Alias) -> Result<Directions> {
         let mut found = self.storage.iter().filter(|(key, _)| key == alias);
         if let Some((_, reader)) = found.next() {
@@ -63,7 +73,7 @@ impl Receiver<'_> {
 use isotrip_core::{Cancellation, Interrupt, Limits};
 use isotrip_model::{ComparisonError, ComparisonLimits};
 use isotrip_profile::{Amounts, Digest, Pin, Profile, Projection, Quantity, Source};
-use isotrip_rdf::{Adapter, RdfLimits, Syntax};
+use isotrip_rdf::{Adapter, RdfLimits};
 use purrdf_lex::json::{self, Object, Value};
 use thin_rust_hex as hex;
 use thin_rust_sha2::Sha256;
@@ -163,7 +173,11 @@ impl From<ComparisonError> for Error {
 }
 impl From<isotrip_rdf::Error> for Error {
     fn from(value: isotrip_rdf::Error) -> Self {
-        Self::Rdf(value)
+        match value {
+            isotrip_rdf::Error::Excluded(pin, _) => Self::Excluded(pin),
+            isotrip_rdf::Error::Registration(code) => Self::Columnar(code),
+            other => Self::Rdf(other),
+        }
     }
 }
 
@@ -334,13 +348,12 @@ impl Receiver<'_> {
     }
 }
 
-fn discovery(host: &Receiver<'_>) -> Value {
+fn advertised_limits(limits: Amounts) -> Object {
     use Quantity::{
         Additions, Assertions, Cells, Checks, DeclarationBytes, Decoded, Depth, Digits, Edges,
         Evaluations, Facts, Fields, Input, Lookups, Path, Pins, Product, Quads, Rows, Scratch,
         Text, Values, Work,
     };
-    let limits = host.limits;
     let mut amounts = Object::new();
     for key in [
         DeclarationBytes,
@@ -369,19 +382,28 @@ fn discovery(host: &Receiver<'_>) -> Value {
     ] {
         amounts.insert(format!("{key:?}"), limits[key]);
     }
+    amounts
+}
+
+fn discovery(host: &Receiver<'_>) -> Value {
+    use Quantity::{Input, Product};
+    let limits = host.limits;
     let mut directions = Object::new();
+    let amounts = advertised_limits(limits);
+    let intermediate = host.intermediary().is_ok();
     for (import, _) in host.registry.imports() {
         let available = if let Some(spec) = &import.projection {
             host.registry
                 .projection(&spec.target)
                 .is_some_and(|layout| Directions::compile(host.registry, layout).is_ok())
         } else {
-            import.roots.iter().all(|name| {
-                host.registry
-                    .carriers()
-                    .find(|(a, _)| a.name == *name)
-                    .is_some_and(|(alias, _)| host.directions(alias).is_ok())
-            })
+            intermediate
+                && import.roots.iter().all(|name| {
+                    host.registry
+                        .carriers()
+                        .find(|(a, _)| a.name == *name)
+                        .is_some_and(|(alias, _)| host.directions(alias).is_ok())
+                })
         };
         if available {
             directions.insert(

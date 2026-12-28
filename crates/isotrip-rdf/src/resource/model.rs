@@ -213,7 +213,36 @@ fn parts<'a>(value: &'a TermValue, path: &ModelPath<'_>) -> Result<Vec<Part<&'a 
     }
 }
 
-fn assemble(parts: Vec<Part<String>>, path: &ModelPath<'_>) -> Result<TermValue, ModelError> {
+/// A document input that folds the ASCII case of language tags before
+/// constructing a native term. Use [`NativeTerm`] for exact spelling.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FoldedTerm(pub NativeTerm);
+
+impl Describe for FoldedTerm {
+    fn describe() -> Description {
+        NativeTerm::describe()
+    }
+}
+
+impl<'de> Decode<'de> for FoldedTerm {
+    fn decode(path: &ModelPath<'_>, reader: &mut dyn ValueReader<'de>) -> Result<Self, ModelError> {
+        assemble(Vec::decode(path, reader)?, TagCase::Fold, path)
+            .map(NativeTerm)
+            .map(Self)
+    }
+}
+
+#[derive(Clone, Copy)]
+enum TagCase {
+    Exact,
+    Fold,
+}
+
+fn assemble(
+    parts: Vec<Part<String>>,
+    tags: TagCase,
+    path: &ModelPath<'_>,
+) -> Result<TermValue, ModelError> {
     let mut stack = Vec::<TermValue>::new();
     let mut resident = Resident;
     let mut memory = Memory::new(&mut resident);
@@ -229,9 +258,12 @@ fn assemble(parts: Vec<Part<String>>, path: &ModelPath<'_>) -> Result<TermValue,
             Part::Literal {
                 lexical,
                 datatype,
-                language,
+                mut language,
                 direction,
             } => {
+                if let (TagCase::Fold, Some(tag)) = (tags, &mut language) {
+                    tag.make_ascii_lowercase();
+                }
                 let direction = direction
                     .as_deref()
                     .map(|token| {
@@ -278,7 +310,7 @@ impl Encode for NativeTerm {
 }
 impl<'de> Decode<'de> for NativeTerm {
     fn decode(path: &ModelPath<'_>, reader: &mut dyn ValueReader<'de>) -> Result<Self, ModelError> {
-        assemble(Vec::decode(path, reader)?, path).map(Self)
+        assemble(Vec::decode(path, reader)?, TagCase::Exact, path).map(Self)
     }
 }
 
@@ -314,9 +346,9 @@ impl<'de, T> Decode<'de> for ResourceRef<T> {
         let link = Link::<String>::decode(path, reader)?;
         let graph = match link.graph {
             None => GraphSelector::Default,
-            Some(parts) => GraphSelector::Named(assemble(parts, path)?),
+            Some(parts) => GraphSelector::Named(assemble(parts, TagCase::Exact, path)?),
         };
-        let mut reference = Self::new(assemble(link.subject, path)?, graph)
+        let mut reference = Self::new(assemble(link.subject, TagCase::Exact, path)?, graph)
             .map_err(|cause| ModelError::malformed(path, "resource identity", cause))?;
         if let Some(class) = &link.class {
             validate_iri(class)

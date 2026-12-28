@@ -136,7 +136,7 @@ impl Engine<'_> {
             return Ok(unit);
         }
         self.stop.check()?;
-        let data = self.adapter().freeze(carrier.view)?;
+        let data = self.rdf.adapter(self.stop).freeze(carrier.view)?;
         let mut limits = portable_limits().2.unit;
         let lines = self.line_reader(limits.input);
         limits.lines = Some(&lines);

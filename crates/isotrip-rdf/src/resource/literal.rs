@@ -12,15 +12,16 @@ use purrdf_xsd::{XsdDatatype, XsdValue, value::ParsedValue};
 
 use super::{ResourceTerm, ValueError, ValueKind, text};
 
-/// A neutral scalar model represented by an exact canonical XSD literal.
+/// A neutral scalar represented by a declared XSD literal.
 /// Its document description and events are the wrapped scalar's own, so
 /// codecs and the RDF mapping see the same scalar shape.
 ///
 /// The neutral shape must be text, character, Boolean, integer, float, or
 /// bytes, and it must agree with the declared XSD datatype family.
 ///
-/// Noncanonical lexical forms and language or direction metadata require a
-/// native [`TermValue`] field instead. The datatype is supplied by the mapping.
+/// [`ValueKind::Literal`] requires canonical spelling. [`ValueKind::Lexical`]
+/// accepts text and preserves a valid spelling of the declared datatype.
+/// Language and direction metadata require a native [`TermValue`] field.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ModelLiteral<T>(pub T);
 
@@ -30,9 +31,7 @@ impl<T: Encode + for<'de> Decode<'de>> ResourceTerm for ModelLiteral<T> {
         kind: ValueKind<'_>,
         _: &GraphSelector,
     ) -> Result<Self, ValueError> {
-        let ValueKind::Literal { datatype, describe } = kind else {
-            return Err(ValueError::Representation);
-        };
+        let (datatype, shape) = representation(kind)?;
         let TermValue::Literal {
             lexical_form,
             datatype: actual,
@@ -45,8 +44,10 @@ impl<T: Encode + for<'de> Decode<'de>> ResourceTerm for ModelLiteral<T> {
         if actual != datatype.iri() {
             return Err(ValueError::Representation);
         }
-        let shape = describe().shape;
-        let scalar = if datatype == XsdDatatype::String && matches!(shape, Shape::Text) {
+        let scalar = if matches!(kind, ValueKind::Lexical(_)) {
+            validate_lexical(&lexical_form, datatype)?;
+            Scalar::Text(Cow::Owned(lexical_form))
+        } else if datatype == XsdDatatype::String && matches!(shape, Shape::Text) {
             validate_string(&lexical_form)?;
             Scalar::Text(Cow::Owned(lexical_form))
         } else {
@@ -110,14 +111,54 @@ literal_terms!(
     isotrip_value::Bytes
 );
 
-fn encoded_term(value: &impl Encode, kind: ValueKind<'_>) -> Result<TermValue, ValueError> {
-    let ValueKind::Literal { datatype, describe } = kind else {
+fn representation(kind: ValueKind<'_>) -> Result<(XsdDatatype, Shape), ValueError> {
+    match kind {
+        ValueKind::Literal { datatype, describe } => Ok((datatype, describe().shape)),
+        ValueKind::Lexical(datatype) => Ok((datatype, Shape::Text)),
+        _ => Err(ValueError::Representation),
+    }
+}
+
+fn validate_lexical(lexical: &str, datatype: XsdDatatype) -> Result<(), ValueError> {
+    let mut resident = Resident;
+    let mut memory = Memory::new(&mut resident);
+    parse_value(lexical, datatype, &mut memory).map(drop)
+}
+
+fn lexical_term(datatype: XsdDatatype, scalar: Scalar<'_>) -> Result<TermValue, ValueError> {
+    let Scalar::Text(lexical) = scalar else {
         return Err(ValueError::Representation);
     };
+    validate_lexical(&lexical, datatype)?;
+    Ok(TermValue::Literal {
+        lexical_form: match lexical {
+            Cow::Borrowed(value) => text(value)?,
+            Cow::Owned(value) => value,
+        },
+        datatype: text(datatype.iri())?,
+        language: None,
+        direction: None,
+    })
+}
+
+fn parse_value(
+    lexical: &str,
+    datatype: XsdDatatype,
+    memory: &mut Memory<'_, Resident>,
+) -> Result<XsdValue, ValueError> {
+    match purrdf_xsd::value::try_parse_with_memory(lexical, datatype, false, memory)? {
+        ParsedValue::Value(value) => Ok(value),
+        ParsedValue::Invalid(code) => Err(ValueError::Xsd(code)),
+    }
+}
+
+fn encoded_term(value: &impl Encode, kind: ValueKind<'_>) -> Result<TermValue, ValueError> {
+    let (datatype, shape) = representation(kind)?;
     let path = ModelPath::root();
     let mut writer = LiteralWriter {
         datatype,
-        shape: describe().shape,
+        shape,
+        lexical: matches!(kind, ValueKind::Lexical(_)),
         term: None,
     };
     value.encode(&path, &mut writer)?;
@@ -132,11 +173,7 @@ pub(super) fn parse_scalar(
 ) -> Result<Scalar<'static>, ValueError> {
     let mut resident = Resident;
     let mut memory = Memory::new(&mut resident);
-    let value =
-        match purrdf_xsd::value::try_parse_with_memory(lexical, datatype, false, &mut memory)? {
-            ParsedValue::Value(value) => value,
-            ParsedValue::Invalid(code) => return Err(ValueError::Xsd(code)),
-        };
+    let value = parse_value(lexical, datatype, &mut memory)?;
     let result = match (value, shape) {
         (XsdValue::String(value), Shape::Text) => Scalar::Text(Cow::Owned(value)),
         (XsdValue::String(value), Shape::Char) => {
@@ -166,7 +203,10 @@ pub(super) fn parse_scalar(
         }
         (XsdValue::Float(value), Shape::Float32) => Scalar::Float32(value),
         (XsdValue::Double(value), Shape::Float64) => Scalar::Float64(value),
-        (XsdValue::Binary { bytes, .. }, Shape::Bytes) => Scalar::Bytes(Cow::Owned(bytes)),
+        (XsdValue::Binary { bytes, .. }, Shape::Bytes) => {
+            binary_form(datatype)?;
+            Scalar::Bytes(Cow::Owned(bytes))
+        }
         _ => return Err(ValueError::Representation),
     };
     Ok(result)
@@ -183,6 +223,7 @@ impl<'de> ValueReader<'de> for LiteralReader {
 struct LiteralWriter {
     datatype: XsdDatatype,
     shape: Shape,
+    lexical: bool,
     term: Option<TermValue>,
 }
 
@@ -194,9 +235,13 @@ impl ValueWriter for LiteralWriter {
         if self.term.is_some() {
             return Err(ModelError::mismatch(path, "one scalar XSD literal model"));
         }
-        self.term = Some(
+        let result = if self.lexical {
+            lexical_term(self.datatype, scalar)
+        } else {
             write_scalar(self.datatype, self.shape, &scalar)
-                .map_err(|error| ModelError::malformed(path, "canonical XSD literal", error))?,
+        };
+        self.term = Some(
+            result.map_err(|error| ModelError::malformed(path, "declared XSD literal", error))?,
         );
         Ok(())
     }
@@ -262,6 +307,19 @@ fn write_scalar(
     })
 }
 
+enum BinaryForm {
+    Hex,
+    Base64,
+}
+
+fn binary_form(datatype: XsdDatatype) -> Result<BinaryForm, ValueError> {
+    match datatype {
+        XsdDatatype::HexBinary => Ok(BinaryForm::Hex),
+        XsdDatatype::Base64Binary => Ok(BinaryForm::Base64),
+        _ => Err(ValueError::Representation),
+    }
+}
+
 pub(super) fn scalar_text(
     scalar: &Scalar<'_>,
     datatype: XsdDatatype,
@@ -279,12 +337,10 @@ pub(super) fn scalar_text(
         Scalar::Float64(value) => {
             memory.string(purrdf_xsd::numeric::canonical_double_text(*value).as_str())?
         }
-        Scalar::Bytes(bytes) if datatype == XsdDatatype::HexBinary => {
-            memory.format(&thin_rust_hex::Upper(bytes))?
-        }
-        Scalar::Bytes(bytes) if datatype == XsdDatatype::Base64Binary => {
-            memory.format(&purrdf_xsd::binary::Base64(bytes))?
-        }
+        Scalar::Bytes(bytes) => match binary_form(datatype)? {
+            BinaryForm::Hex => memory.format(&thin_rust_hex::Upper(bytes))?,
+            BinaryForm::Base64 => memory.format(&purrdf_xsd::binary::Base64(bytes))?,
+        },
         _ => return Err(ValueError::Representation),
     };
     Ok(lexical)

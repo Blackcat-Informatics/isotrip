@@ -40,7 +40,7 @@ declarations and output files. Resolve only independently authorized pins.
 | Request member | Required value |
 | --- | --- |
 | `stage`, `mapping` | `stageContract` and a versioned directional mapping from §4 or another independently agreed immutable definition |
-| `input`, `context` | Source digest and ordered array of profile pins in dependency order. For two profile endpoints concatenate the closures in direction order, retaining shared pins in each. When a supplied catalog defines the selected mapping, append the catalog pin after the closures. Then append the physical pins of authorized storage overrides in endpoint order. The mapping fixes their boundaries. |
+| `input`, `context` | Source digest and ordered array of profile pins in dependency order. For two profile endpoints concatenate the closures in direction order, retaining shared pins in each. When a supplied catalog defines the selected mapping, append the catalog pin after the closures. Then append the physical pins of authorized storage overrides in endpoint order and any replacement dataset intermediary pin. For native dataset routes use the ordered pins of [the dataset report](../fidelity/isotrip-fidelity-0.3.md#n3-native-rdf-bindings). The mapping fixes their boundaries. |
 | `scope`, `forward`, `recover` | Selection name, nonempty ordered array of required primary feature keys and named return comparator |
 | `methods`, `allowLoss` | Nonempty array of permitted Fidelity §3 methods and array of explicitly waived return feature keys |
 | `control` | Digest of the corresponding 0.3 request when applicable, otherwise null |

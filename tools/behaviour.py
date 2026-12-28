@@ -37,7 +37,8 @@ ASSIGNMENTS = "case:documents:assignment-admission"
 STREAM = "case:documents:stream-admission"
 ELEMENTS = "case:events:element-admission"
 ITEMS = "case:events:item-admission"
-REQUIRED = (ELEMENTS, ITEMS, ASSIGNMENTS, STREAM, OUTLINE, PAGE_VERSIONS, TABLES, CLIMATE, MEMBERS, LINES, EDIT, TREE, MATRIX, PARTS)
+DATASETS = "case:datasets:direction-admission"
+REQUIRED = (DATASETS, ELEMENTS, ITEMS, ASSIGNMENTS, STREAM, OUTLINE, PAGE_VERSIONS, TABLES, CLIMATE, MEMBERS, LINES, EDIT, TREE, MATRIX, PARTS)
 JOINED = b"first member\nsecond member\n"
 PRODUCT = {"primary": b"AB\n\n~~\n".hex()}
 EXCLUDED = {
@@ -213,6 +214,53 @@ def transfer(data, route, start, end, **extra):
     control.update(extra)
     return dict(op="convert", source=data.hex(), methods=control["methods"], waivers=[],
                 control=json.dumps(control).encode().hex())
+
+
+def observe_datasets(root, binary, source, work):
+    """Read and reopen a directional literal inside a triple term."""
+    def run(name, command, **authority):
+        pin = artifact(root, name, "pin")
+        scope = dict(authority, storage={name.split("-")[0]: pin},
+                     store={pin: artifact(root, name, "cbor")})
+        return invoke(binary, work, dict(command, authority=scope))
+
+    route = "rdf-dataset-1"
+    for name in ("trig12", "turtle12", "nquads12", "ntriples12"):
+        other = "nquads12" if name == "trig12" else "trig12"
+        request = transfer(source, route, name, other, scope="explicit", requested="dataset",
+                           recover="dataset")
+        reply = run(name, request)
+        expect(reply, {"status": "committed"})
+        proof = {k: reply[k] for k in ("report", "primary", "witness")}
+        common = dict(control=request["control"], methods=request["methods"], waivers=[], **proof)
+        ledgers = {k: reply[k] for k in ("contract", "projection", "realization")}
+        verify = dict(common, op="verify", source=request["source"], **ledgers)
+        expect(run(name, verify), {"status": "verified"})
+        expect(run(name, dict(common, op="recover")), {"status": "recovered"})
+        narrow = name + "-narrow"
+        excluded = {"error": {"code": "E_EXCLUDED", "record": "urn:example:" + narrow, "offset": None}}
+        refused(run(narrow, request), excluded)
+        reverse = transfer(source, route, other, name, scope="explicit", requested="dataset",
+                           recover="dataset")
+        refused(run(narrow, reverse), excluded)
+        refused(run(name, request, without=["DirectionTag"]), WITHDRAWN)
+        expect(run(name, request, without=["DatasetText"]), WITHDRAWN)
+        for op in (verify, dict(common, op="recover")):
+            expect(run(narrow, op), {"status": "error"})
+        plain = dict(request, source=b"<urn:s> <urn:p> <urn:o> .".hex())
+        product = run(narrow, plain)
+        expect(product, {"status": "committed"})
+        expect(run(name, plain), {"status": "committed", "primary": product["primary"]})
+        proof = {k: product[k] for k in ("report", "primary", "witness")}
+        recover = dict(common, op="recover", **proof)
+        expect(run(narrow, recover), {"status": "recovered"})
+        expect(run(name, recover), {"status": "error"})
+        ledgers = {k: product[k] for k in ("contract", "projection", "realization")}
+        expect(run(name, dict(recover, op="verify", source=plain["source"], **ledgers)),
+               {"status": "error"})
+    discovery = invoke(binary, work, {"op": "discover", "authority": {"without": ["DatasetText"]}})
+    if any(r[0] == route for r in discovery["routes"]):
+        raise ValueError("dataset routes require the document traversal")
 
 
 def observe_tree(root, binary, source, work):
@@ -575,6 +623,7 @@ def check(root: Path, binary: Path) -> list[str]:
             observe_lines(root, binary, lines, Path(work))
             if fixtures[EDIT] != fixtures[TREE]:
                 return ["the ordered tree cases require one shared source"]
+            observe_datasets(root, binary, fixtures[DATASETS].read_bytes(), Path(work))
             observe_tree(root, binary, fixtures[TREE].read_bytes(), Path(work))
             observe_matrix(root, binary, fixtures[MATRIX].read_bytes(), pages, Path(work))
             observe_parts(root, binary, fixtures[PARTS].read_bytes(), Path(work))

@@ -117,6 +117,7 @@ fn octets(plan: &Plan, direction: Direction) -> Result<&OctetsBinding, Error> {
         | Storage::Lines(_)
         | Storage::Tree(_)
         | Storage::Matrix(_)
+        | Storage::Dataset(_)
         | Storage::Events(_)
         | Storage::Documents(_)
         | Storage::Outline(_)

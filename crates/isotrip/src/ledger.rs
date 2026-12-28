@@ -136,11 +136,19 @@ impl Context<'_> {
             .map(super::control::Feature::key)
             .collect::<Vec<_>>();
         let control = self.hash(request.bytes)?;
+        let context = if recipe.failure.is_none() {
+            self.dataset_context(c)?
+        } else {
+            None
+        };
         let contract = Object::new()
             .with("language", LANGUAGE)
             .with("stage", "stageContract")
             .with("mapping", c.route.as_str())
-            .with("context", Value::Array(Vec::new()))
+            .with(
+                "context",
+                context.unwrap_or_else(|| Value::Array(Vec::new())),
+            )
             .with("input", request.input.strip_prefix("file-sha256:"))
             .with("scope", c.scope.as_str())
             .with("forward", Value::array([forward]))

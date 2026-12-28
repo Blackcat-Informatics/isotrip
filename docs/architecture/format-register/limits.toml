@@ -233,28 +233,6 @@ value = '1,000,000 items and 32 MiB'
 note = 'The engine fixes the size of every resident model and the caller cannot set it.'
 
 [[limit]]
-id = 'limit:isotrip-convert:portable-parser'
-path = 'crates/isotrip-convert/src/limits.rs'
-anchor = 'parser_memory: 64 << 20'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'storage and progress units of the Turtle and TriG parser'
-value = '64 MiB and 50,000,000 units'
-note = 'The engine fixes the parser budget of every read and the caller cannot set it.'
-
-[[limit]]
-id = 'limit:isotrip-convert:portable-rdf-body'
-path = 'crates/isotrip-convert/src/limits.rs'
-anchor = 'graphs: 10_000'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'RDF body ceilings: terms, nesting depth, vector length, rows, graphs and memory'
-value = '100,000 terms, depth 64, vector 100,000, rows 100,000, graphs 10,000 and 64 MiB'
-note = 'The engine fixes the ceilings of every RDF body and the caller cannot set them.'
-
-[[limit]]
 id = 'limit:isotrip-convert:portable-workspace'
 path = 'crates/isotrip-convert/src/limits.rs'
 anchor = 'workspace: 1 << 30'
@@ -389,13 +367,13 @@ note = 'The exchange fixes the cost of every comparison.'
 [[limit]]
 id = 'limit:isotrip-exchange:compare-use'
 path = 'crates/isotrip-exchange/src/exchange.rs'
-anchor = 'view_equal(right, COMPARE'
+anchor = 'left.view_equal(right, limits, stop)'
 count = 1
 state = 'bypass'
 class = 'policy'
 quantity = 'cost of a comparison of two views'
 value = 'the fixed comparison table of the exchange'
-note = 'The exchange compares two views under the fixed comparison table.'
+note = 'The exchange uses the fixed comparison table for a projection without a dataset intermediary.'
 
 [[limit]]
 id = 'limit:isotrip-exchange:json-reader'
@@ -729,7 +707,7 @@ note = 'The packet header carries the slot in six bits.'
 
 [[limit]]
 id = 'limit:isotrip-rdf:decimal-digits'
-path = 'crates/isotrip-rdf/src/resource/layout.rs'
+path = 'crates/isotrip-rdf/src/operation/number.rs'
 anchor = 'kept.checked_add(zeros)? > 39'
 count = 1
 state = 'annotation'
@@ -737,17 +715,6 @@ class = 'invariant'
 quantity = 'decimal digits of an integer read from a decimal literal'
 value = '39'
 note = 'An i128 holds at most 39 decimal digits, so a longer literal is refused.'
-
-[[limit]]
-id = 'limit:isotrip-rdf:view-limits'
-path = 'crates/isotrip-rdf/src/resource/edit.rs'
-anchor = 'ViewLimits::default()'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'limits of an edit of a dataset view'
-value = 'the default limits of the view'
-note = 'The code holds a preset that the caller selects by calling `apply` and replaces by calling `apply_with_limits`.'
 
 [[limit]]
 id = 'limit:isotrip-rdfs:evaluator-defaults'

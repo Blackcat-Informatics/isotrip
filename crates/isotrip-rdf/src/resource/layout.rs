@@ -137,13 +137,11 @@ pub struct LayoutBinding<'a> {
 
 /// The inclusive integer range of a field kind.
 fn kind_range(kind: Kind) -> Option<(i128, i128)> {
-    let bits = match kind {
-        Kind::Unsigned { bits } => return Some((0, (1_i128 << bits) - 1)),
-        Kind::Signed { bits } => bits,
-        _ => return None,
-    };
-    let half = 1_i128 << (bits - 1);
-    Some((-half, half - 1))
+    match kind {
+        Kind::Unsigned { bits } => Some(crate::operation::number::integer_range(bits, false)),
+        Kind::Signed { bits } => Some(crate::operation::number::integer_range(bits, true)),
+        _ => None,
+    }
 }
 
 fn binding_form(
@@ -464,9 +462,10 @@ impl Bound<'_> {
             if fidelity == TermFidelity::Exact && !is_canonical_decimal(lexical_form) {
                 return Err(self.value_error(ValueError::LexicalIdentity));
             }
-            let count = decimal_count(lexical_form, exponent).ok_or_else(|| {
-                self.unadmitted("the decimal is not a whole count of the field's unit")
-            })?;
+            let count = crate::operation::number::decimal_count(lexical_form, exponent)
+                .ok_or_else(|| {
+                    self.unadmitted("the decimal is not a whole count of the field's unit")
+                })?;
             return Ok(Value::Scaled(count));
         }
         let shape = match self.form {
@@ -614,56 +613,4 @@ fn is_canonical_decimal(lexical: &str) -> bool {
     let whole_ok = digits(whole) && (whole == "0" || !whole.starts_with('0'));
     let fraction_ok = fraction.is_none_or(|fraction| digits(fraction) && !fraction.ends_with('0'));
     whole_ok && fraction_ok
-}
-
-/// The whole count of `10^exponent` units in a canonical decimal spelling,
-/// or `None` when it is fractional or the count is outside 128 bits.
-///
-/// The scale is applied to the digits before they are narrowed, so a value
-/// whose spelling is wider than 128 bits still has a count that fits, and a
-/// zero has the count zero at every exponent.
-fn decimal_count(lexical: &str, exponent: i8) -> Option<i128> {
-    let (negative, unsigned) = match lexical.strip_prefix('-') {
-        Some(rest) => (true, rest),
-        None => (false, lexical.strip_prefix('+').unwrap_or(lexical)),
-    };
-    let (whole, fraction) = unsigned.split_once('.').unwrap_or((unsigned, ""));
-    let fraction = fraction.trim_end_matches('0');
-    // The digits are walked in place: a spelling of any length costs no scratch.
-    let all = whole.as_bytes().iter().chain(fraction.as_bytes());
-    let leading = all.clone().take_while(|digit| **digit == b'0').count();
-    let length = whole.len() + fraction.len() - leading;
-    if length == 0 {
-        return Some(0);
-    }
-    let digits = all.skip(leading);
-    if !digits.clone().all(u8::is_ascii_digit) {
-        return None;
-    }
-    // value = digits * 10^-fraction_len; count = value * 10^-exponent.
-    let shift = -i64::try_from(fraction.len()).ok()? - i64::from(exponent);
-    let (kept, zeros) = if shift >= 0 {
-        (length, usize::try_from(shift).ok()?)
-    } else {
-        let dropped = usize::try_from(-shift).ok()?;
-        let keep = length.checked_sub(dropped)?;
-        if digits.clone().skip(keep).any(|digit| *digit != b'0') {
-            return None;
-        }
-        (keep, 0)
-    };
-    // i128 holds 39 decimal digits at most.
-    if kept.checked_add(zeros)? > 39 {
-        return None;
-    }
-    let mut magnitude: i128 = 0;
-    for digit in digits.take(kept) {
-        magnitude = magnitude
-            .checked_mul(10)?
-            .checked_add(i128::from(digit - b'0'))?;
-    }
-    for _ in 0..zeros {
-        magnitude = magnitude.checked_mul(10)?;
-    }
-    Some(if negative { -magnitude } else { magnitude })
 }

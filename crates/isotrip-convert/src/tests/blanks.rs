@@ -97,11 +97,11 @@ fn parsed(engine: &Engine<'_>, target: &Endpoint, bytes: &[u8]) -> Result<Arc<Rd
         .into_owned(),
         None => bytes.to_vec(),
     };
-    let Format::Rdf(syntax) = target.format else {
+    let Format::Rdf(ref syntax) = target.format else {
         return Err("an RDF target".into());
     };
     Ok(Arc::clone(
-        engine.read(Format::Rdf(syntax), &text)?.explicit(),
+        engine.read(Format::Rdf(syntax.clone()), &text)?.explicit(),
     ))
 }
 
@@ -143,7 +143,7 @@ fn labelled_blank_nodes_recover_through_convert_and_export() -> Result<()> {
     let stop = Cancellation::default();
     let engine = octets_engine(&stop)?;
     for case in &CASES {
-        let from: Endpoint = Format::Rdf(Syntax::TriG).into();
+        let from: Endpoint = Format::Rdf(isotrip_format::Alias::lookup("trig")?).into();
         let unit = engine.read(from.format.clone(), case.1.as_bytes())?;
         for name in targets(case) {
             let target = engine.endpoint(name)?;
@@ -166,7 +166,7 @@ fn labelled_blank_nodes_recover_through_convert_and_export() -> Result<()> {
 fn each_source_recovers_through_an_archive() -> Result<()> {
     let stop = Cancellation::default();
     let engine = octets_engine(&stop)?;
-    let from: Endpoint = Format::Rdf(Syntax::TriG).into();
+    let from: Endpoint = Format::Rdf(isotrip_format::Alias::lookup("trig")?).into();
     let target: Endpoint = engine.endpoint("itp")?;
     for case in &CASES {
         let product = engine.convert(&from, case.1.as_bytes(), &target, Preset::Archive)?;
@@ -183,7 +183,10 @@ fn a_lossy_sidecar_recovers_blank_nodes() -> Result<()> {
     let stop = Cancellation::default();
     let engine = octets_engine(&stop)?;
     let records = engine.read(Format::matrix(), b"a,b\r\n1,2\r\n")?;
-    let overlay = engine.read(Format::Rdf(Syntax::TriG), CASES[1].1.as_bytes())?;
+    let overlay = engine.read(
+        Format::Rdf(isotrip_format::Alias::lookup("trig")?),
+        CASES[1].1.as_bytes(),
+    )?;
     let unit = Unit::attach(
         Arc::clone(overlay.explicit()),
         records.assets().to_vec(),
@@ -298,7 +301,10 @@ fn an_expansion_recovers_through_each_carrier() -> Result<()> {
     let mut control = CanonicalizationControl::new(SearchPolicy::Finite(10_000), None);
     let plain = std::iter::once("<urn:s> <urn:p> _:z .");
     for text in plain.chain(CASES[5..].iter().map(|case| case.1)) {
-        let source = engine.read(Format::Rdf(Syntax::TriG), text.as_bytes())?;
+        let source = engine.read(
+            Format::Rdf(isotrip_format::Alias::lookup("trig")?),
+            text.as_bytes(),
+        )?;
         let held = Unit::attach(
             Arc::clone(source.explicit()),
             assets.to_vec(),
@@ -342,7 +348,10 @@ fn a_unit_with_an_asset_read_from_an_archive_keeps_its_text() -> Result<()> {
     let stop = Cancellation::default();
     let engine = octets_engine(&stop)?;
     let records = engine.read(Format::matrix(), b"a,b\r\n1,2\r\n")?;
-    let source = engine.read(Format::Rdf(Syntax::TriG), b"_:1 <urn:p> _:3 .")?;
+    let source = engine.read(
+        Format::Rdf(isotrip_format::Alias::lookup("trig")?),
+        b"_:1 <urn:p> _:3 .",
+    )?;
     let unit = Unit::attach(
         Arc::clone(source.explicit()),
         records.assets().to_vec(),
@@ -377,7 +386,7 @@ fn labelled_blank_subjects_recover_a_mapped_export() -> Result<()> {
     let stop = Cancellation::default();
     let engine = octets_engine(&stop)?;
     let unit = engine.read(
-        Format::Rdf(Syntax::TriG),
+        Format::Rdf(isotrip_format::Alias::lookup("trig")?),
         br#"_:z <urn:title> "first" . _:a <urn:title> "second" . _:10 <urn:title> "third" ."#,
     )?;
     let fields = [field("title", "urn:title")];
@@ -408,7 +417,10 @@ fn reifier_rows_recover_mapped_and_assertion_exports() -> Result<()> {
     let resolution = Resolution::default();
     let records = engine.read(Format::matrix(), b"a,b\r\n1,2\r\n")?;
     for case in &CASES[5..] {
-        let source = engine.read(Format::Rdf(Syntax::TriG), case.1.as_bytes())?;
+        let source = engine.read(
+            Format::Rdf(isotrip_format::Alias::lookup("trig")?),
+            case.1.as_bytes(),
+        )?;
         let held = Unit::attach(
             Arc::clone(source.explicit()),
             records.assets().to_vec(),
@@ -448,7 +460,7 @@ fn a_unit_read_from_an_archive_writes_its_own_labels() -> Result<()> {
     let stop = Cancellation::default();
     let engine = octets_engine(&stop)?;
     let target: Endpoint = engine.endpoint("nq")?;
-    let from: Endpoint = Format::Rdf(Syntax::TriG).into();
+    let from: Endpoint = Format::Rdf(isotrip_format::Alias::lookup("trig")?).into();
     let product = engine.convert(&from, CASES[1].1.as_bytes(), &target, Preset::Archive)?;
     let unit = engine.recover(&product, &target)?;
     let data = unit.explicit().as_ref();
@@ -495,7 +507,7 @@ fn a_changed_blank_label_is_refused() -> Result<()> {
     let stop = Cancellation::default();
     let engine = octets_engine(&stop)?;
     let target: Endpoint = engine.endpoint("nq")?;
-    let from: Endpoint = Format::Rdf(Syntax::TriG).into();
+    let from: Endpoint = Format::Rdf(isotrip_format::Alias::lookup("trig")?).into();
     let product = engine.convert(&from, CASES[2].1.as_bytes(), &target, Preset::Archive)?;
     assert!(engine.recover(&product, &target).is_ok());
     let text = std::str::from_utf8(&product.primary)?;

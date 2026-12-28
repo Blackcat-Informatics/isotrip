@@ -573,6 +573,86 @@ fn elements() -> FormatSpec {
     )
 }
 
+fn dataset(
+    name: &str,
+    grammar: &str,
+    relative: bool,
+    graphs: isotrip_format::Graphs,
+    usage: Option<isotrip_format::DatasetUse>,
+) -> FormatSpec {
+    FormatSpec {
+        language: 1,
+        id: format!("https://isotrip.dev/format/{name}"),
+        revision: "1".into(),
+        edition: name.into(),
+        model: isotrip_format::DATASET.into(),
+        parts: part(),
+        columns: Vec::new(),
+        storage: Storage::Dataset(isotrip_format::DatasetBinding {
+            grammar: grammar.into(),
+            route: "rdf-dataset-1".into(),
+            usage,
+            relative,
+            graphs,
+            bytes: 16 << 20,
+            parser_memory: 64 << 20,
+            work: 50_000_000,
+            graphs_limit: 10_000,
+            read: vec![A::DatasetText],
+            write: vec![A::DatasetText],
+            exclusions: BTreeSet::new(),
+        }),
+    }
+}
+
+fn datasets() -> impl Iterator<Item = (&'static str, Option<&'static str>, &'static str, FormatSpec)>
+{
+    use isotrip_format::{DatasetUse, Graphs};
+    [
+        (
+            "trig12",
+            "trig",
+            "application/trig",
+            true,
+            Graphs::Declared,
+            Some(DatasetUse::Exchange),
+        ),
+        (
+            "turtle12",
+            "ttl",
+            "text/turtle",
+            true,
+            Graphs::Default,
+            None,
+        ),
+        (
+            "nquads12",
+            "nq",
+            "application/n-quads",
+            false,
+            Graphs::Occupied,
+            None,
+        ),
+        (
+            "ntriples12",
+            "nt",
+            "application/n-triples",
+            false,
+            Graphs::Default,
+            Some(DatasetUse::Claims),
+        ),
+    ]
+    .into_iter()
+    .map(|(name, short, media, relative, graphs, usage)| {
+        (
+            name,
+            Some(short),
+            media,
+            dataset(name, media, relative, graphs, usage),
+        )
+    })
+}
+
 fn publication() -> Result<Vec<u8>> {
     let mut store = Store::new();
     let mut carriers = Vec::new();
@@ -613,7 +693,10 @@ fn publication() -> Result<Vec<u8>> {
                 isotrip_format::EventRules::Items(isotrip_format::Presence::Array),
             ),
         ),
-    ] {
+    ]
+    .into_iter()
+    .chain(datasets())
+    {
         carriers.push(Registration {
             time: isotrip_format::TimeDisplay::Rfc3339,
             name: name.into(),

@@ -5,7 +5,7 @@ use super::{Engine, Format, Result, Unit};
 use isotrip_markdown::{
     self as md, MarkdownError as SliceError, ProjectionCost, SyntaxError, Vocabulary,
 };
-use isotrip_rdf::{Source, Syntax};
+use isotrip_rdf::Source;
 use isotrip_value::Encode;
 use purrdf_core::RdfDataset;
 use std::sync::Arc;
@@ -237,8 +237,10 @@ impl Engine<'_> {
                     }
                 })?;
                 let triples = self.claims(binding, &scan, &doc, cost)?;
-                let d = self.adapter().read(Source {
-                    syntax: Syntax::NTriples,
+                let d = self.rdf.adapter(self.stop).read(Source {
+                    syntax: self.grammar(
+                        isotrip_rdf::internal(isotrip_format::DatasetUse::Claims).alias(),
+                    )?,
                     bytes: triples.as_bytes(),
                     base: None,
                 })?;

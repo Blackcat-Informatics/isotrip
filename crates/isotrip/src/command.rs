@@ -367,7 +367,9 @@ impl Context<'_> {
             })?,
             _ => return Err(Code::Bind.into()),
         };
-        let engine = crate::convert::Engine::new(self.stop).with_physical(local.physical()?);
+        let mut engine = crate::convert::Engine::new(self.stop).with_physical(local.physical()?);
+        engine.rdf = self.rdf;
+        engine.body = self.file.rdf;
         let converted =
             match crate::compound::transcode_with(engine, from, to, &decode(source)?, &bindings) {
                 Ok(converted) => converted,
@@ -399,6 +401,10 @@ impl Context<'_> {
     fn transcode_error(&self, error: crate::convert::Error) -> Result<Vec<u8>> {
         let error = match error.downcast::<isotrip_columnar::Error>() {
             Ok(physical) => return Err((*physical).into()),
+            Err(other) => other,
+        };
+        let error = match error.downcast::<isotrip_rdf::Error>() {
+            Ok(e) => return Err((*e).into()),
             Err(other) => other,
         };
         let error = match error.downcast::<isotrip_model::UnitError>() {
@@ -722,6 +728,11 @@ fn run(command: &[u8], stop: &Cancellation) -> Result<Vec<u8>> {
     let waivers = waivers.iter().map(String::as_str).collect::<Vec<_>>();
     let mut context = Context::portable(stop, &store, &methods, &waivers);
     let command = Command::read(doc).ok_or(Code::Route)?;
+    let datasets;
+    if !matches!(command, Command::Transcode { .. }) {
+        datasets = local.datasets()?;
+        context.datasets = &datasets;
+    }
     let tree;
     let matrix;
     let batches;

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
-//! Closed route catalogue and endpoint comparisons.
+//! Registered routes and endpoint comparisons.
 
 mod files;
 mod matrix;
@@ -11,20 +11,15 @@ mod native;
 use super::delimited::Matrix;
 use super::{Code, Context, Control, Failure, Method, Observations, Recipe, Result, once};
 use isotrip_model::Unit;
-use isotrip_rdf::Syntax;
+
 use isotrip_wire::Mode;
 use purrdf_core::RdfDataset;
 use purrdf_lex::json::Value;
 use std::borrow::Cow;
 use std::sync::Arc;
 
+pub(super) const VALUE_ENDPOINT: &str = "gpd-values";
 pub(super) const FILES: [&str; 3] = ["itp-a", "itp-s", "itp-c"];
-pub(super) const NATIVE: [Syntax; 4] = [
-    Syntax::TriG,
-    Syntax::Turtle,
-    Syntax::NQuads,
-    Syntax::NTriples,
-];
 pub(super) const ASSETS: [&str; 5] = ["asset-00", "asset-01", "asset-02", "asset-03", "asset-04"];
 
 /// A compared document in the reading its route opens, made from its bytes on
@@ -45,11 +40,41 @@ fn mode(token: &str) -> Result<Mode> {
     }
 }
 
-fn syntax(token: &str) -> Result<Syntax> {
-    NATIVE
-        .into_iter()
-        .find(|s| s.token() == token)
-        .ok_or_else(|| Code::Route.into())
+impl Context<'_> {
+    fn syntax(&self, token: &str) -> Result<&isotrip_rdf::Binding> {
+        let mut grammars = self.datasets.iter().filter(|g| g.alias().name == token);
+        let binding = grammars.next().ok_or(Code::Route)?;
+        if grammars.next().is_some() {
+            return Err(Code::Bind.into());
+        }
+        Ok(binding)
+    }
+
+    pub(crate) fn native_route(&self, c: &Control) -> Result<bool> {
+        let mut native = false;
+        for token in [&c.from, &c.to] {
+            if FILES.contains(&token.as_str()) {
+                continue;
+            }
+            if !self
+                .datasets
+                .iter()
+                .any(|g| g.alias().name == *token && g.route() == c.route)
+            {
+                return Ok(false);
+            }
+            native = true;
+        }
+        if native {
+            for token in [&c.from, &c.to] {
+                if !FILES.contains(&token.as_str()) {
+                    // The intrinsic inverse writes the source grammar too.
+                    self.syntax(token)?.plan(isotrip_format::Direction::Write)?;
+                }
+            }
+        }
+        Ok(native)
+    }
 }
 
 pub(super) fn profile(token: &str) -> Result<u8> {
@@ -108,7 +133,8 @@ impl Control {
         {
             return Err(Code::Selection.into());
         }
-        if !(file || (a == "gpd-values" && self.route == "gpd-values") || self.pins.is_empty()) {
+        if !(file || (a == VALUE_ENDPOINT && self.route == VALUE_ENDPOINT) || self.pins.is_empty())
+        {
             return Err(Code::Bind.into());
         }
         if let Some(flow) = context.matrix_route(self)? {
@@ -118,6 +144,9 @@ impl Control {
                 "view"
             };
             return self.select("document", "view", recover, &[]);
+        }
+        if context.native_route(self)? {
+            return self.rdf_options();
         }
         match self.route.as_str() {
             "itp-repack-1" if file && target => self.select("unit", "unit", "unit", &[]),
@@ -130,18 +159,12 @@ impl Control {
                 self.media()?;
                 self.select("asset/1", "source", "source", &["media"])
             }
-            "gpd-values" if file && a != "itp-c" && b == "gpd-values" => {
+            VALUE_ENDPOINT if file && a != "itp-c" && b == VALUE_ENDPOINT => {
                 self.asset()?;
                 self.select(&self.scope, "typed", "typed", &[])
             }
-            "gpd-values" if a == "gpd-values" && target && b != "itp-c" => {
+            VALUE_ENDPOINT if a == VALUE_ENDPOINT && target && b != "itp-c" => {
                 self.select("asset/1", "typed", "typed", &[])
-            }
-            "rdf-dataset-1"
-                if (file && syntax(b).is_ok())
-                    || (syntax(a).is_ok() && (target || syntax(b).is_ok())) =>
-            {
-                self.rdf_options()
             }
             _ => Err(Code::Route.into()),
         }
@@ -162,7 +185,7 @@ impl Context<'_> {
                 .columnar_matrix(&self.read_table(&c.from, source)?, &c.from)?
                 .into(),
             Some(Flow::Render) => self.render_text(&self.matrix(source)?, None)?.into(),
-            None if c.route == "rdf-dataset-1" => self.native_plan(c, source, facts)?.into(),
+            None if self.native_route(c)? => self.native_plan(c, source, facts)?.into(),
             _ => self.file_plan(c, source, facts)?,
         };
         self.input(&primary)?;
@@ -196,7 +219,7 @@ impl Context<'_> {
                 // The source has these cells, so its canonical text is theirs.
                 equal(self.render_text(cells, None)? == primary)
             }
-            None if c.route == "rdf-dataset-1" => {
+            None if self.native_route(c)? => {
                 self.native_compare(c, source, primary, false, delivered)
             }
             _ => self.file_compare(c, source, primary, false, delivered),
@@ -229,7 +252,7 @@ impl Context<'_> {
                 let cells = once(&mut delivered.matrix, || self.text_cells(primary))?;
                 self.cells(cells)?.into()
             }
-            None if c.route == "rdf-dataset-1" => {
+            None if self.native_route(c)? => {
                 self.native_inverse(c, primary, &mut delivered)?.into()
             }
             _ => self.file_inverse(c, primary, &mut delivered)?,
@@ -247,7 +270,7 @@ impl Context<'_> {
             }
             Some(Flow::Project) => source == recovered,
             Some(Flow::Render) => self.matrix(source)? == self.matrix(recovered)?,
-            None if c.route == "rdf-dataset-1" => {
+            None if self.native_route(c)? => {
                 return self.native_compare(c, source, recovered, true, &mut back);
             }
             _ => return self.file_compare(c, source, recovered, true, &mut back),

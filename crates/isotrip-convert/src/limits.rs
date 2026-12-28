@@ -6,8 +6,17 @@ use isotrip_rdf::RdfLimits;
 use isotrip_wire::{BodyLimits, FileLimits, FrameLimits, assets::AssetLimits};
 
 /// Shared portable admission policy for native, file and compound conversions.
+/// # Panics
+/// Panics if the embedded exchange registration is unavailable.
+#[expect(
+    clippy::expect_used,
+    reason = "The publication check requires an exchange reader."
+)]
 #[must_use]
 pub fn portable_limits() -> (Limits, RdfLimits, FileLimits<'static>) {
+    let rules = isotrip_rdf::internal(isotrip_format::DatasetUse::Exchange)
+        .rules()
+        .expect("the installed exchange has a reader");
     let limits = Limits {
         items: 250_000,
         bytes: isotrip_matrix::DOCUMENT_BYTES,
@@ -24,8 +33,8 @@ pub fn portable_limits() -> (Limits, RdfLimits, FileLimits<'static>) {
     let rdf = RdfLimits {
         input: limits.bytes,
         output: limits.bytes,
-        parser_memory: 64 << 20,
-        parser_work: 50_000_000,
+        parser_memory: rules.parser_memory as usize,
+        parser_work: u64::from(rules.work),
         model,
         comparison,
     };
@@ -46,7 +55,7 @@ pub fn portable_limits() -> (Limits, RdfLimits, FileLimits<'static>) {
             depth: 64,
             vector: 100_000,
             rows: 100_000,
-            graphs: 10_000,
+            graphs: rules.graphs_limit as usize,
             memory: 64 << 20,
         },
         assets: AssetLimits {

@@ -407,6 +407,44 @@ projection. Item staging includes an allowance for the native compound
 index before parsing. Element staging bounds the projected model, with
 native parsing bounded separately by input size and depth.
 
+### Dataset documents
+
+A `DatasetBinding` names a native grammar by canonical media type and a
+route for dataset comparison. Each direction uses `DatasetText`. The
+receiver checks the grammar against the installed codec, including base
+resolution and graph support. Use discovery to select endpoints with a
+common route and both directions for intrinsic return. The source needs
+no semantic profile. A replacement for an installed name keeps its grammar,
+route, internal role, graph inventory and base rules.
+
+The graph inventory is `Default` for the default graph alone, `Occupied`
+when a name requires a statement and `Declared` when an empty graph has its
+own spelling. Report the number of unrepresentable graphs as `E_LOSS`.
+A definition may also exclude named graphs, triple terms, directional
+literals, a supplied base or capture of the original. A use of an excluded
+feature returns `E_EXCLUDED` with the selected definition identifier.
+A missing operation returns `E_CAPABILITY`.
+
+For example, supply the pin and bytes of `examples/definitions/trig12.cbor`
+in the storage selection and store. Convert a dataset with a directional
+literal inside a triple term. Repeat with `trig12-narrow.cbor` and its
+pin to refuse the same input. The examples use the same grammar.
+
+Intersect document bytes, graph count, parser storage and work with the
+receiver ceilings. Line readers charge input bytes against work. Controlled
+readers charge parser progress. Check each staged product under the output
+allowance and compare the complete dataset under one blank node bijection.
+The [fidelity contract](../fidelity/isotrip-fidelity-0.3.md#n3-native-rdf-bindings)
+defines the view and exclusions. Set `Engine.rdf` for native documents and
+`Engine.body` for binary archive bodies. The archive ceilings apply on both
+read and write.
+
+The installed distribution selects the exchange grammar and the grammar
+for embedded claims by role. A physical exchange between two profiles
+appends the pin of a replacement exchange grammar to the contract context
+after the physical endpoint pins. Verification and recovery require the
+same selection.
+
 ### Recovery of document trees, part trees and outlines
 
 Keep the Rust `Product` and the selected reader definition for sidecar

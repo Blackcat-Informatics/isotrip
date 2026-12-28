@@ -4,14 +4,6 @@
 # Every route, mapping and list of formats that a document fixes in prose.
 
 [[route]]
-id = 'route:adapters:rdf-syntax-table'
-path = 'adapters/README.md'
-anchor = '| Route token | Syntax | Admitted graph structure |'
-count = 1
-state = 'bypass'
-note = 'A table lists the four RDF syntaxes of the adapter and their graph admission.'
-
-[[route]]
 id = 'route:architecture:present-readers'
 path = 'docs/architecture/README.md'
 anchor = '**Present state.** The typed JSON codec lives in `isotrip-value`'
@@ -92,22 +84,6 @@ state = 'bypass'
 note = 'The edition binds its route names to definitions written in prose.'
 
 [[route]]
-id = 'route:fidelity:native-admission'
-path = 'spec/fidelity/isotrip-fidelity-0.3.md'
-anchor = '| Target | Exact `dataset` admission |'
-count = 1
-state = 'bypass'
-note = 'A table states the dataset features each native RDF syntax admits.'
-
-[[route]]
-id = 'route:fidelity:rdf-dataset'
-path = 'spec/fidelity/isotrip-fidelity-0.3.md'
-anchor = 'Use `rdf-dataset-1` between an advertised pair of native syntaxes'
-count = 1
-state = 'bypass'
-note = 'The native RDF route and its seven syntax tokens are listed in prose.'
-
-[[route]]
 id = 'route:fidelity:t5-bindings'
 path = 'spec/fidelity/isotrip-fidelity-0.3.md'
 anchor = '### T.3 Transport bindings'
@@ -131,14 +107,6 @@ count = 1
 state = 'definition'
 case = 'case:octets:member-admission'
 note = 'The document names the suffix of gzip, and the suffix of any registered definition of octets stacks a layer the same way.'
-
-[[route]]
-id = 'route:integrations:rdf-tokens'
-path = 'integrations/README.md'
-anchor = 'For RDF 1.2 use `ttl`, `trig`, `nt` or `nq`.'
-count = 1
-state = 'bypass'
-note = 'The document conversion lists its RDF endpoint names.'
 
 [[route]]
 id = 'route:loss-ledger:climate-flat'

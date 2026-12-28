@@ -15,7 +15,7 @@ use purrdf_rdf::{
     NativeParseError, ParseControlError, parse_dataset_controlled, parse_dataset_from_reader,
 };
 
-use super::{Adapter, Cancellation, Error, Interrupt, RdfDataset, RdfDiagnostic, Source, Syntax};
+use super::{Adapter, Cancellation, Error, Interrupt, RdfDataset, RdfDiagnostic, Source};
 
 struct Input<'a> {
     bytes: &'a [u8],
@@ -94,6 +94,34 @@ impl Adapter<'_> {
     /// Refuses invalid syntax, base, terms, cancellation, resource exhaustion
     /// or an incomplete model. No source lookup or format detection occurs.
     pub fn read(&self, source: Source<'_>) -> Result<Arc<RdfDataset>, Error> {
+        let reader = Self {
+            limits: source.syntax.restrict(self.limits)?,
+            stop: self.stop,
+        };
+        reader.read_document(source)
+    }
+
+    /// Reopen a staged document with the selected writer's reader and output
+    /// allowance. Products carry absolute IRIs and need no external base.
+    /// # Errors
+    /// Refuse a withdrawn writer or any failure of [`Self::read`] under the
+    /// product ceiling.
+    pub fn reopen(&self, syntax: &super::Binding, bytes: &[u8]) -> Result<Arc<RdfDataset>, Error> {
+        syntax.plan(isotrip_format::Direction::Write)?;
+        let mut limits = syntax.restrict(self.limits)?;
+        limits.input = limits.output;
+        Self {
+            limits,
+            stop: self.stop,
+        }
+        .read_document(Source {
+            syntax,
+            bytes,
+            base: None,
+        })
+    }
+
+    fn read_document(&self, source: Source<'_>) -> Result<Arc<RdfDataset>, Error> {
         self.stop.check()?;
         self.limits
             .input
@@ -102,22 +130,26 @@ impl Adapter<'_> {
             .ok_or(Interrupt::Bytes)?;
         if let Some(base) = source.base {
             BaseIri::parse(base)?;
+            source
+                .syntax
+                .feature(isotrip_format::Feature::ExternalBase)?;
         }
         str::from_utf8(source.bytes)?;
-        let data = match source.syntax {
-            Syntax::TriG | Syntax::Turtle => self.document(source)?,
-            Syntax::NTriples | Syntax::NQuads => {
-                let input = Input {
-                    bytes: source.bytes,
-                    stop: self.stop,
-                };
-                let result =
-                    parse_dataset_from_reader(input, source.syntax.format().media_type(), None);
-                self.stop.check()?;
-                result.map_err(Error::diagnostic)?
+        let data = if source.syntax.format.is_line_oriented() {
+            if source.bytes.len() as u64 > self.limits.parser_work {
+                return Err(Interrupt::Items.into());
             }
+            let input = Input {
+                bytes: source.bytes,
+                stop: self.stop,
+            };
+            let result = parse_dataset_from_reader(input, source.syntax.format.media_type(), None);
+            self.stop.check()?;
+            result.map_err(Error::diagnostic)?
+        } else {
+            self.document(source)?
         };
-        self.admit(data.as_ref())?;
+        self.admit(data.as_ref(), Some(source.syntax))?;
         self.stop.check()?;
         Ok(data)
     }
@@ -126,7 +158,7 @@ impl Adapter<'_> {
         let mut work = self.limits.parser_work;
         let owner = parse_dataset_controlled(
             source.bytes,
-            source.syntax.format(),
+            source.syntax.format,
             source.base,
             Ceiling(self.limits.parser_memory),
             |units| {

@@ -8,6 +8,8 @@ mod catalog;
 pub use catalog::{
     Catalog, Distribution, Import, Method, ProjectionSpec, Registration, Selected, TimeDisplay,
 };
+mod dataset;
+pub use dataset::{DATASET, DatasetBinding, DatasetUse, Graphs};
 mod documents;
 pub use documents::{DOCUMENTS, DocumentBinding, DocumentRules, StreamExtent};
 mod events;

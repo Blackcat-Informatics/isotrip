@@ -184,6 +184,8 @@ pub struct Context<'a> {
     pub file: FileLimits<'a>,
     /// Selected batch traversals, or the reason they are unavailable.
     pub batches: std::result::Result<&'a isotrip_columnar::Matrices, isotrip_format::Code>,
+    /// Authorized native dataset readers and writers.
+    pub datasets: &'a [isotrip_rdf::Binding],
     /// Native parser, dataset and output ceilings.
     pub rdf: isotrip_rdf::RdfLimits,
     /// Independently available prior packages.

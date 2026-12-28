@@ -152,6 +152,11 @@ fn canonical_text_and_binary_keep_their_lexical_domains() {
         assert_eq!(text.to_term(string, &graph).is_ok(), valid);
         assert_eq!(ch.to_term(character, &graph).is_ok(), valid);
     }
+    let date = ValueKind::Lexical(XsdDatatype::Date);
+    let text = "2024-02-29+00:00".to_owned();
+    let term = text.to_term(date, &graph).unwrap().into_owned();
+    assert_eq!(String::from_term(term, date, &graph).unwrap(), text);
+    assert!("2023-02-29".to_owned().to_term(date, &graph).is_err());
     for (datatype, canonical, other) in [
         (XsdDatatype::HexBinary, "00FF", "00ff"),
         (XsdDatatype::Base64Binary, "AP8=", "AP8"),
@@ -198,6 +203,31 @@ fn native_document_terms_validate_nested_identity_in_both_directions() {
     ] {
         assert!(check_encoding(&codec, &invalid).is_err());
     }
+    let tagged = triple(
+        iri(A),
+        iri(SCORE),
+        TermValue::Literal {
+            lexical_form: "hello".into(),
+            datatype: rdf::LANG_STRING.into(),
+            language: Some("en".into()),
+            direction: None,
+        },
+    );
+    let mut spelling = Vec::new();
+    encode(&codec, &tagged, &mut spelling).unwrap();
+    let spelling = String::from_utf8(spelling)
+        .unwrap()
+        .replace("\"en\"", "\"EN\"");
+    let limits = InputLimits {
+        max_bytes: spelling.len(),
+    };
+    assert!(decode::<NativeTerm>(&codec, spelling.as_bytes(), limits).is_err());
+    assert_eq!(
+        decode::<isotrip_rdf::resource::FoldedTerm>(&codec, spelling.as_bytes(), limits)
+            .unwrap()
+            .0,
+        tagged
+    );
     let valid = triple(
         scoped_blank(7),
         iri(SCORE),

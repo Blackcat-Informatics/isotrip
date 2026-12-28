@@ -21,7 +21,9 @@ pub use occurrence::{
     LossValue,
 };
 pub use profile::{LossDefinition, LossProfile, LossProfileError, LossSoundnessError};
-pub use typed::{SCALE, TYPED_FILE, isotrip_profile, record_profile, typed_profile};
+pub use typed::{
+    SCALE, TYPED_FILE, dataset_profile, isotrip_profile, record_profile, typed_profile,
+};
 
 /// In-band machine code: a `CONSTRUCT` whose `WHERE` bound an RDF-1.2 reifier (via
 /// an `rdf:reifies` triple pattern) but whose template drops that reifier — the
@@ -2336,13 +2338,14 @@ fn registry_entries() -> Vec<LossEntry> {
     {
         entries.extend_from_slice(contract_profile("unit", to, conversion::EXPORT).entries());
     }
-    for to in [
-        "trig12",
-        "turtle12",
-        "ntriples12",
-        "nquads12",
-        "rdf-1.2-dataset",
-    ] {
+    for to in isotrip_format::catalog()
+        .carriers()
+        .filter_map(|(alias, spec)| {
+            matches!(spec.storage, isotrip_format::Storage::Dataset(_))
+                .then_some(alias.name.as_str())
+        })
+        .chain(["rdf-1.2-dataset"])
+    {
         entries.extend_from_slice(contract_profile("unit", to, &[conversion::ASSET]).entries());
     }
     entries.extend(json_schema_pydantic_entries());

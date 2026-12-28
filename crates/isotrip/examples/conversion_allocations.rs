@@ -11,7 +11,7 @@ use isotrip::convert::{
 };
 use isotrip_model::datasets_equal;
 use isotrip_profile::{Amounts, Profile, Source as Physics};
-use isotrip_rdf::{Adapter, RdfLimits, Source, Syntax};
+use isotrip_rdf::{Adapter, RdfLimits, Source};
 use purrdf_core::{CanonicalizationControl, PackBuilder, PackView, SearchPolicy};
 use std::fmt::Write as _;
 use std::io::Write as _;
@@ -128,12 +128,15 @@ fn view(
     for index in 0..1024 {
         writeln!(rows, r#"<urn:s:{index}> <urn:p> "{index:01024}" ."#)?;
     }
-    let data = engine.read(Format::Rdf(Syntax::NTriples), rows.as_bytes())?;
+    let data = engine.read(
+        Format::Rdf(isotrip_format::Alias::lookup("nt")?),
+        rows.as_bytes(),
+    )?;
     let mut control = CanonicalizationControl::new(SearchPolicy::Finite(10_000), None);
     let packed = PackBuilder::build_bytes(data.explicit(), &mut control)?;
     drop((rows, data));
     let pack = PackView::from_bytes(&packed)?;
-    let target = Format::Rdf(Syntax::TriG).into();
+    let target = Format::Rdf(isotrip_format::Alias::lookup("trig")?).into();
     let export = || engine.export_view(&Carrier::view(&pack), &target, Preset::Useful);
     let warm = export()?;
     let (product, exported) = measure(export)?;
@@ -150,7 +153,7 @@ fn view(
         stop,
     };
     let source = Source {
-        syntax: Syntax::TriG,
+        syntax: isotrip_rdf::internal(isotrip_format::DatasetUse::Exchange),
         bytes: &product.primary,
         base: None,
     };
@@ -186,7 +189,10 @@ fn main() -> Result<(), Error> {
         writeln!(triples, r#"<urn:s:{index}> <urn:p> "a, b"@en ."#)?;
         writeln!(csv, "{index},서울,\"say \"\"hi\"\"\"\r")?;
     }
-    let rdf = engine.read(Format::Rdf(isotrip_rdf::Syntax::TriG), triples.as_bytes())?;
+    let rdf = engine.read(
+        Format::Rdf(isotrip_format::Alias::lookup("trig")?),
+        triples.as_bytes(),
+    )?;
     let records = engine.read(Format::matrix(), csv.as_bytes())?;
     let parquet = engine.read(
         Format::Typed(isotrip_format::Alias::lookup("parquet")?),

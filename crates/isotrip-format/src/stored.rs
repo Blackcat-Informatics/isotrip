@@ -9,9 +9,9 @@
 //! written exactly as the derive writes them.
 
 use super::{
-    Code, Column, DOCUMENTS, DocumentBinding, EVENTS, EventBinding, FormatSpec, LINES,
-    LinesBinding, MATRIX, MatrixBinding, OCTETS, OUTLINE, OctetsBinding, OutlineBinding, PARTS,
-    Part, PartBinding, ROWS, Storage, StorageBinding, TREE, TreeBinding,
+    Code, Column, DATASET, DOCUMENTS, DatasetBinding, DocumentBinding, EVENTS, EventBinding,
+    FormatSpec, LINES, LinesBinding, MATRIX, MatrixBinding, OCTETS, OUTLINE, OctetsBinding,
+    OutlineBinding, PARTS, Part, PartBinding, ROWS, Storage, StorageBinding, TREE, TreeBinding,
 };
 use isotrip_value::{
     Compound, Decode, Describe, Description, Encode, EnumTag, Event, FieldDescription, ModelError,
@@ -67,6 +67,7 @@ impl Encode for FormatSpec {
             Storage::Lines(binding) => member(path, writer, "storage", binding)?,
             Storage::Tree(binding) => member(path, writer, "storage", binding)?,
             Storage::Matrix(binding) => member(path, writer, "storage", binding)?,
+            Storage::Dataset(binding) => member(path, writer, "storage", binding)?,
             Storage::Events(binding) => member(path, writer, "storage", binding)?,
             Storage::Documents(binding) => member(path, writer, "storage", binding)?,
             Storage::Outline(binding) => member(path, writer, "storage", binding)?,
@@ -166,6 +167,9 @@ impl Members {
             LINES => read_field(&mut self.storage, at, reader, |path, reader| {
                 LinesBinding::decode(path, reader).map(Storage::Lines)
             }),
+            DATASET => read_field(&mut self.storage, at, reader, |path, reader| {
+                DatasetBinding::decode(path, reader).map(Storage::Dataset)
+            }),
             EVENTS => read_field(&mut self.storage, at, reader, |path, reader| {
                 EventBinding::decode(path, reader).map(Storage::Events)
             }),
@@ -194,7 +198,7 @@ impl Members {
         let model = self.model.ok_or_else(|| required("model"))?;
         // The receiver lacks this model. Say so, and never that it is malformed.
         if ![
-            ROWS, OCTETS, LINES, TREE, MATRIX, PARTS, OUTLINE, DOCUMENTS, EVENTS,
+            ROWS, OCTETS, LINES, TREE, MATRIX, PARTS, OUTLINE, DOCUMENTS, EVENTS, DATASET,
         ]
         .contains(&model.as_str())
         {
@@ -252,6 +256,10 @@ fn storage_alternatives() -> Description {
                 VariantDescription {
                     name: "Lines",
                     payload: VariantPayload::Newtype(LinesBinding::describe),
+                },
+                VariantDescription {
+                    name: "Dataset",
+                    payload: VariantPayload::Newtype(DatasetBinding::describe),
                 },
                 VariantDescription {
                     name: "Events",

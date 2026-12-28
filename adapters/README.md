@@ -34,20 +34,15 @@ physical limits and independent file checks.
 
 ## Native RDF 1.2
 
-Use [`isotrip_rdf::Adapter`](../crates/isotrip-rdf/src/lib.rs) for
-[`rdf-dataset-1`](../spec/fidelity/isotrip-fidelity-0.3.md#n3-native-rdf-bindings).
-Select a syntax for each endpoint. All four support both directions.
-
-| Route token | Syntax | Admitted graph structure |
-| --- | --- | --- |
-| `turtle12` | Turtle 1.2 | Default graph only |
-| `trig12` | TriG 1.2 | Dataset including empty named graphs |
-| `ntriples12` | N-Triples 1.2 | Default graph only |
-| `nquads12` | N-Quads 1.2 | Every named graph must contain an assertion |
+Use [`isotrip_rdf::Adapter`](../crates/isotrip-rdf/src/lib.rs) with the
+[dataset definitions](../spec/formats/README.md#dataset-documents).
+Resolve the two endpoints in `isotrip_rdf::bindings` with the receiver
+registry, selected storage plans and limits. For the portable catalog
+use `isotrip_rdf::installed`. Set `Source.syntax` to the reader binding
+and pass the target binding to the writer.
 
 Use `read` and `write` for a dataset or `transcode` for two native
-documents. Set `Source.base` to an absolute IRI when needed. Only Turtle
-and TriG resolve relative references. Writers use absolute IRIs. Each
+documents. Set `Source.base` to an absolute IRI when needed. Only grammars that declare relative references apply the base. Writers use absolute IRIs. Each
 write stages a complete document, reopens it in the target grammar and
 checks [dataset equality](../integrations/README.md#dataset-comparison).
 An unrepresentable graph inventory fails with the affected graph count.
@@ -61,11 +56,11 @@ does not guarantee exact recovery of a captured file.
 
 Set `RdfLimits` per operation. Bound input including the base, output
 including headers, each resident model and the return comparison. The
-verification read uses the output byte limit. Turtle and TriG also
+verification read uses the output byte limit. Controlled document readers also
 require a parser memory ceiling and progress allowance. The line readers
 check cancellation on input reads and admit a complete model after
 parsing. Their parser storage and the writer's temporary graph storage
-are outside the Turtle and TriG parser ceiling. Budget those separately
+are outside the controlled parser ceiling. Budget those separately
 from the dataset and staged output.
 
 ### Independent native evidence

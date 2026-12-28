@@ -191,11 +191,6 @@ pub(super) fn validate_literal_identity(
     }
     if let Some(language) = language {
         validate_language_tag(language)?;
-        if !langtag::is_identity_folded(language) {
-            return Err(TermError::term(
-                "language tag must use lowercase canonical form",
-            ));
-        }
         let expected = RdfLiteral::language_datatype_iri(direction);
         if datatype != expected {
             return Err(TermError::term(format!(
@@ -217,6 +212,8 @@ pub(super) fn validate_literal_identity(
 /// accepts.
 fn validate_language_tag(tag: &str) -> Result<(), TermError> {
     langtag::parse_with(tag, langtag::Profile::ConcreteSyntaxLangtagBounded)
-        .map(|_| ())
-        .map_err(|error| TermError::invalid_language(tag, error))
+        .map_err(|error| TermError::invalid_language(tag, error))?;
+    langtag::is_identity_folded(tag)
+        .then_some(())
+        .ok_or_else(|| TermError::term("language tag must use lowercase canonical form"))
 }

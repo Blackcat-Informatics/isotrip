@@ -207,9 +207,13 @@ impl Context<'_> {
             ("achieved", &c.requested),
         ];
         let expects_asset = self.matrix_route(c)?.is_none()
+            && !self.native_route(c)?
             && matches!(c.route.as_str(), "itp-extract-1" | "itp-lift-1");
         let definition = self.matrix_commitment(c)?;
-        if doc.get("matrixDefinition") != definition.as_deref().map(Value::from).as_ref() {
+        let datasets = self.dataset_context(c)?;
+        if doc.get("datasetDefinitions") != datasets.as_ref()
+            || doc.get("matrixDefinition") != definition.as_deref().map(Value::from).as_ref()
+        {
             return Err(Code::Evidence.into());
         }
         let input = doc["input"]
@@ -226,7 +230,11 @@ impl Context<'_> {
             || doc["types"].as_array().is_none()
             || doc.get("asset").is_some() != expects_asset
             || doc.as_object().is_none_or(|d| {
-                d.len() != 21 + usize::from(expects_asset) + usize::from(definition.is_some())
+                d.len()
+                    != 21
+                        + usize::from(expects_asset)
+                        + usize::from(definition.is_some())
+                        + usize::from(datasets.is_some())
             })
         {
             return Err(Code::Evidence.into());

@@ -3,7 +3,7 @@
 
 use super::{Alias, Direction, Engine, Ledger, Result, check_size};
 use isotrip_octets::{read_octets, write_octets};
-use isotrip_rdf::Syntax;
+
 use std::borrow::Cow;
 
 /// The interpretation of the innermost byte stream.
@@ -15,7 +15,7 @@ pub enum Format {
     /// Self-contained isotrip Archive.
     Itp,
     /// One RDF 1.2 grammar.
-    Rdf(Syntax),
+    Rdf(Alias),
     /// A typed endpoint identified by a local storage binding.
     Typed(Alias),
     /// A registered text matrix or set of named records.
@@ -51,7 +51,7 @@ impl Format {
     #[must_use]
     pub fn name(&self) -> &str {
         match self {
-            Self::Rdf(s) => s.token(),
+            Self::Rdf(s) => &s.name,
             Self::Itp => "itp",
             Self::Documents(codec)
             | Self::Outline(codec)
@@ -123,6 +123,7 @@ impl From<Format> for Endpoint {
 
 /// What a registration names, by the model of its definition.
 pub(super) enum Named {
+    Dataset(Alias),
     /// A typed file of the rows model.
     Rows(Alias),
     Outline(Alias),
@@ -146,11 +147,8 @@ impl Endpoint {
         let mut parts = name.split('.');
         let format = match parts.next() {
             Some("itp") => Format::Itp,
-            Some("trig" | "trig12") => Format::Rdf(Syntax::TriG),
-            Some("ttl" | "turtle12") => Format::Rdf(Syntax::Turtle),
-            Some("nq" | "nquads12") => Format::Rdf(Syntax::NQuads),
-            Some("nt" | "ntriples12") => Format::Rdf(Syntax::NTriples),
             Some(token) => match lookup(token) {
+                Some(Named::Dataset(codec)) => Format::Rdf(codec),
                 Some(Named::Documents(codec)) => Format::Documents(codec),
                 Some(Named::Outline(codec)) => Format::Outline(codec),
                 Some(Named::Parts(codec)) => Format::Parts(codec),

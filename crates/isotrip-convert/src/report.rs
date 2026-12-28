@@ -156,6 +156,8 @@ pub struct Step {
     /// Target interpretation.
     pub to: String,
     local: Option<Arc<isotrip_ledger::LossProfile>>,
+    /// Exact reader or writer definition for a native dataset step.
+    pub dataset: Option<Arc<super::Pin>>,
     /// Explicit permission policy. Each realized entry names it.
     pub preset: Preset,
     /// What this step delivers.
@@ -185,6 +187,7 @@ impl Step {
             from: from.into(),
             to: to.into(),
             local: None,
+            dataset: None,
             preset,
             operation: Operation::Projection,
             contract: LossLedger::new(),
@@ -206,6 +209,13 @@ impl Step {
                     .is_none() =>
             {
                 Some(Arc::new(isotrip_ledger::typed_profile(alias)?))
+            }
+            super::Format::Rdf(alias)
+                if profile
+                    .description("unit", format.name(), ASSET.0)
+                    .is_none() =>
+            {
+                Some(Arc::new(isotrip_ledger::dataset_profile(alias)?))
             }
             super::Format::Matrix(alias) | super::Format::Tree(alias)
                 if profile

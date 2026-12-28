@@ -391,12 +391,9 @@ fn native_dataset_endpoints_and_empty_graph_refusal() -> Check {
     let store = PriorStore::new();
     let ctx = context(&stop, &store);
     let source = b"<https://s> <https://p> \"ok\" .\n";
-    for from in routes::NATIVE.map(isotrip_rdf::Syntax::token) {
-        for to in routes::NATIVE
-            .map(isotrip_rdf::Syntax::token)
-            .into_iter()
-            .chain(routes::FILES)
-        {
+    let names = ["trig12", "turtle12", "ntriples12", "nquads12"];
+    for from in names {
+        for to in names.into_iter().chain(routes::FILES) {
             let control = request("rdf-dataset-1", from, to, "explicit", "dataset");
             let product = committed(&ctx, &ctx.json(control)?, source)?
                 .primary
