@@ -91,6 +91,36 @@ fn exact_one_quad_bodies_match_the_independent_kit() {
 }
 
 #[test]
+fn language_tag_case_is_folded_before_encoding() {
+    let stop = Cancellation::default();
+    let body = |tag: &str| {
+        let mut builder = RdfDatasetBuilder::new();
+        let s = builder.intern_iri("urn:s").expect("subject");
+        let p = builder.intern_iri("urn:p").expect("predicate");
+        let o = builder
+            .intern_literal(purrdf_core::RdfLiteral {
+                lexical_form: "Tea".into(),
+                datatype: None,
+                language: Some(tag.into()),
+                direction: None,
+            })
+            .expect("language literal");
+        builder.push_quad(s, p, o, None).expect("one assertion");
+        let data = builder.freeze().expect("valid dataset");
+        assert!(matches!(
+            data.resolve(o),
+            TermRef::Literal {
+                lexical: "Tea",
+                language: Some("en-gb"),
+                ..
+            }
+        ));
+        encode_rows(&data, RowLayout::Rows, LIMITS, &stop).expect("language literal")
+    };
+    assert_eq!(body("en-GB"), body("en-gb"));
+}
+
+#[test]
 fn both_layouts_preserve_nested_terms_empty_blank_graph_and_reifiers() {
     let stop = Cancellation::default();
     let expected = r#"@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
