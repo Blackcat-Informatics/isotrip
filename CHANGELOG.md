@@ -41,6 +41,13 @@
   `PageRefusal`, `PageAnnotation` and `PageUnion` for page metadata.
   A definition exclusion gives
   `E_EXCLUDED` and an unavailable operation gives `E_CAPABILITY`.
+- The [columnar adapters](adapters/columnar.md) separate byte operations
+  from definition bindings. The Arrow reader delivers list elements
+  directly to the destination table. It checks schema references and
+  field metadata, including list children, before reporting an unsupported
+  feature of that schema or field. A Parquet version 1 page with a level
+  encoding other than `RLE` or `BIT_PACKED` gives `E_TYPE`, even when the
+  column omits that level.
 - [`isotrip-octets`](crates/isotrip-octets/src/lib.rs) is a new package.
   Opaque octets, UTF-8 lines and gzip members are definitions that a name
   selects. The registrations `bytes`, `gzip`, which `gz` also spells, and

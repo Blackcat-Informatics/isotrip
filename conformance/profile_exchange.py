@@ -673,9 +673,11 @@ def page_faults(send, spec, identity, pages, older, signed):
     corrupt(edit(packed, 12, 2, 1))
     corrupt(edit(older, 16, 6, 0))
     # A flat column omits repetition levels. The required header member
-    # still admits RLE and BIT_PACKED alone, never DELTA_BINARY_PACKED.
+    # still admits RLE and BIT_PACKED alone. Reject DELTA_BINARY_PACKED
+    # and unassigned tags (1, -1 and 10 in the compact protocol).
     send(describe_request(spec, identity, older), "described")
-    corrupt(edit(older, 18, 6, 10))
+    for encoded in (10, 2, 1, 20):
+        corrupt(edit(older, 18, 6, encoded))
     # A second-version header with a delta encoding still declares the
     # number of nulls and the extents of the level vectors.
     delta = edit(pages, 18, 0, 14)
