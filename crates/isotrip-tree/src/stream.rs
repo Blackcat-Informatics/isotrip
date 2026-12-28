@@ -3,8 +3,8 @@
 
 //! Typed documents in the native YAML 1.2 Core profile.
 //!
-//! Read one document with [`Yaml::decode`] or get all document values in input
-//! order with [`Yaml::decode_stream`]. A stream with no documents is distinct
+//! Read one document with [`Stream::decode`] or get all document values in input
+//! order with [`Stream::decode_stream`]. A stream with no documents is distinct
 //! from an explicit empty document, which supplies Core null. Acyclic aliases
 //! refer to their original values and count toward the expanded stream bounds.
 //! Core tags must match their nodes. Other tags and non-finite numbers are
@@ -29,19 +29,17 @@
 
 use std::{error::Error as _, fmt, num::NonZeroUsize};
 
-use purrdf_lex::{
-    allocation::{Memory, Resident},
-    yaml as lex,
-};
+use crate::operation::flow::lex;
+use purrdf_lex::allocation::{Memory, Resident};
 
-use crate::{
+use isotrip_value::{
     Decode, Encode, ExternalEnumReader, ExternalEnumWriter, ModelError, ModelPath, ReadHint, Sink,
     ValueReader, ValueWriter,
 };
 
-mod key;
-mod reader;
-mod writer;
+pub(crate) mod key;
+pub(crate) mod reader;
+pub(crate) mod writer;
 
 /// Aggregate limits for lexical admission and Core traversal.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -54,13 +52,7 @@ pub struct ReadLimits {
 
 impl Default for ReadLimits {
     fn default() -> Self {
-        Self {
-            syntax: lex::SyntaxStreamLimits {
-                syntax: lex::SyntaxLimits::DEFAULT,
-                max_documents: 1024,
-            },
-            core: lex::SyntaxProjectionLimits::DEFAULT,
-        }
+        crate::documents::stream_limits().0
     }
 }
 
@@ -80,12 +72,7 @@ pub struct WriteLimits {
 
 impl Default for WriteLimits {
     fn default() -> Self {
-        Self {
-            max_documents: 1024,
-            max_depth: lex::Limits::DEFAULT.max_depth,
-            max_document_bytes: lex::SyntaxLimits::DEFAULT.max_input_bytes,
-            max_allocation_bytes: lex::SyntaxProjectionLimits::DEFAULT.max_allocation_bytes,
-        }
+        crate::documents::stream_limits().1
     }
 }
 
@@ -106,6 +93,8 @@ pub enum ErrorKind {
     Syntax(lex::Error),
     /// Failure at a typed model position, retaining any original cause.
     Model(ModelError),
+    /// The receiver requested cancellation during typed traversal.
+    Cancelled,
     /// A single-document call received a stream without a document.
     MissingDocument,
     /// A single-document call received at least two documents.
@@ -119,11 +108,12 @@ pub enum ErrorKind {
 
 impl purrdf_hash::error::StructuredError for ErrorKind {
     purrdf_hash::error_visit! {
-        Syntax(error) => "model-yaml-syntax" { "cause" => Cause(error) },
-        Model(error) => "model-yaml-value" { "cause" => Cause(error) },
-        MissingDocument => "model-yaml-missing-document" {},
-        MultipleDocuments => "model-yaml-multiple-documents" {},
-        OutputDocuments { limit } => "model-yaml-output-documents" { "limit" => Unsigned(*limit as u128) },
+        Syntax(error) => "model-stream-syntax" { "cause" => Cause(error) },
+        Model(error) => "model-stream-value" { "cause" => Cause(error) },
+        Cancelled => "model-stream-cancelled" {},
+        MissingDocument => "model-stream-missing-document" {},
+        MultipleDocuments => "model-stream-multiple-documents" {},
+        OutputDocuments { limit } => "model-stream-output-documents" { "limit" => Unsigned(*limit as u128) },
     }
 }
 
@@ -148,7 +138,8 @@ enum Context {
 #[derive(Debug)]
 pub struct Error {
     context: Context,
-    kind: ErrorKind,
+    /// The typed failure, including the original model path when available.
+    pub kind: ErrorKind,
 }
 
 purrdf_hash::debug_non_exhaustive!(Context {});
@@ -195,12 +186,6 @@ impl Error {
         }
     }
 
-    /// The typed failure, including the original model path when available.
-    #[must_use]
-    pub const fn kind(&self) -> &ErrorKind {
-        &self.kind
-    }
-
     #[expect(
         clippy::expect_used,
         reason = "Invariant: Lex source lines are one-based."
@@ -234,7 +219,7 @@ impl Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if let Some(document) = self.document() {
-            write!(f, "YAML document {document}")?;
+            write!(f, "stream document {document}")?;
             if let Some(position) = self.position() {
                 write!(f, " at line {} column {}", position.line, position.column)?;
             }
@@ -243,6 +228,7 @@ impl fmt::Display for Error {
         match &self.kind {
             ErrorKind::Syntax(error) => error.fmt(f),
             ErrorKind::Model(error) => error.fmt(f),
+            ErrorKind::Cancelled => f.write_str("stream traversal cancelled"),
             ErrorKind::MissingDocument => f.write_str("expected one document, found none"),
             ErrorKind::MultipleDocuments => f.write_str("expected one document, found another"),
             ErrorKind::OutputDocuments { limit } => write!(f, "output exceeds {limit} documents"),
@@ -263,7 +249,7 @@ impl std::error::Error for Error {
 impl purrdf_hash::error::StructuredError for Error {
     fn visit<'error>(&'error self, visitor: &mut dyn purrdf_hash::error::ErrorVisitor<'error>) {
         use purrdf_hash::error::ErrorValue;
-        visitor.variant("model-yaml");
+        visitor.variant("model-stream");
         if let Some(document) = self.document() {
             visitor.value(Some("document"), ErrorValue::Unsigned(document as u128));
         }
@@ -292,20 +278,20 @@ impl purrdf_hash::error::StructuredError for Error {
 
 /// A model adapter for single documents and complete streams.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct Yaml {
+pub struct Stream {
     /// Read admission policy.
     pub read: ReadLimits,
     /// Write admission policy.
     pub write: WriteLimits,
 }
 
-impl Yaml {
+impl Stream {
     fn syntax<'input>(&self, source: &'input str) -> Result<lex::SyntaxStream<'input>, Error> {
         lex::read_syntax_stream_located(source, self.read.syntax, lex::SyntaxKeyPolicy::Deferred)
             .map_err(|(document, error)| Error::syntax(source, document, error))
     }
 
-    fn core<'arena, 'input>(
+    pub(crate) fn core<'arena, 'input>(
         &self,
         syntax: &'arena lex::SyntaxStream<'input>,
     ) -> Result<lex::CoreScalars<'arena, 'input>, Error> {
@@ -321,7 +307,14 @@ impl Yaml {
     /// Refuses absent or additional documents, native input errors, and typed
     /// construction failures. The error names the document and model path.
     pub fn decode<'input, T: Decode<'input>>(&self, source: &'input str) -> Result<T, Error> {
-        let syntax = self.syntax(source)?;
+        self.single(&self.syntax(source)?)
+    }
+
+    pub(crate) fn single<'input, T: Decode<'input>>(
+        &self,
+        syntax: &lex::SyntaxStream<'input>,
+    ) -> Result<T, Error> {
+        let source = syntax.source();
         let root = match syntax.documents() {
             [] => {
                 return Err(Error::read(
@@ -344,8 +337,8 @@ impl Yaml {
                 ));
             }
         };
-        let mut core = self.core(&syntax)?;
-        decode_document(&syntax, &mut core, root, 1)
+        let mut core = self.core(syntax)?;
+        decode_document(syntax, &mut core, root, 1)
     }
 
     /// Decode every document under shared stream budgets, in source order.
@@ -357,8 +350,19 @@ impl Yaml {
         &self,
         source: &'input str,
     ) -> Result<Vec<T>, Error> {
-        let syntax = self.syntax(source)?;
-        let mut core = self.core(&syntax)?;
+        self.many(
+            &self.syntax(source)?,
+            &isotrip_core::Cancellation::default(),
+        )
+    }
+
+    pub(crate) fn many<'input, T: Decode<'input>>(
+        &self,
+        syntax: &lex::SyntaxStream<'input>,
+        stop: &isotrip_core::Cancellation,
+    ) -> Result<Vec<T>, Error> {
+        let source = syntax.source();
+        let mut core = self.core(syntax)?;
         let mut values = Vec::new();
         let path = ModelPath::root();
         let mut resident = Resident;
@@ -374,7 +378,15 @@ impl Yaml {
                 )
             })?;
         for (index, doc) in syntax.documents().iter().enumerate() {
-            values.push(decode_document(&syntax, &mut core, doc.root, index + 1)?);
+            values.push(decode_document(syntax, &mut core, doc.root, index + 1)?);
+            if stop.requested() {
+                return Err(Error::read(
+                    source,
+                    Some(index + 1),
+                    doc.span.start,
+                    ErrorKind::Cancelled,
+                ));
+            }
         }
         Ok(values)
     }

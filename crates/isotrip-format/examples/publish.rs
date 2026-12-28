@@ -169,8 +169,9 @@ fn text_lines(path: &Path) -> Result<()> {
 fn trees(path: &Path) -> Result<()> {
     let mut spec = definition(isotrip_format::tree_definition().0).ok_or(Code::Capability)?;
     spec.id = "urn:example:tree".into();
+    spec.revision = "3".into();
     store(path, "tree", &spec)?;
-    spec.revision = "2".into();
+    spec.revision = "4".into();
     let Storage::Tree(binding) = &mut spec.storage else {
         return Err(Code::Schema.into());
     };
@@ -249,6 +250,21 @@ fn outlines(path: &Path) -> Result<()> {
     Ok(())
 }
 
+fn configured_trees(path: &Path) -> Result<()> {
+    for (name, feature) in [("toml", Feature::TemporalValue), ("yaml", Feature::Alias)] {
+        let mut spec = definition(&Alias::lookup(name)?).ok_or(Code::Capability)?;
+        spec.id = format!("urn:example:{name}");
+        store(path, name, &spec)?;
+        spec.revision = "2".into();
+        let Storage::Documents(d) = &mut spec.storage else {
+            return Err(Code::Schema.into());
+        };
+        d.exclusions.insert(feature);
+        store(path, &format!("{name}-narrow"), &spec)?;
+    }
+    Ok(())
+}
+
 fn documents(path: &Path) -> Result<()> {
     // The shipped definitions of the models over octets.
     for name in ["bytes", "gzip", "lines"] {
@@ -261,6 +277,7 @@ fn documents(path: &Path) -> Result<()> {
     matrices(path)?;
     parts(path)?;
     outlines(path)?;
+    configured_trees(path)?;
     Ok(())
 }
 

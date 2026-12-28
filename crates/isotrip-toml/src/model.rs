@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Blackcat Informatics Inc. <paudley@blackcatinformatics.ca>
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
-use isotrip_value::toml::{Key, Kind, Node, Statement};
+use isotrip_tree::assignment::{Key, Kind, Node, Statement};
 use purrdf_core::ContentDigest;
 use std::ops::Range;
 
@@ -26,6 +26,7 @@ pub struct Document<'a> {
     pub(crate) digest: ContentDigest,
     pub(crate) id: String,
     pub(crate) profile: ContentDigest,
+    pub(crate) binding: isotrip_tree::documents::Binding,
 }
 
 impl<'a> Document<'a> {

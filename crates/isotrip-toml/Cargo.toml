@@ -16,7 +16,8 @@ exclude = ["/examples", "/tests"]
 workspace = true
 
 [dependencies]
-isotrip-value.workspace = true
+isotrip-tree.workspace = true
+isotrip-format.workspace = true
 purrdf-core.workspace = true
 purrdf-hash.workspace = true
 purrdf-lex.workspace = true
@@ -24,6 +25,7 @@ purrdf-xsd.workspace = true
 thin-rust-frame.workspace = true
 
 [dev-dependencies]
+isotrip-value.workspace = true
 purrdf-rdf.workspace = true
 purrdf-sparql-eval.workspace = true
 purrdf-testkit.workspace = true

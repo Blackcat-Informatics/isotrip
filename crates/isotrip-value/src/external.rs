@@ -171,7 +171,8 @@ fn external_tag(path: &ModelPath<'_>, tag: EnumTag) -> Result<(), ModelError> {
     if tag == EnumTag::External {
         Ok(())
     } else {
-        Err(ModelError::mismatch(path, "external enum representation"))
+        Err(ModelError::mismatch(path, "external enum representation")
+            .unsupported(crate::Representation::OtherTag))
     }
 }
 

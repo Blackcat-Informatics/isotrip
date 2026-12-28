@@ -376,6 +376,9 @@ impl<'a> Engine<'a> {
             if let Format::Matrix(alias) = format {
                 self.matrix(alias)?.check_product(&asset.source)?;
             }
+            if let Format::Documents(alias) = format {
+                self.document_tree(alias)?.check_product(&asset.source)?;
+            }
             if let Format::Tree(alias) = format {
                 self.tree(alias)?.check_product(&asset.source)?;
             }

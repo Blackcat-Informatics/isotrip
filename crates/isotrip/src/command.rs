@@ -469,16 +469,47 @@ impl Context<'_> {
             })
             .ok_or(Code::Route)?;
         fields.close().ok_or(Code::Route)?;
-        let tree = local.tree(&carrier)?;
-        if source.len() / 2 > local.tree_limits[isotrip_format::Quantity::Input] {
+        let binding = local.document_tree(&carrier)?;
+        let limits = binding
+            .as_ref()
+            .map_or(&local.tree_limits, isotrip_tree::documents::Binding::limits);
+        if source.len() / 2 > limits[isotrip_format::Quantity::Input] {
             return Err(Code::Limit.into());
         }
-        let product = tree
-            .edit(&decode(&source)?, &changes, self.stop)
-            .map_err(|e| Failure::from(&e))?;
+        let bytes = decode(&source)?;
+        let product = if let Some(binding) = binding {
+            binding.edit(&bytes, &changes, self.stop)
+        } else {
+            local.tree(&carrier)?.edit(&bytes, &changes, self.stop)
+        }
+        .map_err(|e| Failure::from(&e))?;
         self.reply(&[
             ("primary", Field::Hex(&product)),
             ("status", Field::Text("edited")),
+        ])
+    }
+
+    fn rewrite(&self, doc: Value, local: &crate::host::Local) -> Result<Vec<u8>> {
+        let mut fields = Fields::of(doc).ok_or(Code::Route)?;
+        fields.required("op", string).ok_or(Code::Route)?;
+        let carrier = fields.required("carrier", string).ok_or(Code::Bind)?;
+        let source = fields.required("source", string).ok_or(Code::Evidence)?;
+        let multiple = fields
+            .defaulted("stream", |v| v.as_bool())
+            .ok_or(Code::Route)?;
+        fields.close().ok_or(Code::Route)?;
+        let binding = local
+            .document_tree(&carrier)?
+            .ok_or(isotrip_format::Code::Capability)?;
+        if source.len() / 2 > binding.limits()[isotrip_format::Quantity::Input] {
+            return Err(Code::Limit.into());
+        }
+        let product = binding
+            .rewrite(&decode(&source)?, multiple, self.stop)
+            .map_err(|e| Failure::from(&e))?;
+        self.reply(&[
+            ("primary", Field::Hex(&product)),
+            ("status", Field::Text("rewritten")),
         ])
     }
 
@@ -593,6 +624,7 @@ fn authority(doc: &mut Value, stop: &Cancellation) -> Result<crate::host::Local>
                 | "discover"
                 | "transcode"
                 | "edit"
+                | "rewrite"
                 | "outline"
                 | "author"
                 | "mask"
@@ -634,6 +666,9 @@ fn run(command: &[u8], stop: &Cancellation) -> Result<Vec<u8>> {
     let local = authority(&mut doc, stop)?;
     if matches!(doc["op"].as_str(), Some("outline" | "author" | "mask")) {
         return parser.outline(doc, &local);
+    }
+    if doc["op"] == "rewrite" {
+        return parser.rewrite(doc, &local);
     }
     if doc["op"] == "edit" {
         return parser.edit(doc, &local);

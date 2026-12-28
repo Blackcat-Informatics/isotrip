@@ -62,3 +62,15 @@ id = 'case:outline:heading-admission'
 state = 'met'
 fixture = 'crates/isotrip/tests/outline.txt'
 note = 'Read and recover one source under two grammars. Exclude the second level under each, change the task vocabulary, inspect headings, transform a scalar, author fresh lines and apply atomic changes to original occurrences.'
+
+[[case]]
+id = 'case:documents:assignment-admission'
+state = 'met'
+fixture = 'crates/isotrip/tests/assignments.toml'
+note = 'Supply two table declarations and exclude a date under the second. Check the original bytes, typed rewrite, scalar replacement and dotted table insertion.'
+
+[[case]]
+id = 'case:documents:stream-admission'
+state = 'met'
+fixture = 'crates/isotrip/tests/stream.yaml'
+note = 'Supply two stream declarations and exclude an alias under the second. Compare the exact cover, typed single and multiple roots, scalar replacement and flow pair insertion.'

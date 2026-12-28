@@ -1,12 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
-use super::{Engine, Format, Result, Unit, check_size};
+use super::{Engine, Format, Result, Unit};
 use isotrip_markdown::{
     self as md, MarkdownError as SliceError, ProjectionCost, SyntaxError, Vocabulary,
 };
 use isotrip_rdf::{Source, Syntax};
-use isotrip_value::{Encode, toml::Toml, yaml::Yaml};
+use isotrip_value::Encode;
 use purrdf_core::RdfDataset;
 use std::sync::Arc;
 
@@ -22,7 +22,7 @@ impl Engine<'_> {
         preset: super::Preset,
     ) -> Result<super::Product> {
         let source = match target.format {
-            Format::Tree(_) | Format::Toml | Format::Yaml => &target.format,
+            Format::Tree(_) | Format::Documents(_) => &target.format,
             _ => &Format::tree(),
         };
         self.export(&self.value(source, value)?, target, preset)
@@ -33,32 +33,36 @@ impl Engine<'_> {
     /// Reject unsupported codecs or values and invalid document covers.
     pub fn value(&self, format: &Format, value: &(impl Encode + ?Sized)) -> Result<Unit> {
         self.stop.check()?;
-        let limit = super::portable_limits().0.bytes;
-        let mut bytes = super::limits::Output::new(limit);
-        match format {
+        let source = match format {
             Format::Tree(alias) => {
-                let source = self.tree(alias)?.encode(value, limit, self.stop)?;
-                return self.cover(format, source);
+                let binding = self.tree(alias)?;
+                binding.encode(
+                    value,
+                    binding
+                        .bounds()
+                        .max_source_bytes
+                        .try_into()
+                        .map_err(|_overflow| isotrip_format::Code::Limit)?,
+                    self.stop,
+                )?
             }
-            Format::Toml => isotrip_value::encode(&Toml::default(), value, &mut bytes)?,
-            Format::Yaml => {
-                Yaml::default().encode(value, &mut bytes)?;
-            }
-            _ => return Err("Rust value codec must be json, toml or yaml".into()),
-        }
-        let mut source = bytes.result?;
-        self.stop.check()?;
-        check_size(&source)?;
-        source.shrink_to_fit();
+            Format::Documents(alias) => self.document_tree(alias)?.encode(value, self.stop)?,
+            _ => return Err(isotrip_format::Code::Capability.into()),
+        };
         self.cover(format, source)
     }
 
     pub(super) fn document(&self, format: &Format, bytes: &[u8]) -> Result<Arc<RdfDataset>> {
-        let id = "urn:isotrip:source";
         let (data, verified) = match format {
             Format::Tree(alias) => {
                 use isotrip_json as j;
                 let binding = self.tree(alias)?;
+                let isotrip_format::Storage::Tree(controls) =
+                    binding.plan(isotrip_format::Direction::Read)?.storage()
+                else {
+                    return Err(isotrip_format::Code::Bind.into());
+                };
+                let id = &controls.source;
                 let refused = |error| -> super::Error {
                     match error {
                         j::JsonError::Binding(cause) => cause.into(),
@@ -73,30 +77,67 @@ impl Engine<'_> {
                 let text = j::decode_with(&d, doc.id(), &p, binding, self.stop).map_err(refused)?;
                 (d, text.into_bytes())
             }
-            Format::Toml => {
-                use isotrip_toml as t;
-                let p = t::Profile::standard()?;
-                let doc = t::analyze(t::SourceDocument { id, bytes }, &p)?;
-                let d = t::project(&doc, &p)?;
-                let text = t::decode_document(&d, doc.id(), &p)?;
-                (d, text.into_bytes())
-            }
-            Format::Yaml => {
-                use isotrip_yaml as y;
-                let p = y::Profile::standard()?;
-                let doc = y::analyze(y::SourceDocument { id, bytes }, &p)?;
-                let d = y::project(&doc, &p)?;
-                let text = y::decode_stream(&d, doc.id(), &p)?;
-                (Arc::new(d), text.into_bytes())
+            Format::Documents(alias) => {
+                self.configured_document(self.document_tree(alias)?, bytes)?
             }
             Format::Parts(alias) => self.part_document(self.parts(alias)?, bytes)?,
             Format::Outline(alias) => self.outline_document(self.outline(alias)?, bytes)?,
-            _ => return Err("unsupported document format".into()),
+            _ => return Err(isotrip_format::Code::Capability.into()),
         };
         if verified != bytes {
             return Err("document cover mismatch".into());
         }
         Ok(data)
+    }
+
+    fn configured_document(
+        &self,
+        binding: &isotrip_tree::documents::Binding,
+        bytes: &[u8],
+    ) -> Result<(Arc<RdfDataset>, Vec<u8>)> {
+        use isotrip_format::{Code, DocumentRules, Quantity};
+        let controls = binding.controls()?;
+        let id = &controls.source;
+        if bytes.len() > binding.limits()[Quantity::Product] {
+            return Err(Code::Limit.into());
+        }
+        match &controls.rules {
+            DocumentRules::Assignments => {
+                use isotrip_toml::{self as t, TomlError as Fault};
+                let refused = |e: Fault| -> super::Error {
+                    match e {
+                        Fault::Binding(cause) => cause.into(),
+                        Fault::Parse(error) => isotrip_tree::Error::Assignment(error).into(),
+                        Fault::Storage(_) => Code::Limit.into(),
+                        other => other.into(),
+                    }
+                };
+                let p = t::Profile::selected(binding).map_err(refused)?;
+                let doc =
+                    t::analyze(t::SourceDocument { id, bytes }, &p, self.stop).map_err(refused)?;
+                let d = t::project(&doc, &p).map_err(refused)?;
+                let text = t::decode_document(&d, doc.id(), &p, self.stop).map_err(refused)?;
+                Ok((d, text.into_bytes()))
+            }
+            DocumentRules::Stream(_) => {
+                use isotrip_yaml::{self as y, YamlError as Fault};
+                let refused = |e: Fault| -> super::Error {
+                    match e {
+                        Fault::Binding(cause) => cause.into(),
+                        Fault::Syntax(error) => isotrip_tree::Error::Stream(error).into(),
+                        Fault::Utf8 { .. } => Code::Type.into(),
+                        Fault::Limit { .. } | Fault::Storage(_) => Code::Limit.into(),
+                        other => other.into(),
+                    }
+                };
+                let p = y::Profile::selected(binding).map_err(refused)?;
+                let doc =
+                    y::analyze(y::SourceDocument { id, bytes }, &p, self.stop).map_err(refused)?;
+                let d = y::project(&doc, &p).map_err(refused)?;
+                let text = y::decode_stream(&d, doc.id(), &p, self.stop).map_err(refused)?;
+                Ok((Arc::new(d), text.into_bytes()))
+            }
+        }
     }
 
     fn part_document(

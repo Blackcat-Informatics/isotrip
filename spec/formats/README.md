@@ -348,7 +348,37 @@ requires the same scan as its reader. Its source asset must agree with
 the entire unit on reread. A native graph export accounts for
 each omitted source asset in the shared loss ledger.
 
-### Recovery of part trees and outlines
+### Table assignments and document streams
+
+The [document definition](../../crates/isotrip-format/src/documents.rs)
+gives the source identifier, vocabulary, cover name and version, phase
+limits and exclusions. It selects one of two traversals for each available
+direction. A writer requires a matching reader. The edit chain appends
+`ReplaceScalar` to that reader.
+
+| Traversal | Source structure | Optional operations |
+| --- | --- | --- |
+| `TableAssignments` | One table with ordered statements, keys, nested tables and scalar spans | `TemporalAssignment` admits dates and times. `InsertAssignment` adds a key. |
+| `DocumentStream` | Ordered roots with markers, trivia and lexical occurrences | `AliasReference` admits acyclic aliases when the grammar permits them. `NextDocument` admits a further root. `InsertEntry` adds a key. |
+
+A lexical read preserves the source. Typed projection is a separate
+choice. The [table mapping](../../crates/isotrip-toml/SPEC.md#application-model-mapping)
+requires text keys and signed 64-bit integers. It distinguishes temporal
+values from text. The [stream mapping](../../crates/isotrip-tree/src/stream.rs)
+resolves Core scalars and aliases. It checks for duplicate resolved keys
+and permits scalar keys in maps. A lexical stream can contain values
+that a typed projection refuses. A receiver reports an explicit exclusion
+before a missing operation for the same feature.
+
+The extent of a cover enters its identity. A receiver can lower its own
+limits without changing that identity. Each scan checks input bytes,
+occurrences, nesting and model storage. A stream also limits the number
+of documents, numeric conversion, partition spans and storage for
+projection and reconstruction. The typed document count can be lower
+than the lexical count. The [command](../../docs/capabilities/README.md#rewrite-typed-documents)
+can emit a fresh spelling or change selected source ranges.
+
+### Recovery of document trees, part trees and outlines
 
 Keep the Rust `Product` and the selected reader definition for sidecar
 or archive recovery. The resident unit carries the registration and the

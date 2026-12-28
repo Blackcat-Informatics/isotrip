@@ -47,7 +47,7 @@ impl Json {
         Self {
             limits,
             mapping: ObjectMapping {
-                excluded: [false; 6],
+                excluded: [false; Representation::NullValue as usize + 1],
             },
         }
     }
@@ -206,7 +206,33 @@ impl crate::error::StructuredError for NumberFailure {
     }
 }
 
-pub(crate) fn project_number(
+impl ObjectMapping {
+    /// Project a parsed number into the domain requested by a typed reader.
+    /// # Errors
+    /// Reject an out-of-range value with its original spelling and model position.
+    pub fn number(
+        path: &ModelPath<'_>,
+        shape: Option<Shape>,
+        value: NumberRef<'_>,
+        expected: &'static str,
+    ) -> Result<Scalar<'static>, ModelError> {
+        project_number(path, shape, value, expected, || None)
+    }
+
+    /// Keep the original bits in the diagnostic of a refused single precision value.
+    #[must_use]
+    pub fn invalid_f32(path: &ModelPath<'_>, expected: &'static str, value: f32) -> ModelError {
+        ModelError::malformed(path, expected, NumberFailure::Float32(value.to_bits()))
+    }
+
+    /// Keep the original bits in the diagnostic of a refused double precision value.
+    #[must_use]
+    pub fn invalid_f64(path: &ModelPath<'_>, expected: &'static str, value: f64) -> ModelError {
+        ModelError::malformed(path, expected, NumberFailure::Float64(value.to_bits()))
+    }
+}
+
+fn project_number(
     path: &ModelPath<'_>,
     shape: Option<Shape>,
     value: NumberRef<'_>,

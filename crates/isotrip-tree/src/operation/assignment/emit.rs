@@ -5,25 +5,88 @@ use std::fmt;
 
 use purrdf_lex::json_escape::{JsonEscapes, try_escape_body};
 
-use super::{Account, Body, Node};
-use crate::toml::{Bounds, Float, Scalar, cost};
-use crate::{ModelError, ModelPath, Sink};
+use super::{Bounds, Float, Scalar, cost};
+use purrdf_lex::allocation::{Ceiling, Memory, StorageError};
+use std::borrow::Cow;
 
-pub(super) fn document<S: Sink + ?Sized>(
-    sink: &mut S,
+pub(crate) enum Error {
+    Storage(StorageError),
+    Sink(std::io::Error),
+    Limit(&'static str, u64),
+    Invalid(&'static str),
+}
+
+#[derive(Debug)]
+pub(crate) struct Account {
+    ceiling: Ceiling,
+    live: usize,
+}
+
+impl Account {
+    pub(crate) fn new(maximum: u64) -> Self {
+        Self {
+            ceiling: Ceiling(usize::try_from(maximum).unwrap_or(usize::MAX)),
+            live: 0,
+        }
+    }
+
+    /// A copy with the same ceiling and live bytes, for a measuring pass.
+    pub(crate) fn fork(&self) -> Self {
+        Self {
+            ceiling: Ceiling(self.ceiling.0),
+            live: self.live,
+        }
+    }
+
+    pub(crate) fn memory<T, E>(
+        &mut self,
+        use_memory: impl FnOnce(&mut Memory<'_, Ceiling>) -> Result<T, E>,
+    ) -> Result<T, E> {
+        let mut memory = Memory::resume(&mut self.ceiling, self.live);
+        let result = use_memory(&mut memory);
+        self.live = memory.admitted_bytes();
+        result
+    }
+
+    fn reserve<T>(
+        &mut self,
+        body: impl FnOnce(&mut Memory<'_, Ceiling>) -> Result<T, StorageError>,
+    ) -> Result<T, Error> {
+        self.memory(body).map_err(Error::Storage)
+    }
+}
+
+#[derive(Debug)]
+pub(crate) enum Body {
+    Table,
+    Array,
+    Atom(Scalar),
+    Time(String),
+}
+
+#[derive(Debug)]
+pub(crate) struct Node {
+    pub(crate) parent: Option<usize>,
+    pub(crate) key: Option<Cow<'static, str>>,
+    pub(crate) body: Body,
+    pub(crate) children: Vec<usize>,
+    /// Length of the escaped JSON pointer the parser retains for this node.
+    pub(crate) path_len: usize,
+}
+
+pub(crate) fn document<S: FnMut(&[u8]) -> std::io::Result<()>>(
+    sink: S,
     nodes: &[Node],
     root: usize,
     account: &mut Account,
     bounds: Bounds,
     reader_bytes: u64,
-    path: &ModelPath<'_>,
-) -> Result<(), ModelError> {
+) -> Result<(), Error> {
     let mut out = Output {
         reader: reader_bytes,
         reader_maximum: bounds.max_model_bytes,
         bounds,
         sink,
-        path,
         left: bounds.max_source_bytes,
         maximum: bounds.max_source_bytes,
         error: None,
@@ -32,7 +95,7 @@ pub(super) fn document<S: Sink + ?Sized>(
     let mut fields = Vec::new();
     let mut names = Vec::new();
     let mut inline = Vec::new();
-    account.admit(path, |memory| memory.push(&mut table_pages, root))?;
+    account.reserve(|memory| memory.push(&mut table_pages, root))?;
     while let Some(table) = table_pages.pop() {
         if table != root {
             out.put("[[")?;
@@ -43,13 +106,13 @@ pub(super) fn document<S: Sink + ?Sized>(
         // A header changes the meaning of subsequent assignments. Complete
         // this page's dotted assignments before declaring any child arrays.
         let pending = table_pages.len();
-        account.admit(path, |memory| {
+        account.reserve(|memory| {
             memory.extend(&mut fields, nodes[table].children.iter().rev().copied())
         })?;
         while let Some(index) = fields.pop() {
             let node = &nodes[index];
             if matches!(node.body, Body::Table) && !node.children.is_empty() {
-                account.admit(path, |memory| {
+                account.reserve(|memory| {
                     memory.extend(&mut fields, node.children.iter().rev().copied())
                 })?;
             } else if matches!(node.body, Body::Array)
@@ -59,7 +122,7 @@ pub(super) fn document<S: Sink + ?Sized>(
                     .iter()
                     .all(|&child| matches!(nodes[child].body, Body::Table))
             {
-                account.admit(path, |memory| {
+                account.reserve(|memory| {
                     memory.extend(&mut table_pages, node.children.iter().copied())
                 })?;
             } else {
@@ -81,51 +144,51 @@ struct InlineFrame {
     table: bool,
 }
 
-struct Output<'out, 'path, S: ?Sized> {
-    sink: &'out mut S,
-    path: &'path ModelPath<'path>,
+struct Output<S> {
+    sink: S,
     left: u64,
     maximum: u64,
     /// Bytes the reader retains for the document so far.
     reader: u64,
     reader_maximum: u64,
     bounds: Bounds,
-    error: Option<ModelError>,
+    error: Option<Error>,
 }
 
-impl<S: Sink + ?Sized> Output<'_, '_, S> {
-    fn put(&mut self, text: &str) -> Result<(), ModelError> {
+impl<S: FnMut(&[u8]) -> std::io::Result<()>> Output<S> {
+    fn put(&mut self, text: &str) -> Result<(), Error> {
         self.left = self
             .left
             .checked_sub(text.len() as u64)
-            .ok_or_else(|| super::super::limit(self.path, "output bytes", self.maximum))?;
-        self.sink
-            .write_all_bytes(text.as_bytes())
-            .map_err(|cause| ModelError::sink(self.path, cause))
+            .ok_or(Error::Limit("output bytes", self.maximum))?;
+        (self.sink)(text.as_bytes()).map_err(Error::Sink)
     }
 
     /// Charge what the reader retains for one header or assignment.
-    fn statement(&mut self, keys: usize, key_bytes: usize) -> Result<(), ModelError> {
+    fn statement(&mut self, keys: usize, key_bytes: usize) -> Result<(), Error> {
         self.charge_reader(cost::statement(keys, key_bytes))
     }
 
-    fn charge_reader(&mut self, bytes: u64) -> Result<(), ModelError> {
+    fn charge_reader(&mut self, bytes: u64) -> Result<(), Error> {
         self.reader = self.reader.saturating_add(bytes);
         if self.reader > self.reader_maximum {
-            return Err(super::reader_limit(self.path, self.bounds));
+            return Err(Error::Limit(
+                "model bytes a reader must admit",
+                self.bounds.max_model_bytes,
+            ));
         }
         Ok(())
     }
 
-    fn number(&mut self, arguments: fmt::Arguments<'_>) -> Result<(), ModelError> {
+    fn number(&mut self, arguments: fmt::Arguments<'_>) -> Result<(), Error> {
         fmt::write(self, arguments).map_err(|_invalid| {
             self.error
                 .take()
-                .unwrap_or_else(|| ModelError::mismatch(self.path, "formattable TOML number"))
+                .unwrap_or(Error::Invalid("formattable TOML number"))
         })
     }
 
-    fn string(&mut self, text: &str) -> Result<(), ModelError> {
+    fn string(&mut self, text: &str) -> Result<(), Error> {
         self.put("\"")?;
         // This shared spelling escapes DEL and emits neither surrogate pairs
         // nor slash escapes, so all its pieces are valid in TOML basic strings.
@@ -140,14 +203,14 @@ impl<S: Sink + ?Sized> Output<'_, '_, S> {
         stop: usize,
         account: &mut Account,
         names: &mut Vec<usize>,
-    ) -> Result<(usize, usize), ModelError> {
+    ) -> Result<(usize, usize), Error> {
         while at != stop {
             if nodes[at].key.is_some() {
-                account.admit(self.path, |memory| memory.push(names, at))?;
+                account.reserve(|memory| memory.push(names, at))?;
             }
             at = nodes[at]
                 .parent
-                .ok_or_else(|| ModelError::mismatch(self.path, "TOML table ancestor"))?;
+                .ok_or(Error::Invalid("TOML table ancestor"))?;
         }
         let (mut keys, mut key_bytes) = (0_usize, 0_usize);
         while let Some(index) = names.pop() {
@@ -161,11 +224,11 @@ impl<S: Sink + ?Sized> Output<'_, '_, S> {
     }
 
     /// Write one key, charging the reader for it; returns its length.
-    fn key(&mut self, node: &Node) -> Result<usize, ModelError> {
+    fn key(&mut self, node: &Node) -> Result<usize, Error> {
         let key = node
             .key
             .as_deref()
-            .ok_or_else(|| ModelError::mismatch(self.path, "named TOML member"))?;
+            .ok_or(Error::Invalid("named TOML member"))?;
         self.charge_reader(cost::key(key.len()))?;
         self.string(key)?;
         Ok(key.len())
@@ -177,7 +240,7 @@ impl<S: Sink + ?Sized> Output<'_, '_, S> {
         index: usize,
         account: &mut Account,
         frames: &mut Vec<InlineFrame>,
-    ) -> Result<(), ModelError> {
+    ) -> Result<(), Error> {
         self.inline_start(nodes, index, account, frames)?;
         while let Some(frame) = frames.last_mut() {
             let Some(&child) = nodes[frame.node].children.get(frame.next) else {
@@ -205,14 +268,14 @@ impl<S: Sink + ?Sized> Output<'_, '_, S> {
         node: usize,
         account: &mut Account,
         frames: &mut Vec<InlineFrame>,
-    ) -> Result<(), ModelError> {
+    ) -> Result<(), Error> {
         match &nodes[node].body {
             Body::Atom(value) => self.atom(value),
             Body::Time(value) => self.put(value),
             Body::Table | Body::Array => {
                 let table = matches!(nodes[node].body, Body::Table);
                 self.put(if table { "{" } else { "[" })?;
-                account.admit(self.path, |memory| {
+                account.reserve(|memory| {
                     memory.push(
                         frames,
                         InlineFrame {
@@ -226,7 +289,7 @@ impl<S: Sink + ?Sized> Output<'_, '_, S> {
         }
     }
 
-    fn atom(&mut self, value: &Scalar) -> Result<(), ModelError> {
+    fn atom(&mut self, value: &Scalar) -> Result<(), Error> {
         match value {
             Scalar::String(text) => self.string(text),
             Scalar::Integer(value) => self.number(format_args!("{value}")),
@@ -246,7 +309,7 @@ impl<S: Sink + ?Sized> Output<'_, '_, S> {
     }
 }
 
-impl<S: Sink + ?Sized> fmt::Write for Output<'_, '_, S> {
+impl<S: FnMut(&[u8]) -> std::io::Result<()>> fmt::Write for Output<S> {
     fn write_str(&mut self, text: &str) -> fmt::Result {
         self.put(text).map_err(|error| {
             self.error = Some(error);

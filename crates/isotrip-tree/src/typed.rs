@@ -10,7 +10,11 @@ use isotrip_value::{
 };
 use std::io;
 
-const REPRESENTATIONS: [(Representation, Feature); 6] = [
+pub(super) const REPRESENTATIONS: [(Representation, Feature); 10] = [
+    (Representation::CollectionKey, Feature::CollectionKey),
+    (Representation::WideInteger, Feature::WideInteger),
+    (Representation::NonTableRoot, Feature::NonTableRoot),
+    (Representation::NullValue, Feature::NullValue),
     (Representation::Bytes, Feature::ByteString),
     (Representation::Temporal, Feature::TemporalValue),
     (Representation::OtherTag, Feature::OtherTag),
@@ -29,10 +33,10 @@ fn typed_error(plan: &Plan, error: ModelError) -> Error {
     Error::Model(error)
 }
 
-struct Output {
-    bytes: Vec<u8>,
-    limit: usize,
-    exceeded: bool,
+pub(super) struct Output {
+    pub(super) bytes: Vec<u8>,
+    pub(super) limit: usize,
+    pub(super) exceeded: bool,
 }
 impl Sink for Output {
     fn write_some(&mut self, bytes: &[u8]) -> io::Result<usize> {
@@ -78,7 +82,7 @@ impl Binding {
             &self.codec(plan),
             bytes,
             InputLimits {
-                max_bytes: self.limits[Quantity::Input],
+                max_bytes: self.receiver.limits[Quantity::Input],
             },
         )
         .map_err(|error| typed_error(plan, error))
@@ -98,7 +102,7 @@ impl Binding {
         stop.check().map_err(|_stop| Code::Cancel)?;
         let mut output = Output {
             bytes: Vec::new(),
-            limit: limit.min(self.limits[Quantity::Product]),
+            limit: limit.min(self.receiver.limits[Quantity::Product]),
             exceeded: false,
         };
         isotrip_value::encode(&self.codec(plan), value, &mut output).map_err(|error| {

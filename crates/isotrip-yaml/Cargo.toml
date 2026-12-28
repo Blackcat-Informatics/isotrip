@@ -16,7 +16,8 @@ exclude = ["/examples", "/tests"]
 workspace = true
 
 [dependencies]
-isotrip-value.workspace = true
+isotrip-tree.workspace = true
+isotrip-format.workspace = true
 purrdf-core.workspace = true
 purrdf-hash.workspace = true
 purrdf-lex.workspace = true

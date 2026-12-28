@@ -68,7 +68,7 @@ impl Binding {
         limit: usize,
         stop: &Cancellation,
     ) -> Result<Written, Error> {
-        let limit = limit.min(self.limits[Quantity::Product]);
+        let limit = limit.min(self.receiver.limits[Quantity::Product]);
         let (fields, body) = rows.split_first().ok_or(Code::Type)?;
         if body.iter().any(|row| row.len() != fields.len()) {
             return Err(Code::Type.into());
@@ -76,7 +76,7 @@ impl Binding {
         // Every input cell is compared, including the ones omitted by name.
         // Only bytes reaching the encoder count toward the product.
         stop.check().map_err(|_stop| Code::Cancel)?;
-        if fields.len().saturating_mul(body.len()) > self.limits[Quantity::Work] {
+        if fields.len().saturating_mul(body.len()) > self.receiver.limits[Quantity::Work] {
             return Err(Code::Limit.into());
         }
         let order = if body.is_empty() {

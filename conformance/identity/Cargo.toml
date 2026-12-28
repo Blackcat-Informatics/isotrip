@@ -55,6 +55,7 @@ isotrip-markdown = { path = "../../crates/isotrip-markdown" }
 isotrip-mime = { path = "../../crates/isotrip-mime" }
 isotrip-org = { path = "../../crates/isotrip-org" }
 isotrip-toml = { path = "../../crates/isotrip-toml" }
+isotrip-tree = { path = "../../crates/isotrip-tree" }
 isotrip-value = { path = "../../crates/isotrip-value" }
 isotrip-yaml = { path = "../../crates/isotrip-yaml" }
 purrdf-core = "5.1.3"

@@ -3,14 +3,12 @@
 
 use std::{borrow::Cow, fmt, io};
 
-use purrdf_lex::{
-    allocation::{Ceiling, Memory, growth_capacity},
-    yaml as lex,
-};
+use crate::operation::flow as syntax;
+use purrdf_lex::allocation::{Ceiling, Memory};
 
-use crate::{
-    Compound, DocumentAccount, DocumentStorage, Event, ModelError, ModelPath, Scalar, Sink,
-    ValueWriter,
+use isotrip_value::{
+    Compound, DocumentAccount, DocumentStorage, Event, ModelError, ModelPath, Representation,
+    Scalar, Sink, ValueWriter,
 };
 
 use super::{
@@ -18,13 +16,13 @@ use super::{
     key::{Keys, Refusal},
 };
 
-pub(super) struct Counted<'a, S: ?Sized> {
+pub(crate) struct Counted<'a, S: ?Sized> {
     sink: &'a mut S,
-    pub(super) progress: WriteProgress,
+    pub(crate) progress: WriteProgress,
 }
 
 impl<'a, S: ?Sized> Counted<'a, S> {
-    pub(super) fn new(sink: &'a mut S) -> Self {
+    pub(crate) fn new(sink: &'a mut S) -> Self {
         Self {
             sink,
             progress: WriteProgress::default(),
@@ -38,7 +36,7 @@ impl<S: Sink + ?Sized> Sink for Counted<'_, S> {
         if self.progress.bytes.checked_add(bytes.len()).is_none() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
-                "YAML output count exceeds addressable bytes",
+                "stream output count exceeds addressable bytes",
             ));
         }
         let accepted = self.sink.write_some(bytes)?;
@@ -82,13 +80,13 @@ impl Frame {
     }
 }
 
-pub(super) struct Writer {
+pub(crate) struct Writer {
     limits: WriteLimits,
     scratch: DocumentAccount<Ceiling>,
     frames: Vec<Frame>,
     started: bool,
     depth: usize,
-    pub(super) output: String,
+    pub(crate) output: String,
 }
 
 impl DocumentStorage for Writer {
@@ -103,7 +101,7 @@ impl DocumentStorage for Writer {
 }
 
 impl Writer {
-    pub(super) const fn new(limits: WriteLimits) -> Self {
+    pub(crate) const fn new(limits: WriteLimits) -> Self {
         Self {
             limits,
             scratch: DocumentAccount::new(Ceiling(limits.max_allocation_bytes)),
@@ -119,7 +117,7 @@ impl Writer {
         if text.len() > limit.saturating_sub(self.output.len()) {
             return Err(ModelError::malformed(
                 path,
-                "bounded YAML output",
+                "bounded stream output",
                 Refusal::Output {
                     attempted: self.output.len() as u128 + text.len() as u128,
                     limit,
@@ -134,35 +132,39 @@ impl Writer {
     fn value(&mut self, path: &ModelPath<'_>, null: bool) -> Result<(), ModelError> {
         let Some(frame) = self.frames.last_mut() else {
             if self.started {
-                return Err(ModelError::mismatch(path, "one YAML document root"));
+                return Err(ModelError::mismatch(path, "one stream document root"));
             }
             self.started = true;
-            return self.emit(path, "---\n");
+            return self.emit(path, syntax::START);
         };
         if frame.expected == Some(frame.count) {
-            return Err(ModelError::mismatch(path, "end of YAML compound"));
+            return Err(ModelError::mismatch(path, "end of stream compound"));
         }
         let comma = match frame.kind {
             Kind::Array => frame.count > 0,
             Kind::Record | Kind::Map => {
                 if !frame.waiting_for_value {
-                    return Err(ModelError::mismatch(path, "YAML map key before its value"));
+                    return Err(ModelError::mismatch(
+                        path,
+                        "stream map key before its value",
+                    ));
                 }
                 frame.waiting_for_value = false;
                 false
             }
             Kind::Some | Kind::Newtype => {
                 if frame.count > 0 {
-                    return Err(ModelError::mismatch(path, "one YAML wrapper member"));
+                    return Err(ModelError::mismatch(path, "one stream wrapper member"));
                 }
                 false
             }
             Kind::KeyNewtype => {
                 return Err(ModelError::malformed(
                     path,
-                    "scalar YAML key",
+                    "scalar stream key",
                     Refusal::CollectionKey,
-                ));
+                )
+                .unsupported(Representation::CollectionKey));
             }
         };
         frame.count += 1;
@@ -176,12 +178,13 @@ impl Writer {
         {
             return Err(ModelError::malformed(
                 path,
-                "non-null present YAML option",
+                "non-null present stream option",
                 Refusal::NullOption,
-            ));
+            )
+            .unsupported(Representation::PresentNull));
         }
         if comma {
-            self.emit(path, ", ")?;
+            self.emit(path, syntax::COMMA)?;
         }
         Ok(())
     }
@@ -207,9 +210,9 @@ impl Writer {
             .iter_mut()
             .rev()
             .find(|frame| frame.kind != Kind::KeyNewtype)
-            .ok_or_else(|| ModelError::mismatch(path, "YAML mapping frame"))?;
+            .ok_or_else(|| ModelError::mismatch(path, "stream mapping frame"))?;
         if frame.kind != kind || frame.waiting_for_value || frame.expected == Some(frame.count) {
-            return Err(ModelError::mismatch(path, "YAML map key position"));
+            return Err(ModelError::mismatch(path, "stream map key position"));
         }
         self.scratch.document_memory(|memory| {
             frame.keys.remember(path, scalar, self.output.len(), memory)
@@ -217,69 +220,33 @@ impl Writer {
         let comma = frame.count > 0;
         frame.waiting_for_value = true;
         if comma {
-            self.emit(path, ", ")?;
+            self.emit(path, syntax::COMMA)?;
         }
         // Explicit flow keys avoid a simple key's length and line restrictions.
-        self.emit(path, "? ")?;
+        self.emit(path, syntax::KEY)?;
         self.scalar_body(path, scalar)?;
-        self.emit(path, " : ")
+        self.emit(path, syntax::SEPARATOR)
     }
 
     fn text(&mut self, path: &ModelPath<'_>, value: &str) -> Result<(), ModelError> {
-        let limit = self
+        let remaining = self
             .limits
-            .max_document_bytes
-            .saturating_sub(self.output.len());
-        // Copy a verbatim body directly into the admitted document buffer.
-        // Delegate oversized spellings to Lex for the original located refusal.
-        if value.len().saturating_add(2) <= limit && lex::unescaped_double_quoted_body(value) {
-            // Admit both quotes with the body so the closing quote cannot
-            // trigger a second growth of the document buffer.
-            let required = self.output.len() + value.len() + 2;
-            let capacity = self.output.capacity();
-            if required > capacity {
-                self.scratch
-                    .document_memory(|memory| {
-                        memory.reserve_string(
-                            &mut self.output,
-                            growth_capacity::<u8>(capacity, required)?,
-                        )
-                    })
-                    .map_err(|cause| ModelError::storage(path, cause))?;
-            }
-            self.output.push('"');
-            self.output.push_str(value);
-            self.output.push('"');
-            return Ok(());
-        }
-        let lexeme = lex::emit_scalar(
-            value,
-            lex::EmitStyle::DoubleQuoted,
-            lex::ScalarContext::Flow,
-            lex::EmitLimits {
-                max_output_bytes: limit,
-                max_allocation_bytes: self
-                    .limits
-                    .max_allocation_bytes
-                    .saturating_sub(self.scratch.live()),
-            },
-        )
-        .map_err(|error| ModelError::malformed(path, "YAML text spelling", error))?;
-        // Lex admitted the temporary spelling under the remaining share of
-        // this document's ceiling. Transfer that grant before buffering it.
+            .max_allocation_bytes
+            .saturating_sub(self.scratch.live());
         self.scratch
-            .document_memory(|memory| memory.add_bytes(lexeme.text.capacity()))
-            .map_err(|cause| ModelError::storage(path, cause))?;
-        self.emit_owned(path, lexeme.text)
-    }
-
-    fn emit_owned(&mut self, path: &ModelPath<'_>, text: String) -> Result<(), ModelError> {
-        let emitted = self.emit(path, &text);
-        let released = self
-            .scratch
-            .document_memory(|memory| memory.release_string(text))
-            .map_err(|cause| ModelError::storage(path, cause));
-        emitted.and(released)
+            .document_memory(|memory| {
+                syntax::quoted(
+                    &mut self.output,
+                    value,
+                    self.limits.max_document_bytes,
+                    remaining,
+                    memory,
+                )
+            })
+            .map_err(|e| match e {
+                syntax::lex::EmitError::Storage(cause) => ModelError::storage(path, cause),
+                error => ModelError::malformed(path, "stream text spelling", error),
+            })
     }
 
     fn display(
@@ -288,7 +255,7 @@ impl Writer {
         value: &impl fmt::Display,
     ) -> Result<(), ModelError> {
         let mut digits = [0; 40];
-        let bytes = crate::codec::number_bytes(path, &mut digits, value)?;
+        let bytes = isotrip_value::number_bytes(path, &mut digits, value)?;
         let text = std::str::from_utf8(bytes)
             .map_err(|cause| ModelError::malformed(path, "numeric text", cause))?;
         self.emit(path, text)
@@ -296,9 +263,9 @@ impl Writer {
 
     fn scalar_body(&mut self, path: &ModelPath<'_>, scalar: &Scalar<'_>) -> Result<(), ModelError> {
         match scalar {
-            Scalar::Bool(true) => self.emit(path, "true"),
-            Scalar::Bool(false) => self.emit(path, "false"),
-            Scalar::Unit | Scalar::None => self.emit(path, "null"),
+            Scalar::Bool(true) => self.emit(path, syntax::TRUE),
+            Scalar::Bool(false) => self.emit(path, syntax::FALSE),
+            Scalar::Unit | Scalar::None => self.emit(path, syntax::NULL),
             Scalar::Text(value) => self.text(path, value),
             Scalar::Char(value) => self.text(path, value.encode_utf8(&mut [0; 4])),
             Scalar::Signed(value) => self.display(path, value),
@@ -309,20 +276,26 @@ impl Writer {
             Scalar::Float64(value) if value.is_finite() => {
                 self.display(path, &format_args!("{value:e}"))
             }
-            Scalar::Float32(value) => Err(ModelError::malformed(
-                path,
-                "finite YAML float",
-                crate::json::NumberFailure::Float32(value.to_bits()),
-            )),
-            Scalar::Float64(value) => Err(ModelError::malformed(
-                path,
-                "finite YAML float",
-                crate::json::NumberFailure::Float64(value.to_bits()),
-            )),
-            Scalar::Bytes(_) => Err(ModelError::mismatch(path, "YAML value other than bytes")),
-            Scalar::Temporal { .. } => {
-                Err(ModelError::mismatch(path, "non-temporal YAML Core scalar"))
+            Scalar::Float32(value) => {
+                Err(
+                    isotrip_value::ObjectMapping::invalid_f32(path, "finite stream float", *value)
+                        .unsupported(Representation::NonFinite),
+                )
             }
+            Scalar::Float64(value) => {
+                Err(
+                    isotrip_value::ObjectMapping::invalid_f64(path, "finite stream float", *value)
+                        .unsupported(Representation::NonFinite),
+                )
+            }
+            Scalar::Bytes(_) => Err(ModelError::mismatch(path, "stream value other than bytes")
+                .unsupported(Representation::Bytes)),
+            Scalar::Temporal { .. } => Err(ModelError::mismatch(
+                path,
+                crate::operation::flow::SCALAR_DOMAIN,
+            )
+            .unsupported(Representation::Temporal)),
+            _ => Err(ModelError::mismatch(path, "supported scalar")),
         }
     }
 
@@ -331,7 +304,7 @@ impl Writer {
         let frame = self
             .frames
             .pop()
-            .ok_or_else(|| ModelError::mismatch(path, "open YAML compound"))?;
+            .ok_or_else(|| ModelError::mismatch(path, "open stream compound"))?;
         self.scratch
             .document_memory(|memory| frame.keys.release(memory))
             .map_err(|cause| ModelError::storage(path, cause))?;
@@ -341,11 +314,11 @@ impl Writer {
             frame.expected
         };
         if frame.waiting_for_value || expect.is_some_and(|count| count != frame.count) {
-            return Err(ModelError::mismatch(path, "complete YAML compound"));
+            return Err(ModelError::mismatch(path, "complete stream compound"));
         }
         let closing = match frame.kind {
-            Kind::Array => "]",
-            Kind::Map | Kind::Record => "}",
+            Kind::Array => syntax::ARRAY_CLOSE,
+            Kind::Map | Kind::Record => syntax::MAP_CLOSE,
             Kind::Some | Kind::Newtype => "",
             Kind::KeyNewtype => {
                 // The key fills every newtype around it.
@@ -404,18 +377,20 @@ impl ValueWriter for Writer {
                     }
                     return Err(ModelError::malformed(
                         path,
-                        "scalar YAML key",
+                        "scalar stream key",
                         Refusal::CollectionKey,
-                    ));
+                    )
+                    .unsupported(Representation::CollectionKey));
                 }
                 let (kind, opening) = match kind {
-                    Compound::Sequence | Compound::Tuple => (Kind::Array, "["),
-                    Compound::Map => (Kind::Map, "{"),
-                    Compound::Record => (Kind::Record, "{"),
+                    Compound::Sequence | Compound::Tuple => (Kind::Array, syntax::ARRAY_OPEN),
+                    Compound::Map => (Kind::Map, syntax::MAP_OPEN),
+                    Compound::Record => (Kind::Record, syntax::MAP_OPEN),
                     Compound::Some => (Kind::Some, ""),
                     Compound::Newtype => (Kind::Newtype, ""),
-                    Compound::Variant { .. } | Compound::TaggedVariant { .. } => {
-                        return Err(ModelError::mismatch(path, "external enum representation"));
+                    _ => {
+                        return Err(ModelError::mismatch(path, "external enum representation")
+                            .unsupported(Representation::OtherTag));
                     }
                 };
                 if !opening.is_empty() {
@@ -423,7 +398,7 @@ impl ValueWriter for Writer {
                     if self.depth == limit {
                         return Err(ModelError::malformed(
                             path,
-                            "bounded YAML depth",
+                            "bounded stream depth",
                             Refusal::Depth { limit },
                         ));
                     }
@@ -438,17 +413,18 @@ impl ValueWriter for Writer {
                 self.emit(path, opening)
             }
             Event::End => self.end(path),
+            _ => Err(ModelError::mismatch(path, "supported document event")),
         }
     }
 
     fn finish(&mut self, path: &ModelPath<'_>) -> Result<(), ModelError> {
         if !self.started || !self.frames.is_empty() {
-            return Err(ModelError::mismatch(path, "complete YAML document"));
+            return Err(ModelError::mismatch(path, "complete stream document"));
         }
         let frames = std::mem::take(&mut self.frames);
         self.scratch
             .document_memory(|memory| memory.release_vec(frames))
             .map_err(|cause| ModelError::storage(path, cause))?;
-        self.emit(path, "\n")
+        self.emit(path, syntax::END)
     }
 }

@@ -171,3 +171,51 @@ fn markdown_and_org_need_distinct_covers_for_identical_bytes() -> Result<(), Err
     }
     Ok(())
 }
+
+#[test]
+fn recovery_binds_documents_to_their_declaration_but_not_receiver_ceilings() -> Result<(), Error> {
+    use isotrip_tree::documents::{Binding, portable};
+
+    let stop = Cancellation::default();
+    let full = engine(&stop, Amounts::PORTABLE);
+    let trig = full.endpoint("trig")?;
+    for (name, bytes) in [
+        ("toml", &include_bytes!("assignments.toml")[..]),
+        ("yml", &include_bytes!("stream.yaml")[..]),
+    ] {
+        let endpoint = full.endpoint(name)?;
+        let product = full.convert(&endpoint, bytes, &trig, Preset::Sidecar)?;
+        let mut limits = Amounts::PORTABLE;
+        limits.set(Quantity::Input, bytes.len());
+        let limited = engine(&stop, limits);
+        let under_limit = limited.read(endpoint.format.clone(), bytes)?;
+        assert_eq!(
+            full.export(&under_limit, &endpoint, Preset::Strict)?
+                .primary,
+            bytes
+        );
+
+        let installed = portable()
+            .iter()
+            .find(|b| b.alias().recognizes(name))
+            .ok_or("missing reader")?;
+        let mut spec =
+            isotrip_format::definition(installed.alias()).ok_or("missing declaration")?;
+        spec.id = "urn:alternative:declaration".into();
+        let other = Binding::compile(
+            &isotrip_tree::registry(),
+            installed.alias().clone(),
+            Arc::new(spec),
+            Amounts::PORTABLE,
+        )?;
+        let changed = isotrip::convert::Engine::new(&stop).with_physical(
+            isotrip::convert::Physical::new(Amounts::PORTABLE).document_trees(vec![other]),
+        );
+        let err = changed.recover(&product, &trig).expect_err("changed pin");
+        assert_eq!(err.downcast_ref::<Code>(), Some(&Code::Bind));
+        let recovered = full.recover(&product, &trig)?;
+        let restored = full.export(&recovered, &endpoint, Preset::Strict)?;
+        assert_eq!(restored.primary, bytes);
+    }
+    Ok(())
+}

@@ -9,16 +9,19 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::error::Error;
 use std::fmt::Debug;
 
+use isotrip_tree::assignment::Assignment as Toml;
+use isotrip_tree::stream::Stream as Yaml;
 use isotrip_value::cbor::Cbor;
 use isotrip_value::json::Json;
-use isotrip_value::toml::Toml;
-use isotrip_value::yaml::Yaml;
 use isotrip_value::{
     Compound, ConversionError, Decode, Encode, Event, InputLimits, Model, ModelError,
     ModelErrorKind, ModelPath, PathSegment, ValueReader, ValueWriter, decode, encode,
 };
 use purrdf_lex::cbor::Limits as CborLimits;
-use {isotrip_derive as _, purrdf_hash as _, purrdf_xsd as _, thin_rust_alloc_probe as _};
+use {
+    isotrip_core as _, isotrip_format as _, purrdf_hash as _, purrdf_xsd as _,
+    thin_rust_alloc_probe as _,
+};
 
 type Outcome<T> = Result<T, Box<dyn Error>>;
 
@@ -36,7 +39,7 @@ const FORMATS: [Format; 3] = [Format::Json, Format::Toml, Format::Yaml];
 
 #[test]
 fn toml_infinity_requires_an_explicit_spelling() -> Outcome<()> {
-    use isotrip_value::toml::{
+    use isotrip_tree::assignment::{
         Bounds, Error as ParseError, Float, Kind, Retain, Scalar, parse_bytes,
     };
     let read = |input| parse_bytes(input, Bounds::standard(), Retain::Nodes);
@@ -861,5 +864,36 @@ fn integer_keys_need_a_format_that_carries_them() -> Outcome<()> {
     assert!(words.contains("text TOML map key"), "{words}");
     refusal::<IntegerKeys>(Format::Json, r#"{"by_number":{"1":"a"}}"#)?;
     refusal::<IntegerKeys>(Format::Toml, "[by_number]\n1 = \"a\"\n")?;
+    Ok(())
+}
+
+#[test]
+fn selected_bindings_preserve_borrowed_scalars_and_present_null_refusals() -> Outcome<()> {
+    use isotrip_format::{Cancellation, Feature};
+    use isotrip_tree::{Error as TreeError, documents};
+    #[derive(Model)]
+    struct Settings {
+        flag: Option<()>,
+    }
+
+    let stop = Cancellation::default();
+    let stream = documents::Binding::standalone(documents::streams().0.clone())?;
+    let source = b"--- 'first'\n--- second\n";
+    let values: Vec<Cow<'_, str>> = stream.decode_stream(source, &stop)?;
+    assert!(matches!(
+        values.as_slice(),
+        [Cow::Borrowed("first"), Cow::Borrowed("second")]
+    ));
+
+    let mut controls = documents::assignments().clone();
+    controls.exclusions.remove(&Feature::NullValue);
+    let tables = documents::Binding::standalone(controls)?;
+    let refused = tables
+        .encode(&Settings { flag: Some(()) }, &stop)
+        .expect_err("present null");
+    assert!(matches!(
+        refused,
+        TreeError::Excluded(_, Feature::PresentNull)
+    ));
     Ok(())
 }

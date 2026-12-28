@@ -7,12 +7,12 @@
 use std::borrow::Cow;
 use std::error::Error;
 
+use isotrip_tree::assignment::Assignment as Toml;
+use isotrip_tree::stream::Stream as Yaml;
 use isotrip_value::json::Json;
-use isotrip_value::toml::Toml;
-use isotrip_value::yaml::Yaml;
 use isotrip_value::{Decode, InputLimits, Model, decode};
 use thin_rust_alloc_probe::{CountingAllocator, CurrentThreadWindow};
-use {isotrip_derive as _, purrdf_hash as _, purrdf_lex as _, purrdf_xsd as _};
+use {isotrip_core as _, isotrip_format as _, purrdf_hash as _, purrdf_lex as _, purrdf_xsd as _};
 
 #[global_allocator]
 static ALLOCATOR: CountingAllocator = CountingAllocator;
