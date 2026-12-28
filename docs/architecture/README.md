@@ -89,7 +89,7 @@ format kept.
 
 **Present state.** isotrip has its own readers and writers today: the JSON,
 YAML, TOML, XML and CBOR modules of `isotrip-value`, and the document
-packages `isotrip-json`, `isotrip-toml` and `isotrip-yaml`. It moves to the
+packages `isotrip-tree`, `isotrip-toml` and `isotrip-yaml`. It moves to the
 `thin-rust` reader of a format when that reader is published. The gzip decoder in
 `thin-rust-deflate` checks each header and reports it before it decodes the
 member. The [binding](../../crates/isotrip-octets/src/members.rs) applies
@@ -295,7 +295,11 @@ division of UTF-8 text into lines, with their bindings in
 those operations to its registry, and a name of octets or a gzip layer in
 an endpoint selects its definition. The model divides no text into lines
 itself: a caller that admits a unit supplies the operation in
-`UnitOptions.lines`. The registry compiles the physical directions
+`UnitOptions.lines`. For a JSON asset the caller supplies the ordered
+tree binding in `UnitOptions.tree`. Without it, admission of that asset
+fails with a missing capability. Documents, typed objects, named records,
+text matrices and edits use the same registered tree definition.
+The registry compiles the physical directions
 before opening the source. The ordered row model has no predicates.
 A [semantic profile](../../spec/profiles/README.md) can interpret those
 rows. The matrix schema and the readable document projections have
@@ -315,8 +319,8 @@ row on an operation that a declaration selects takes the state
 `definition` and names the behaviour case that shows it. The behaviour
 cases exercise page admission, both typed transfers, a supplied catalog,
 the inverse of a delimited climate projection, the admission of a second
-gzip member and the admission of a last line without a separator. The
-reader of a map of layout `02` in
+gzip member, a last line without a separator, repeated object names and
+insertion of a member. The reader of a map of layout `02` in
 [`map.rs`](../../crates/isotrip-wire/src/assets/map.rs) counts lines at
 the line feed in its own code, and the register keeps its rows.
 
@@ -338,6 +342,15 @@ Every adapter of a format is two parts.
 **Reason.** An operation that depends on nothing of isotrip can move to the
 library that owns its format. A binding that holds nothing of the bytes
 keeps what a format admits in its definition.
+
+[`isotrip-tree`](../../crates/isotrip-tree/src/lib.rs) runs without an
+RDF model. Its [operations](../../crates/isotrip-tree/src/operation/mod.rs)
+scan ordered occurrences, locate scalar ranges, spell replacements and
+splice source bytes. Its bindings select traversals, apply exclusions and
+map occurrences to typed values, records and matrices. The command
+passes the address and value forms of an edit to the binding. The
+[JSON cover](../../crates/isotrip-json/SPEC.md) projects the resulting
+tree to RDF and verifies the inverse under the same profile identity.
 
 [`boundary.toml`](boundary.toml) lists the files of the two parts of each
 adapter package that is split. `python3 -B tools/check.py boundary` checks

@@ -94,50 +94,7 @@ impl Vocabulary {
     }
 }
 
-/// Resource bounds bound into the profile identity on every target. Values are
-/// explicit; changing any of them changes the profile and document identities.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Bounds {
-    /// Maximum input bytes; must be between 1 and `u32::MAX`.
-    pub max_source_bytes: u64,
-    /// Maximum number of value occurrences; must be between 1 and 1,048,576.
-    pub max_values: u32,
-    /// Maximum nested container depth; must be between 1 and 128.
-    pub max_depth: u16,
-    /// Maximum aggregate bytes of stored RFC 6901 paths; at most `u32::MAX`.
-    pub max_pointer_bytes: u64,
-}
-
-impl Bounds {
-    /// The explicitly named standard limits: 16 MiB source, 1,048,576 values,
-    /// depth 128, and 64 MiB aggregate pointer text.
-    #[must_use]
-    pub const fn standard() -> Self {
-        Self {
-            max_source_bytes: 16 * 1024 * 1024,
-            max_values: 1_048_576,
-            max_depth: 128,
-            max_pointer_bytes: 64 * 1024 * 1024,
-        }
-    }
-
-    fn validate(self) -> Result<(), JsonError> {
-        if self.max_source_bytes == 0
-            || self.max_source_bytes > u64::from(u32::MAX)
-            || self.max_values == 0
-            || self.max_values > 1_048_576
-            || self.max_depth == 0
-            || self.max_depth > 128
-            || self.max_pointer_bytes == 0
-            || self.max_pointer_bytes > u64::from(u32::MAX)
-        {
-            return Err(JsonError::Profile(
-                "bounds exceed the portable codec limits",
-            ));
-        }
-        Ok(())
-    }
-}
+pub use isotrip_tree::Bounds;
 
 /// An immutable, validated language and emission contract. This version accepts
 /// RFC 8259 JSON encoded in UTF-8 without BOM, with paired surrogate escapes in
@@ -163,11 +120,39 @@ impl Profile {
         vocabulary: Vocabulary,
         bounds: Bounds,
     ) -> Result<Self, JsonError> {
-        bounds.validate()?;
-        let name = name.into();
-        if name.is_empty() || name.len() > 1024 || version == 0 {
+        let declared = isotrip_format::tree_definition().1;
+        if bounds.max_source_bytes == 0
+            || bounds.max_source_bytes > u64::from(u32::MAX)
+            || bounds.max_values == 0
+            || bounds.max_values > declared.extent.max_values
+            || bounds.max_depth == 0
+            || bounds.max_depth > declared.extent.max_depth
+            || bounds.max_pointer_bytes == 0
+            || bounds.max_pointer_bytes > u64::from(u32::MAX)
+        {
             return Err(JsonError::Profile(
-                "profile name must be 1..=1024 bytes and version nonzero",
+                "bounds exceed the portable codec limits",
+            ));
+        }
+        Self::build(
+            name.into(),
+            version,
+            vocabulary,
+            bounds,
+            declared.profile_name_bytes,
+        )
+    }
+
+    fn build(
+        name: String,
+        version: u32,
+        vocabulary: Vocabulary,
+        bounds: Bounds,
+        name_bytes: u32,
+    ) -> Result<Self, JsonError> {
+        if name.is_empty() || name.len() > name_bytes as usize || version == 0 {
+            return Err(JsonError::Profile(
+                "profile name outside its extent or zero version",
             ));
         }
         let mut profile = Self {
@@ -185,12 +170,66 @@ impl Profile {
     /// # Errors
     /// Propagate vocabulary and profile validation failures.
     pub fn standard() -> Result<Self, JsonError> {
-        Self::new(
-            "purrdf-json-ordered",
+        Self::for_binding(isotrip_tree::installed())
+    }
+
+    /// Use the cover extent committed by a selected traversal, independent of local ceilings.
+    /// # Errors
+    /// Reject an unavailable reader, invalid name or vocabulary.
+    pub fn for_binding(binding: &isotrip_tree::Binding) -> Result<Self, JsonError> {
+        let plan = binding
+            .plan(isotrip_format::Direction::Read)
+            .map_err(|code| JsonError::Binding(code.into()))?;
+        let isotrip_format::Storage::Tree(spec) = plan.storage() else {
+            return Err(JsonError::ProfileMismatch);
+        };
+        Self::build(
+            "purrdf-json-ordered".into(),
             1,
             Vocabulary::standard()?,
-            Bounds::standard(),
+            spec.extent,
+            spec.profile_name_bytes,
         )
+    }
+
+    /// A named cover can declare a larger source or pointer extent than
+    /// the installed cover. Bind that extent to its own definition identity.
+    pub(crate) fn traversal(
+        &self,
+    ) -> Result<std::borrow::Cow<'static, isotrip_tree::Binding>, JsonError> {
+        let installed = isotrip_tree::installed();
+        let extent = Bounds::standard();
+        if self.bounds.max_source_bytes <= extent.max_source_bytes
+            && self.bounds.max_pointer_bytes <= extent.max_pointer_bytes
+        {
+            return Ok(std::borrow::Cow::Borrowed(installed));
+        }
+        let alias = installed.alias();
+        let mut spec = isotrip_format::definition(alias).ok_or(JsonError::ProfileMismatch)?;
+        let isotrip_format::Storage::Tree(binding) = &mut spec.storage else {
+            return Err(JsonError::ProfileMismatch);
+        };
+        binding.extent = self.bounds;
+        spec.id = format!("urn:sha256:{}", self.identity.to_hex());
+        let mut limits = isotrip_tree::ceilings();
+        limits.set(
+            isotrip_format::Quantity::Input,
+            usize::try_from(self.bounds.max_source_bytes)
+                .map_err(|_size| JsonError::ProfileMismatch)?,
+        );
+        limits.set(
+            isotrip_format::Quantity::Scratch,
+            usize::try_from(self.bounds.max_pointer_bytes)
+                .map_err(|_size| JsonError::ProfileMismatch)?,
+        );
+        isotrip_tree::Binding::compile(
+            &isotrip_tree::registry(),
+            alias.clone(),
+            std::sync::Arc::new(spec),
+            limits,
+        )
+        .map(std::borrow::Cow::Owned)
+        .map_err(|code| JsonError::Binding(code.into()))
     }
 
     /// SHA-256 of the complete, framed canonical profile description.

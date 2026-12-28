@@ -28,7 +28,9 @@ LINES = "case:lines:final-line-admission"
 LINES_SHA256 = "536e36c533a8c06d4d3e40eb25f55c0eee4a022133c981b6bbd44ceb820fd7be"
 # The N-Quads of that asset, divided into its two lines.
 LINES_PRODUCT_SHA256 = "e9e96755de6db57bd1a7257e23226200274748e8e9cf603a22b5b36db840680f"
-REQUIRED = (PAGE_VERSIONS, TABLES, CLIMATE, MEMBERS, LINES)
+EDIT = "case:tree:edit-admission"
+TREE = "case:tree:document-admission"
+REQUIRED = (PAGE_VERSIONS, TABLES, CLIMATE, MEMBERS, LINES, EDIT, TREE)
 JOINED = b"first member\nsecond member\n"
 PRODUCT = {"primary": b"AB\n\n~~\n".hex()}
 EXCLUDED = {
@@ -187,6 +189,84 @@ def observe_lines(root, binary, fixture, work):
             raise ValueError(f"expected the refusal {expected!r} but read {reply!r}")
 
 
+def observe_tree(root, binary, source, work):
+    """Bind one source to two independent publications in the same executable."""
+    def run(command, definition="tree", **authority):
+        pin = artifact(root, definition, "pin")
+        scope = dict(authority, storage={"json": pin},
+                     store={pin: artifact(root, definition, "cbor")})
+        return invoke(binary, work, dict(command, authority=scope))
+
+    def expect(reply, expected):
+        if any(reply.get(key) != value for key, value in expected.items()):
+            raise ValueError(f"tree request expected {expected!r} and got {reply!r}")
+
+    change = {"change": "insert", "at": {"path": []}, "name": "n", "value": {"boolean": True}}
+    edit = {"op": "edit", "carrier": "json", "source": source.hex(), "changes": [change]}
+    product = b' { "a" : 1, "\\u0062": 2 ,"n":true}\n'
+    excluded = {"status": "error", "error": {
+        "code": "E_EXCLUDED", "record": "urn:example:tree", "offset": None}}
+    for actual, wanted in [
+        (run(edit), {"status": "edited", "primary": product.hex()}),
+        (run(edit, "tree-narrow"), excluded),
+        (run(edit, without=["InsertMember"]), WITHDRAWN),
+        (run(edit, limits={"Product": str(len(product) - 1)}), OVER_CEILING),
+    ]:
+        if actual != wanted:
+            raise ValueError(f"tree edit expected {wanted!r} and got {actual!r}")
+
+    def convert(data, start, end, definition="tree", **authority):
+        request = {"op": "transcode", "from": start, "to": end, "source": data.hex()}
+        return run(request, definition, **authority)
+
+    repeated = b'{"a":1,"\\u0061":2}'
+    expect(convert(repeated, "json", "json"), {"status": "converted", "primary": repeated.hex()})
+    expect(convert(repeated, "json", "json", "tree-narrow"), excluded)
+    expect(convert(source, "json", "csv"), {"status": "converted", "primary": b"a,b\r\n1,2\r\n".hex()})
+    records = b'[{"a":"1","b":"2"}]'
+    expect(convert(b"a,b\r\n1,2\r\n", "csv", "json"),
+           {"status": "converted", "primary": records.hex()})
+    expect(convert(source, "json", "csv", without=["OrderedValues"]), WITHDRAWN)
+
+    def transfer(data, route, start, end, **extra):
+        control = dict(revision="0.3", id="tree", route=route, scope="document", requested="view",
+                       recover="view", methods=["intrinsic"], allowLoss=[], input=None,
+                       dependencies=[], pins={}, **{"from": start, "to": end})
+        control.update(extra)
+        return dict(op="convert", source=data.hex(), methods=["intrinsic"], waivers=[],
+                    control=json.dumps(control).encode().hex())
+
+    lift = transfer(repeated, "itp-lift-1", "asset-01", "itp-a", scope="asset/1",
+                    requested="source", recover="source", parameters={"media": "application/json"})
+    expect(run(lift), {"status": "committed"})
+    def refused(reply, failure):
+        expect(reply, {"status": "refused", "primary": None})
+        expect(json.loads(bytes.fromhex(reply["report"])), {"error": failure["error"]})
+
+    refused(run(lift, "tree-narrow"), excluded)
+    # The cover depth does not restrict the ordered asset of an archive.
+    deep = b"[" * 129 + b"0" + b"]" * 129
+    archive = run(dict(lift, source=deep.hex()))
+    expect(archive, {"status": "committed"})
+    extract = transfer(bytes.fromhex(archive["primary"]), "itp-extract-1", "itp-a", "asset-01",
+                       scope="asset/1", requested="source", recover="source")
+    expect(run(extract), {"status": "committed", "primary": deep.hex()})
+    # The wire reader reports a unit ceiling at the end record.
+    end_record = str(len(bytes.fromhex(archive["primary"])) - 4)
+    refused(run(extract, limits={"Depth": "128"}),
+            {"error": dict(OVER_CEILING["error"], offset=end_record)})
+    matrix = b'[["a","b"]]'
+    forward = transfer(matrix, "matrix-arrow", "json-matrix", "arrow-matrix-1")
+    arrow = run(forward)
+    expect(arrow, {"status": "committed"})
+    backward = transfer(bytes.fromhex(arrow["primary"]), "matrix-arrow", "arrow-matrix-1", "json-matrix")
+    expect(run(backward), {"status": "committed", "primary": matrix.hex()})
+    for request in (forward, backward):
+        expect(run(request, without=["OrderedValues"]), WITHDRAWN)
+        limited = dict(request, authority={"limits": {"Values": "2"}})
+        refused(invoke(binary, work, limited), OVER_CEILING)
+
+
 def check(root: Path, binary: Path) -> list[str]:
     """Require the registered behaviour on the public command."""
     try:
@@ -208,6 +288,9 @@ def check(root: Path, binary: Path) -> list[str]:
             observe(root, binary, pages, Path(work))
             observe_members(root, binary, members, Path(work))
             observe_lines(root, binary, lines, Path(work))
+            if fixtures[EDIT] != fixtures[TREE]:
+                return ["the ordered tree cases require one shared source"]
+            observe_tree(root, binary, fixtures[TREE].read_bytes(), Path(work))
         subprocess.run([
             sys.executable, "-B", root / "conformance/profile_exchange.py", binary,
             "--registered", fixtures[TABLES], fixtures[CLIMATE],

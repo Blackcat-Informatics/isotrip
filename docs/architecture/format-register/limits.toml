@@ -123,28 +123,6 @@ value = '32,767'
 note = 'The compact protocol carries a field identifier as an i16.'
 
 [[limit]]
-id = 'limit:isotrip-convert:documents-json'
-path = 'crates/isotrip-convert/src/documents.rs'
-anchor = 'j::Profile::standard()'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'bounds of the JSON document profile'
-value = '16 MiB, 1,048,576 values, depth 128 and 64 MiB of pointer text'
-note = 'The engine selects the standard bounds of the JSON profile for every document.'
-
-[[limit]]
-id = 'limit:isotrip-convert:documents-json-codec'
-path = 'crates/isotrip-convert/src/documents.rs'
-anchor = 'Json::default()'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'limits of the JSON value codec'
-value = 'the default limits of the codec'
-note = 'The engine encodes a Rust value as JSON under the default limits of the codec.'
-
-[[limit]]
 id = 'limit:isotrip-convert:documents-markdown'
 path = 'crates/isotrip-convert/src/documents.rs'
 anchor = 'md::slice_markdown('
@@ -374,50 +352,6 @@ class = 'policy'
 quantity = 'governors of a supplied query beside fuel, answers and cells'
 value = 'no bound'
 note = 'A supplied query runs under the unbounded preset with the fuel, the answers and the cells of the caller set, and the caller cannot set another governor.'
-
-[[limit]]
-id = 'limit:isotrip-convert:records-json-profile'
-path = 'crates/isotrip-convert/src/records.rs'
-anchor = '&Profile::standard()?'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'bounds of the JSON document profile'
-value = '16 MiB, 1,048,576 values, depth 128 and 64 MiB of pointer text'
-note = 'The selection of JSON records analyses the source under the standard bounds of the profile.'
-
-[[limit]]
-id = 'limit:isotrip-convert:records-json-read'
-path = 'crates/isotrip-convert/src/records.rs'
-anchor = '&Json::default(),'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'limits of the JSON value codec'
-value = 'the default limits of the codec'
-note = 'The selection of JSON records decodes each string under the default limits of the codec.'
-
-[[limit]]
-id = 'limit:isotrip-convert:records-json-write'
-path = 'crates/isotrip-convert/src/records.rs'
-anchor = 'check_json(&codec, &bytes, fields, body, limit)'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'limits of the JSON value codec'
-value = 'the default limits of the codec'
-note = 'The projection to JSON records encodes and reopens the records under the default limits of the codec.'
-
-[[limit]]
-id = 'limit:isotrip-convert:records-triple-depth'
-path = 'crates/isotrip-convert/src/records.rs'
-anchor = 'if depth > 64'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'nesting depth of a triple term shown as a table cell'
-value = '64'
-note = 'The engine fixes the nesting depth of a displayed triple term and no limit of the caller carries it.'
 
 [[limit]]
 id = 'limit:isotrip-convert:use-carrier'
@@ -662,28 +596,6 @@ value = '38'
 note = 'The grammar of the typed domain admits at most 38 fractional digits.'
 
 [[limit]]
-id = 'limit:isotrip-json:bounds-cap'
-path = 'crates/isotrip-json/src/profile.rs'
-anchor = 'self.max_values > 1_048_576'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'largest bounds that a profile may declare'
-value = '1,048,576 values, depth 128 and four gigabytes of source'
-note = 'The portable codec limits cap the bounds that a profile declares. The caller cannot raise the cap of values or of depth.'
-
-[[limit]]
-id = 'limit:isotrip-json:bounds-standard'
-path = 'crates/isotrip-json/src/profile.rs'
-anchor = 'max_source_bytes: 16 * 1024 * 1024'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'standard bounds of the JSON profile'
-value = '16 MiB, 1,048,576 values, depth 128 and 64 MiB of pointer text'
-note = 'The code holds a preset that the caller selects by calling `Bounds::standard`.'
-
-[[limit]]
 id = 'limit:isotrip-json:decode-values'
 path = 'crates/isotrip-json/src/decode.rs'
 anchor = 'u64::from(profile.bounds().max_values) * 2 + 2'
@@ -693,39 +605,6 @@ class = 'accounting'
 quantity = 'values admitted when a document is decoded'
 value = 'twice the values of the profile plus two'
 note = 'The decoder derives its bound from the value ceiling of the profile.'
-
-[[limit]]
-id = 'limit:isotrip-json:edit-codec'
-path = 'crates/isotrip-json/src/edit.rs'
-anchor = '&isotrip_value::json::Json::default(),'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'limits of the typed reading of an edited document'
-value = 'the default limits of the codec'
-note = 'An edit reads its revised document under the default limits of the typed codec, and the caller cannot set them.'
-
-[[limit]]
-id = 'limit:isotrip-json:profile-name'
-path = 'crates/isotrip-json/src/profile.rs'
-anchor = 'name.len() > 1024'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'bytes of the name of a profile'
-value = '1024'
-note = 'The profile bounds its name. No specification states the bound, and the caller cannot set it.'
-
-[[limit]]
-id = 'limit:isotrip-json:profile-standard'
-path = 'crates/isotrip-json/src/profile.rs'
-anchor = 'Bounds::standard(),'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'bounds of the standard profile'
-value = 'the standard bounds'
-note = 'The standard profile selects the standard bounds.'
 
 [[limit]]
 id = 'limit:isotrip-markdown:analyze-unbounded'
@@ -1166,39 +1045,6 @@ class = 'policy'
 quantity = 'default limits of the CBOR codec'
 value = 'the default limits of the lexer'
 note = 'The code holds a preset that the caller selects by calling `Cbor::default`.'
-
-[[limit]]
-id = 'limit:isotrip-value:json-default'
-path = 'crates/isotrip-value/src/json.rs'
-anchor = 'Self::new(lex::Limits::DEFAULT)'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'default limits of the JSON codec'
-value = 'the default limits of the lexer'
-note = 'The code holds a preset that the caller selects by calling `Json::default`.'
-
-[[limit]]
-id = 'limit:isotrip-value:json-record-depth'
-path = 'crates/isotrip-value/src/json/record.rs'
-anchor = 'self.depth > json::Limits::DEFAULT.max_depth'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'nesting depth of a JSON record written by the codec'
-value = '128'
-note = 'The record writer fixes its nesting depth at the default of the lexer and the limits of the codec do not carry it.'
-
-[[limit]]
-id = 'limit:isotrip-value:json-record-unbounded'
-path = 'crates/isotrip-value/src/json/record.rs'
-anchor = 'write_record(value, usize::MAX)'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'bytes of a record written as a string'
-value = 'no ceiling'
-note = '`record_string` writes without a ceiling, and the caller who needs one must leave it for `write_record`.'
 
 [[limit]]
 id = 'limit:isotrip-value:layout-candidates'

@@ -163,7 +163,7 @@ impl Engine<'_> {
             return Err(MapRefusal::Unshared.into());
         }
         let format = &supplied.target.format;
-        if !matches!(format, Format::Csv | Format::Json) && format.codec().is_none() {
+        if !matches!(format, Format::Csv | Format::Tree(_)) && format.codec().is_none() {
             return Err("expected a CSV, JSON, typed file target".into());
         }
         let ordered = ordered(supplied.bindings)?;
@@ -176,7 +176,8 @@ impl Engine<'_> {
         let pins = format
             .codec()
             .map(|_| self.typed_target(format, &columns))
-            .transpose()?;
+            .transpose()?
+            .or(self.document_pins(format)?);
         let evaluator = NativeSparqlEngine::new();
         let mut query_bytes = 0;
         let mut counted = BTreeSet::new();
@@ -281,6 +282,7 @@ impl Engine<'_> {
             )?
         } else {
             super::records::mapped_text(
+                self,
                 &target.format,
                 &names,
                 cells,

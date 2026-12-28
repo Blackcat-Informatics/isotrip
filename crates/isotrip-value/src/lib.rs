@@ -408,7 +408,7 @@ pub use describe::{
     Shape, VariantAlias, VariantDescription, VariantPayload,
 };
 pub use external::{DocumentAccount, DocumentStorage, ExternalEnumReader, ExternalEnumWriter};
-pub use primitive::Bytes;
+pub use primitive::{Bytes, Sequence};
 pub use record::{
     DecodeRecord, EncodeRecord, FieldClaim, RecordNames, check_record_name, check_record_names,
     decode_record, read_field, read_model_end, read_position, read_record_fields, skip_value,
@@ -538,7 +538,7 @@ impl ModelPath<'_> {
         segments.reverse();
         Ok(Location {
             segments,
-            detail: None,
+            annotation: None,
         })
     }
 }
@@ -573,7 +573,19 @@ pub struct ModelError {
 #[derive(Debug)]
 struct Location {
     segments: Vec<PathSegment>,
-    detail: Option<Box<Detail>>,
+    annotation: Option<Box<Annotation>>,
+}
+
+#[derive(Debug, Default)]
+struct Annotation {
+    detail: Option<Detail>,
+    representation: Option<(Representation, bool)>,
+}
+
+impl Location {
+    fn detail(&self) -> Option<&Detail> {
+        self.annotation.as_ref()?.detail.as_ref()
+    }
 }
 
 #[derive(Debug)]
@@ -636,7 +648,62 @@ pub enum ModelErrorKind {
     },
 }
 
+/// Features of a typed object projection which require a representation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Representation {
+    /// A binary scalar.
+    Bytes,
+    /// A date or time scalar.
+    Temporal,
+    /// A map key other than text.
+    NonTextKey,
+    /// A present option with null content.
+    PresentNull,
+    /// A tag other than an external enum tag.
+    OtherTag,
+    /// An infinite or undefined float.
+    NonFinite,
+}
+
+/// The representations excluded by a typed object mapping.
+/// An unsupported feature outside this set needs another operation.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ObjectMapping {
+    excluded: [bool; 6],
+}
+
+impl ObjectMapping {
+    /// Exclude the given representation from this mapping.
+    pub const fn exclude(&mut self, feature: Representation) {
+        self.excluded[feature as usize] = true;
+    }
+
+    fn refused(self, feature: Representation, mut error: ModelError) -> ModelError {
+        if let Ok(at) = &mut error.path {
+            let annotation = if let Some(annotation) = &mut at.annotation {
+                annotation
+            } else {
+                match Memory::new(&mut Resident).boxed(Annotation::default()) {
+                    Ok(annotation) => at.annotation.insert(annotation),
+                    Err(cause) => {
+                        error.kind = ModelErrorKind::Storage(cause);
+                        return error;
+                    }
+                }
+            };
+            annotation.representation = Some((feature, self.excluded[feature as usize]));
+        }
+        error
+    }
+}
+
 impl ModelError {
+    /// The refused representation and whether the mapping explicitly excluded it.
+    #[must_use]
+    pub fn representation(&self) -> Option<(Representation, bool)> {
+        self.path.as_ref().ok()?.annotation.as_ref()?.representation
+    }
+
     /// A mismatch at `path` against the expected model type.
     #[must_use]
     pub fn mismatch(path: &ModelPath<'_>, expected: &'static str) -> Self {
@@ -671,11 +738,14 @@ impl ModelError {
 
     #[cold]
     fn detailed(path: &ModelPath<'_>, expected: &'static str, detail: Detail) -> Self {
-        match Memory::new(&mut Resident).boxed(detail) {
-            Ok(detail) => {
+        match Memory::new(&mut Resident).boxed(Annotation {
+            detail: Some(detail),
+            representation: None,
+        }) {
+            Ok(annotation) => {
                 let mut error = Self::mismatch(path, expected);
                 if let Ok(location) = &mut error.path {
-                    location.detail = Some(detail);
+                    location.annotation = Some(annotation);
                 }
                 error
             }
@@ -880,8 +950,8 @@ impl StructuredError for ModelError {
         self.kind.visit(visitor);
         let segments = match &self.path {
             Ok(location) => {
-                if let Some(detail) = &location.detail {
-                    visitor.value(Some("detail"), ErrorValue::Record(&**detail));
+                if let Some(detail) = location.detail() {
+                    visitor.value(Some("detail"), ErrorValue::Record(detail));
                 }
                 &location.segments
             }
@@ -1165,7 +1235,7 @@ mod tests {
             T::decode(&ModelPath::root(), &mut script).map(drop)
         }
         fn detail(error: &ModelError) -> Option<&Detail> {
-            error.path.as_ref().unwrap().detail.as_deref()
+            error.path.as_ref().unwrap().detail()
         }
         let list = |declared, end| read::<Vec<bool>>(Compound::Sequence, declared, &[true], end);
         let map = |declared, end| {
@@ -1205,7 +1275,7 @@ mod tests {
     #[test]
     fn a_record_states_its_member_count_at_the_observed_boundary() {
         fn detail(error: &ModelError) -> Option<&Detail> {
-            error.path.as_ref().unwrap().detail.as_deref()
+            error.path.as_ref().unwrap().detail()
         }
         let record = |declared| {
             let events = std::collections::VecDeque::from([

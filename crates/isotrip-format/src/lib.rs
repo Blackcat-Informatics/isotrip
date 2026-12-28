@@ -20,7 +20,8 @@ pub use octets::{LineFraming, LinesBinding, MemberSequence, OctetsBinding};
 pub use portable::{bounded, canonical, unpack, unpack_with};
 mod shipped;
 pub use shipped::{
-    BINDINGS, LINES, Library, OCTETS, ROWS, catalog, definition, matrix_binding, records,
+    BINDINGS, LINES, Library, OCTETS, ROWS, TREE, catalog, definition, matrix_binding, records,
+    tree_definition,
 };
 mod definition;
 pub use definition::*;
@@ -79,6 +80,8 @@ pub enum Direction {
     Read,
     /// Write to storage.
     Write,
+    /// Resolve changes on a source and reopen the edited product.
+    Edit,
 }
 
 /// Admission of a logical binding. Physical adapters check their own variants.

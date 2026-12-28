@@ -713,10 +713,29 @@ fn document_profile_and_length_refuse_before_owned_subgraph_collection() {
                 RdfTerm::Iri(document.clone()),
             ))
             .unwrap();
-        let error = decode_document(&builder.freeze().unwrap(), &document, &profile).unwrap_err();
+        let malformed = builder.freeze().unwrap();
+        let error = decode_document(&malformed, &document, &profile).unwrap_err();
         if field == "profile" {
             assert!(matches!(error, JsonError::ProfileMismatch));
         } else {
+            let binding = isotrip_tree::installed().within(Bounds {
+                max_source_bytes: 3,
+                ..profile.bounds()
+            });
+            let limited = isotrip_json::decode_with(
+                &malformed,
+                &document,
+                &profile,
+                &binding,
+                &isotrip_format::Cancellation::default(),
+            );
+            assert!(matches!(
+                limited,
+                Err(JsonError::Limit {
+                    resource: "source bytes",
+                    limit: 3
+                })
+            ));
             assert!(matches!(
                 error,
                 JsonError::Limit {

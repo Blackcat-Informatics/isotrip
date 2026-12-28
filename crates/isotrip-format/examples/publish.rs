@@ -165,6 +165,21 @@ fn text_lines(path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// A publisher permits insertion, then excludes it while retaining replacement.
+fn trees(path: &Path) -> Result<()> {
+    let mut spec = definition(isotrip_format::tree_definition().0).ok_or(Code::Capability)?;
+    spec.id = "urn:example:tree".into();
+    store(path, "tree", &spec)?;
+    spec.revision = "2".into();
+    let Storage::Tree(binding) = &mut spec.storage else {
+        return Err(Code::Schema.into());
+    };
+    binding.exclusions.insert(Feature::Insertion);
+    binding.exclusions.insert(Feature::RepeatedKey);
+    store(path, "tree-narrow", &spec)?;
+    Ok(())
+}
+
 fn main() -> Result<()> {
     let folder = env::args_os()
         .nth(1)
@@ -192,6 +207,7 @@ fn main() -> Result<()> {
     }
     members(path)?;
     text_lines(path)?;
+    trees(path)?;
     mapping(
         path,
         "forward",

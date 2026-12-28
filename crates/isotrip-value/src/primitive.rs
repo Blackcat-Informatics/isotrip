@@ -367,14 +367,25 @@ impl<T: Describe> Describe for Vec<T> {
 
 impl<T: Encode> Encode for Vec<T> {
     fn encode(&self, path: &ModelPath<'_>, writer: &mut dyn ValueWriter) -> Result<(), ModelError> {
+        Sequence(self).encode(path, writer)
+    }
+}
+
+/// A borrowed sequence of elements. A sequence of octets emits one
+/// integer per element. Use [`Bytes`] for a binary scalar.
+#[derive(Debug, Clone, Copy)]
+pub struct Sequence<'a, T>(pub &'a [T]);
+
+impl<T: Encode> Encode for Sequence<'_, T> {
+    fn encode(&self, path: &ModelPath<'_>, writer: &mut dyn ValueWriter) -> Result<(), ModelError> {
         writer.write(
             path,
             Event::Begin {
                 kind: Compound::Sequence,
-                members: Some(self.len()),
+                members: Some(self.0.len()),
             },
         )?;
-        for (index, value) in self.iter().enumerate() {
+        for (index, value) in self.0.iter().enumerate() {
             value.encode(&path.index(index), writer)?;
         }
         writer.write(path, Event::End)

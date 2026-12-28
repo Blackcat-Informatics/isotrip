@@ -65,7 +65,7 @@ required of every format. A model states the following.
 
 ## 3. What a definition declares for each direction
 
-A direction is one of reading, writing or describing a format. For each
+A direction is one of reading, writing, describing or editing a format. For each
 direction that it offers, a definition states these obligations.
 
 | Obligation | Content |
@@ -105,7 +105,9 @@ never the amount. For a construct that amplifies work, it names what is
 counted: expansions of an alias or an entity, repeat runs, traversals of a
 pointer, hops of a link, levels of nesting. The caller supplies the
 amount. A maximum that protects the structure of a format, or that follows
-from the width of a field, is an invariant of its operation.
+from the width of a field, is an invariant of its operation. An extent
+that enters an identifier belongs to the accepted structure that the
+definition declares and grants no limit.
 
 ## 5. Identity of a definition
 
@@ -171,9 +173,9 @@ The host admits one additional catalog with distinct names, media types
 and tokens. A local name binds its exact pin. The host may also supply
 a restricted storage definition for any registered alias. It must preserve
 the edition, named parts, envelope literals and positions, terminal read
-operation and, when present, the complete writer traversal. An empty
-writer traversal restricts the binding to reads. A reversible exchange
-requires both directions.
+operation and, when present, the complete writer and edit traversals.
+An empty traversal withdraws that direction. A reversible exchange
+requires both reading and writing.
 
 Count both mapping references against `Edges`, even when their pins
 match. Within a mapping or catalog, deduct the columns of each distinct
@@ -222,6 +224,31 @@ them. A self-describing input supplies its own names,
 types, order and nullability. A declared schema constrains that input.
 A record source requires a schema. No physical direction supplies
 predicates, keys or facts.
+
+An ordered tree retains each occurrence, its parent, ordinal, path and
+source span. A repeated member name still has a distinct occurrence.
+`OrderedValues` reads this model and reopens the product of its writer.
+The source bytes, number of occurrences, depth and aggregate path bytes
+enter the [identity of the cover](../../crates/isotrip-json/SPEC.md#identity).
+Apply the smaller of each declared extent and the corresponding local
+ceiling. A lower ceiling leaves the identity unchanged.
+
+The ordered asset of Profile U uses the same traversal without cover
+paths. Its depth is bounded by the source length and the caller's depth
+ceiling. The document cover depth applies only to the cover.
+
+The traversal offers `RepeatedKey` through `RepeatedKeys`. The typed
+object mapping requires unique text keys. Its exclusions cover byte
+strings, temporal values, other tag representations, non-text keys,
+non-finite numbers and present nulls. The matrix mapping requires
+rectangular rows of text. Neither mapping requires an RDF projection.
+
+The [edit direction](../../docs/capabilities/README.md#edit-a-document)
+reads the source with `OrderedValues` and selects `ReplaceScalar`.
+`InsertMember` supplies the optional feature `Insertion`. The receiver
+has no operation for `Removal`, `CompositeTarget`, `NullContent` or
+`NonFiniteNumber`. Check explicit exclusions before reporting a missing
+operation. The same read traversal must admit the whole edited product.
 
 An empty field selection preserves all columns. Otherwise select by
 unique source name, in mapping order, and use the declared target names.

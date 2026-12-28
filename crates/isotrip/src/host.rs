@@ -18,12 +18,14 @@ use std::sync::{Arc, LazyLock};
 pub(crate) fn operations() -> Registry {
     isotrip_columnar::registry()
         .join(isotrip_octets::registry())
+        .and_then(|r| r.join(isotrip_tree::registry()))
         .expect("INVARIANT: no operation belongs to two packages")
 }
 
 pub(crate) struct Local {
     pub registry: Registry,
     pub limits: Amounts,
+    pub tree_limits: Amounts,
     pub storage: Vec<(Alias, isotrip_format::Plan)>,
 }
 
@@ -31,6 +33,7 @@ impl Local {
     pub(crate) fn installed(limits: Amounts) -> Self {
         Self {
             registry: operations(),
+            tree_limits: limits,
             limits,
             storage: Vec::new(),
         }
@@ -53,16 +56,43 @@ impl Local {
             .map_or_else(|| Arc::clone(spec), |(_, reader)| reader.definition())
     }
 
+    pub(crate) fn tree(&self, name: &str) -> Result<isotrip_tree::Binding, Code> {
+        let (alias, spec) = self
+            .registry
+            .carriers()
+            .find(|(a, _)| a.recognizes(name))
+            .ok_or(Code::Bind)?;
+        if !matches!(spec.storage, Storage::Tree(_)) {
+            return Err(Code::Capability);
+        }
+        isotrip_tree::Binding::compile(
+            &self.registry,
+            alias.clone(),
+            self.selected(alias, spec),
+            self.tree_limits,
+        )
+    }
+
     pub(crate) fn physical(&self) -> Result<Physical, Code> {
         let mut host = Physical::new(self.limits);
         // The registrations whose definition takes the whole extent alone.
         let mut whole = Vec::new();
         // The definitions of the model of lines.
         let mut lines = Vec::new();
+        let mut trees = Vec::new();
         for (alias, spec) in self.registry.carriers() {
             let selected = self.selected(alias, spec);
             match &selected.storage {
                 Storage::Rows(_) => (),
+                Storage::Tree(_) => {
+                    trees.push(isotrip_tree::Binding::compile(
+                        &self.registry,
+                        alias.clone(),
+                        selected,
+                        self.tree_limits,
+                    )?);
+                    continue;
+                }
                 Storage::Octets(_) => {
                     if takes_whole_extent(&selected) {
                         whole.push((alias.clone(), Arc::clone(&selected)));
@@ -98,7 +128,7 @@ impl Local {
             }
         }
         let host = host.lines(compile_lines(&self.registry, lines)?);
-        Ok(host.whole_extent(octets_name(&whole)))
+        Ok(host.trees(trees).whole_extent(octets_name(&whole)))
     }
 }
 
@@ -173,7 +203,7 @@ pub(crate) fn installed_lines() -> Result<&'static Plan, Code> {
 fn profile_framing() -> Result<LineFraming, Code> {
     match installed_lines()?.storage() {
         Storage::Lines(binding) => Ok(binding.framing),
-        Storage::Rows(_) | Storage::Octets(_) => Err(Code::Capability),
+        Storage::Rows(_) | Storage::Octets(_) | Storage::Tree(_) => Err(Code::Capability),
     }
 }
 
@@ -284,6 +314,7 @@ pub fn physical(registry: Registry, limits: Amounts) -> Result<Physical, Code> {
     Local {
         registry,
         limits,
+        tree_limits: limits,
         storage: Vec::new(),
     }
     .physical()

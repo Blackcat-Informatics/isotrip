@@ -375,6 +375,9 @@ impl Context<'_> {
                         Ok(physical) => return Err((*physical).into()),
                         Err(other) => other,
                     };
+                    if let Some(tree) = error.downcast_ref::<isotrip_tree::Error>() {
+                        return Err(tree.into());
+                    }
                     let error = match error.downcast::<isotrip_octets::Error>() {
                         Ok(octets) => return Err((*octets).into()),
                         Err(other) => other,
@@ -387,7 +390,13 @@ impl Context<'_> {
                     // does not admit.
                     let error: crate::convert::Error = match error.downcast::<isotrip_wire::Error>()
                     {
-                        Ok(wire) if super::lines_refusal(&wire).is_some() => {
+                        Ok(wire)
+                            if super::lines_refusal(&wire).is_some()
+                                || matches!(
+                                    wire.unit(),
+                                    Some(isotrip_model::UnitError::Tree { .. })
+                                ) =>
+                        {
                             return Err((*wire).into());
                         }
                         Ok(wire) => wire,
@@ -411,6 +420,34 @@ impl Context<'_> {
             ("primary", Field::Hex(&converted.primary)),
             ("status", Field::Text("converted")),
             ("witness", product(converted.witness.as_deref())),
+        ])
+    }
+
+    fn edit(&self, doc: Value, local: &crate::host::Local) -> Result<Vec<u8>> {
+        let mut fields = Fields::of(doc).ok_or(Code::Route)?;
+        fields.required("op", string).ok_or(Code::Route)?;
+        let carrier = fields.required("carrier", string).ok_or(Code::Bind)?;
+        let source = fields.required("source", string).ok_or(Code::Evidence)?;
+        let changes = fields
+            .required("changes", |v| {
+                if let record::Owned::Array(changes) = record::into_owned(v) {
+                    Some(changes)
+                } else {
+                    None
+                }
+            })
+            .ok_or(Code::Route)?;
+        fields.close().ok_or(Code::Route)?;
+        let tree = local.tree(&carrier)?;
+        if source.len() / 2 > local.tree_limits[isotrip_format::Quantity::Input] {
+            return Err(Code::Limit.into());
+        }
+        let product = tree
+            .edit(&decode(&source)?, &changes, self.stop)
+            .map_err(|e| Failure::from(&e))?;
+        self.reply(&[
+            ("primary", Field::Hex(&product)),
+            ("status", Field::Text("edited")),
         ])
     }
 
@@ -537,12 +574,27 @@ fn run(command: &[u8], stop: &Cancellation) -> Result<Vec<u8>> {
     }
     let local = if matches!(
         doc["op"].as_str(),
-        Some("profile" | "discover" | "transcode")
+        Some(
+            "profile"
+                | "discover"
+                | "transcode"
+                | "edit"
+                | "inspect"
+                | "plan"
+                | "convert"
+                | "verify"
+                | "recover"
+                | "compose"
+                | "verifychain"
+        )
     ) {
         formats::local(&mut doc, stop)?
     } else {
         crate::host::Local::installed(isotrip_format::Amounts::default())
     };
+    if doc["op"] == "edit" {
+        return parser.edit(doc, &local);
+    }
     if doc["op"] == "profile" {
         return Ok(isotrip_exchange::execute(
             &parser.written(&doc, false)?,
@@ -569,8 +621,13 @@ fn run(command: &[u8], stop: &Cancellation) -> Result<Vec<u8>> {
         }
     }
     let waivers = waivers.iter().map(String::as_str).collect::<Vec<_>>();
-    let context = Context::portable(stop, &store, &methods, &waivers);
+    let mut context = Context::portable(stop, &store, &methods, &waivers);
     let command = Command::read(doc).ok_or(Code::Route)?;
+    let tree;
+    if !matches!(command, Command::Discover | Command::Transcode { .. }) {
+        tree = local.tree(&isotrip_format::tree_definition().0.name)?;
+        context.file.unit.tree = Some(&tree);
+    }
     context.dispatch(command, &local)
 }
 

@@ -180,7 +180,7 @@ fn arrow_ipc_preserves_the_same_records_with_or_without_a_domain_binding() -> Ou
     let unbound = engine(&stop, Amounts::PORTABLE).convert(
         &carrier("arrow").into(),
         &arrow,
-        &Format::Json.into(),
+        &Format::tree().into(),
         Preset::Useful,
     );
     let structural = unbound?;
@@ -188,7 +188,7 @@ fn arrow_ipc_preserves_the_same_records_with_or_without_a_domain_binding() -> Ou
     let product = engine.convert(
         &carrier("arrow").into(),
         &arrow,
-        &Format::Json.into(),
+        &Format::tree().into(),
         Preset::Useful,
     )?;
     assert_eq!(structural.primary, product.primary);
@@ -420,7 +420,7 @@ fn a_typed_transfer_recovers_from_its_sidecar() -> Outcome {
 }
 
 fn useful(engine: &Engine<'_>, from: Format, bytes: &[u8]) -> Outcome<Product> {
-    engine.convert(&from.into(), bytes, &Format::Json.into(), Preset::Useful)
+    engine.convert(&from.into(), bytes, &Format::tree().into(), Preset::Useful)
 }
 
 /// A binding for another schema and a pin whose digest differs from its
@@ -1278,7 +1278,7 @@ fn a_plan_refuses_another_binding_or_columns_the_binding_does_not_hold() -> Outc
     let read = engine.convert(
         &carrier("parquet").into(),
         &written.product.primary,
-        &Format::Json.into(),
+        &Format::tree().into(),
         Preset::Useful,
     )?;
     let records = json::read(std::str::from_utf8(&read.primary)?)?;

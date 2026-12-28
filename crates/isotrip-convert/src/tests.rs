@@ -11,7 +11,8 @@ use purrdf_core::{RdfDataset, RdfDatasetBuilder};
 /// compression layer, compiled as a host compiles them.
 pub(super) fn octets_engine(stop: &Cancellation) -> Result<Engine<'_>> {
     let registry = isotrip_octets::registry();
-    let mut physical = Physical::new(isotrip_format::Amounts::PORTABLE);
+    let mut physical = Physical::new(isotrip_format::Amounts::PORTABLE)
+        .trees(vec![isotrip_tree::installed().clone()]);
     for name in ["bytes", "gzip"] {
         let codec = Alias::lookup(name)?;
         let spec = Arc::new(isotrip_format::definition(&codec).ok_or("missing definition")?);
@@ -99,7 +100,7 @@ fn losses_survive_stack_and_recovery() -> Result<()> {
     assert!(engine.convert(&from, bytes, &to, Preset::Strict).is_err());
     let restored = engine.recover(&result, &to)?;
     assert_eq!(restored.explicit().named_graphs().count(), 2);
-    let json = engine.export(&restored, &Format::Json.into(), Preset::Useful)?;
+    let json = engine.export(&restored, &Format::tree().into(), Preset::Useful)?;
     assert!(std::str::from_utf8(&json.primary)?.contains("one, two"));
     assert!(json.witness.is_none());
     let original = result.ledger.clone();
@@ -122,7 +123,7 @@ fn csv_overlay_preserves_reifier_evidence_and_replays_the_assertion_union() -> R
     let stop = Cancellation::default();
     let engine = Engine::new(&stop);
     let csv = engine.read(Format::Csv, b"a,b\r\n1,2\r\n")?;
-    let target = Format::Json.into();
+    let target = Format::tree().into();
     for duplicate in [false, true] {
         let mut builder = RdfDatasetBuilder::new();
         let subject = builder.intern_iri("urn:row")?;
@@ -240,7 +241,7 @@ fn documents_reopen_after_wire_transfer() -> Result<()> {
     let stop = Cancellation::default();
     let engine = octets_engine(&stop)?;
     for (format, source) in [
-        (Format::Json, "{\"x\":2,\"x\":1}"),
+        (Format::tree(), "{\"x\":2,\"x\":1}"),
         (Format::Toml, "key = 1\n"),
         (Format::Yaml, "x: 2\n"),
         (Format::Markdown, "# Title\n\nSome text.\n"),
@@ -259,7 +260,7 @@ fn documents_reopen_after_wire_transfer() -> Result<()> {
     let raw = engine.endpoint("bytes")?;
     let output = engine.convert(&raw, b"raw", &raw, Preset::Strict)?;
     assert_eq!(output.ledger.steps[0].operation, Operation::Exact);
-    for format in [Format::Json, Format::Toml, Format::Yaml] {
+    for format in [Format::tree(), Format::Toml, Format::Yaml] {
         let unit = engine.value(
             &format,
             &Item {
@@ -476,7 +477,7 @@ fn rust_values_retain_fields_through_json_and_itp() -> Result<()> {
     let stop = Cancellation::default();
     let engine = Engine::new(&stop);
     let unit = engine.value(
-        &Format::Json,
+        &Format::tree(),
         &vec![Item {
             title: "a,b".to_owned(),
         }],

@@ -233,11 +233,11 @@ note = 'The report checks and renders every ledger against the one fixed loss pr
 [[selector]]
 id = 'selector:isotrip-convert:mapping-targets'
 path = 'crates/isotrip-convert/src/execute.rs'
-anchor = 'if !typed && !matches!(format, Format::Csv | Format::Json) {'
+anchor = 'if !typed && !matches!(format, Format::Csv | Format::Tree(_)) {'
 count = 1
 state = 'bypass'
 kind = 'dispatch'
-note = 'The execution of a mapping admits CSV and JSON as text targets by name.'
+note = 'The execution of a mapping admits CSV by name and registered ordered trees as text targets.'
 
 [[selector]]
 id = 'selector:isotrip-convert:observe-itp'
@@ -260,11 +260,11 @@ note = 'A projection recognises a CSV cover by the asset profile 2.'
 [[selector]]
 id = 'selector:isotrip-convert:records-csv-source'
 path = 'crates/isotrip-convert/src/records.rs'
-anchor = 'document.media == Format::Json.media()'
+anchor = 'let Some(binding) = self.tree_media(&document.media)'
 count = 1
 state = 'bypass'
 kind = 'dispatch'
-note = 'The projection of a JSON cover to CSV takes a special path.'
+note = 'A CSV projection selects a registered document by the media of its source asset.'
 
 [[selector]]
 id = 'selector:isotrip-convert:records-tabular'
@@ -413,11 +413,11 @@ note = 'Every document is analysed under one fixed source identifier.'
 [[selector]]
 id = 'selector:isotrip-convert:supplied-targets'
 path = 'crates/isotrip-convert/src/supplied.rs'
-anchor = 'if !matches!(format, Format::Csv | Format::Json) && format.codec().is_none() {'
+anchor = 'if !matches!(format, Format::Csv | Format::Tree(_)) && format.codec().is_none() {'
 count = 1
 state = 'bypass'
 kind = 'dispatch'
-note = 'A supplied binding admits CSV and JSON as text targets by name.'
+note = 'A supplied binding admits CSV by name and registered ordered trees as text targets.'
 
 [[selector]]
 id = 'selector:isotrip-convert:typed-assets'
@@ -645,15 +645,6 @@ kind = 'policy'
 note = 'A binding is written only for the asset profiles 1 and 2.'
 
 [[selector]]
-id = 'selector:isotrip-json:refuse-surrogate-name'
-path = 'crates/isotrip-json/src/parse.rs'
-anchor = 'JsonEscapeErrorKind::UnpairedHigh | JsonEscapeErrorKind::UnpairedLow => {'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The document reader refuses a member name with an unpaired surrogate escape.'
-
-[[selector]]
 id = 'selector:isotrip-ledger:canonical-codec'
 path = 'crates/isotrip-ledger/src/lib.rs'
 anchor = "pub fn canonical_codec_name(name: &str) -> &'static str {"
@@ -800,7 +791,7 @@ note = 'The unit builder refuses a byte order mark for every asset profile but o
 [[selector]]
 id = 'selector:isotrip-model:asset-profile-json'
 path = 'crates/isotrip-model/src/profiles.rs'
-anchor = '1 => out.json(text)?,'
+anchor = '1 => out.tree(text, options.tree, stop)?,'
 count = 1
 state = 'bypass'
 kind = 'dispatch'
@@ -1102,60 +1093,6 @@ count = 1
 state = 'bypass'
 kind = 'refusal'
 note = 'The shared source edit writes text, a character, a Boolean and a number, and refuses a byte string, a temporal value, a unit and an absent value.'
-
-[[selector]]
-id = 'selector:isotrip-value:refuse-json-bytes'
-path = 'crates/isotrip-value/src/json.rs'
-anchor = '"JSON value other than bytes"'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The JSON writer refuses a byte string.'
-
-[[selector]]
-id = 'selector:isotrip-value:refuse-json-enum'
-path = 'crates/isotrip-value/src/json.rs'
-anchor = '"external enum representation"'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The JSON writer refuses a variant without an external representation.'
-
-[[selector]]
-id = 'selector:isotrip-value:refuse-json-float'
-path = 'crates/isotrip-value/src/json.rs'
-anchor = '"finite JSON float"'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The JSON writer refuses a float that is not finite.'
-
-[[selector]]
-id = 'selector:isotrip-value:refuse-json-key'
-path = 'crates/isotrip-value/src/json.rs'
-anchor = 'text JSON map key"'
-count = 4
-state = 'bypass'
-kind = 'refusal'
-note = 'The JSON codec refuses a map key that is not text.'
-
-[[selector]]
-id = 'selector:isotrip-value:refuse-json-null-option'
-path = 'crates/isotrip-value/src/json.rs'
-anchor = '"non-null present JSON option"'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The JSON writer refuses a present option that holds an absent value.'
-
-[[selector]]
-id = 'selector:isotrip-value:refuse-json-temporal'
-path = 'crates/isotrip-value/src/json.rs'
-anchor = '"explicit JSON representation for temporal values"'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The JSON writer refuses a temporal value.'
 
 [[selector]]
 id = 'selector:isotrip-value:refuse-tagged-enum'

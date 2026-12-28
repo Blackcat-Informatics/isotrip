@@ -32,3 +32,15 @@ id = 'case:lines:final-line-admission'
 state = 'met'
 fixture = 'crates/isotrip/tests/unterminated-line.itp'
 note = 'Two definitions of lines supplied after the build, one that admits a last line without a separator and one that excludes it, decide whether this archive with such a line is admitted. Withdraw the operation of lines.'
+
+[[case]]
+id = 'case:tree:edit-admission'
+state = 'met'
+fixture = 'crates/isotrip/tests/ordered-tree.json'
+note = 'Two supplied definitions admit or exclude one insertion on the same source. Check every output byte, withdrawal of insertion and the product ceiling.'
+
+[[case]]
+id = 'case:tree:document-admission'
+state = 'met'
+fixture = 'crates/isotrip/tests/ordered-tree.json'
+note = 'Read a source cover and an asset under two definitions, distinguish repeated decoded keys and check flat records in both directions. Transfer a text matrix to an Arrow stream and back, then withdraw the tree traversal.'

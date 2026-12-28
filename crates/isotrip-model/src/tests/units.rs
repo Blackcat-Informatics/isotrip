@@ -65,6 +65,7 @@ impl LineOperation for Framing {
 
 fn options(lines: &dyn LineOperation) -> UnitOptions<'_> {
     UnitOptions {
+        tree: Some(isotrip_tree::installed()),
         lines: Some(lines),
         ..LIMITS.input.into()
     }
@@ -307,7 +308,16 @@ fn profile_graphs_preserve_occurrences_cells_and_byte_locations() {
 fn validation_checks_every_slot_without_requesting_an_expansion() {
     let stop = Cancellation::default();
     let empty = trig("{}");
-    let validate = |a| Unit::validate(&empty, &[asset(0, "x/y", &[255]), a], LIMITS.input, &stop);
+    let source = asset(1, "application/json", b"null");
+    assert!(
+        matches!(Unit::attach(trig("{}"),vec![source],LIMITS.input,&stop),
+        Err(UnitError::Tree{source,..}) if source.code()==Code::Capability)
+    );
+    let tree = UnitOptions {
+        tree: Some(isotrip_tree::installed()),
+        ..LIMITS.input.into()
+    };
+    let validate = |a| Unit::validate(&empty, &[asset(0, "x/y", &[255]), a], tree, &stop);
     for invalid in [
         asset(5, "x/y", b""),
         asset(0, "X/y", b""),
@@ -325,7 +335,7 @@ fn validation_checks_every_slot_without_requesting_an_expansion() {
         assert!(matches!(
             validate(invalid),
             Err(UnitError::Profile { key: 2, .. }
-                | UnitError::Json { key: 2, .. }
+                | UnitError::Tree { key: 2, .. }
                 | UnitError::Csv { key: 2, .. })
         ));
     }
@@ -427,6 +437,7 @@ fn binding_graph_checks_both_pins_and_owns_exactly_five_additional_facts() {
     let assets = vec![json(b"-0"), bind(&binding)];
     let options = crate::UnitOptions {
         expected: &[(1, pin)],
+        tree: Some(isotrip_tree::installed()),
         ..LIMITS.input.into()
     };
     let unit = Unit::lift(expected, assets.clone(), options, &stop).expect("exact graph");
@@ -444,7 +455,15 @@ fn binding_graph_checks_both_pins_and_owns_exactly_five_additional_facts() {
         vec![asset(2, "text/csv", b"-0"), bind(&binding)],
     ] {
         assert!(matches!(
-            Unit::validate(&empty, &bad, LIMITS.input, &stop),
+            Unit::validate(
+                &empty,
+                &bad,
+                UnitOptions {
+                    expected: &[],
+                    ..options
+                },
+                &stop
+            ),
             Err(UnitError::Typed(Error::Bind(_)))
         ));
     }
@@ -483,7 +502,15 @@ fn csv_to_typed_to_json_recovers_the_declared_value() {
     let view = engine
         .write_view(unit.typed(1).expect("value"))
         .expect("view");
-    let inverse = Unit::from_typed(view.as_bytes(), LIMITS.input, &stop).expect("inverse");
+    let inverse = Unit::from_typed(
+        view.as_bytes(),
+        UnitOptions {
+            tree: Some(isotrip_tree::installed()),
+            ..LIMITS.input.into()
+        },
+        &stop,
+    )
+    .expect("inverse");
     assert_eq!(inverse.typed(1), unit.typed(1));
     assert_eq!(
         inverse.assets()[0],

@@ -106,13 +106,13 @@ impl Engine<'_> {
         }
         let format = &mapping.target.format;
         let typed = format.codec().is_some();
-        if !typed && !matches!(format, Format::Csv | Format::Json) {
+        if !typed && !matches!(format, Format::Csv | Format::Tree(_)) {
             return Err("expected a CSV, JSON, typed file target".into());
         }
         let pins = if typed {
             Some(self.typed_target(format, mapping.columns)?)
         } else {
-            None
+            self.document_pins(format)?
         };
         let (direct, overlaps) = self.direct(mapping)?;
         let plan = Prepared::seal(
@@ -313,6 +313,7 @@ impl Engine<'_> {
             )?
         } else {
             mapped_text(
+                self,
                 &target.format,
                 &names,
                 cells,

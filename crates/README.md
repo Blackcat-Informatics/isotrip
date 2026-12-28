@@ -22,7 +22,9 @@ compiles and pins the structural definitions and mappings. Neither package
 depends on the RDF model. [`isotrip-octets`](isotrip-octets/src/lib.rs) runs
 the operations of the models of opaque octets and of lines: the whole extent,
 a sequence of gzip members and UTF-8 text as ordered lines. It names nothing
-of the RDF model either. [`isotrip-profile`](isotrip-profile/src/lib.rs)
+of the RDF model either. [`isotrip-tree`](isotrip-tree/src/lib.rs) reads,
+writes and edits ordered trees without RDF. [`isotrip-json`](isotrip-json/SPEC.md)
+binds their occurrences to the RDF byte cover. [`isotrip-profile`](isotrip-profile/src/lib.rs)
 checks optional interpretations. [`isotrip-exchange`](isotrip-exchange/src/lib.rs)
 compares profiled tables and verifies losses using the operations that
 the host supplies.
@@ -65,7 +67,10 @@ flowchart TD
     Convert --> Markdown[isotrip-markdown]
     Convert --> Org[isotrip-org]
     Convert --> MIME[isotrip-mime]
-    JSON & TOML & YAML --> Value[isotrip-value]
+    API & Convert & Model & Wire & JSON --> Tree[isotrip-tree]
+    Tree --> Core & Format
+    JSON --> Format
+    Tree & TOML & YAML --> Value[isotrip-value]
     Value --> Derive[isotrip-derive]
     API --> Wire[isotrip-wire]
     API --> RDF[isotrip-rdf]

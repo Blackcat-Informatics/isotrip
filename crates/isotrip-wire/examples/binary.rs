@@ -99,6 +99,7 @@ fn reader(mode: Mode, store: &PriorStore) -> Reader<'_> {
             },
             unit: UnitOptions {
                 lines: Some(&Framing),
+                tree: Some(isotrip_tree::installed()),
                 ..WORK.into()
             },
         },

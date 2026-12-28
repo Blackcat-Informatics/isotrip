@@ -14,106 +14,14 @@ pub struct SourceDocument<'a> {
     pub bytes: &'a [u8],
 }
 
-/// A JSON value's syntactic kind. No numeric conversion changes its spelling.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Kind {
-    /// A string; its covering span excludes the quote delimiters.
-    String,
-    /// A JSON number, preserved as a lexical string.
-    Number,
-    /// The literal `true`.
-    True,
-    /// The literal `false`.
-    False,
-    /// The literal `null`.
-    Null,
-    /// An ordered array, including an empty array.
-    Array,
-    /// An object retaining every member occurrence, including duplicate names.
-    Object,
-}
-
-impl Kind {
-    /// The stable name written in RDF metadata.
-    #[must_use]
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::String => "string",
-            Self::Number => "number",
-            Self::True => "true",
-            Self::False => "false",
-            Self::Null => "null",
-            Self::Array => "array",
-            Self::Object => "object",
-        }
-    }
-
-    /// Whether this value owns lexical bytes in the cover.
-    #[must_use]
-    pub const fn is_scalar(self) -> bool {
-        !matches!(self, Self::Array | Self::Object)
-    }
-}
-
-/// One value occurrence, in preorder. Equal paths never collapse occurrences.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Value {
-    pub(crate) span: Range<usize>,
-    pub(crate) kind: Kind,
-    pub(crate) path: String,
-    pub(crate) parent: Option<usize>,
-    pub(crate) ordinal: usize,
-    // The profile admits at most 1,048,576 values. A 32-bit count fits the
-    // occurrence model without requiring a pointer-width count.
-    pub(crate) size: u32,
-}
-
-impl Value {
-    /// Lexical byte span; containers span their complete syntax but do not cover it.
-    #[must_use]
-    pub fn span(&self) -> Range<usize> {
-        self.span.clone()
-    }
-    /// Syntactic JSON kind.
-    #[must_use]
-    pub const fn kind(&self) -> Kind {
-        self.kind
-    }
-    /// RFC 6901 pointer with decoded member names. Duplicates may share a pointer.
-    #[must_use]
-    pub fn path(&self) -> &str {
-        &self.path
-    }
-    /// Parent occurrence index, absent for the root value.
-    #[must_use]
-    pub const fn parent(&self) -> Option<usize> {
-        self.parent
-    }
-    /// Immediate element/member count for a container, including duplicate keys.
-    /// Scalars have no container size.
-    #[must_use]
-    pub const fn size(&self) -> Option<usize> {
-        if self.kind.is_scalar() {
-            None
-        } else {
-            Some(self.size as usize)
-        }
-    }
-    /// Zero-based member or element position within the parent; zero for the root.
-    #[must_use]
-    pub const fn ordinal(&self) -> usize {
-        self.ordinal
-    }
-}
+pub use isotrip_tree::{Kind, Value};
 
 /// A validated, immutable model borrowing its source. Construction is only through
 /// [`crate::analyze`], so projection cannot accept fabricated offsets or paths.
 #[derive(Clone, Debug)]
 pub struct Document<'a> {
     pub(crate) source: SourceDocument<'a>,
-    pub(crate) text: &'a str,
-    pub(crate) values: Vec<Value>,
-    pub(crate) runs: Vec<Range<usize>>,
+    pub(crate) tree: isotrip_tree::Tree<'a>,
     pub(crate) digest: ContentDigest,
     pub(crate) id: String,
     pub(crate) profile_id: ContentDigest,
@@ -133,17 +41,17 @@ impl<'a> Document<'a> {
     /// Original JSON, without normalization or a second owned copy.
     #[must_use]
     pub const fn text(&self) -> &'a str {
-        self.text
+        self.tree.text()
     }
     /// Every value occurrence, in document preorder.
     #[must_use]
     pub fn values(&self) -> &[Value] {
-        &self.values
+        self.tree.values()
     }
     /// Maximal byte runs outside scalar lexical spans, in ascending order.
     #[must_use]
     pub fn structure(&self) -> &[Range<usize>] {
-        &self.runs
+        self.tree.structure()
     }
     /// SHA-256 digest of the original bytes.
     #[must_use]

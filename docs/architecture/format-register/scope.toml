@@ -58,7 +58,12 @@ note = 'It holds the typed domain of the declaration `gpd-2007-v1`.'
 [[package]]
 prefix = 'crates/isotrip-json/'
 names = ['json']
-note = 'It holds the ordered JSON model, parser, projection and edit path.'
+note = 'It projects ordered JSON into RDF and verifies the reconstructed byte cover.'
+
+[[package]]
+prefix = 'crates/isotrip-tree/src/operation/'
+names = ['json']
+note = 'It scans JSON occurrences and spells and places edits over the general reader.'
 
 [[package]]
 prefix = 'crates/isotrip-markdown/'

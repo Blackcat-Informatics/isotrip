@@ -17,11 +17,7 @@
 //! the variant name, whose value is the payload (`{"Name":[1,2]}`). A unit
 //! variant is also a text map key.
 
-mod record;
-#[doc(hidden)]
-pub use purrdf_lex::json_record as lex_record;
-pub use record::{Index, index, record_string, tagged, write_record};
-
+use crate::{ObjectMapping, Representation};
 use std::borrow::Cow;
 use std::fmt;
 
@@ -37,36 +33,44 @@ use crate::{
 };
 
 /// JSON adapter with Lex input limits.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct Json {
     limits: lex::Limits,
+    mapping: ObjectMapping,
 }
 
 impl Json {
     /// Create a codec with the given limits. Object member names must always
     /// be unique after escape decoding.
     #[must_use]
-    pub const fn new(mut limits: lex::Limits) -> Self {
-        limits.unique_members = true;
-        Self { limits }
+    pub const fn new(limits: lex::Limits) -> Self {
+        Self {
+            limits,
+            mapping: ObjectMapping {
+                excluded: [false; 6],
+            },
+        }
     }
 }
 
-impl Default for Json {
-    fn default() -> Self {
-        Self::new(lex::Limits::DEFAULT)
-    }
-}
+mod mapping;
 
 impl Codec for Json {
     type Reader<'codec, 'de> = Reader<'de>;
     type Writer<'codec, 'out, S: Sink + ?Sized + 'out> = Writer<'out, S>;
 
     fn reader<'de>(&self, input: &'de [u8]) -> Result<Reader<'de>, ModelError> {
-        let reader = lex::Reader::from_slice(input, self.limits)
-            .map_err(|cause| malformed(&ModelPath::root(), "UTF-8 JSON", cause))?;
+        let reader = lex::Reader::from_slice(
+            input,
+            lex::Limits {
+                unique_members: true,
+                ..self.limits
+            },
+        )
+        .map_err(|cause| malformed(&ModelPath::root(), "UTF-8 JSON", cause))?;
         Ok(Reader {
             events: ExternalEnumReader::new(Lexed {
+                mapping: self.mapping,
                 source: reader,
                 pending: None,
                 wrappers: Vec::new(),
@@ -82,6 +86,7 @@ impl Codec for Json {
     ) -> Result<Writer<'out, S>, ModelError> {
         Ok(Writer {
             events: ExternalEnumWriter::new(Compact {
+                mapping: self.mapping,
                 sink,
                 frames: Vec::new(),
                 started: false,
@@ -270,11 +275,23 @@ impl<'de> ValueReader<'de> for Reader<'de> {
         path: &ModelPath<'_>,
         hint: ReadHint,
     ) -> Result<Option<Event<'de>>, ModelError> {
+        let mapping = self.events.get_ref().mapping;
+        match hint.shape() {
+            Some(Shape::Bytes) => return Err(mapping.mismatch(path, Representation::Bytes)),
+            Some(Shape::Temporal(_)) => {
+                return Err(mapping.mismatch(path, Representation::Temporal));
+            }
+            Some(Shape::TaggedEnum { tag, .. }) if tag != EnumTag::External => {
+                return Err(mapping.mismatch(path, Representation::OtherTag));
+            }
+            _ => (),
+        }
         self.events.read(path, hint)
     }
 }
 
 struct Lexed<'de> {
+    mapping: ObjectMapping,
     source: lex::Reader<'de>,
     pending: Option<LexEvent<'de>>,
     wrappers: Vec<usize>,
@@ -338,7 +355,7 @@ impl<'de> Lexed<'de> {
             // A unit variant key is its name; the enum adapter reads it.
             Event::Scalar(Scalar::Text(text))
         } else {
-            return Err(ModelError::mismatch(&key_path, "text JSON map key"));
+            return Err(self.mapping.mismatch(&key_path, Representation::NonTextKey));
         })
     }
 }
@@ -473,7 +490,20 @@ purrdf_hash::debug_non_exhaustive!(['out, S: ?Sized] Writer<'out, S> { events })
 
 impl<S: Sink + ?Sized> ValueWriter for Writer<'_, S> {
     fn write(&mut self, path: &ModelPath<'_>, event: Event<'_>) -> Result<(), ModelError> {
-        self.events.write(path, event)
+        let other_tag = matches!(&event, Event::Begin {
+            kind: Compound::TaggedVariant { tag, .. },
+            ..
+        } if *tag != EnumTag::External);
+        self.events.write(path, event).map_err(|error| {
+            if other_tag {
+                self.events
+                    .get_ref()
+                    .mapping
+                    .refused(Representation::OtherTag, error)
+            } else {
+                error
+            }
+        })
     }
 
     fn finish(&mut self, path: &ModelPath<'_>) -> Result<(), ModelError> {
@@ -482,6 +512,7 @@ impl<S: Sink + ?Sized> ValueWriter for Writer<'_, S> {
 }
 
 struct Compact<'out, S: ?Sized> {
+    mapping: ObjectMapping,
     sink: &'out mut S,
     frames: Vec<Frame>,
     started: bool,
@@ -553,7 +584,7 @@ impl<S: Sink + ?Sized> Compact<'_, S> {
                 false
             }
             Kind::KeyNewtype(_) => {
-                return Err(ModelError::mismatch(path, "text JSON map key"));
+                return Err(self.mapping.mismatch(path, Representation::NonTextKey));
             }
             Kind::Record | Kind::Map => {
                 if !frame.pending_value {
@@ -572,7 +603,7 @@ impl<S: Sink + ?Sized> Compact<'_, S> {
                 .take_while(|frame| matches!(frame.kind, Kind::Some | Kind::Newtype))
                 .any(|frame| frame.kind == Kind::Some)
         {
-            return Err(ModelError::mismatch(path, "non-null present JSON option"));
+            return Err(self.mapping.mismatch(path, Representation::PresentNull));
         }
         if comma {
             self.bytes(path, b",")?;
@@ -634,7 +665,7 @@ impl<S: Sink + ?Sized> Compact<'_, S> {
                 *count = 1;
                 return self.key_at(path, &text, Kind::Map, map);
             }
-            return Err(ModelError::mismatch(path, "one text JSON map key"));
+            return Err(self.mapping.mismatch(path, Representation::NonTextKey));
         }
         if self
             .frames
@@ -643,7 +674,7 @@ impl<S: Sink + ?Sized> Compact<'_, S> {
         {
             return match scalar {
                 Scalar::Text(text) => self.key(path, &text, Kind::Map),
-                _ => Err(ModelError::mismatch(path, "text JSON map key")),
+                _ => Err(self.mapping.mismatch(path, Representation::NonTextKey)),
             };
         }
         self.value(path, matches!(scalar, Scalar::Unit | Scalar::None))?;
@@ -667,11 +698,8 @@ impl<S: Sink + ?Sized> Compact<'_, S> {
                 Number::from_f64_with_memory(value, &mut memory),
                 crate::Detail::Float64(value.to_bits()),
             ),
-            Scalar::Bytes(_) => Err(ModelError::mismatch(path, "JSON value other than bytes")),
-            Scalar::Temporal { .. } => Err(ModelError::mismatch(
-                path,
-                "explicit JSON representation for temporal values",
-            )),
+            Scalar::Bytes(_) => Err(self.mapping.mismatch(path, Representation::Bytes)),
+            Scalar::Temporal { .. } => Err(self.mapping.mismatch(path, Representation::Temporal)),
         }
     }
 
@@ -683,7 +711,7 @@ impl<S: Sink + ?Sized> Compact<'_, S> {
     ) -> Result<(), ModelError> {
         let number = number
             .map_err(|cause| ModelError::storage(path, cause))?
-            .ok_or_else(|| ModelError::detailed(path, "finite JSON float", refusal))?;
+            .ok_or_else(|| self.mapping.nonfinite(path, refusal))?;
         self.bytes(path, number.lexeme().as_bytes())
     }
 }
@@ -719,7 +747,7 @@ impl<S: Sink + ?Sized> Compact<'_, S> {
                     Compound::Some => (Kind::Some, &b""[..]),
                     Compound::Newtype => (Kind::Newtype, &b""[..]),
                     Compound::Variant { .. } | Compound::TaggedVariant { .. } => {
-                        return Err(ModelError::mismatch(path, "external enum representation"));
+                        return Err(self.mapping.mismatch(path, Representation::OtherTag));
                     }
                 };
                 self.value(path, false)?;

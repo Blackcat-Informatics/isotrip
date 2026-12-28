@@ -107,16 +107,16 @@ count = 1
 
 [[row]]
 id = 'direction:isotrip-convert:json-records-read'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/records.rs'
-anchor = 'fn json_records('
+state = 'definition'
+path = 'crates/isotrip-tree/src/records.rs'
+anchor = 'pub fn records('
 count = 1
 
 [[row]]
 id = 'direction:isotrip-convert:json-records-write'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/records.rs'
-anchor = 'fn json(rows: &[Vec<impl AsRef<str>>], limit: usize)'
+state = 'definition'
+path = 'crates/isotrip-tree/src/records.rs'
+anchor = 'pub fn write_records('
 count = 1
 
 [[row]]
@@ -261,28 +261,28 @@ count = 1
 
 [[row]]
 id = 'direction:isotrip-json:json-cover'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-json/src/decode.rs'
 anchor = 'pub fn decode_document('
 count = 1
 
 [[row]]
 id = 'direction:isotrip-json:json-describe'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-json/src/project.rs'
 anchor = 'pub fn project('
 count = 1
 
 [[row]]
 id = 'direction:isotrip-json:json-edit'
-state = 'bypass'
-path = 'crates/isotrip-json/src/edit.rs'
-anchor = "pub fn edit<T: for<'de> Decode<'de>>("
+state = 'definition'
+path = 'crates/isotrip-tree/src/edit.rs'
+anchor = 'pub fn edit('
 count = 1
 
 [[row]]
 id = 'direction:isotrip-json:json-read'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-json/src/lib.rs'
 anchor = "pub fn analyze<'a>("
 count = 1
@@ -394,9 +394,9 @@ count = 1
 
 [[row]]
 id = 'direction:isotrip-model:asset-json-describe'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-model/src/profiles.rs'
-anchor = 'fn json(&mut self, text: &str)'
+anchor = 'fn tree('
 count = 1
 
 [[row]]
@@ -617,29 +617,15 @@ anchor = 'pub fn stage('
 count = 1
 
 [[row]]
-id = 'direction:isotrip-value:json-record-read'
-state = 'bypass'
-path = 'crates/isotrip-value/src/json/record.rs'
-anchor = "pub fn index<'a, const N: usize>("
-count = 1
-
-[[row]]
-id = 'direction:isotrip-value:json-record-write'
-state = 'bypass'
-path = 'crates/isotrip-value/src/json/record.rs'
-anchor = 'pub fn write_record('
-count = 1
-
-[[row]]
 id = 'direction:isotrip-value:json-typed-read'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-value/src/json.rs'
 anchor = "fn reader<'de>(&self, input: &'de [u8])"
 count = 1
 
 [[row]]
 id = 'direction:isotrip-value:json-typed-write'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-value/src/json.rs'
 anchor = "fn writer<'out, S: Sink + ?Sized + 'out>("
 count = 1
@@ -926,14 +912,14 @@ count = 1
 
 [[row]]
 id = 'direction:isotrip:json-matrix-read'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip/src/csv.rs'
 anchor = 'pub(super) fn matrix(&self, bytes: &[u8])'
 count = 1
 
 [[row]]
 id = 'direction:isotrip:json-matrix-write'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip/src/csv.rs'
 anchor = 'pub(super) fn cells(&self, rows: &[Vec<String>])'
 count = 1
@@ -1041,20 +1027,6 @@ id = 'limit:isotrip-columnar:thrift-field-id'
 state = 'annotation'
 path = 'crates/isotrip-columnar/src/operation/parquet/thrift.rs'
 anchor = 'const MAX_FIELD_ID: i32 = 32_767'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-convert:documents-json'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/documents.rs'
-anchor = 'j::Profile::standard()'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-convert:documents-json-codec'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/documents.rs'
-anchor = 'Json::default()'
 count = 1
 
 [[row]]
@@ -1202,34 +1174,6 @@ id = 'limit:isotrip-convert:query-governors'
 state = 'bypass'
 path = 'crates/isotrip-convert/src/supplied.rs'
 anchor = 'QueryGovernors::UNBOUNDED'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-convert:records-json-profile'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/records.rs'
-anchor = '&Profile::standard()?'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-convert:records-json-read'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/records.rs'
-anchor = '&Json::default(),'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-convert:records-json-write'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/records.rs'
-anchor = 'check_json(&codec, &bytes, fields, body, limit)'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-convert:records-triple-depth'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/records.rs'
-anchor = 'if depth > 64'
 count = 1
 
 [[row]]
@@ -1387,45 +1331,10 @@ anchor = '*f <= 38'
 count = 1
 
 [[row]]
-id = 'limit:isotrip-json:bounds-cap'
-state = 'bypass'
-path = 'crates/isotrip-json/src/profile.rs'
-anchor = 'self.max_values > 1_048_576'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-json:bounds-standard'
-state = 'bypass'
-path = 'crates/isotrip-json/src/profile.rs'
-anchor = 'max_source_bytes: 16 * 1024 * 1024'
-count = 1
-
-[[row]]
 id = 'limit:isotrip-json:decode-values'
 state = 'annotation'
 path = 'crates/isotrip-json/src/decode.rs'
 anchor = 'u64::from(profile.bounds().max_values) * 2 + 2'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-json:edit-codec'
-state = 'bypass'
-path = 'crates/isotrip-json/src/edit.rs'
-anchor = '&isotrip_value::json::Json::default(),'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-json:profile-name'
-state = 'bypass'
-path = 'crates/isotrip-json/src/profile.rs'
-anchor = 'name.len() > 1024'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-json:profile-standard'
-state = 'bypass'
-path = 'crates/isotrip-json/src/profile.rs'
-anchor = 'Bounds::standard(),'
 count = 1
 
 [[row]]
@@ -1706,27 +1615,6 @@ id = 'limit:isotrip-value:cbor-default'
 state = 'bypass'
 path = 'crates/isotrip-value/src/cbor.rs'
 anchor = '#[derive(Clone, Copy, Debug, Default)]'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-value:json-default'
-state = 'bypass'
-path = 'crates/isotrip-value/src/json.rs'
-anchor = 'Self::new(lex::Limits::DEFAULT)'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-value:json-record-depth'
-state = 'bypass'
-path = 'crates/isotrip-value/src/json/record.rs'
-anchor = 'self.depth > json::Limits::DEFAULT.max_depth'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-value:json-record-unbounded'
-state = 'bypass'
-path = 'crates/isotrip-value/src/json/record.rs'
-anchor = 'write_record(value, usize::MAX)'
 count = 1
 
 [[row]]
@@ -2510,7 +2398,7 @@ count = 2
 id = 'selector:isotrip-convert:mapping-targets'
 state = 'bypass'
 path = 'crates/isotrip-convert/src/execute.rs'
-anchor = 'if !typed && !matches!(format, Format::Csv | Format::Json) {'
+anchor = 'if !typed && !matches!(format, Format::Csv | Format::Tree(_)) {'
 count = 1
 
 [[row]]
@@ -2531,7 +2419,7 @@ count = 1
 id = 'selector:isotrip-convert:records-csv-source'
 state = 'bypass'
 path = 'crates/isotrip-convert/src/records.rs'
-anchor = 'document.media == Format::Json.media()'
+anchor = 'let Some(binding) = self.tree_media(&document.media)'
 count = 1
 
 [[row]]
@@ -2650,7 +2538,7 @@ count = 1
 id = 'selector:isotrip-convert:supplied-targets'
 state = 'bypass'
 path = 'crates/isotrip-convert/src/supplied.rs'
-anchor = 'if !matches!(format, Format::Csv | Format::Json) && format.codec().is_none() {'
+anchor = 'if !matches!(format, Format::Csv | Format::Tree(_)) && format.codec().is_none() {'
 count = 1
 
 [[row]]
@@ -2829,13 +2717,6 @@ anchor = '!matches!(profile, 1 | 2)'
 count = 1
 
 [[row]]
-id = 'selector:isotrip-json:refuse-surrogate-name'
-state = 'bypass'
-path = 'crates/isotrip-json/src/parse.rs'
-anchor = 'JsonEscapeErrorKind::UnpairedHigh | JsonEscapeErrorKind::UnpairedLow => {'
-count = 1
-
-[[row]]
 id = 'selector:isotrip-ledger:canonical-codec'
 state = 'bypass'
 path = 'crates/isotrip-ledger/src/lib.rs'
@@ -2951,7 +2832,7 @@ count = 1
 id = 'selector:isotrip-model:asset-profile-json'
 state = 'bypass'
 path = 'crates/isotrip-model/src/profiles.rs'
-anchor = '1 => out.json(text)?,'
+anchor = '1 => out.tree(text, options.tree, stop)?,'
 count = 1
 
 [[row]]
@@ -3183,48 +3064,6 @@ id = 'selector:isotrip-value:refuse-edit-scalar'
 state = 'bypass'
 path = 'crates/isotrip-value/src/edit.rs'
 anchor = '"text, Boolean or number",'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-value:refuse-json-bytes'
-state = 'bypass'
-path = 'crates/isotrip-value/src/json.rs'
-anchor = '"JSON value other than bytes"'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-value:refuse-json-enum'
-state = 'bypass'
-path = 'crates/isotrip-value/src/json.rs'
-anchor = '"external enum representation"'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-value:refuse-json-float'
-state = 'bypass'
-path = 'crates/isotrip-value/src/json.rs'
-anchor = '"finite JSON float"'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-value:refuse-json-key'
-state = 'bypass'
-path = 'crates/isotrip-value/src/json.rs'
-anchor = 'text JSON map key"'
-count = 4
-
-[[row]]
-id = 'selector:isotrip-value:refuse-json-null-option'
-state = 'bypass'
-path = 'crates/isotrip-value/src/json.rs'
-anchor = '"non-null present JSON option"'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-value:refuse-json-temporal'
-state = 'bypass'
-path = 'crates/isotrip-value/src/json.rs'
-anchor = '"explicit JSON representation for temporal values"'
 count = 1
 
 [[row]]
@@ -3753,8 +3592,8 @@ bypass = 3
 
 [[name]]
 id = 'name:crates/isotrip-convert/src/documents.rs:json'
-count = 8
-bypass = 8
+count = 4
+bypass = 4
 
 [[name]]
 id = 'name:crates/isotrip-convert/src/documents.rs:markdown'
@@ -3803,8 +3642,8 @@ bypass = 2
 
 [[name]]
 id = 'name:crates/isotrip-convert/src/execute.rs:json'
-count = 2
-bypass = 2
+count = 1
+bypass = 1
 
 [[name]]
 id = 'name:crates/isotrip-convert/src/lib.rs:csv'
@@ -3815,11 +3654,6 @@ bypass = 2
 id = 'name:crates/isotrip-convert/src/lib.rs:itp'
 count = 5
 bypass = 5
-
-[[name]]
-id = 'name:crates/isotrip-convert/src/lib.rs:json'
-count = 1
-bypass = 1
 
 [[name]]
 id = 'name:crates/isotrip-convert/src/plan.rs:csv'
@@ -3835,11 +3669,6 @@ bypass = 1
 id = 'name:crates/isotrip-convert/src/plan.rs:itp'
 count = 5
 bypass = 5
-
-[[name]]
-id = 'name:crates/isotrip-convert/src/plan.rs:json'
-count = 7
-bypass = 7
 
 [[name]]
 id = 'name:crates/isotrip-convert/src/plan.rs:markdown'
@@ -3932,11 +3761,6 @@ count = 16
 bypass = 16
 
 [[name]]
-id = 'name:crates/isotrip-convert/src/records.rs:json'
-count = 17
-bypass = 17
-
-[[name]]
 id = 'name:crates/isotrip-convert/src/report.rs:json'
 count = 12
 bypass = 12
@@ -3953,8 +3777,8 @@ bypass = 2
 
 [[name]]
 id = 'name:crates/isotrip-convert/src/supplied.rs:json'
-count = 2
-bypass = 2
+count = 1
+bypass = 1
 
 [[name]]
 id = 'name:crates/isotrip-exchange/src/climate.rs:json'
@@ -4158,8 +3982,8 @@ bypass = 5
 
 [[name]]
 id = 'name:crates/isotrip-model/src/profiles.rs:json'
-count = 13
-bypass = 13
+count = 2
+bypass = 2
 
 [[name]]
 id = 'name:crates/isotrip-model/src/profiles.rs:markdown'
@@ -4178,8 +4002,8 @@ bypass = 5
 
 [[name]]
 id = 'name:crates/isotrip-model/src/unit.rs:json'
-count = 9
-bypass = 9
+count = 5
+bypass = 5
 
 [[name]]
 id = 'name:crates/isotrip-profile/src/execute.rs:json'
@@ -4325,11 +4149,6 @@ bypass = 2
 id = 'name:crates/isotrip-wire/src/file.rs:gpd'
 count = 1
 bypass = 1
-
-[[name]]
-id = 'name:crates/isotrip-wire/src/file.rs:json'
-count = 2
-bypass = 2
 
 [[name]]
 id = 'name:crates/isotrip/src/chain.rs:csv'

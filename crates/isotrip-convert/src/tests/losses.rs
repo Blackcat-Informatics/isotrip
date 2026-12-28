@@ -317,7 +317,7 @@ fn losses_are_partitioned_by_cause_once_per_occurrence() -> Result<()> {
     // A full projection carries every row as display text. A tagged literal
     // loses its tag but not a separate datatype, and the literal nested in a
     // triple term is part of the triple's display.
-    let all = engine.export(&unit, &Format::Json.into(), Preset::Useful)?;
+    let all = engine.export(&unit, &Format::tree().into(), Preset::Useful)?;
     assert_eq!(
         counts(&all.ledger, "json"),
         known(&[
@@ -586,7 +586,7 @@ fn a_target_that_carries_less_than_predicted_is_refused_with_its_evidence() -> R
     let stop = Cancellation::default();
     let engine = Engine::new(&stop);
     let csv: Endpoint = Format::Csv.into();
-    let json: Endpoint = Format::Json.into();
+    let json: Endpoint = Format::tree().into();
     // Two columns share a name, and a JSON record holds one member for it.
     // The reopened record lacks the first cell, which no prediction covers.
     let refused = refusal(
@@ -734,7 +734,7 @@ fn exact_routes_keep_the_full_report_and_refusals_deliver_nothing() -> Result<()
     let engine = octets_engine(&stop)?;
     // A document is admitted exactly, because the unit carries its bytes.
     let archived = engine.convert(
-        &Format::Json.into(),
+        &Format::tree().into(),
         br#"{"a":"1"}"#,
         &Format::Itp.into(),
         Preset::Strict,

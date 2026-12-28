@@ -78,7 +78,7 @@ fn exports<V: FallibleDatasetView>(engine: &Engine<'_>, view: &V) -> Result<Expo
     let carrier = Carrier::view(view);
     let trig = engine.export_view(&carrier, &Format::Rdf(Syntax::TriG).into(), Preset::Useful)?;
     assert!(carrier.frozen().is_none(), "a native target reads the view");
-    let json = engine.export_view(&carrier, &Format::Json.into(), Preset::Useful)?;
+    let json = engine.export_view(&carrier, &Format::tree().into(), Preset::Useful)?;
     let fields = [field("title", "urn:title")];
     let csv = engine.mapped_view(
         &carrier,
@@ -265,7 +265,7 @@ fn projections_freeze_a_view_once_and_later_targets_read_the_unit() -> Result<()
     engine.export_view(&carrier, &Format::Rdf(Syntax::TriG).into(), Preset::Useful)?;
     assert!(carrier.frozen().is_none());
     let native = rows_left(&view);
-    engine.export_view(&carrier, &Format::Json.into(), Preset::Useful)?;
+    engine.export_view(&carrier, &Format::tree().into(), Preset::Useful)?;
     assert!(carrier.frozen().is_some());
     let frozen = rows_left(&view);
     assert!(frozen < native);
@@ -291,7 +291,7 @@ fn failed_views_and_cancellation_leave_no_product() -> Result<()> {
     let engine = Engine::new(&stop);
     let data = trig(&engine, UNION)?;
     let rows = data.quads().count();
-    for target in [Format::Rdf(Syntax::TriG), Format::Json] {
+    for target in [Format::Rdf(Syntax::TriG), Format::tree()] {
         // Admission reads every row; the next pass finds the view exhausted.
         let view = BudgetedView::new(Arc::clone(&data), rows);
         let carrier = Carrier::view(&view);

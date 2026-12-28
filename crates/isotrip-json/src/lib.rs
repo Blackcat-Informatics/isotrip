@@ -18,14 +18,12 @@
 //! Lossless ordered JSON to RDF 1.2: queryable occurrences over a verified verbatim byte cover.
 
 mod decode;
-mod edit;
 mod error;
 mod model;
-mod parse;
 mod profile;
 mod project;
 
-pub use decode::decode_document;
+pub use decode::{decode_document, decode_with};
 pub use error::JsonError;
 pub use model::{Document, Kind, SourceDocument, Value};
 pub use profile::{Bounds, Profile, STANDARD_NAMESPACE, Vocabulary};
@@ -40,24 +38,30 @@ pub fn analyze<'a>(
     source: SourceDocument<'a>,
     profile: &Profile,
 ) -> Result<Document<'a>, JsonError> {
+    analyze_with(
+        source,
+        profile,
+        profile.traversal()?.as_ref(),
+        &isotrip_format::Cancellation::default(),
+    )
+}
+
+/// Read a document under the selected traversal and the supplied cover extent.
+/// # Errors
+/// Reject invalid identity, unavailable features, exceeded ceilings and malformed input.
+pub fn analyze_with<'a>(
+    source: SourceDocument<'a>,
+    profile: &Profile,
+    binding: &isotrip_tree::Binding,
+    stop: &isotrip_format::Cancellation,
+) -> Result<Document<'a>, JsonError> {
     BaseIri::parse(source.id).map_err(JsonError::Iri)?;
-    if source.bytes.len() as u64 > profile.bounds().max_source_bytes {
-        return Err(JsonError::Limit {
-            resource: "source bytes",
-            limit: profile.bounds().max_source_bytes,
-        });
-    }
-    let text = core::str::from_utf8(source.bytes).map_err(|error| JsonError::InvalidUtf8 {
-        valid_up_to: error.valid_up_to(),
-    })?;
-    let (values, runs) = parse::parse(text, profile.bounds())?;
+    let tree = binding.within(profile.bounds()).read(source.bytes, stop)?;
     let digest = ContentDigest::of(source.bytes);
     let id = profile.document_id(source.id, &digest);
     Ok(Document {
         source,
-        text,
-        values,
-        runs,
+        tree,
         digest,
         id,
         profile_id: profile.identity(),

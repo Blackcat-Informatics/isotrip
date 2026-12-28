@@ -13,21 +13,21 @@ apart from the row of a place that the register missed.
 
 | Kind | Bypass rows | Annotation rows | Definition rows |
 | --- | ---: | ---: | ---: |
-| direction | 129 | 0 | 8 |
-| limit | 105 | 49 | 0 |
+| direction | 116 | 0 | 19 |
+| limit | 91 | 49 | 0 |
 | route | 40 | 0 | 1 |
-| selector | 183 | 13 | 4 |
-| total | 457 | 62 | 13 |
+| selector | 176 | 13 | 4 |
+| total | 423 | 62 | 24 |
 
-The figure of the register is 457 bypass rows. Name rows are counted
+The figure of the register is 423 bypass rows. Name rows are counted
 apart. Each states how often one source file names one format:
 
 | Name rows | Count |
 | --- | ---: |
-| rows that hold a bypass | 150 |
+| rows that hold a bypass | 146 |
 | rows that hold none | 7 |
-| occurrences | 969 |
-| occurrences that are bypasses | 950 |
+| occurrences | 921 |
+| occurrences that are bypasses | 902 |
 
 ## What the guard does not find
 
@@ -109,7 +109,7 @@ bounds it.
 
 | Class | Rows | State |
 | --- | ---: | --- |
-| `policy` | 105 | `bypass` |
+| `policy` | 91 | `bypass` |
 | `invariant` | 26 | `annotation` |
 | `accounting` | 23 | `annotation` |
 
@@ -129,7 +129,7 @@ and a refusal that an outside package raises.
 | `dispatch` | 19 | 0 | 0 |
 | `default` | 9 | 0 | 0 |
 | `entry` | 15 | 13 | 0 |
-| `refusal` | 70 | 0 | 3 |
+| `refusal` | 63 | 0 | 3 |
 | `policy` | 20 | 0 | 1 |
 
 ## Directions
@@ -156,8 +156,8 @@ octets and has no row.
 | `direction:isotrip-convert:csv-cover` | `CSV` | not stated | `cover` | source-bearing unit | `crates/isotrip-convert/src/lib.rs` |  | `bypass` |
 | `direction:isotrip-convert:csv-records-read` | `CSV` | not stated | `read` | typed records | `crates/isotrip-convert/src/records.rs` |  | `bypass` |
 | `direction:isotrip-convert:csv-records-write` | `CSV` | `RFC 4180` | `write` | typed records | `crates/isotrip-convert/src/records.rs` |  | `bypass` |
-| `direction:isotrip-convert:json-records-read` | `JSON` | not stated | `read` | typed records | `crates/isotrip-convert/src/records.rs` |  | `bypass` |
-| `direction:isotrip-convert:json-records-write` | `JSON` | not stated | `write` | typed records | `crates/isotrip-convert/src/records.rs` |  | `bypass` |
+| `direction:isotrip-convert:json-records-read` | `JSON` | not stated | `read` | typed records | `crates/isotrip-tree/src/records.rs` |  | `definition` |
+| `direction:isotrip-convert:json-records-write` | `JSON` | not stated | `write` | typed records | `crates/isotrip-tree/src/records.rs` |  | `definition` |
 | `direction:isotrip-convert:parquet-cover` | `Parquet` | `2.10.0` | `cover` | source-bearing unit | `crates/isotrip-convert/src/columnar.rs` |  | `bypass` |
 | `direction:isotrip-exchange:climate-context-read` | `climate-context-1` | `1` | `read` | typed records | `crates/isotrip-exchange/src/climate.rs` | `format` | `bypass` |
 | `direction:isotrip-exchange:climate-context-write` | `climate-context-1` | `1` | `write` | typed records | `crates/isotrip-exchange/src/climate.rs` | `format` | `bypass` |
@@ -178,10 +178,10 @@ octets and has no row.
 | `direction:isotrip-gpd:gpd-json-write` | `JSON` | `gpd-2007-v1` | `write` | typed values | `crates/isotrip-gpd/src/value.rs` |  | `bypass` |
 | `direction:isotrip-gpd:gpd-values-read` | `gpd-values` | `gpd-2007-v1` | `read` | typed values | `crates/isotrip-gpd/src/value.rs` | `format` | `bypass` |
 | `direction:isotrip-gpd:gpd-values-write` | `gpd-values` | `gpd-2007-v1` | `write` | typed values | `crates/isotrip-gpd/src/value.rs` | `format` | `bypass` |
-| `direction:isotrip-json:json-cover` | `JSON` | `RFC 8259` | `cover` | source-bearing unit | `crates/isotrip-json/src/decode.rs` |  | `bypass` |
-| `direction:isotrip-json:json-describe` | `JSON` | `RFC 8259` | `describe` | graph | `crates/isotrip-json/src/project.rs` |  | `bypass` |
-| `direction:isotrip-json:json-edit` | `JSON` | `RFC 8259` | `edit` | ordered tree | `crates/isotrip-json/src/edit.rs` |  | `bypass` |
-| `direction:isotrip-json:json-read` | `JSON` | `RFC 8259` | `read` | ordered tree | `crates/isotrip-json/src/lib.rs` |  | `bypass` |
+| `direction:isotrip-json:json-cover` | `JSON` | `RFC 8259` | `cover` | source-bearing unit | `crates/isotrip-json/src/decode.rs` |  | `definition` |
+| `direction:isotrip-json:json-describe` | `JSON` | `RFC 8259` | `describe` | graph | `crates/isotrip-json/src/project.rs` |  | `definition` |
+| `direction:isotrip-json:json-edit` | `JSON` | `RFC 8259` | `edit` | ordered tree | `crates/isotrip-tree/src/edit.rs` |  | `definition` |
+| `direction:isotrip-json:json-read` | `JSON` | `RFC 8259` | `read` | ordered tree | `crates/isotrip-json/src/lib.rs` |  | `definition` |
 | `direction:isotrip-ledger:gts-loss-matrix-json-write` | `RDF and GTS loss matrix JSON` | not stated | `write` | typed records | `crates/isotrip-ledger/src/lib.rs` | `format` | `bypass` |
 | `direction:isotrip-ledger:loss-ledger-json-write` | `loss ledger JSON` | not stated | `write` | typed records | `crates/isotrip-ledger/src/lib.rs` | `format` | `bypass` |
 | `direction:isotrip-ledger:loss-matrix-json-write` | `loss matrix JSON` | not stated | `write` | typed records | `crates/isotrip-ledger/src/lib.rs` | `format` | `bypass` |
@@ -197,7 +197,7 @@ octets and has no row.
 | `direction:isotrip-mime:mime-read` | `MIME` | `RFC 2045` | `read` | ordered tree | `crates/isotrip-mime/src/parse.rs` |  | `bypass` |
 | `direction:isotrip-mime:mime-transfer-read` | `MIME` | `RFC 2045` | `decode` | octets | `crates/isotrip-mime/src/model.rs` |  | `bypass` |
 | `direction:isotrip-model:asset-csv-describe` | `CSV` | `0.3` | `describe` | graph | `crates/isotrip-model/src/profiles.rs` |  | `bypass` |
-| `direction:isotrip-model:asset-json-describe` | `JSON` | `0.3` | `describe` | graph | `crates/isotrip-model/src/profiles.rs` |  | `bypass` |
+| `direction:isotrip-model:asset-json-describe` | `JSON` | `0.3` | `describe` | graph | `crates/isotrip-model/src/profiles.rs` |  | `definition` |
 | `direction:isotrip-model:csv-read` | `CSV` | `0.3` | `read` | matrix | `crates/isotrip-model/src/profiles.rs` |  | `bypass` |
 | `direction:isotrip-org:org-author` | `Org` | not stated | `author` | source-bearing unit | `crates/isotrip-org/src/graph.rs` |  | `bypass` |
 | `direction:isotrip-org:org-cover` | `Org` | not stated | `cover` | source-bearing unit | `crates/isotrip-org/src/graph.rs` |  | `bypass` |
@@ -229,10 +229,8 @@ octets and has no row.
 | `direction:isotrip-value:frame-read` | `framed model stream` | not stated | `read` | typed values | `crates/isotrip-value/src/stream.rs` | `format` | `bypass` |
 | `direction:isotrip-value:frame-read-async` | `framed model stream` | not stated | `read-async` | typed values | `crates/isotrip-value/src/stream.rs` | `format` | `bypass` |
 | `direction:isotrip-value:frame-write` | `framed model stream` | not stated | `write` | typed values | `crates/isotrip-value/src/stream.rs` | `format` | `bypass` |
-| `direction:isotrip-value:json-record-read` | `JSON` | `RFC 8259` | `read` | typed values | `crates/isotrip-value/src/json/record.rs` |  | `bypass` |
-| `direction:isotrip-value:json-record-write` | `JSON` | `RFC 8259` | `write` | typed values | `crates/isotrip-value/src/json/record.rs` |  | `bypass` |
-| `direction:isotrip-value:json-typed-read` | `JSON` | `RFC 8259` | `read` | typed values | `crates/isotrip-value/src/json.rs` |  | `bypass` |
-| `direction:isotrip-value:json-typed-write` | `JSON` | `RFC 8259` | `write` | typed values | `crates/isotrip-value/src/json.rs` |  | `bypass` |
+| `direction:isotrip-value:json-typed-read` | `JSON` | `RFC 8259` | `read` | typed values | `crates/isotrip-value/src/json.rs` |  | `definition` |
+| `direction:isotrip-value:json-typed-write` | `JSON` | `RFC 8259` | `write` | typed values | `crates/isotrip-value/src/json.rs` |  | `definition` |
 | `direction:isotrip-value:layout-open` | `pinned fixed layout` | not stated | `open` | typed records | `crates/isotrip-value/src/layout/image.rs` | `format` | `bypass` |
 | `direction:isotrip-value:layout-read` | `pinned fixed layout` | not stated | `read` | typed records | `crates/isotrip-value/src/layout/image.rs` | `format` | `bypass` |
 | `direction:isotrip-value:layout-relayout` | `pinned fixed layout` | not stated | `relayout` | typed records | `crates/isotrip-value/src/layout/image.rs` | `format` | `bypass` |
@@ -273,8 +271,8 @@ octets and has no row.
 | `direction:isotrip:csv-shape-write` | `csv-shape-1` | `1` | `write` | typed records | `crates/isotrip/src/csv.rs` | `format` | `bypass` |
 | `direction:isotrip:discovery-reply-write` | `discovery reply JSON` | not stated | `write` | typed records | `crates/isotrip/src/operations.rs` | `format` | `bypass` |
 | `direction:isotrip:inspection-reply-write` | `inspection reply JSON` | not stated | `write` | typed records | `crates/isotrip/src/operations.rs` | `format` | `bypass` |
-| `direction:isotrip:json-matrix-read` | `JSON matrix` | `0.3` | `read` | matrix | `crates/isotrip/src/csv.rs` | `format` | `bypass` |
-| `direction:isotrip:json-matrix-write` | `JSON matrix` | `0.3` | `write` | matrix | `crates/isotrip/src/csv.rs` | `format` | `bypass` |
+| `direction:isotrip:json-matrix-read` | `JSON matrix` | `0.3` | `read` | matrix | `crates/isotrip/src/csv.rs` | `format` | `definition` |
+| `direction:isotrip:json-matrix-write` | `JSON matrix` | `0.3` | `write` | matrix | `crates/isotrip/src/csv.rs` | `format` | `definition` |
 | `direction:isotrip:projection-write` | `isotrip-ledger-1 projection` | `1` | `write` | typed records | `crates/isotrip/src/ledger.rs` | `format` | `bypass` |
 | `direction:isotrip:realization-write` | `isotrip-ledger-1 realization` | `1` | `write` | typed records | `crates/isotrip/src/ledger.rs` | `format` | `bypass` |
 | `direction:isotrip:report-read` | `report JSON` | `0.3` | `read` | typed records | `crates/isotrip/src/transfer.rs` | `format` | `bypass` |

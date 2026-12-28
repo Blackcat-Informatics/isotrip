@@ -49,6 +49,9 @@ impl From<UnitError> for Failure {
             UnitError::Ownership => Code::Ownership,
             UnitError::Utf8 { .. } => Code::Utf8,
             UnitError::Lines { source, .. } => return Self::from(&source),
+            UnitError::Tree { source, .. } if source.code() != isotrip_format::Code::Type => {
+                return Self::from(&source);
+            }
             UnitError::Invalid(_) | UnitError::Import(_) => Code::Term,
             _ => Code::Profile,
         }

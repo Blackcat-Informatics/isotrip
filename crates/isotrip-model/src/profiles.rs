@@ -5,7 +5,6 @@
 
 use isotrip_gpd::{Engine, Error as GpdError, MAPPING, Typed};
 use std::{
-    borrow::Cow,
     collections::{BTreeMap, BTreeSet},
     fmt::{Arguments, Write as _},
     hash::Hash,
@@ -19,7 +18,6 @@ use purrdf_core::{
 };
 use purrdf_lex::{
     allocation::{Memory, Resident, StorageError},
-    json::{self, Event},
     scan::{find_byte, find_byte2},
 };
 
@@ -99,6 +97,7 @@ pub(super) fn generate(
     builder: &mut RdfDatasetBuilder,
     budget: &mut Budget<'_>,
     options: UnitOptions<'_>,
+    stop: &isotrip_core::Cancellation,
 ) -> Result<Generated, UnitError> {
     let mut typed = BTreeMap::new();
     let mut names = Vec::new();
@@ -135,7 +134,7 @@ pub(super) fn generate(
                 return Err(profile_error("initial byte order mark"));
             }
             match asset.profile {
-                1 => out.json(text)?,
+                1 => out.tree(text, options.tree, stop)?,
                 2 => out.csv(text)?,
                 3 => out.lines(text, options.lines)?,
                 4 => out.bind(asset, assets, &digests, &mut typed, options)?,
@@ -334,63 +333,47 @@ impl Emitter<'_, '_> {
         self.integer(self.root, "columns", columns)
     }
 
-    fn json(&mut self, text: &str) -> Result<(), UnitError> {
-        let mut reader = json::Reader::new(text, json::Limits::with_depth(text.len()));
-        let mut stack: Vec<(TermId, usize)> = Vec::new();
-        let mut key = None;
-        let slot = self.key;
-        let invalid = |source: json::Error| match source.kind() {
-            json::ErrorKind::Storage(error)
-            | json::ErrorKind::Escape(purrdf_lex::json_escape::JsonEscapeErrorKind::Storage(
-                error,
-            )) => UnitError::Storage(error),
-            _ => UnitError::Json { key: slot, source },
+    fn tree(
+        &mut self,
+        text: &str,
+        binding: Option<&isotrip_tree::Binding>,
+        stop: &isotrip_core::Cancellation,
+    ) -> Result<(), UnitError> {
+        use isotrip_tree::{Code, Kind};
+        let key = self.key;
+        let invalid = |source: isotrip_tree::Error| match source.code() {
+            Code::Limit => UnitError::Interrupted(Interrupt::Bytes),
+            Code::Cancel => UnitError::Interrupted(Interrupt::Cancelled),
+            _ => UnitError::Tree { key, source },
         };
-        let mut next = 0usize;
-        loop {
+        let binding = binding.ok_or_else(|| invalid(Code::Capability.into()))?;
+        let values = binding.asset(text, stop).map_err(invalid)?;
+        let mut nodes = Vec::new();
+        nodes.try_reserve_exact(values.len())?;
+        for (index, value) in values.enumerate() {
             self.budget.charge(0, 0)?;
-            let event = reader.next_event().map_err(invalid)?;
-            let (kind, value) = match event {
-                Event::End => return Ok(()),
-                Event::EndArray { .. } | Event::EndObject { .. } => {
-                    stack.pop();
-                    continue;
-                }
-                Event::Key(k) => {
-                    key = Some(k.decode().map_err(invalid)?);
-                    continue;
-                }
-                Event::BeginObject { .. } => ("object", None),
-                Event::BeginArray { .. } => ("array", None),
-                Event::String(s) => ("string", Some(s.decode().map_err(invalid)?)),
-                Event::Number { lexeme, .. } => ("number", Some(Cow::Borrowed(lexeme))),
-                Event::Bool { value, .. } => (
-                    "boolean",
-                    Some(Cow::Borrowed(if value { "true" } else { "false" })),
-                ),
-                Event::Null { .. } => ("null", None),
-            };
-            let node = self.node(format_args!("/j/{next}"))?;
-            next = next.checked_add(1).ok_or(Interrupt::Items)?;
-            if let Some((parent, index)) = stack.last_mut() {
-                self.emit(node, "parent", *parent)?;
-                self.integer(node, "index", *index)?;
-                *index = index.checked_add(1).ok_or(Interrupt::Items)?;
-                if let Some(label) = key.take() {
+            let item = value.map_err(invalid)?;
+            let node = self.node(format_args!("/j/{index}"))?;
+            if let Some(parent) = item.parent {
+                self.emit(node, "parent", nodes[parent])?;
+                self.integer(node, "index", item.ordinal)?;
+                if let Some(label) = item.key {
                     self.string(node, "key", &label)?;
                 }
             } else {
                 self.emit(self.root, "root", node)?;
             }
+            nodes.push(node);
+            let kind = match item.kind {
+                Kind::True | Kind::False => "boolean",
+                kind => kind.name(),
+            };
             self.kind(node, kind)?;
-            if let Some(value) = value {
-                self.string(node, "value", &value)?;
-            }
-            if matches!(event, Event::BeginArray { .. } | Event::BeginObject { .. }) {
-                stack.try_reserve(1)?;
-                stack.push((node, 0));
+            if let Some(content) = item.content {
+                self.string(node, "value", &content)?;
             }
         }
+        Ok(())
     }
 }
 

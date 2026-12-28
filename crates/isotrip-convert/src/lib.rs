@@ -100,7 +100,7 @@ impl<'a> Engine<'a> {
         Self {
             stop,
             shared: None,
-            physical: Physical::new(isotrip_format::Amounts::ZERO),
+            physical: Physical::portable_documents(),
             bindings: Vec::new(),
             prepared: AtomicU64::new(0),
         }
@@ -152,6 +152,7 @@ impl<'a> Engine<'a> {
         let mut limits = portable_limits().2;
         let lines = self.line_reader(limits.unit.input);
         limits.unit.lines = Some(&lines);
+        limits.unit.tree = self.tree_media(&isotrip_format::tree_definition().0.media);
         match format {
             Format::Typed(alias) => self.admit_file(alias, bytes),
             Format::Itp => Ok(Reader {
@@ -220,6 +221,7 @@ impl<'a> Engine<'a> {
         let mut limits = portable_limits().2;
         let lines = self.line_reader(limits.unit.input);
         limits.unit.lines = Some(&lines);
+        limits.unit.tree = self.tree_media(&isotrip_format::tree_definition().0.media);
         Ok(write_unit(unit, Mode::Archive, limits, self.stop)?)
     }
 
@@ -346,6 +348,9 @@ impl<'a> Engine<'a> {
         format: &Format,
         step: &mut Step,
     ) -> Result<Vec<u8>> {
+        if let Format::Tree(alias) = format {
+            self.tree(alias)?.plan(Direction::Write)?;
+        }
         if let [asset] = unit.assets()
             && asset.media == format.media()
             && units_equal(
@@ -355,10 +360,13 @@ impl<'a> Engine<'a> {
                 self.stop,
             )?
         {
+            if let Format::Tree(alias) = format {
+                self.tree(alias)?.check_product(&asset.source)?;
+            }
             step.operation = Operation::Original;
             step.exact();
             Ok(asset.source.clone())
-        } else if matches!(format, Format::Csv | Format::Json) {
+        } else if matches!(format, Format::Csv | Format::Tree(_)) {
             self.project(unit, selection, format, step)
         } else {
             Err("document requires its matching verified source cover".into())
