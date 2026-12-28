@@ -6,6 +6,9 @@
 
 mod admit;
 mod names;
+mod operation {
+    pub(crate) mod number;
+}
 mod read;
 pub mod resource;
 #[cfg(test)]
@@ -14,6 +17,7 @@ mod write;
 
 use std::sync::Arc;
 
+use isotrip_format::{Code, Feature, Pin};
 use isotrip_model::{
     Asset, Cancellation, ComparisonError, ComparisonLimits, Interrupt, Limits, Unit, UnitError,
 };
@@ -23,48 +27,15 @@ use purrdf_core::{
     ir::import::{DatasetImportError, DatasetImporter},
 };
 use purrdf_lex::allocation::StorageError;
-use purrdf_rdf::{BorrowedReadError, NativeRdfFormat};
-
-/// Exact grammar selected by the route, independent of file name and bytes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Syntax {
-    /// Turtle 1.2 graph.
-    Turtle,
-    /// `TriG` 1.2 dataset, including empty named graphs.
-    TriG,
-    /// N-Triples 1.2 graph.
-    NTriples,
-    /// N-Quads 1.2 dataset without empty named graphs.
-    NQuads,
-}
-
-impl Syntax {
-    /// Route token for this edition.
-    #[must_use]
-    pub const fn token(self) -> &'static str {
-        match self {
-            Self::Turtle => "turtle12",
-            Self::TriG => "trig12",
-            Self::NTriples => "ntriples12",
-            Self::NQuads => "nquads12",
-        }
-    }
-
-    const fn format(self) -> NativeRdfFormat {
-        match self {
-            Self::Turtle => NativeRdfFormat::Turtle,
-            Self::TriG => NativeRdfFormat::TriG,
-            Self::NTriples => NativeRdfFormat::NTriples,
-            Self::NQuads => NativeRdfFormat::NQuads,
-        }
-    }
-}
+use purrdf_rdf::BorrowedReadError;
+mod binding;
+pub use binding::{Binding, bindings, grammar, installed, internal, registry};
 
 /// One complete standalone document. A caller base must be absolute.
 #[derive(Debug, Clone, Copy)]
 pub struct Source<'a> {
     /// Selected grammar.
-    pub syntax: Syntax,
+    pub syntax: &'a Binding,
     /// Exact UTF-8 input.
     pub bytes: &'a [u8],
     /// Optional external base. Line grammars still require absolute IRIs.
@@ -107,14 +78,22 @@ pub struct RdfLimits {
     pub input: usize,
     /// Maximum serialized bytes. Also bounds the input to the verification read.
     pub output: usize,
-    /// Turtle and `TriG` parser storage ceiling, including source occurrences.
+    /// Controlled parser storage ceiling, including source occurrences.
     pub parser_memory: usize,
-    /// Turtle and `TriG` parser progress units.
+    /// Parser progress units or bytes consumed by a line reader.
     pub parser_work: u64,
     /// Each resident dataset and complete unit admission under Profile U.
     pub model: Limits,
     /// Comparison of the selected dataset with the reopened target.
     pub comparison: ComparisonLimits,
+}
+
+impl RdfLimits {
+    /// Apply these per-operation ceilings under the shared cancellation signal.
+    #[must_use]
+    pub const fn adapter(self, stop: &Cancellation) -> Adapter<'_> {
+        Adapter { limits: self, stop }
+    }
 }
 
 /// One explicit operation context. Reuse only while the stop token remains unset.
@@ -129,6 +108,10 @@ pub struct Adapter<'a> {
 /// No adapter failure publishes bytes or a partial unit.
 #[derive(Debug)]
 pub enum Error {
+    /// Operation or definition unavailable to this receiver.
+    Registration(Code),
+    /// A selected definition excludes an observed feature.
+    Excluded(Box<Pin>, Feature),
     /// Byte, item or cancellation limit.
     Interrupted(Interrupt),
     /// Invalid bytes, with the valid prefix length.
@@ -171,6 +154,10 @@ pub enum Error {
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::Registration(code) => std::fmt::Display::fmt(code, f),
+            Self::Excluded(pin, feature) => {
+                write!(f, "E_EXCLUDED: {} excludes {feature:?}", pin.id)
+            }
             Self::Interrupted(e) => std::fmt::Display::fmt(e, f),
             Self::Utf8(value) => write!(f, "E_UTF8: {value}"),
             Self::Base(value) => write!(f, "E_CONTEXT: {value}"),
@@ -219,6 +206,11 @@ impl std::error::Error for Error {
             Self::Read { source, .. } => Some(source.as_ref()),
             _ => None,
         }
+    }
+}
+impl From<Code> for Error {
+    fn from(code: Code) -> Self {
+        Self::Registration(code)
     }
 }
 impl From<Interrupt> for Error {
@@ -316,7 +308,7 @@ impl Adapter<'_> {
     pub fn freeze<V: FallibleDatasetView>(&self, data: &V) -> Result<Arc<RdfDataset>, Error> {
         checkpointed_drain(data, |data| {
             self.charge_reported(data)?;
-            self.admit(data)?;
+            self.admit(data, None)?;
             let mut builder = RdfDatasetBuilder::new();
             DatasetImporter::try_new(&mut builder, data)
                 .map_err(Error::import)?
@@ -340,8 +332,10 @@ impl Adapter<'_> {
         capture: Option<&str>,
     ) -> Result<Product<Unit>, Error> {
         let data = self.read(source)?;
+        let limits = source.syntax.restrict(self.limits)?;
         let (assets, exclusions) = if let Some(media) = capture {
-            let mut budget = self.limits.model.start(self.stop);
+            source.syntax.feature(Feature::SourceCapture)?;
+            let mut budget = limits.model.start(self.stop);
             budget.charge(1, media.len())?;
             budget.charge(0, source.bytes.len())?;
             let mut bytes = Vec::new();
@@ -359,9 +353,9 @@ impl Adapter<'_> {
                 vec![],
             )
         } else {
-            (vec![], vec![Exclusion::SourceBytes(source.bytes.len())])
+            (Vec::new(), source.exclusions())
         };
-        let value = Unit::attach(data, assets, self.limits.model, self.stop)?;
+        let value = Unit::attach(data, assets, limits.model, self.stop)?;
         Ok(Product { value, exclusions })
     }
 
@@ -379,7 +373,7 @@ impl Adapter<'_> {
         &self,
         unit: &Unit,
         view: View,
-        target: Syntax,
+        target: &Binding,
     ) -> Result<Product<Vec<u8>>, Error> {
         let (data, names) = match view {
             View::Explicit => (unit.explicit(), None),
@@ -409,7 +403,7 @@ impl Adapter<'_> {
         data: &V,
         selected: View,
         assets: usize,
-        target: Syntax,
+        target: &Binding,
     ) -> Result<Product<Vec<u8>>, Error> {
         let value = self.write(data, target)?;
         Ok(Product {
@@ -422,12 +416,22 @@ impl Adapter<'_> {
     ///
     /// # Errors
     /// Propagates every [`Self::read`] and [`Self::write`] refusal.
-    pub fn transcode(&self, source: Source<'_>, target: Syntax) -> Result<Product<Vec<u8>>, Error> {
+    pub fn transcode(
+        &self,
+        source: Source<'_>,
+        target: &Binding,
+    ) -> Result<Product<Vec<u8>>, Error> {
         let data = self.read(source)?;
         Ok(Product {
             value: self.write(&data, target)?,
-            exclusions: vec![Exclusion::SourceBytes(source.bytes.len())],
+            exclusions: source.exclusions(),
         })
+    }
+}
+
+impl Source<'_> {
+    fn exclusions(&self) -> Vec<Exclusion> {
+        vec![Exclusion::SourceBytes(self.bytes.len())]
     }
 }
 

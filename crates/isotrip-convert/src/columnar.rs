@@ -82,6 +82,7 @@ struct Octets {
 /// default.
 #[derive(Clone)]
 pub struct Physical {
+    datasets: Option<Vec<isotrip_rdf::Binding>>,
     bindings: Vec<(Alias, Functions)>,
     octets: Vec<Octets>,
     trees: Option<Vec<isotrip_tree::Binding>>,
@@ -90,6 +91,7 @@ pub struct Physical {
     outlines: Option<Vec<isotrip_outline::Binding>>,
     matrices: Option<Vec<isotrip_matrix::Binding>>,
     matrix_limits: Amounts,
+    dataset_limits: Amounts,
     whole_extent: std::result::Result<Alias, Code>,
     lines: std::result::Result<Arc<Plan>, Code>,
     limits: Amounts,
@@ -114,12 +116,14 @@ impl std::fmt::Debug for Physical {
                     .map(|entry| &entry.codec)
                     .collect::<Vec<_>>(),
             )
+            .field("datasets", &self.datasets)
             .field("document_trees", &self.document_trees)
             .field("outlines", &self.outlines)
             .field("parts", &self.parts)
             .field("trees", &self.trees)
             .field("matrices", &self.matrices)
             .field("matrix_limits", &self.matrix_limits)
+            .field("dataset_limits", &self.dataset_limits)
             .field("whole_extent", &self.whole_extent)
             .field("lines", &self.lines.as_ref().map(|plan| plan.pin()))
             .field("limits", &self.limits)
@@ -143,6 +147,7 @@ impl Physical {
     const fn configured(limits: Amounts, matrix_limits: Amounts, portable: bool) -> Self {
         Self {
             bindings: Vec::new(),
+            datasets: if portable { None } else { Some(Vec::new()) },
             octets: Vec::new(),
             document_trees: if portable { None } else { Some(Vec::new()) },
             outlines: if portable { None } else { Some(Vec::new()) },
@@ -150,6 +155,7 @@ impl Physical {
             trees: if portable { None } else { Some(Vec::new()) },
             matrices: if portable { None } else { Some(Vec::new()) },
             matrix_limits,
+            dataset_limits: limits,
             whole_extent: Err(Code::Capability),
             lines: Err(Code::Capability),
             limits,
@@ -159,6 +165,34 @@ impl Physical {
     /// The standalone engine borrows the portable document binding.
     pub(super) const fn portable_documents() -> Self {
         Self::configured(Amounts::ZERO, Amounts::ZERO, true)
+    }
+
+    /// Start with separate ceilings for physical tables, matrices and datasets.
+    #[must_use]
+    pub fn with_model_limits(
+        limits: Amounts,
+        matrix_limits: Amounts,
+        dataset_limits: Amounts,
+    ) -> Self {
+        Self {
+            dataset_limits,
+            ..Self::with_matrix_limits(limits, matrix_limits)
+        }
+    }
+
+    /// Authorize dataset grammars under these receiver ceilings.
+    #[must_use]
+    pub fn datasets(mut self, mut bindings: Vec<isotrip_rdf::Binding>) -> Self {
+        isotrip_rdf::Binding::constrain(&mut bindings, self.dataset_limits);
+        self.datasets = Some(bindings);
+        self
+    }
+
+    fn grammars(&self) -> &[isotrip_rdf::Binding] {
+        match &self.datasets {
+            Some(bindings) => bindings,
+            None => isotrip_rdf::installed(),
+        }
     }
 
     /// Supply the ordered documents and their compiled ceilings to this receiver.
@@ -579,6 +613,13 @@ impl Engine<'_> {
             octets
                 .or_else(|| {
                     self.physical
+                        .grammars()
+                        .iter()
+                        .find(|b| b.alias().recognizes(token))
+                        .map(|b| Named::Dataset(b.alias().clone()))
+                })
+                .or_else(|| {
+                    self.physical
                         .configured_trees()
                         .iter()
                         .find(|b| b.alias().recognizes(token))
@@ -631,6 +672,19 @@ impl Engine<'_> {
             }
         }
         Ok(endpoint)
+    }
+
+    pub(super) fn grammar(&self, alias: &Alias) -> Result<&isotrip_rdf::Binding> {
+        let mut found = self
+            .physical
+            .grammars()
+            .iter()
+            .filter(|b| b.alias() == alias);
+        let first = found.next().ok_or(Code::Capability)?;
+        if found.next().is_some() {
+            return Err(Code::Conflict.into());
+        }
+        Ok(first)
     }
 
     pub(super) fn document_tree(&self, alias: &Alias) -> Result<&isotrip_tree::documents::Binding> {

@@ -3,7 +3,6 @@
 
 use super::*;
 use isotrip_ledger::LossLedger;
-use isotrip_rdf::Syntax;
 use isotrip_value::Model;
 use purrdf_core::{RdfDataset, RdfDatasetBuilder};
 
@@ -12,6 +11,7 @@ use purrdf_core::{RdfDataset, RdfDatasetBuilder};
 pub(super) fn octets_engine(stop: &Cancellation) -> Result<Engine<'_>> {
     let registry = isotrip_octets::registry();
     let mut physical = Physical::new(isotrip_format::Amounts::PORTABLE)
+        .datasets(isotrip_rdf::installed().to_vec())
         .trees(vec![isotrip_tree::installed().clone()])
         .document_trees(isotrip_tree::documents::portable().to_vec())
         .outlines(isotrip_outline::portable().to_vec())
@@ -55,7 +55,7 @@ fn both_spellings_of_a_layer_give_one_ledger_and_one_plan() -> Result<()> {
     let stop = Cancellation::default();
     let engine = octets_engine(&stop)?;
     let unit = engine.read(
-        Format::Rdf(Syntax::Turtle),
+        Format::Rdf(isotrip_format::Alias::lookup("ttl")?),
         br#"<urn:a> <urn:title> "Alpha" ."#,
     )?;
     let columns = [Column::forward("title", "urn:title")];
@@ -97,7 +97,7 @@ fn both_spellings_of_a_layer_give_one_ledger_and_one_plan() -> Result<()> {
 fn losses_survive_stack_and_recovery() -> Result<()> {
     let stop = Cancellation::default();
     let engine = octets_engine(&stop)?;
-    let from = Format::Rdf(Syntax::TriG).into();
+    let from = Format::Rdf(isotrip_format::Alias::lookup("trig")?).into();
     let to = engine.endpoint("csv.gz.gz")?;
     let bytes = br#"<urn:empty> {} <urn:g> { _:a <urn:p> "one, two"@en . _:a <urn:q> 1 . }"#;
     let mut result = engine.convert(&from, bytes, &to, Preset::Sidecar)?;
@@ -308,6 +308,56 @@ fn cover_admission_checks_the_selected_reader_and_reconstruction_budget() -> Res
 }
 
 #[test]
+fn a_dataset_witness_requires_the_same_writer_even_for_identical_bytes() -> Result<()> {
+    let stop = Cancellation::default();
+    let engine = Engine::new(&stop);
+    let target = engine.endpoint("trig")?;
+    let unit = engine.read(engine.endpoint("nt")?.format, b"<urn:s> <urn:p> <urn:o> .")?;
+    let product = engine.export(&unit, &target, Preset::Archive)?;
+    engine.recover(&product, &target)?;
+    let next = engine.endpoint("nq")?;
+    let chained = engine.convert_after(
+        &product.ledger,
+        &target,
+        &product.primary,
+        &next,
+        Preset::Archive,
+    )?;
+    engine.recover(&chained, &next)?;
+    let registry = isotrip_rdf::registry();
+    let alias = Alias::lookup("trig")?;
+    let mut spec = isotrip_format::definition(&alias).ok_or("grammar")?;
+    spec.id = "urn:example:other".into();
+    let plan = registry.compile(Arc::new(spec), Direction::Read)?;
+    let limits = isotrip_format::Amounts::PORTABLE;
+    let bindings = isotrip_rdf::bindings(&registry, &[(alias, plan)], limits)?;
+    let changed = Engine::new(&stop).with_physical(Physical::new(limits).datasets(bindings));
+    assert_eq!(
+        changed.export(&unit, &target, Preset::Archive)?.primary,
+        product.primary
+    );
+    assert!(changed.recover(&product, &target).is_err());
+    assert!(changed.recover(&chained, &next).is_err());
+    Ok(())
+}
+
+#[test]
+fn host_dataset_ceilings_control_documents_and_both_archive_directions() -> Result<()> {
+    let stop = Cancellation::default();
+    let mut engine = Engine::new(&stop);
+    let grammar = engine.endpoint("nt")?.format;
+    let text = b"<urn:s> <urn:p> <urn:o> .";
+    let unit = engine.read(grammar.clone(), text)?;
+    let archive = engine.archive(&unit)?;
+    engine.rdf.parser_work = 0;
+    assert!(engine.read(grammar, text).is_err());
+    engine.body.rows = 0;
+    assert!(engine.archive(&unit).is_err());
+    assert!(engine.read(Format::Itp, &archive).is_err());
+    Ok(())
+}
+
+#[test]
 fn documents_reopen_after_wire_transfer() -> Result<()> {
     let stop = Cancellation::default();
     let engine = octets_engine(&stop)?;
@@ -410,7 +460,7 @@ fn declared_mappings_run_without_inference_and_replay() -> Result<()> {
     let stop = Cancellation::default();
     let engine = Engine::new(&stop);
     let unit = engine.read(
-        Format::Rdf(Syntax::Turtle),
+        Format::Rdf(isotrip_format::Alias::lookup("ttl")?),
         br#"<urn:s> <urn:title> "Title" ; <urn:p> "Ann" ."#,
     )?;
     let fields = [field("author", "urn:author"), field("title", "urn:title")];
@@ -447,7 +497,10 @@ fn declared_mappings_run_without_inference_and_replay() -> Result<()> {
 #[test]
 fn failed_inference_yields_no_product() -> Result<()> {
     let stop = Cancellation::default();
-    let unit = Engine::new(&stop).read(Format::Rdf(Syntax::Turtle), br#"<urn:s> <urn:p> "v" ."#)?;
+    let unit = Engine::new(&stop).read(
+        Format::Rdf(isotrip_format::Alias::lookup("ttl")?),
+        br#"<urn:s> <urn:p> "v" ."#,
+    )?;
     let schema = RdfDatasetBuilder::new().freeze()?;
     let fields = [field("label", "urn:label")];
     let outcomes: [(Outcome, &str); 5] = [
@@ -499,14 +552,14 @@ fn mapped_rows_follow_subject_and_graph() -> Result<()> {
     let fields = [field("title", "urn:title")];
     let target = Format::matrix().into();
     let unit = engine.read(
-        Format::Rdf(Syntax::TriG),
+        Format::Rdf(isotrip_format::Alias::lookup("trig")?),
         br#"<urn:s> <urn:title> "A" . <urn:g> { <urn:s> <urn:title> "B" . <urn:t> <urn:title> "C" . }"#,
     )?;
     let exact = Resolution::default();
     let result = engine.mapped(&unit, &exact, &fields, &target, Preset::Useful)?;
     assert_eq!(result.primary, b"title\r\nA\r\nB\r\nC\r\n");
     let repeated = engine.read(
-        Format::Rdf(Syntax::Turtle),
+        Format::Rdf(isotrip_format::Alias::lookup("ttl")?),
         br#"<urn:s> <urn:title> "A", "B" ."#,
     )?;
     let refused = engine

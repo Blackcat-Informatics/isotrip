@@ -310,22 +310,8 @@ impl<T> ResourceEditPlan<'_, T> {
     /// # Errors
     /// Refuses stale affected facts, missing class, claims outside this patch,
     /// and native validation or admission. On refusal no record is changed.
+    /// The snapshot of the affected facts must fit within `limits`.
     pub fn apply(
-        &self,
-        dataset: &mut MutableDataset,
-        claims: &[RecordValues],
-    ) -> Result<(), EditError> {
-        self.apply_with_limits(dataset, claims, ViewLimits::default())
-    }
-
-    /// [`Self::apply`] with the retention ceilings of the snapshot that checks
-    /// the affected facts. Use it when the dataset is larger than the default
-    /// ceilings admit.
-    ///
-    /// # Errors
-    /// The refusals of [`Self::apply`], and a native refusal when the snapshot
-    /// exceeds `limits`.
-    pub fn apply_with_limits(
         &self,
         dataset: &mut MutableDataset,
         claims: &[RecordValues],

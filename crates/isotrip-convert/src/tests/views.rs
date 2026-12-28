@@ -36,7 +36,10 @@ _:b2 <urn:title> "two" .
 fn trig(engine: &Engine<'_>, text: &str) -> Result<Arc<RdfDataset>> {
     Ok(Arc::clone(
         engine
-            .read(Format::Rdf(Syntax::TriG), text.as_bytes())?
+            .read(
+                Format::Rdf(isotrip_format::Alias::lookup("trig")?),
+                text.as_bytes(),
+            )?
             .explicit(),
     ))
 }
@@ -76,7 +79,11 @@ struct Exported {
 
 fn exports<V: FallibleDatasetView>(engine: &Engine<'_>, view: &V) -> Result<Exported> {
     let carrier = Carrier::view(view);
-    let trig = engine.export_view(&carrier, &Format::Rdf(Syntax::TriG).into(), Preset::Useful)?;
+    let trig = engine.export_view(
+        &carrier,
+        &Format::Rdf(isotrip_format::Alias::lookup("trig")?).into(),
+        Preset::Useful,
+    )?;
     assert!(carrier.frozen().is_none(), "a native target reads the view");
     let json = engine.export_view(&carrier, &Format::tree().into(), Preset::Useful)?;
     let fields = [field("title", "urn:title")];
@@ -131,7 +138,9 @@ fn exports<V: FallibleDatasetView>(engine: &Engine<'_>, view: &V) -> Result<Expo
 
 fn trig_of(engine: &Engine<'_>, bytes: &[u8]) -> Result<Arc<RdfDataset>> {
     Ok(Arc::clone(
-        engine.read(Format::Rdf(Syntax::TriG), bytes)?.explicit(),
+        engine
+            .read(Format::Rdf(isotrip_format::Alias::lookup("trig")?), bytes)?
+            .explicit(),
     ))
 }
 
@@ -180,14 +189,17 @@ fn asset_bearing_selections_report_exclusions_and_keep_assets() -> Result<()> {
     let stop = Cancellation::default();
     let engine = Engine::new(&stop);
     let records = engine.read(Format::matrix(), b"a,b\r\n1,2\r\n")?;
-    let overlay = engine.read(Format::Rdf(Syntax::Turtle), br#"<urn:s> <urn:p> "o" ."#)?;
+    let overlay = engine.read(
+        Format::Rdf(isotrip_format::Alias::lookup("ttl")?),
+        br#"<urn:s> <urn:p> "o" ."#,
+    )?;
     let unit = Unit::attach(
         Arc::clone(overlay.explicit()),
         records.assets().to_vec(),
         portable_limits().2.unit,
         &stop,
     )?;
-    let target = Format::Rdf(Syntax::TriG).into();
+    let target = Format::Rdf(isotrip_format::Alias::lookup("trig")?).into();
     let limits = portable_limits().2.comparison;
     for (selection, other, data) in [
         (View::Explicit, View::Expanded, unit.explicit()),
@@ -262,7 +274,11 @@ fn projections_freeze_a_view_once_and_later_targets_read_the_unit() -> Result<()
     let engine = Engine::new(&stop);
     let view = BudgetedView::new(trig(&engine, UNION)?, 1_000);
     let carrier = Carrier::view(&view);
-    engine.export_view(&carrier, &Format::Rdf(Syntax::TriG).into(), Preset::Useful)?;
+    engine.export_view(
+        &carrier,
+        &Format::Rdf(isotrip_format::Alias::lookup("trig")?).into(),
+        Preset::Useful,
+    )?;
     assert!(carrier.frozen().is_none());
     let native = rows_left(&view);
     engine.export_view(&carrier, &Format::tree().into(), Preset::Useful)?;
@@ -277,7 +293,11 @@ fn projections_freeze_a_view_once_and_later_targets_read_the_unit() -> Result<()
         &Format::matrix().into(),
         Preset::Useful,
     )?;
-    engine.export_view(&carrier, &Format::Rdf(Syntax::TriG).into(), Preset::Useful)?;
+    engine.export_view(
+        &carrier,
+        &Format::Rdf(isotrip_format::Alias::lookup("trig")?).into(),
+        Preset::Useful,
+    )?;
     assert_eq!(rows_left(&view), frozen);
     Ok(())
 }
@@ -291,7 +311,10 @@ fn failed_views_and_cancellation_leave_no_product() -> Result<()> {
     let engine = Engine::new(&stop);
     let data = trig(&engine, UNION)?;
     let rows = data.quads().count();
-    for target in [Format::Rdf(Syntax::TriG), Format::tree()] {
+    for target in [
+        Format::Rdf(isotrip_format::Alias::lookup("trig")?),
+        Format::tree(),
+    ] {
         // Admission reads every row; the next pass finds the view exhausted.
         let view = BudgetedView::new(Arc::clone(&data), rows);
         let carrier = Carrier::view(&view);
@@ -331,7 +354,7 @@ fn failed_views_and_cancellation_leave_no_product() -> Result<()> {
     let refused = Engine::new(&cancelled)
         .export_view(
             &Carrier::view(&data),
-            &Format::Rdf(Syntax::TriG).into(),
+            &Format::Rdf(isotrip_format::Alias::lookup("trig")?).into(),
             Preset::Useful,
         )
         .expect_err("cancelled before the export");

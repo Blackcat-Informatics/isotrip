@@ -5,7 +5,7 @@
 
 use super::{Cancellation, Code, Context, Method, Observations, PriorStore, Result};
 use crate::convert::Direction;
-use crate::routes::{ASSETS, FILES, NATIVE};
+use crate::routes::{ASSETS, FILES};
 use purrdf_lex::json::{Object, Value};
 
 /// Each physical direction that a `transcode` request can execute, and
@@ -50,6 +50,7 @@ impl<'a> Context<'a> {
         Self {
             limits,
             file,
+            datasets: isotrip_rdf::installed(),
             batches: Ok(isotrip_columnar::Matrices::installed()),
             rdf,
             store,
@@ -72,6 +73,26 @@ impl<'a> Context<'a> {
         self.discover_with(&crate::host::Local::installed(
             isotrip_format::Amounts::default(),
         ))
+    }
+
+    fn advertised_limits(&self) -> Result<Object> {
+        let mut native = 0;
+        for b in self.datasets {
+            if b.plan(Direction::Write).is_ok() {
+                native = native.max(b.restrict(self.rdf)?.input);
+            }
+        }
+        Ok(Object::new()
+            .with("items", self.limits.items.to_string())
+            .with("document", self.limits.bytes.to_string())
+            .with("workspace", self.file.workspace.to_string())
+            .with("wire", self.file.frame.wire.bytes.to_string())
+            .with("raw", self.file.frame.raw_total.to_string())
+            .with("terms", self.file.rdf.terms.to_string())
+            .with("digits", self.file.unit.bounds.digits.to_string())
+            .with("depth", self.file.unit.bounds.depth.to_string())
+            .with("comparison", self.file.comparison.credit.to_string())
+            .with("native", native.to_string()))
     }
 
     pub(crate) fn discover_with(&self, local: &crate::host::Local) -> Result<Vec<u8>> {
@@ -97,14 +118,18 @@ impl<'a> Context<'a> {
                 Err(code) => return Err(code.into()),
             }
         }
+        let native = self
+            .datasets
+            .iter()
+            .filter(|b| b.plan(Direction::Write).is_ok());
         for format in FILES {
             add("itp-copy-1", format, format);
             for target in FILES {
                 add("itp-repack-1", format, target);
             }
-            for syntax in NATIVE {
-                add("rdf-dataset-1", format, syntax.token());
-                add("rdf-dataset-1", syntax.token(), format);
+            for syntax in native.clone() {
+                add(syntax.route(), format, &syntax.alias().name);
+                add(syntax.route(), &syntax.alias().name, format);
             }
             if format != "itp-c" {
                 for token in ASSETS {
@@ -120,22 +145,11 @@ impl<'a> Context<'a> {
                 add("gpd-values", format, "gpd-values");
             }
         }
-        for from in NATIVE {
-            for to in NATIVE {
-                add("rdf-dataset-1", from.token(), to.token());
+        for from in native.clone() {
+            for to in native.clone().filter(|to| to.route() == from.route()) {
+                add(from.route(), &from.alias().name, &to.alias().name);
             }
         }
-        let limits = Object::new()
-            .with("items", self.limits.items.to_string())
-            .with("document", self.limits.bytes.to_string())
-            .with("workspace", self.file.workspace.to_string())
-            .with("wire", self.file.frame.wire.bytes.to_string())
-            .with("raw", self.file.frame.raw_total.to_string())
-            .with("terms", self.file.rdf.terms.to_string())
-            .with("digits", self.file.unit.bounds.digits.to_string())
-            .with("depth", self.file.unit.bounds.depth.to_string())
-            .with("comparison", self.file.comparison.credit.to_string())
-            .with("native", self.rdf.input.to_string());
         let roles = ["reader", "writer", "converter", "verifier", "predicate-1"];
         let reply = Object::new()
             .with("build", env!("CARGO_PKG_VERSION"))
@@ -151,7 +165,7 @@ impl<'a> Context<'a> {
             .with("waivers", Value::array(self.waivers.iter().copied()))
             .with("dependencies", Value::array(["prior"]))
             .with("ledger", "isotrip-ledger-1")
-            .with("limits", limits);
+            .with("limits", self.advertised_limits()?);
         self.json(reply.into())
     }
 

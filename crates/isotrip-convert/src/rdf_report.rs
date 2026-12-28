@@ -7,7 +7,7 @@
 use super::report::{self, E_LOSS, Ledger, Refusal, occurrences};
 use super::{Cancellation, Result, portable_limits};
 use isotrip_ledger::LossLedger;
-use isotrip_rdf::{Adapter, Syntax};
+use isotrip_rdf::Adapter;
 use purrdf_core::{RdfDatasetBuilder, RdfLiteral, TermId};
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -420,6 +420,9 @@ pub(super) fn trig(ledger: &Ledger, refusal: Option<&Refusal>) -> Result<String>
         limits: portable_limits().1,
         stop: &stop,
     }
-    .write(data.as_ref(), Syntax::TriG)?;
+    .write(
+        data.as_ref(),
+        isotrip_rdf::internal(isotrip_format::DatasetUse::Exchange),
+    )?;
     Ok(String::from_utf8(bytes)?)
 }

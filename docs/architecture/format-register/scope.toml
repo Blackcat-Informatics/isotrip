@@ -126,11 +126,6 @@ names = ['radio']
 note = 'It holds the radio field encoder and decoder.'
 
 [[package]]
-prefix = 'crates/isotrip-rdf/'
-names = ['nq', 'nquads', 'nt', 'ntriples', 'trig', 'ttl', 'turtle']
-note = 'It holds the readers and writers of the native RDF syntaxes.'
-
-[[package]]
 prefix = 'crates/isotrip-toml/'
 names = ['toml']
 note = 'It holds the TOML source model, its projection and its edit path.'

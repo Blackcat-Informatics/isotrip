@@ -250,6 +250,22 @@ fn outlines(path: &Path) -> Result<()> {
     Ok(())
 }
 
+fn datasets(path: &Path) -> Result<()> {
+    for name in ["trig12", "turtle12", "ntriples12", "nquads12"] {
+        let mut spec = definition(&Alias::lookup(name)?).ok_or(Code::Bind)?;
+        spec.id = format!("urn:example:{name}");
+        store(path, name, &spec)?;
+        let Storage::Dataset(binding) = &mut spec.storage else {
+            return Err(Code::Schema.into());
+        };
+        binding.exclusions.insert(Feature::LiteralDirection);
+        let narrow = format!("{name}-narrow");
+        spec.id = format!("urn:example:{narrow}");
+        store(path, &narrow, &spec)?;
+    }
+    Ok(())
+}
+
 fn event_mappings(path: &Path) -> Result<()> {
     use isotrip_events::elements::Element;
     for (name, feature) in [
@@ -307,6 +323,7 @@ fn documents(path: &Path) -> Result<()> {
     parts(path)?;
     outlines(path)?;
     configured_trees(path)?;
+    datasets(path)?;
     event_mappings(path)?;
     Ok(())
 }

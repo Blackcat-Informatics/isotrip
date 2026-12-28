@@ -151,6 +151,15 @@ impl Amounts {
         limits.set(Work, 16 << 20);
         limits
     };
+    /// Keep the lower ceiling for each independently charged quantity.
+    pub fn intersect(&mut self, ceilings: Self) {
+        for (limit, ceiling) in self.0.iter_mut().zip(ceilings.0) {
+            *limit = (*limit).min(ceiling);
+        }
+    }
+
+    /// Identity for intersection with a separately bounded model.
+    pub const MAX: Self = Self([usize::MAX; Quantity::ALL.len()]);
     /// An empty account, with zero for each quantity.
     pub const ZERO: Self = Self([0; Quantity::ALL.len()]);
 }

@@ -398,7 +398,9 @@ impl super::Plan {
         // A reader may narrow page admission, but it must consume each
         // marker at the same end of the carrier as the registered reader.
         let markers = base.storage.literals().len();
-        if spec.edition != base.edition
+        if matches!((&spec.storage,&base.storage),(Storage::Dataset(a),Storage::Dataset(b))
+            if a.grammar != b.grammar || a.route != b.route || a.usage != b.usage || a.relative != b.relative || a.graphs != b.graphs)
+            || spec.edition != base.edition
             || spec.model != base.model
             || spec.storage.literals() != base.storage.literals()
             || spec

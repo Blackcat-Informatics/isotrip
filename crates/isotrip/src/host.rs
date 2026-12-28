@@ -18,6 +18,7 @@ use std::sync::{Arc, LazyLock};
 pub(crate) fn operations() -> Registry {
     isotrip_columnar::registry()
         .join(isotrip_octets::registry())
+        .and_then(|r| r.join(isotrip_rdf::registry()))
         .and_then(|r| r.join(isotrip_tree::registry()))
         .and_then(|r| r.join(isotrip_matrix::registry()))
         .and_then(|r| r.join(isotrip_parts::registry()))
@@ -32,6 +33,7 @@ pub(crate) struct Local {
     pub matrix_limits: Amounts,
     pub document_limits: Amounts,
     pub part_limits: Amounts,
+    pub dataset_limits: Amounts,
     pub storage: Vec<(Alias, isotrip_format::Plan)>,
 }
 
@@ -43,6 +45,7 @@ impl Local {
             matrix_limits: limits,
             document_limits: limits,
             part_limits: limits,
+            dataset_limits: limits,
             limits,
             storage: Vec::new(),
         }
@@ -197,8 +200,13 @@ impl Local {
         Ok(host)
     }
 
+    pub(crate) fn datasets(&self) -> Result<Vec<isotrip_rdf::Binding>, Code> {
+        isotrip_rdf::bindings(&self.registry, &self.storage, self.dataset_limits)
+    }
+
     pub(crate) fn physical(&self) -> Result<Physical, Code> {
-        let mut host = Physical::with_matrix_limits(self.limits, self.matrix_limits);
+        let mut host =
+            Physical::with_model_limits(self.limits, self.matrix_limits, self.dataset_limits);
         // The registrations whose definition takes the whole extent alone.
         let mut whole = Vec::new();
         // The definitions of the model of lines.
@@ -212,7 +220,7 @@ impl Local {
             let selected = self.selected(alias, spec);
             match &selected.storage {
                 // Event-only registrations expose typed rewriting without a source cover.
-                Storage::Events(_) => (),
+                Storage::Dataset(_) | Storage::Events(_) => (),
                 Storage::Rows(_) => host = self.install_rows(host, alias, selected)?,
                 Storage::Documents(_) => {
                     document_trees.push(self.compile_document_tree(alias, selected)?);
@@ -263,6 +271,7 @@ impl Local {
         }
         let host = host.lines(compile_lines(&self.registry, lines)?);
         Ok(host
+            .datasets(self.datasets()?)
             .trees(trees)
             .document_trees(document_trees)
             .outlines(outlines)
@@ -347,6 +356,7 @@ fn profile_framing() -> Result<LineFraming, Code> {
         | Storage::Octets(_)
         | Storage::Tree(_)
         | Storage::Matrix(_)
+        | Storage::Dataset(_)
         | Storage::Events(_)
         | Storage::Documents(_)
         | Storage::Outline(_)
@@ -465,6 +475,7 @@ pub fn physical(registry: Registry, limits: Amounts) -> Result<Physical, Code> {
         matrix_limits: limits,
         document_limits: limits,
         part_limits: limits,
+        dataset_limits: limits,
         storage: Vec::new(),
     }
     .physical()
@@ -474,9 +485,17 @@ pub(crate) fn validate(registry: &Registry) -> Result<(), Code> {
     for (alias, spec) in registry.carriers() {
         if std::iter::once(&alias.name)
             .chain(&alias.alternate)
-            .any(|name| crate::convert::Endpoint::reserved(name))
+            .any(|name| {
+                crate::routes::FILES.contains(&name.as_str())
+                    || crate::routes::ASSETS.contains(&name.as_str())
+                    || name == crate::routes::VALUE_ENDPOINT
+                    || crate::convert::Endpoint::reserved(name)
+            })
         {
             return Err(Code::Conflict);
+        }
+        if let isotrip_format::Storage::Dataset(rules) = &spec.storage {
+            isotrip_rdf::grammar(rules)?;
         }
         match Directions::compile(registry, spec.clone()) {
             Ok(_) | Err(Code::Capability) => (),

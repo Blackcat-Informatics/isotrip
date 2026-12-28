@@ -52,12 +52,6 @@ note = 'The part traversal supplies the projection and its error type.'
 
 [[name]]
 path = 'crates/isotrip-convert/src/documents.rs'
-token = 'ntriples'
-count = 1
-bypass = 1
-
-[[name]]
-path = 'crates/isotrip-convert/src/documents.rs'
 token = 'org'
 count = 2
 bypass = 0
@@ -94,48 +88,6 @@ count = 5
 bypass = 5
 
 [[name]]
-path = 'crates/isotrip-convert/src/plan.rs'
-token = 'nq'
-count = 1
-bypass = 1
-
-[[name]]
-path = 'crates/isotrip-convert/src/plan.rs'
-token = 'nquads'
-count = 2
-bypass = 2
-
-[[name]]
-path = 'crates/isotrip-convert/src/plan.rs'
-token = 'nt'
-count = 1
-bypass = 1
-
-[[name]]
-path = 'crates/isotrip-convert/src/plan.rs'
-token = 'ntriples'
-count = 2
-bypass = 2
-
-[[name]]
-path = 'crates/isotrip-convert/src/plan.rs'
-token = 'trig'
-count = 3
-bypass = 3
-
-[[name]]
-path = 'crates/isotrip-convert/src/plan.rs'
-token = 'ttl'
-count = 1
-bypass = 1
-
-[[name]]
-path = 'crates/isotrip-convert/src/plan.rs'
-token = 'turtle'
-count = 2
-bypass = 2
-
-[[name]]
 path = 'crates/isotrip-convert/src/rdf_report.rs'
 token = 'itp'
 count = 1
@@ -144,8 +96,8 @@ bypass = 1
 [[name]]
 path = 'crates/isotrip-convert/src/rdf_report.rs'
 token = 'trig'
-count = 2
-bypass = 2
+count = 1
+bypass = 1
 
 [[name]]
 path = 'crates/isotrip-convert/src/rdf_report.rs'
@@ -189,12 +141,6 @@ path = 'crates/isotrip-exchange/src/exchange.rs'
 token = 'json'
 count = 2
 bypass = 2
-
-[[name]]
-path = 'crates/isotrip-exchange/src/exchange.rs'
-token = 'trig'
-count = 4
-bypass = 4
 
 [[name]]
 path = 'crates/isotrip-exchange/src/lib.rs'
@@ -301,14 +247,14 @@ bypass = 1
 [[name]]
 path = 'crates/isotrip-ledger/src/lib.rs'
 token = 'nquads'
-count = 3
-bypass = 3
+count = 2
+bypass = 2
 
 [[name]]
 path = 'crates/isotrip-ledger/src/lib.rs'
 token = 'ntriples'
-count = 3
-bypass = 3
+count = 2
+bypass = 2
 
 [[name]]
 path = 'crates/isotrip-ledger/src/lib.rs'
@@ -319,14 +265,14 @@ bypass = 3
 [[name]]
 path = 'crates/isotrip-ledger/src/lib.rs'
 token = 'trig'
-count = 3
-bypass = 3
+count = 2
+bypass = 2
 
 [[name]]
 path = 'crates/isotrip-ledger/src/lib.rs'
 token = 'turtle'
-count = 3
-bypass = 3
+count = 2
+bypass = 2
 
 [[name]]
 path = 'crates/isotrip-ledger/src/lib.rs'
@@ -580,8 +526,8 @@ bypass = 3
 [[name]]
 path = 'crates/isotrip/src/routes.rs'
 token = 'gpd'
-count = 6
-bypass = 6
+count = 1
+bypass = 1
 
 [[name]]
 path = 'crates/isotrip/src/routes.rs'
@@ -592,30 +538,6 @@ bypass = 14
 [[name]]
 path = 'crates/isotrip/src/routes.rs'
 token = 'json'
-count = 1
-bypass = 1
-
-[[name]]
-path = 'crates/isotrip/src/routes.rs'
-token = 'nquads'
-count = 1
-bypass = 1
-
-[[name]]
-path = 'crates/isotrip/src/routes.rs'
-token = 'ntriples'
-count = 1
-bypass = 1
-
-[[name]]
-path = 'crates/isotrip/src/routes.rs'
-token = 'trig'
-count = 1
-bypass = 1
-
-[[name]]
-path = 'crates/isotrip/src/routes.rs'
-token = 'turtle'
 count = 1
 bypass = 1
 

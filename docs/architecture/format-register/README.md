@@ -13,21 +13,21 @@ apart from the row of a place that the register missed.
 
 | Kind | Bypass rows | Annotation rows | Definition rows |
 | --- | ---: | ---: | ---: |
-| direction | 68 | 0 | 67 |
-| limit | 52 | 49 | 0 |
-| route | 27 | 0 | 1 |
-| selector | 104 | 13 | 7 |
-| total | 251 | 62 | 75 |
+| direction | 60 | 0 | 75 |
+| limit | 49 | 49 | 0 |
+| route | 23 | 0 | 1 |
+| selector | 90 | 13 | 8 |
+| total | 222 | 62 | 84 |
 
-The figure of the register is 251 bypass rows. Name rows are counted
+The figure of the register is 222 bypass rows. Name rows are counted
 apart. Each states how often one source file names one format:
 
 | Name rows | Count |
 | --- | ---: |
-| rows that hold a bypass | 102 |
+| rows that hold a bypass | 89 |
 | rows that hold none | 7 |
-| occurrences | 691 |
-| occurrences that are bypasses | 671 |
+| occurrences | 660 |
+| occurrences that are bypasses | 640 |
 
 ## What the guard does not find
 
@@ -109,7 +109,7 @@ bounds it.
 
 | Class | Rows | State |
 | --- | ---: | --- |
-| `policy` | 52 | `bypass` |
+| `policy` | 49 | `bypass` |
 | `invariant` | 26 | `annotation` |
 | `accounting` | 23 | `annotation` |
 
@@ -125,12 +125,12 @@ and a refusal that an outside package raises.
 
 | Kind | Bypass rows | Annotation rows | Definition rows |
 | --- | ---: | ---: | ---: |
-| `table` | 37 | 0 | 0 |
+| `table` | 31 | 0 | 1 |
 | `dispatch` | 10 | 0 | 1 |
-| `default` | 7 | 0 | 0 |
+| `default` | 6 | 0 | 0 |
 | `entry` | 11 | 13 | 2 |
-| `refusal` | 20 | 0 | 3 |
-| `policy` | 19 | 0 | 1 |
+| `refusal` | 15 | 0 | 3 |
+| `policy` | 17 | 0 | 1 |
 
 ## Directions
 
@@ -212,14 +212,14 @@ octets and has no row.
 | `direction:isotrip-radio:radio-write` | `Radio-1` | `0.3` | `write` | typed records | `crates/isotrip-radio/src/lib.rs` | `format` | `bypass` |
 | `direction:isotrip-rdf:layout-binding-read` | `pinned fixed layout` | not stated | `read` | graph | `crates/isotrip-rdf/src/resource/layout.rs` | `format` | `bypass` |
 | `direction:isotrip-rdf:layout-binding-write` | `pinned fixed layout` | not stated | `write` | graph | `crates/isotrip-rdf/src/resource/layout.rs` | `format` | `bypass` |
-| `direction:isotrip-rdf:nquads-read` | `N-Quads` | `1.2` | `read` | graph | `crates/isotrip-rdf/src/read.rs` |  | `bypass` |
-| `direction:isotrip-rdf:nquads-write` | `N-Quads` | `1.2` | `write` | graph | `crates/isotrip-rdf/src/write.rs` |  | `bypass` |
-| `direction:isotrip-rdf:ntriples-read` | `N-Triples` | `1.2` | `read` | graph | `crates/isotrip-rdf/src/read.rs` |  | `bypass` |
-| `direction:isotrip-rdf:ntriples-write` | `N-Triples` | `1.2` | `write` | graph | `crates/isotrip-rdf/src/write.rs` |  | `bypass` |
-| `direction:isotrip-rdf:trig-read` | `TriG` | `1.2` | `read` | graph | `crates/isotrip-rdf/src/read.rs` |  | `bypass` |
-| `direction:isotrip-rdf:trig-write` | `TriG` | `1.2` | `write` | graph | `crates/isotrip-rdf/src/write.rs` |  | `bypass` |
-| `direction:isotrip-rdf:turtle-read` | `Turtle` | `1.2` | `read` | graph | `crates/isotrip-rdf/src/read.rs` |  | `bypass` |
-| `direction:isotrip-rdf:turtle-write` | `Turtle` | `1.2` | `write` | graph | `crates/isotrip-rdf/src/write.rs` |  | `bypass` |
+| `direction:isotrip-rdf:nquads-read` | `N-Quads` | `1.2` | `read` | graph | `crates/isotrip-rdf/src/read.rs` |  | `definition` |
+| `direction:isotrip-rdf:nquads-write` | `N-Quads` | `1.2` | `write` | graph | `crates/isotrip-rdf/src/write.rs` |  | `definition` |
+| `direction:isotrip-rdf:ntriples-read` | `N-Triples` | `1.2` | `read` | graph | `crates/isotrip-rdf/src/read.rs` |  | `definition` |
+| `direction:isotrip-rdf:ntriples-write` | `N-Triples` | `1.2` | `write` | graph | `crates/isotrip-rdf/src/write.rs` |  | `definition` |
+| `direction:isotrip-rdf:trig-read` | `TriG` | `1.2` | `read` | graph | `crates/isotrip-rdf/src/read.rs` |  | `definition` |
+| `direction:isotrip-rdf:trig-write` | `TriG` | `1.2` | `write` | graph | `crates/isotrip-rdf/src/write.rs` |  | `definition` |
+| `direction:isotrip-rdf:turtle-read` | `Turtle` | `1.2` | `read` | graph | `crates/isotrip-rdf/src/read.rs` |  | `definition` |
+| `direction:isotrip-rdf:turtle-write` | `Turtle` | `1.2` | `write` | graph | `crates/isotrip-rdf/src/write.rs` |  | `definition` |
 | `direction:isotrip-toml:toml-cover` | `TOML` | `1.1` | `cover` | source-bearing unit | `crates/isotrip-toml/src/codec.rs` |  | `definition` |
 | `direction:isotrip-toml:toml-describe` | `TOML` | `1.1` | `describe` | graph | `crates/isotrip-toml/src/codec.rs` |  | `definition` |
 | `direction:isotrip-toml:toml-edit` | `TOML` | `1.1` | `edit` | ordered tree | `crates/isotrip-tree/src/documents/edit.rs` |  | `definition` |

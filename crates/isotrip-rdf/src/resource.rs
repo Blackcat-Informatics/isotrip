@@ -30,7 +30,7 @@ mod error;
 mod layout;
 mod literal;
 mod model;
-pub use model::{NativeTerm, ResourceField};
+pub use model::{FoldedTerm, NativeTerm, ResourceField};
 mod read;
 mod term;
 mod write;
@@ -68,6 +68,9 @@ pub enum ValueKind<'a> {
         /// Neutral description of a single member.
         describe: DescriptionFn,
     },
+    /// Preserve the exact spelling of a valid XSD literal as text.
+    /// Language and direction require a native term.
+    Lexical(XsdDatatype),
     /// An IRI or scoped blank reference within the selected graph.
     Reference {
         /// Expected class when the caller follows the reference.

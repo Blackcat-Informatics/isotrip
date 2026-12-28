@@ -28,7 +28,7 @@ const PARTITION: &str = r#"
 "#;
 
 fn trig_source() -> Endpoint {
-    Format::Rdf(Syntax::TriG).into()
+    Format::Rdf(isotrip_format::Alias::lookup("trig").expect("published grammar")).into()
 }
 
 fn refusal(error: Error) -> Result<Refusal> {
@@ -82,7 +82,10 @@ type Statements = BTreeSet<(String, String, String)>;
 
 /// The statements of an RDF report, with each IRI and literal by its text.
 fn statements(engine: &Engine<'_>, text: &str) -> Result<Statements> {
-    let unit = engine.read(Format::Rdf(Syntax::TriG), text.as_bytes())?;
+    let unit = engine.read(
+        Format::Rdf(isotrip_format::Alias::lookup("trig")?),
+        text.as_bytes(),
+    )?;
     let data = unit.explicit();
     let name = |id| match data.resolve(id) {
         TermRef::Iri(iri) => iri.to_owned(),
@@ -270,8 +273,11 @@ fn a_permitted_loss_that_does_not_occur_counts_zero_and_an_unobserved_one_counts
 -> Result<()> {
     let cancel = Cancellation::default();
     let engine = Engine::new(&cancel);
-    let trig = Format::Rdf(Syntax::TriG).into();
-    let unit = engine.read(Format::Rdf(Syntax::TriG), PARTITION.as_bytes())?;
+    let trig = Format::Rdf(isotrip_format::Alias::lookup("trig")?).into();
+    let unit = engine.read(
+        Format::Rdf(isotrip_format::Alias::lookup("trig")?),
+        PARTITION.as_bytes(),
+    )?;
     let exact = engine.export(&unit, &trig, Preset::Strict)?;
     let [step] = exact.ledger.steps() else {
         return Err("expected one step".into());
@@ -313,7 +319,10 @@ fn a_permitted_loss_that_does_not_occur_counts_zero_and_an_unobserved_one_counts
 fn losses_are_partitioned_by_cause_once_per_occurrence() -> Result<()> {
     let stop = Cancellation::default();
     let engine = Engine::new(&stop);
-    let unit = engine.read(Format::Rdf(Syntax::TriG), PARTITION.as_bytes())?;
+    let unit = engine.read(
+        Format::Rdf(isotrip_format::Alias::lookup("trig")?),
+        PARTITION.as_bytes(),
+    )?;
     // A full projection carries every row as display text. A tagged literal
     // loses its tag but not a separate datatype, and the literal nested in a
     // triple term is part of the triple's display.
@@ -673,11 +682,11 @@ fn a_writer_refusal_keeps_the_admission_the_contract_and_the_prediction() -> Res
     // N-Triples holds no named graph and N-Quads no empty one. No registered
     // code names either drop, so the refused step states no observation.
     for (syntax, feature) in [
-        (Syntax::NTriples, "named-graph"),
-        (Syntax::Turtle, "named-graph"),
-        (Syntax::NQuads, "empty-named-graph"),
+        (Alias::lookup("nt")?, "named-graph"),
+        (Alias::lookup("ttl")?, "named-graph"),
+        (Alias::lookup("nq")?, "empty-named-graph"),
     ] {
-        let target: Endpoint = Format::Rdf(syntax).into();
+        let target: Endpoint = Format::Rdf(syntax.clone()).into();
         let refused = refusal(
             engine
                 .convert(
@@ -702,7 +711,7 @@ fn a_writer_refusal_keeps_the_admission_the_contract_and_the_prediction() -> Res
         };
         assert_eq!(
             (admitted.from.as_str(), written.to.as_str()),
-            ("trig12", syntax.token())
+            ("trig12", syntax.name.as_str())
         );
         assert_eq!(admitted.primary.len(), 64);
         assert_eq!(written.contract.entries().len(), 1);
@@ -721,7 +730,7 @@ fn a_writer_refusal_keeps_the_admission_the_contract_and_the_prediction() -> Res
     let plain = engine.convert(
         &trig_source(),
         b"<urn:a> <urn:b> <urn:c> .",
-        &Format::Rdf(Syntax::NTriples).into(),
+        &Format::Rdf(isotrip_format::Alias::lookup("nt")?).into(),
         Preset::Strict,
     )?;
     assert_eq!(plain.ledger.count(), 0);

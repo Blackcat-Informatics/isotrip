@@ -92,6 +92,7 @@ fn authority(fields: &mut Fields) -> Result<crate::host::Local> {
     let mut tree_limits = isotrip_tree::ceilings();
     let mut matrix_limits = isotrip_matrix::ceilings();
     let mut document_limits = isotrip_tree::documents::ceilings();
+    let mut dataset_limits = Amounts::MAX;
     let mut part_limits = isotrip_parts::ceilings();
     for (name, value) in fields
         .defaulted("limits", |v| members(v, string))
@@ -101,6 +102,7 @@ fn authority(fields: &mut Fields) -> Result<crate::host::Local> {
         tree_limits.set(quantity, tree_limits[quantity].min(limits[quantity]));
         matrix_limits.set(quantity, matrix_limits[quantity].min(limits[quantity]));
         document_limits.set(quantity, document_limits[quantity].min(limits[quantity]));
+        dataset_limits.set(quantity, limits[quantity]);
         part_limits.set(quantity, part_limits[quantity].min(limits[quantity]));
     }
     Ok(crate::host::Local {
@@ -110,6 +112,7 @@ fn authority(fields: &mut Fields) -> Result<crate::host::Local> {
         matrix_limits,
         document_limits,
         part_limits,
+        dataset_limits,
         storage: Vec::new(),
     })
 }
@@ -142,6 +145,7 @@ pub(super) fn local(doc: &mut Value, stop: &crate::Cancellation) -> Result<crate
             matrix_limits: isotrip_matrix::ceilings(),
             document_limits: isotrip_tree::documents::ceilings(),
             part_limits: isotrip_parts::ceilings(),
+            dataset_limits: Amounts::MAX,
             ..crate::host::Local::installed(Amounts::default())
         });
     };
@@ -153,6 +157,7 @@ pub(super) fn local(doc: &mut Value, stop: &crate::Cancellation) -> Result<crate
         mut matrix_limits,
         mut document_limits,
         mut part_limits,
+        mut dataset_limits,
         mut storage,
     } = authority(&mut fields)?;
     let work = limits[Quantity::Work];
@@ -192,6 +197,9 @@ pub(super) fn local(doc: &mut Value, stop: &crate::Cancellation) -> Result<crate
     document_limits
         .spend(Quantity::Work, work - limits[Quantity::Work])
         .map_err(|_q| Code::Limit)?;
+    dataset_limits
+        .spend(Quantity::Work, work - limits[Quantity::Work])
+        .map_err(|_q| Code::Limit)?;
     part_limits
         .spend(Quantity::Work, work - limits[Quantity::Work])
         .map_err(|_q| Code::Limit)?;
@@ -208,6 +216,7 @@ pub(super) fn local(doc: &mut Value, stop: &crate::Cancellation) -> Result<crate
         matrix_limits,
         document_limits,
         part_limits,
+        dataset_limits,
         storage,
     })
 }

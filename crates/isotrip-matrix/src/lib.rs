@@ -215,9 +215,7 @@ impl Binding {
 
     /// Intersect all quantities with the ceilings of the enclosing receiver.
     pub fn restrict(&mut self, ceilings: Amounts) {
-        for q in Quantity::ALL {
-            self.limits.set(q, self.limits[q].min(ceilings[q]));
-        }
+        self.limits.intersect(ceilings);
     }
 
     /// Restrict unescaping to the scratch bytes left by the enclosing reader.

@@ -58,6 +58,13 @@ pub fn typed_profile(codec: &Alias) -> Result<LossProfile, crate::LossProfileErr
     LossProfile::builtin().extend(losses(codec))
 }
 
+/// The unit export vocabulary for a registered dataset target.
+/// # Errors
+/// Reject a conflict with the built-in loss vocabulary.
+pub fn dataset_profile(codec: &Alias) -> Result<LossProfile, crate::LossProfileError> {
+    LossProfile::builtin().extend(definitions(codec, &[ASSET]))
+}
+
 /// The unit export vocabulary for a registered named record target.
 /// # Errors
 /// Reject any conflict with the builtin loss vocabulary.

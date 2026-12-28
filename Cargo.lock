@@ -302,6 +302,7 @@ version = "0.2.0"
 name = "isotrip-rdf"
 version = "0.2.0"
 dependencies = [
+ "isotrip-format",
  "isotrip-model",
  "isotrip-value",
  "purrdf-core",

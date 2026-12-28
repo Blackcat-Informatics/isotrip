@@ -12,8 +12,8 @@ use isotrip_profile::{Amounts, Pin, Store};
 use std::{env, fs, path::Path};
 use thin_rust_sha2::Sha256;
 use {
-    isotrip_exchange as _, isotrip_model as _, isotrip_wire as _, purrdf_core as _,
-    purrdf_lex as _, thin_rust_alloc_probe as _, thin_rust_hex as _,
+    isotrip_exchange as _, isotrip_model as _, isotrip_rdf as _, isotrip_wire as _,
+    purrdf_core as _, purrdf_lex as _, thin_rust_alloc_probe as _, thin_rust_hex as _,
 };
 
 /// The columns of the observer's typed files.
@@ -132,7 +132,7 @@ fn main() -> Result<(), Error> {
     ] {
         let binding = compile(token, FLAT, &stop)?;
         let engine = isotrip::engine(&stop, Amounts::PORTABLE).with_binding(&binding)?;
-        let unit = engine.read(Format::Rdf(isotrip_rdf::Syntax::TriG), &trig)?;
+        let unit = engine.read(Format::Rdf(isotrip_format::Alias::lookup("trig")?), &trig)?;
         let product = engine.mapped(
             &unit,
             &Resolution::default(),

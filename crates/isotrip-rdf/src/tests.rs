@@ -32,7 +32,13 @@ const LIMITS: RdfLimits = RdfLimits {
     },
 };
 
-fn source(syntax: Syntax, text: &str) -> Source<'_> {
+fn grammar(name: &str) -> &'static Binding {
+    installed()
+        .iter()
+        .find(|b| b.alias().recognizes(name))
+        .expect("published grammar")
+}
+fn source<'a>(syntax: &'a Binding, text: &'a str) -> Source<'a> {
     Source {
         syntax,
         bytes: text.as_bytes(),
@@ -41,9 +47,9 @@ fn source(syntax: Syntax, text: &str) -> Source<'_> {
 }
 
 macro_rules! witness {
-    ($syntax:ident,$suffix:literal) => {
+    ($suffix:literal) => {
         (
-            Syntax::$syntax,
+            grammar($suffix),
             include_str!(concat!("../../../vectors/rdf/1.0.0/source.", $suffix)),
             include_str!(concat!("../../../vectors/rdf/1.0.0/target.", $suffix)),
         )
@@ -58,10 +64,10 @@ fn independent_native_documents_preserve_direction_and_quoted_graph_scope() {
         stop: &stop,
     };
     for (syntax, input, output) in [
-        witness!(Turtle, "ttl"),
-        witness!(TriG, "trig"),
-        witness!(NTriples, "nt"),
-        witness!(NQuads, "nq"),
+        witness!("ttl"),
+        witness!("trig"),
+        witness!("nt"),
+        witness!("nq"),
     ] {
         let data = adapter
             .read(source(syntax, input))
@@ -103,13 +109,15 @@ fn written_blank_labels_do_not_depend_on_source_labels() {
         r#"_:a <urn:p> _:z . _:z <urn:q> <<( _:a <urn:p> "7"^^<urn:t> )>> ."#,
     ];
     for target in [
-        Syntax::TriG,
-        Syntax::Turtle,
-        Syntax::NQuads,
-        Syntax::NTriples,
+        grammar("trig"),
+        grammar("ttl"),
+        grammar("nq"),
+        grammar("nt"),
     ] {
         let [first, second] = texts.map(|text| {
-            let data = adapter.read(source(Syntax::TriG, text)).expect("fixture");
+            let data = adapter
+                .read(source(grammar("trig"), text))
+                .expect("fixture");
             adapter.write(&data, target).expect("written")
         });
         assert_eq!(first, second, "{target:?}");
@@ -126,15 +134,15 @@ fn named_graph_and_empty_graph_require_different_target_capabilities() {
         stop: &stop,
     };
     let input = source(
-        Syntax::TriG,
+        grammar("trig"),
         "_:a {} _:b { _:a <urn:p> <<( _:b <urn:q> _:a )>> . }",
     );
     let data = adapter.read(input).expect("two named graphs");
     assert_eq!(data.named_graphs().count(), 2);
     adapter
-        .write(&data, Syntax::TriG)
+        .write(&data, grammar("trig"))
         .expect("empty declaration retained");
-    for target in [Syntax::Turtle, Syntax::NTriples] {
+    for target in [grammar("ttl"), grammar("nt")] {
         assert!(matches!(
             adapter.write(&data, target),
             Err(Error::Graphs {
@@ -144,21 +152,21 @@ fn named_graph_and_empty_graph_require_different_target_capabilities() {
         ));
     }
     assert!(matches!(
-        adapter.write(&data, Syntax::NQuads),
+        adapter.write(&data, grammar("nq")),
         Err(Error::Graphs {
             feature: "empty-named-graph",
             count: 1
         })
     ));
     let occupied = source(
-        Syntax::TriG,
+        grammar("trig"),
         r#"
         _:a { _:a <urn:p> <<( _:b <urn:q> <<( _:a <urn:p> "007"^^<urn:type> )>> )>> . }
         _:b { _:a <urn:p> "7"^^<urn:type> . }
     "#,
     );
     let result = adapter
-        .transcode(occupied, Syntax::NQuads)
+        .transcode(occupied, grammar("nq"))
         .expect("shared blanks across graphs");
     assert_eq!(
         result.exclusions,
@@ -167,17 +175,17 @@ fn named_graph_and_empty_graph_require_different_target_capabilities() {
     let restored = adapter
         .transcode(
             Source {
-                syntax: Syntax::NQuads,
+                syntax: grammar("nq"),
                 bytes: &result.value,
                 base: None,
             },
-            Syntax::TriG,
+            grammar("trig"),
         )
         .expect("reopen returned document");
     let original = adapter.read(occupied).expect("original");
     let final_data = adapter
         .read(Source {
-            syntax: Syntax::TriG,
+            syntax: grammar("trig"),
             bytes: &restored.value,
             base: None,
         })
@@ -192,7 +200,7 @@ fn opaque_capture_preserves_exact_source_and_view_exclusions() {
         limits: LIMITS,
         stop: &stop,
     };
-    let mut doc = source(Syntax::Turtle, "# spelling\r\n<s> <urn:p> \"dog\"@EN .\r\n");
+    let mut doc = source(grammar("ttl"), "# spelling\r\n<s> <urn:p> \"dog\"@EN .\r\n");
     assert!(adapter.read(doc).is_err());
     doc.base = Some("relative");
     assert!(matches!(adapter.read(doc), Err(Error::Base(_))));
@@ -212,7 +220,7 @@ fn opaque_capture_preserves_exact_source_and_view_exclusions() {
         (0, "text/turtle", doc.bytes)
     );
     let explicit = adapter
-        .export(&captured.value, View::Explicit, Syntax::NTriples)
+        .export(&captured.value, View::Explicit, grammar("nt"))
         .expect("overlay");
     assert_eq!(
         explicit.exclusions,
@@ -223,17 +231,17 @@ fn opaque_capture_preserves_exact_source_and_view_exclusions() {
         b"<https://example.org/s> <urn:p> \"dog\"@en .\n"
     );
     let expanded = adapter
-        .export(&captured.value, View::Expanded, Syntax::NQuads)
+        .export(&captured.value, View::Expanded, grammar("nq"))
         .expect("generated graph");
     assert_eq!(
         expanded.exclusions,
         [Exclusion::View(View::Explicit), Exclusion::Assets(1)]
     );
     assert!(matches!(
-        adapter.export(&captured.value, View::Expanded, Syntax::Turtle),
+        adapter.export(&captured.value, View::Expanded, grammar("ttl")),
         Err(Error::Graphs { .. })
     ));
-    for syntax in [Syntax::NTriples, Syntax::NQuads] {
+    for syntax in [grammar("nt"), grammar("nq")] {
         let line = Source {
             syntax,
             base: doc.base,
@@ -250,9 +258,100 @@ fn opaque_capture_preserves_exact_source_and_view_exclusions() {
 }
 
 #[test]
+fn shared_assertions_spend_one_quad_across_statement_layers() {
+    use isotrip_format::{Amounts, Quantity};
+    let stop = Cancellation::default();
+    let adapter = LIMITS.adapter(&stop);
+    let mut b = RdfDatasetBuilder::new();
+    let s = b.intern_iri("urn:s").expect("subject");
+    let p = b.intern_iri("urn:p").expect("predicate");
+    let reifies = b
+        .intern_iri(purrdf_iri::vocab::rdf::REIFIES)
+        .expect("reifies");
+    let triple = b.intern_triple(s, p, s).expect("triple");
+    b.push_quad(s, reifies, triple, None).expect("ordinary");
+    b.push_reifier_in_graph(s, triple, None).expect("reifier");
+    b.push_quad(s, p, s, None).expect("ordinary");
+    b.push_annotation_in_graph(s, p, s, None)
+        .expect("annotation");
+    let data = b.freeze().expect("overlap");
+    let mut bindings = [grammar("trig").clone()];
+    for n in [2, 1] {
+        let mut limits = Amounts::PORTABLE;
+        limits.set(Quantity::Quads, n);
+        Binding::constrain(&mut bindings, limits);
+        let result = adapter.admit(data.as_ref(), Some(&bindings[0]));
+        if n == 2 {
+            result.expect("two distinct assertions");
+        } else {
+            assert!(matches!(result, Err(Error::Interrupted(Interrupt::Items))));
+        }
+    }
+}
+
+#[test]
+fn dataset_permissions_apply_to_bases_capture_graph_declarations_and_reopening() {
+    use isotrip_format::{Algorithm, Amounts, Quantity};
+    let stop = Cancellation::default();
+    let adapter = Adapter {
+        limits: LIMITS,
+        stop: &stop,
+    };
+    let mut host = registry();
+    for op in [
+        Algorithm::DocumentBase,
+        Algorithm::GraphName,
+        Algorithm::RetainSource,
+    ] {
+        host.remove(op);
+    }
+    let mut selected = bindings(&host, &[], Amounts::PORTABLE).expect("available grammars");
+    let line = selected
+        .iter()
+        .find(|b| b.alias().recognizes("nt"))
+        .expect("line grammar");
+    let doc = source(line, "<urn:s> <urn:p> <urn:o> .");
+    assert!(matches!(
+        adapter.read(Source {
+            base: Some("https://example.org/"),
+            ..doc
+        }),
+        Err(Error::Registration(Code::Capability))
+    ));
+    assert!(matches!(
+        adapter.import(doc, Some("application/n-triples")),
+        Err(Error::Registration(Code::Capability))
+    ));
+    let dataset = selected
+        .iter()
+        .find(|b| b.alias().recognizes("trig"))
+        .expect("dataset grammar");
+    assert!(matches!(
+        adapter.read(source(dataset, "<urn:g> {}")),
+        Err(Error::Registration(Code::Capability))
+    ));
+    let data = adapter.read(doc).expect("plain statements");
+    let mut limits = Amounts::PORTABLE;
+    limits.set(Quantity::Input, 0);
+    Binding::constrain(&mut selected, limits);
+    let target = &selected[0];
+    let bytes = adapter.write(&data, target).expect("product budget");
+    assert!(
+        adapter
+            .read(Source {
+                bytes: &bytes,
+                syntax: target,
+                base: None
+            })
+            .is_err()
+    );
+    adapter.reopen(target, &bytes).expect("verification budget");
+}
+
+#[test]
 fn stop_limits_and_bad_terms_refuse_the_whole_document() {
     let stop = Cancellation::default();
-    let input = source(Syntax::TriG, r#"<urn:s> <urn:p> "cat"@fr ."#);
+    let input = source(grammar("trig"), r#"<urn:s> <urn:p> "cat"@fr ."#);
     let parse = |limits| {
         Adapter {
             limits,
@@ -298,7 +397,7 @@ fn stop_limits_and_bad_terms_refuse_the_whole_document() {
     ));
     assert!(
         adapter
-            .read(source(Syntax::TriG, r#"<urn:s> <urn:p> "cat"@fr-a ."#))
+            .read(source(grammar("trig"), r#"<urn:s> <urn:p> "cat"@fr-a ."#))
             .is_err()
     );
     let data = parse(LIMITS).expect("within budget");
@@ -308,7 +407,7 @@ fn stop_limits_and_bad_terms_refuse_the_whole_document() {
         Err(Error::Interrupted(Interrupt::Cancelled))
     ));
     assert!(matches!(
-        adapter.write(&data, Syntax::Turtle),
+        adapter.write(&data, grammar("ttl")),
         Err(Error::Interrupted(Interrupt::Cancelled))
     ));
 }
@@ -324,7 +423,7 @@ fn late_view_failure_refused_sink_and_cancellation_publish_nothing() {
     };
     let data = adapter
         .read(source(
-            Syntax::TriG,
+            grammar("trig"),
             r#"<urn:empty> {} <urn:g> { <urn:s> <urn:p> "o"@en--ltr . } <urn:s> <urn:p> <urn:o> ."#,
         ))
         .expect("fixture");
@@ -332,7 +431,7 @@ fn late_view_failure_refused_sink_and_cancellation_publish_nothing() {
     // Admission reads every row; the next pass finds the view exhausted.
     let late = || BudgetedView::new(Arc::clone(&data), rows);
     assert!(matches!(
-        adapter.write(&late(), Syntax::TriG),
+        adapter.write(&late(), grammar("trig")),
         Err(Error::Read {
             checkpoint: Some(DrainCheckpoint::After),
             ..
@@ -348,7 +447,7 @@ fn late_view_failure_refused_sink_and_cancellation_publish_nothing() {
     let mut control = CanonicalizationControl::new(SearchPolicy::Finite(10_000), None);
     let packed = PackBuilder::build_bytes(&data, &mut control).expect("pack");
     let pack = PackView::from_bytes(&packed).expect("open pack");
-    let emitted = adapter.write(&pack, Syntax::TriG).expect("pack view");
+    let emitted = adapter.write(&pack, grammar("trig")).expect("pack view");
     let short = Adapter {
         limits: RdfLimits {
             output: emitted.len() - 1,
@@ -357,12 +456,12 @@ fn late_view_failure_refused_sink_and_cancellation_publish_nothing() {
         stop: &stop,
     };
     assert!(matches!(
-        short.write(&pack, Syntax::TriG),
+        short.write(&pack, grammar("trig")),
         Err(Error::Interrupted(Interrupt::Bytes))
     ));
     stop.cancel();
     assert!(matches!(
-        adapter.write(&pack, Syntax::TriG),
+        adapter.write(&pack, grammar("trig")),
         Err(Error::Interrupted(Interrupt::Cancelled))
     ));
 }
@@ -466,7 +565,7 @@ fn cancellation_in_each_read_phase_returns_no_bytes() {
         stop: &fixture,
     }
     .read(source(
-        Syntax::TriG,
+        grammar("trig"),
         r#"<urn:empty> {} <urn:g> { _:b <urn:p> "o"@en ~ <urn:r> {| <urn:q> _:b |} . }"#,
     ))
     .expect("fixture");
@@ -483,7 +582,7 @@ fn cancellation_in_each_read_phase_returns_no_bytes() {
             limits: LIMITS,
             stop: &stop,
         }
-        .write(&view, Syntax::TriG);
+        .write(&view, grammar("trig"));
         let cancelled = stop.check().is_err();
         (written, at - view.at.get(), view.after.get(), cancelled)
     };
@@ -542,7 +641,7 @@ fn a_view_without_graph_declarations_is_refused() {
     let triples = builder.freeze().expect("triples");
     let view = triples.read().expect("read session");
     assert!(matches!(
-        adapter.write(&view, Syntax::NTriples),
+        adapter.write(&view, grammar("nt")),
         Err(Error::Comparison(ComparisonError::GraphsUnavailable(
             Side::Left
         )))
@@ -554,9 +653,9 @@ fn a_view_without_graph_declarations_is_refused() {
         )))
     ));
     let data = adapter
-        .read(source(Syntax::NTriples, "<urn:s> <urn:p> <urn:s> .\n"))
+        .read(source(grammar("nt"), "<urn:s> <urn:p> <urn:s> .\n"))
         .expect("dataset");
     adapter
-        .write(&data, Syntax::NTriples)
+        .write(&data, grammar("nt"))
         .expect("declarations enumerable");
 }

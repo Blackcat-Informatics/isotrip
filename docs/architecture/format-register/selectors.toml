@@ -162,11 +162,11 @@ note = 'The endpoint supplies one media type for formats without a registration.
 [[selector]]
 id = 'selector:isotrip-convert:format-name'
 path = 'crates/isotrip-convert/src/plan.rs'
-anchor = 'Self::Rdf(s) => s.token(),'
+anchor = 'Self::Itp => "itp",'
 count = 1
 state = 'bypass'
 kind = 'table'
-note = 'The name of each endpoint format is a closed match.'
+note = 'The archive endpoint name remains fixed in the conversion engine.'
 
 [[selector]]
 id = 'selector:isotrip-convert:format-parse'
@@ -232,14 +232,6 @@ state = 'bypass'
 kind = 'refusal'
 note = 'The columnar cover refuses a table without a column.'
 
-[[selector]]
-id = 'selector:isotrip-convert:report-trig'
-path = 'crates/isotrip-convert/src/rdf_report.rs'
-anchor = '.write(data.as_ref(), Syntax::TriG)?'
-count = 1
-state = 'bypass'
-kind = 'policy'
-note = 'The report writes its dataset as TriG.'
 
 [[selector]]
 id = 'selector:isotrip-convert:report-witness-format'
@@ -307,11 +299,11 @@ note = 'A typed unit stores the original file as its first asset under the media
 [[selector]]
 id = 'selector:isotrip-convert:unobserved-names'
 path = 'crates/isotrip-convert/src/lib.rs'
-anchor = 'Format::Rdf(_) | Format::Itp => ledger.unobserved(name, "unit", &bytes),'
+anchor = 'Format::Itp => ledger.unobserved(name, "unit", &bytes),'
 count = 1
 state = 'bypass'
 kind = 'dispatch'
-note = 'The ledger of a transfer treats RDF and the archive format as unobserved by name.'
+note = 'The ledger of a transfer marks archive admission as unobserved and records the selected reader for dataset admission.'
 
 [[selector]]
 id = 'selector:isotrip-convert:value'
@@ -367,15 +359,6 @@ count = 1
 state = 'bypass'
 kind = 'entry'
 note = 'The exchange exports the execution of the profile command for its three mappings.'
-
-[[selector]]
-id = 'selector:isotrip-exchange:intermediate-syntax'
-path = 'crates/isotrip-exchange/src/exchange.rs'
-anchor = 'syntax: Syntax::TriG,'
-count = 1
-state = 'bypass'
-kind = 'default'
-note = 'The exchange fixes TriG as the RDF syntax between two profiles.'
 
 [[selector]]
 id = 'selector:isotrip-exchange:method-table'
@@ -517,9 +500,10 @@ id = 'selector:isotrip-ledger:registry-unit-rdf'
 path = 'crates/isotrip-ledger/src/lib.rs'
 anchor = 'contract_profile("unit", to, &[conversion::ASSET])'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:datasets:direction-admission'
 kind = 'table'
-note = 'The registry names the RDF targets of a unit in a literal list.'
+note = 'The unit export registry derives the dataset targets from the published carriers.'
 
 [[selector]]
 id = 'selector:isotrip-ledger:registry-unit-tabular'
@@ -720,15 +704,6 @@ kind = 'entry'
 note = 'The packet codec selects a provisioned offset layout, and a definition reuses it as it stands.'
 
 [[selector]]
-id = 'selector:isotrip-rdf:capture-source'
-path = 'crates/isotrip-rdf/src/lib.rs'
-anchor = '(vec![], vec![Exclusion::SourceBytes(source.bytes.len())])'
-count = 1
-state = 'bypass'
-kind = 'policy'
-note = 'The adapter captures the source text of RDF as a single asset or reports an exclusion.'
-
-[[selector]]
 id = 'selector:isotrip-rdf:layout-binding'
 path = 'crates/isotrip-rdf/src/resource/layout.rs'
 anchor = "pub struct LayoutBinding<'a> {"
@@ -736,78 +711,6 @@ count = 1
 state = 'annotation'
 kind = 'entry'
 note = 'The RDF layout binding places typed resource fields in a pinned layout, and a definition reuses it as it stands.'
-
-[[selector]]
-id = 'selector:isotrip-rdf:refuse-empty-named-graph'
-path = 'crates/isotrip-rdf/src/write.rs'
-anchor = '"empty-named-graph"'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The RDF writer selects by the name of the syntax that N-Quads refuses an empty named graph.'
-
-[[selector]]
-id = 'selector:isotrip-rdf:refuse-literal-read'
-path = 'crates/isotrip-rdf/src/resource/literal.rs'
-anchor = '(XsdValue::Binary { bytes, .. }, Shape::Bytes) => Scalar::Bytes(Cow::Owned(bytes)),'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The literal reader admits text, a Boolean, an integer, a float and a binary value, and refuses every other value, such as a decimal or a date, under every shape. The anchor is the last arm that it admits, and it stays when the refusal goes: a change that ends the refusal rewrites that arm, and the row then leaves.'
-
-[[selector]]
-id = 'selector:isotrip-rdf:refuse-literal-write'
-path = 'crates/isotrip-rdf/src/resource/literal.rs'
-anchor = 'Scalar::Bytes(bytes) if datatype == XsdDatatype::Base64Binary => {'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The literal writer refuses a temporal value, a unit and an absent value, and a byte string under a datatype that is not binary. The anchor is the last arm that it admits, and it stays when the refusal goes: a change that ends the refusal rewrites that arm, and the row then leaves.'
-
-[[selector]]
-id = 'selector:isotrip-rdf:refuse-named-graph'
-path = 'crates/isotrip-rdf/src/write.rs'
-anchor = 'Syntax::NTriples | Syntax::Turtle => ("named-graph"'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The RDF writer selects by the name of the syntax that N-Triples and Turtle refuse a named graph.'
-
-[[selector]]
-id = 'selector:isotrip-rdf:refuse-tag-case'
-path = 'crates/isotrip-rdf/src/resource/term.rs'
-anchor = 'if !langtag::is_identity_folded(language) {'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The check of a literal refuses a language tag that is not in lower case.'
-
-[[selector]]
-id = 'selector:isotrip-rdf:syntax-enum'
-path = 'crates/isotrip-rdf/src/lib.rs'
-anchor = 'pub enum Syntax {'
-count = 1
-state = 'bypass'
-kind = 'table'
-note = 'The closed enumeration of RDF syntaxes holds Turtle, TriG, N-Triples and N-Quads.'
-
-[[selector]]
-id = 'selector:isotrip-rdf:syntax-native'
-path = 'crates/isotrip-rdf/src/lib.rs'
-anchor = 'Self::Turtle => NativeRdfFormat::Turtle,'
-count = 1
-state = 'bypass'
-kind = 'table'
-note = 'Each syntax maps to its parser format by a closed match.'
-
-[[selector]]
-id = 'selector:isotrip-rdf:syntax-token'
-path = 'crates/isotrip-rdf/src/lib.rs'
-anchor = 'Self::Turtle => "turtle12",'
-count = 1
-state = 'bypass'
-kind = 'table'
-note = 'Each syntax has a fixed route token in a closed match.'
 
 [[selector]]
 id = 'selector:isotrip-value:layout-open'
@@ -1035,15 +938,6 @@ kind = 'table'
 note = 'The native route tests the target against the fixed list of wire modes.'
 
 [[selector]]
-id = 'selector:isotrip:plan-native'
-path = 'crates/isotrip/src/routes.rs'
-anchor = '"rdf-dataset-1" => self.native_plan(c, source, facts)?.into(),'
-count = 1
-state = 'bypass'
-kind = 'table'
-note = 'The plan of a route is a closed match on its identifier.'
-
-[[selector]]
 id = 'selector:isotrip:refuse-control-revision'
 path = 'crates/isotrip/src/control.rs'
 anchor = 'if self.revision != "0.3" {'
@@ -1087,15 +981,6 @@ count = 1
 state = 'bypass'
 kind = 'table'
 note = 'The token of each wire mode maps to its mode by a closed match.'
-
-[[selector]]
-id = 'selector:isotrip:route-native'
-path = 'crates/isotrip/src/routes.rs'
-anchor = 'pub(super) const NATIVE: [Syntax; 4] = ['
-count = 1
-state = 'bypass'
-kind = 'table'
-note = 'The native RDF syntaxes that a route admits are a fixed list of four.'
 
 [[selector]]
 id = 'selector:isotrip:transcode'

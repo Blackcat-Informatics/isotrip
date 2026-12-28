@@ -65,7 +65,9 @@ fn run(cmd: &Value, status: &str) -> Value {
         &written(cmd),
         &Receiver {
             tables: &isotrip_columnar::Operations,
-            registry: &isotrip_columnar::registry(),
+            registry: &isotrip_columnar::registry()
+                .join(isotrip_rdf::registry())
+                .expect("disjoint operations"),
             limits: isotrip_format::Amounts::PORTABLE,
             storage: &[],
         },
@@ -290,7 +292,9 @@ fn both_carriers_reopen_the_complete_semantic_view_and_invert_without_input() {
 #[test]
 fn source_free_recovery_requires_the_same_authorized_physical_pins() {
     use isotrip_format::{Alias, Directions, definition};
-    let registry = isotrip_columnar::registry();
+    let registry = isotrip_columnar::registry()
+        .join(isotrip_rdf::registry())
+        .expect("disjoint operations");
     let mut spec =
         definition(&Alias::lookup("parquet").expect("installed carrier")).expect("shipped storage");
     spec.id = "urn:example:single-row-group".into();
@@ -300,6 +304,11 @@ fn source_free_recovery_requires_the_same_authorized_physical_pins() {
     binding.group_rows = Some(1);
     let plans = Directions::compile(&registry, spec).expect("reopenable");
     let pin = plans.reader().pin();
+    let exchange = isotrip_rdf::internal(isotrip_format::DatasetUse::Exchange).alias();
+    let mut grammar = definition(exchange).expect("installed intermediary");
+    grammar.id = "urn:example:intermediary".into();
+    let dataset = Directions::compile(&registry, grammar).expect("registered grammar");
+    let reader = dataset.reader();
     let mut cmd = physical(false);
     let delivery = run(&cmd, "committed");
     let run_with = |request: &Value| {
@@ -309,10 +318,13 @@ fn source_free_recovery_requires_the_same_authorized_physical_pins() {
                 tables: &isotrip_columnar::Operations,
                 registry: &registry,
                 limits: Amounts::PORTABLE,
-                storage: &[(
-                    Alias::lookup("parquet").expect("installed carrier"),
-                    plans.reader().clone(),
-                )],
+                storage: &[
+                    (
+                        Alias::lookup("parquet").expect("installed carrier"),
+                        plans.reader().clone(),
+                    ),
+                    (exchange.clone(), reader.clone()),
+                ],
             },
             &Cancellation::default(),
         ))
@@ -321,6 +333,11 @@ fn source_free_recovery_requires_the_same_authorized_physical_pins() {
     assert_eq!(run_with(&old)["error"]["code"], "E_BIND");
     let mut contract = document(&cmd["contract"]);
     let mut context = contract["context"].as_array().expect("pins").clone();
+    context.push(list([&pin.id, &pin.revision, &hex::encode(&pin.digest)]));
+    contract["context"] = Value::Array(context.clone());
+    cmd["contract"] = text(hex::encode(&written(&contract)));
+    assert_eq!(run_with(&cmd)["error"]["code"], "E_BIND");
+    let pin = reader.pin();
     context.push(list([&pin.id, &pin.revision, &hex::encode(&pin.digest)]));
     contract["context"] = Value::Array(context);
     cmd["contract"] = text(hex::encode(&written(&contract)));

@@ -6,9 +6,10 @@
 //! traverses its selected operations in reverse.
 
 use super::{
-    Amounts, Cancellation, Code, Column, DOCUMENTS, Direction, DocumentBinding, EVENTS,
-    EventBinding, Kind, LINES, LinesBinding, MATRIX, MatrixBinding, OCTETS, OUTLINE, OctetsBinding,
-    OutlineBinding, PARTS, PartBinding, Pin, Quantity, ROWS, Store, TREE,
+    Amounts, Cancellation, Code, Column, DATASET, DOCUMENTS, DatasetBinding, Direction,
+    DocumentBinding, EVENTS, EventBinding, Kind, LINES, LinesBinding, MATRIX, MatrixBinding,
+    OCTETS, OUTLINE, OctetsBinding, OutlineBinding, PARTS, PartBinding, Pin, Quantity, ROWS, Store,
+    TREE,
 };
 use super::{canonical, unpack_with};
 use isotrip_value::Model;
@@ -49,6 +50,8 @@ pub enum Port {
     Outline,
     /// Typed model events of one structured root.
     Events,
+    /// One dataset with document-wide blank node scope.
+    Dataset,
 }
 
 /// An algorithm identity. Operand values belong to individual uses.
@@ -158,6 +161,18 @@ pub enum Algorithm {
     NamedElements,
     /// Preserve a run of text in ordered content.
     OrderedText,
+    /// Parse or emit a complete dataset document.
+    DatasetText,
+    /// A triple term in object position.
+    QuotedObject,
+    /// A language literal with base direction.
+    DirectionTag,
+    /// A named graph, including an empty declaration.
+    GraphName,
+    /// The original source as a separate asset.
+    RetainSource,
+    /// A caller supplied base for relative references.
+    DocumentBase,
 }
 
 /// Versioned operation interface. Bounds refer to the caller's account.
@@ -217,6 +232,12 @@ impl Algorithm {
             | Self::BinaryBody
             | Self::Base64Body
             | Self::PrintableBody => (Bytes, Bytes, Quantity::Decoded),
+            Self::DatasetText
+            | Self::QuotedObject
+            | Self::DirectionTag
+            | Self::GraphName
+            | Self::RetainSource
+            | Self::DocumentBase => (Bytes, Port::Dataset, Quantity::Quads),
             Self::TypedItems | Self::BinaryScalar | Self::NamedElements | Self::OrderedText => {
                 (Bytes, Port::Events, Quantity::Values)
             }
@@ -245,6 +266,11 @@ impl Algorithm {
 
     const fn extension(self) -> Option<(Self, Feature)> {
         match self {
+            Self::QuotedObject => Some((Self::DatasetText, Feature::TripleTerm)),
+            Self::DirectionTag => Some((Self::DatasetText, Feature::LiteralDirection)),
+            Self::GraphName => Some((Self::DatasetText, Feature::NamedGraph)),
+            Self::RetainSource => Some((Self::DatasetText, Feature::SourceCapture)),
+            Self::DocumentBase => Some((Self::DatasetText, Feature::ExternalBase)),
             Self::BinaryScalar => Some((Self::TypedItems, Feature::ByteString)),
             Self::OrderedText => Some((Self::NamedElements, Feature::CharacterRun)),
             Self::BoundaryEnd => Some((Self::Batches, Feature::ImplicitEnd)),
@@ -600,6 +626,16 @@ pub enum Feature {
     SimpleValue,
     /// An optional typed projection onto the selected representation.
     OptionalValue,
+    /// A triple term in object position.
+    TripleTerm,
+    /// A language literal with base direction.
+    LiteralDirection,
+    /// A named graph, including an empty declaration.
+    NamedGraph,
+    /// The original source as a separate asset.
+    SourceCapture,
+    /// A caller supplied base for relative references.
+    ExternalBase,
 }
 
 impl PageLayout {
@@ -737,6 +773,8 @@ pub enum Storage {
     Documents(DocumentBinding),
     /// Typed event mappings without a spelling cover.
     Events(EventBinding),
+    /// A native dataset document.
+    Dataset(DatasetBinding),
 }
 
 impl Storage {
@@ -752,6 +790,7 @@ impl Storage {
             Self::Parts(_) => PARTS,
             Self::Outline(_) => OUTLINE,
             Self::Documents(_) => DOCUMENTS,
+            Self::Dataset(_) => DATASET,
             Self::Events(_) => EVENTS,
         }
     }
@@ -768,6 +807,7 @@ impl Storage {
             Self::Parts(binding) => &binding.read,
             Self::Outline(binding) => &binding.read,
             Self::Documents(binding) => &binding.read,
+            Self::Dataset(binding) => &binding.read,
             Self::Events(binding) => &binding.read,
         }
     }
@@ -784,6 +824,7 @@ impl Storage {
             Self::Parts(binding) => &binding.write,
             Self::Outline(binding) => &binding.write,
             Self::Documents(binding) => &binding.write,
+            Self::Dataset(binding) => &binding.write,
             Self::Events(binding) => &binding.write,
         }
     }
@@ -795,7 +836,8 @@ impl Storage {
             Self::Tree(binding) => &binding.edit,
             Self::Outline(binding) => &binding.edit,
             Self::Documents(binding) => &binding.edit,
-            Self::Events(_)
+            Self::Dataset(_)
+            | Self::Events(_)
             | Self::Rows(_)
             | Self::Octets(_)
             | Self::Lines(_)
@@ -824,6 +866,7 @@ impl Storage {
             Self::Parts(binding) => &binding.exclusions,
             Self::Outline(binding) => &binding.exclusions,
             Self::Documents(binding) => &binding.exclusions,
+            Self::Dataset(binding) => &binding.exclusions,
             Self::Events(binding) => &binding.exclusions,
         }
     }
@@ -838,6 +881,7 @@ impl Storage {
             | Self::Tree(_)
             | Self::Matrix(_)
             | Self::Parts(_)
+            | Self::Dataset(_)
             | Self::Events(_)
             | Self::Documents(_)
             | Self::Outline(_) => &[],
@@ -854,6 +898,7 @@ impl Storage {
             | Self::Tree(_)
             | Self::Matrix(_)
             | Self::Parts(_)
+            | Self::Dataset(_)
             | Self::Events(_)
             | Self::Documents(_)
             | Self::Outline(_) => None,
@@ -1122,6 +1167,7 @@ impl Registry {
             Storage::Matrix(binding) => binding.check(),
             Storage::Parts(binding) => binding.check(),
             Storage::Documents(binding) => binding.check(),
+            Storage::Dataset(binding) => binding.check(),
             Storage::Events(binding) => binding.check(),
             Storage::Outline(binding) => binding.check(),
             Storage::Tree(binding) => {
@@ -1241,7 +1287,9 @@ impl Registry {
             Storage::Outline(binding) if binding.admits(direction, steps) => Port::Outline,
             Storage::Documents(binding) if binding.admits(direction, steps) => Port::Tree,
             Storage::Events(binding) if binding.admits(steps) => Port::Events,
-            Storage::Events(_)
+            Storage::Dataset(_) if steps == [Algorithm::DatasetText] => Port::Dataset,
+            Storage::Dataset(_)
+            | Storage::Events(_)
             | Storage::Documents(_)
             | Storage::Outline(_)
             | Storage::Parts(_)
@@ -1315,7 +1363,7 @@ impl Registry {
         // A model that this language edition does not state is one that the
         // receiver lacks, and the stored member list of its storage is unknown.
         if ![
-            ROWS, OCTETS, LINES, TREE, MATRIX, PARTS, OUTLINE, DOCUMENTS, EVENTS,
+            ROWS, OCTETS, LINES, TREE, MATRIX, PARTS, OUTLINE, DOCUMENTS, EVENTS, DATASET,
         ]
         .contains(&spec.model.as_str())
         {
@@ -1508,6 +1556,7 @@ impl Plan {
             | Storage::Lines(_)
             | Storage::Tree(_)
             | Storage::Matrix(_)
+            | Storage::Dataset(_)
             | Storage::Events(_)
             | Storage::Documents(_)
             | Storage::Outline(_)

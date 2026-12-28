@@ -16,7 +16,8 @@ use purrdf_core::{
 };
 
 use super::names::{Naming, Presented};
-use super::{Adapter, Cancellation, Error, Interrupt, Source, Syntax};
+use super::{Adapter, Binding, Cancellation, Error, Interrupt};
+use isotrip_format::Graphs;
 
 struct Staging<'a> {
     bytes: Vec<u8>,
@@ -122,7 +123,7 @@ impl Adapter<'_> {
     pub fn write<V: FallibleDatasetView>(
         &self,
         data: &V,
-        target: Syntax,
+        target: &Binding,
     ) -> Result<Vec<u8>, Error> {
         self.write_named(data, None, target)
     }
@@ -133,31 +134,38 @@ impl Adapter<'_> {
         &self,
         data: &V,
         names: Option<&RdfDataset>,
-        target: Syntax,
+        target: &Binding,
     ) -> Result<Vec<u8>, Error> {
-        checkpointed_drain(data, |data| self.stage(data, names, target)).map_err(Error::from)?
+        target.plan(isotrip_format::Direction::Write)?;
+        let writer = Self {
+            limits: target.restrict(self.limits)?,
+            stop: self.stop,
+        };
+        checkpointed_drain(data, |data| writer.stage(data, names, target)).map_err(Error::from)?
     }
 
     fn stage<V: FallibleDatasetView>(
         &self,
         data: &V,
         names: Option<&RdfDataset>,
-        target: Syntax,
+        target: &Binding,
     ) -> Result<Vec<u8>, Error> {
-        let blank = self.admit(data)?;
-        let format = target.format();
-        let (feature, count) = match target {
-            Syntax::NTriples | Syntax::Turtle => ("named-graph", data.named_graphs().count()),
-            Syntax::NQuads => (
-                "empty-named-graph",
-                empty_named_graphs_dropped(data, format, SerializeGraph::Dataset)
-                    .map_err(Error::diagnostic)?
-                    .len(),
-            ),
-            Syntax::TriG => ("", 0),
-        };
-        if count != 0 {
-            return Err(Error::Graphs { feature, count });
+        let blank = self.admit(data, Some(target))?;
+        let format = target.format;
+        let graphs = target.rules()?.graphs;
+        if let Some(feature) = graphs.loss() {
+            let count = match graphs {
+                Graphs::Default => data.named_graphs().count(),
+                Graphs::Occupied => {
+                    empty_named_graphs_dropped(data, format, SerializeGraph::Dataset)
+                        .map_err(Error::diagnostic)?
+                        .len()
+                }
+                Graphs::Declared => 0,
+            };
+            if count != 0 {
+                return Err(Error::Graphs { feature, count });
+            }
         }
         let mut staged = Staging {
             bytes: Vec::new(),
@@ -191,18 +199,7 @@ impl Adapter<'_> {
         {
             return Err(Error::Mismatch);
         }
-        let verifier = Self {
-            limits: super::RdfLimits {
-                input: self.limits.output,
-                ..self.limits
-            },
-            stop: self.stop,
-        };
-        let reopened = verifier.read(Source {
-            syntax: target,
-            bytes: &staged.bytes,
-            base: None,
-        })?;
+        let reopened = self.reopen(target, &staged.bytes)?;
         if !datasets_equal(data, reopened.as_ref(), self.limits.comparison, self.stop)? {
             return Err(Error::Mismatch);
         }

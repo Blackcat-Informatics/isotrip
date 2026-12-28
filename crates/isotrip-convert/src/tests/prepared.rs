@@ -13,7 +13,10 @@ const SECOND: &str = r#"<urn:c> <urn:title> "Gamma"@en ; <urn:author> "Cy" ; <ur
     <urn:d> <urn:author> "Di" ; <urn:title> "Delta" ."#;
 
 pub(super) fn turtle(engine: &Engine<'_>, text: &str) -> Result<Unit> {
-    engine.read(Format::Rdf(Syntax::Turtle), text.as_bytes())
+    engine.read(
+        Format::Rdf(isotrip_format::Alias::lookup("ttl")?),
+        text.as_bytes(),
+    )
 }
 
 fn mapping<'a>(

@@ -116,6 +116,7 @@ struct Contract {
 }
 
 pub(super) struct Mapping<'a> {
+    pub(super) intermediate: Option<isotrip_rdf::Binding>,
     pub(super) host: &'a Receiver<'a>,
     selection: Option<&'a ProjectionSpec>,
     pub(super) source_plan: Option<Directions>,
@@ -192,6 +193,7 @@ fn check_context(
     library: Option<&Pin>,
     host: &Receiver<'_>,
     context: Vec<[String; 3]>,
+    dataset: Option<&Pin>,
 ) -> Result<()> {
     if profiles
         .iter()
@@ -213,7 +215,8 @@ fn check_context(
         .iter()
         .flat_map(|p| p.closure().iter().map(|d| &d.pin))
         .chain(library)
-        .chain(overrides);
+        .chain(overrides)
+        .chain(dataset);
     if !context
         .into_iter()
         .map(pin)
@@ -271,7 +274,19 @@ impl Authority {
             host.limits,
             stop,
         )?;
-        check_context(&profiles, codecs, library, host, req.context)?;
+        let intermediate = (profiles.len() > 1)
+            .then(|| host.intermediary())
+            .transpose()?;
+        let dataset = intermediate
+            .as_ref()
+            .map(|binding| {
+                binding
+                    .plan(isotrip_format::Direction::Read)
+                    .map(|reader| (reader.pin() != &binding.alias().pin).then_some(reader.pin()))
+            })
+            .transpose()?
+            .flatten();
+        check_context(&profiles, codecs, library, host, req.context, dataset)?;
         let mut profiles = profiles.into_iter();
         let from = profiles.next().ok_or(Error::Bind)?;
         let to = profiles.next();
@@ -299,6 +314,7 @@ impl Authority {
             .find(|m| req.methods.contains(m) && self.methods.contains(m));
         let (source_plan, target_plan) = plans(host, &from, to.as_ref(), selection)?;
         Ok(Mapping {
+            intermediate,
             host,
             selection,
             source_plan,

@@ -793,6 +793,37 @@ fn octets_catalog(entries: &[(&str, &FormatSpec)], store: &mut Store) -> Result<
 }
 
 #[test]
+fn supplied_dataset_targets_require_a_qualified_grammar_and_a_distinct_name() -> Check {
+    let mut spec = definition(&Alias::lookup("trig")?).ok_or("dataset definition")?;
+    let convert = |name: &str, spec: &FormatSpec| -> Result<Value, Code> {
+        let mut store = Store::new();
+        let root = octets_catalog(&[(name, spec)], &mut store)?;
+        let supplied = command("describe", &root, &store);
+        let authority = Object::new()
+            .with("catalog", supplied["root"].clone())
+            .with("store", supplied["store"].clone());
+        let mut request = transcode("nt", name, b"<urn:s> <urn:p> <urn:o> .");
+        request["authority"] = authority.into();
+        Ok(run(&request))
+    };
+    let success = convert("graph-doc", &spec)?;
+    assert_eq!(success["status"], "converted", "{success}");
+    assert_eq!(convert("itp-a", &spec)?["status"], "error");
+    let Storage::Dataset(rules) = &mut spec.storage else {
+        return Err("dataset definition".into());
+    };
+    rules.relative = false;
+    assert_eq!(convert("graph-doc", &spec)?["error"]["code"], "E_BIND");
+    let mut line = definition(&Alias::lookup("nt")?).ok_or("line definition")?;
+    let Storage::Dataset(rules) = &mut line.storage else {
+        return Err("line grammar".into());
+    };
+    rules.parser_memory = Some(1);
+    assert_eq!(convert("graph-doc", &line)?["error"]["code"], "E_BIND");
+    Ok(())
+}
+
+#[test]
 fn a_custom_matrix_name_cannot_claim_the_fixed_asset_registration()
 -> Result<(), crate::convert::Error> {
     use crate::convert::{Engine, Physical};
@@ -1280,6 +1311,9 @@ fn ordered_documents_honor_local_limits_and_do_not_gate_unrelated_reads()
             .is_err()
     );
     let engine = Engine::new(&stop).with_physical(Physical::new(limits));
+    assert!(engine.endpoint("nq").is_err());
+    let engine = Engine::new(&stop)
+        .with_physical(Physical::new(limits).datasets(isotrip_rdf::installed().to_vec()));
     engine.read(engine.endpoint("nq")?.format, b"")?;
     assert!(engine.endpoint("json").is_err());
     let mut spec = definition(isotrip_format::tree_definition().0).ok_or("tree definition")?;

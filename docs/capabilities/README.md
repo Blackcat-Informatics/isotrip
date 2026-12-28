@@ -809,7 +809,7 @@ graph.
 | --- | --- |
 | `read_resource` | The typed value and its `StatementLayer`, or no resource when the graph does not assert the class for the subject |
 | `write_resource` | A new frozen dataset. A refusal publishes no dataset and changes no existing one |
-| `open_resource_edit` | A `ResourceEdit` bound to the facts that it read. `ResourceEditPlan::apply` refuses when the class assertion is gone or when a field that the edit changes no longer has the facts that were read. It does not refuse a change to another field, and a plan without a change checks nothing |
+| `open_resource_edit` | A `ResourceEdit` bound to the facts that it read. `ResourceEditPlan::apply` takes explicit snapshot limits and refuses when the class assertion is gone or when a field that the edit changes no longer has the facts that were read. It does not refuse a change to another field, and a plan without a change checks nothing |
 | `LayoutBinding` | The canonical term of a field in an [`isotrip_value::layout`](../../crates/isotrip-value/src/layout.rs) image, and the stored value of a term |
 
 Only ordinary assertions in the selected graph feed the fields and the RDF
@@ -818,9 +818,13 @@ list spines. A reference keeps its graph and its class, and only
 the statement layer, with the assertion state of each quoted statement. A
 field of type `String`, `char`, `bool`, an integer, a float or `Bytes`
 holds a canonical XSD literal, and `ModelLiteral` holds one for another
-scalar of the typed model. A field holds the original term through
+scalar of the typed model. Select `ValueKind::Lexical` for a text field
+that keeps the exact spelling of a valid XSD value such as a date or a
+decimal. A field holds the original term through
 `NativeTerm` or `TermValue` where the lexical form, the language, the
 direction, the scope of a blank node or a triple term must survive.
+A document decoded as `NativeTerm` requires lowercase language tags.
+Decode as `FoldedTerm` to fold ASCII case on input, including nested terms.
 
 A type implements `ResourceModel` by hand or derives it. The derive names
 the module.

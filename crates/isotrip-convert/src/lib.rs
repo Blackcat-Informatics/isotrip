@@ -29,7 +29,7 @@ pub use isotrip_ledger as loss;
 use isotrip_model::{Asset, DocumentSource, units_equal};
 pub use isotrip_model::{Cancellation, Stop, Unit};
 pub use isotrip_profile::Kind;
-use isotrip_rdf::{Adapter, Source};
+use isotrip_rdf::Source;
 pub use isotrip_rdf::{Exclusion, View};
 pub use isotrip_value as value;
 use isotrip_wire::{Mode, PriorStore, Reader, write_unit};
@@ -96,6 +96,10 @@ pub struct Engine<'a> {
     /// [`Engine::shared`]. A prepared query runs only in such an engine,
     /// because the evaluator holds its stop signal as a shared pointer.
     shared: Option<&'a Arc<Cancellation>>,
+    /// Host ceilings for native documents, intersected with each selected grammar.
+    pub rdf: isotrip_rdf::RdfLimits,
+    /// Host ceilings for binary dataset bodies on archive read and write.
+    pub body: isotrip_wire::BodyLimits,
     physical: Physical,
     bindings: Vec<&'a Profile>,
     prepared: AtomicU64,
@@ -107,10 +111,13 @@ impl<'a> Engine<'a> {
     /// until [`with_physical`](Self::with_physical) and
     /// [`with_binding`](Self::with_binding) supply them.
     #[must_use]
-    pub const fn new(stop: &'a Cancellation) -> Self {
+    pub fn new(stop: &'a Cancellation) -> Self {
+        let (_, rdf, file) = portable_limits();
         Self {
             stop,
             shared: None,
+            rdf,
+            body: file.rdf,
             physical: Physical::portable_documents(),
             bindings: Vec::new(),
             prepared: AtomicU64::new(0),
@@ -128,13 +135,6 @@ impl<'a> Engine<'a> {
         Self {
             shared: Some(stop),
             ..Self::new(stop)
-        }
-    }
-
-    fn adapter(&self) -> Adapter<'_> {
-        Adapter {
-            limits: portable_limits().1,
-            stop: self.stop,
         }
     }
 
@@ -161,6 +161,7 @@ impl<'a> Engine<'a> {
             check_size(bytes)?;
         }
         let mut limits = portable_limits().2;
+        limits.rdf = self.body;
         let lines = self.line_reader(limits.unit.input);
         limits.unit.lines = Some(&lines);
         limits.unit.tree = self.tree_media(&isotrip_format::tree_definition().0.media);
@@ -176,8 +177,8 @@ impl<'a> Engine<'a> {
             }
             .open(bytes, self.stop)?
             .unit),
-            Format::Rdf(syntax) => self.dataset(self.adapter().read(Source {
-                syntax,
+            Format::Rdf(syntax) => self.dataset(self.rdf.adapter(self.stop).read(Source {
+                syntax: self.grammar(&syntax)?,
                 bytes,
                 base: None,
             })?),
@@ -250,6 +251,7 @@ impl<'a> Engine<'a> {
     /// Reject invalid units, cancellation and resource exhaustion.
     pub fn archive(&self, unit: &Unit) -> Result<Vec<u8>> {
         let mut limits = portable_limits().2;
+        limits.rdf = self.body;
         let lines = self.line_reader(limits.unit.input);
         limits.unit.lines = Some(&lines);
         limits.unit.tree = self.tree_media(&isotrip_format::tree_definition().0.media);
@@ -331,7 +333,12 @@ impl<'a> Engine<'a> {
                 if witnessed(preset, step) {
                     self.freeze(carrier)?;
                 }
-                let adapter = self.adapter();
+                let syntax = self.grammar(&syntax)?;
+                step.dataset = Some((
+                    Direction::Write,
+                    Arc::new(syntax.plan(Direction::Write)?.pin().clone()),
+                ));
+                let adapter = self.rdf.adapter(self.stop);
                 let selection = carrier.selection;
                 let native = match carrier.frozen() {
                     Some(unit) => adapter.export(unit, selection, syntax)?,
@@ -351,18 +358,9 @@ impl<'a> Engine<'a> {
             }
         };
         match target.format {
-            Format::Rdf(syntax) => {
-                // Without assets nothing can be omitted. Otherwise read the
-                // target back and count the assets it carries.
-                let reopened = if carrier.assets.is_empty() {
-                    0
-                } else {
-                    self.read(Format::Rdf(syntax), &primary)?.assets().len()
-                };
-                step.observe(report::omitted(
-                    carrier.assets.len().saturating_sub(reopened),
-                ));
-            }
+            // Native documents carry the selected dataset alone. The adapter
+            // has already reopened it and checked the complete graph inventory.
+            Format::Rdf(_) => step.observe(report::omitted(carrier.assets.len())),
             // The archive writer reopened the target and compared it with the
             // unit. A typed export states its own observation.
             Format::Itp => step.exact(),
@@ -570,7 +568,16 @@ impl<'a> Engine<'a> {
         match source.format {
             // The dataset that RDF text or an archive yields is not compared
             // with the input, so the step states no observation.
-            Format::Rdf(_) | Format::Itp => ledger.unobserved(name, "unit", &bytes),
+            Format::Rdf(ref alias) => {
+                ledger.unobserved(name, "unit", &bytes);
+                let pin = self.grammar(alias)?.plan(Direction::Read)?.pin();
+                ledger
+                    .steps
+                    .last_mut()
+                    .ok_or(isotrip_format::Code::Evidence)?
+                    .dataset = Some((Direction::Read, Arc::new(pin.clone())));
+            }
+            Format::Itp => ledger.unobserved(name, "unit", &bytes),
             // A document is exact when the unit carries it as an asset.
             _ => {
                 let carried = unit.assets().iter().any(|asset| *asset.source == *bytes);
@@ -649,6 +656,21 @@ impl<'a> Engine<'a> {
             self.matching_source(&unit, &endpoint.format)?
                 .ok_or(isotrip_format::Code::Evidence)?;
             unit = unit.with_document_source(Arc::clone(source))?;
+        }
+        for step in &product.admission {
+            if let Some((direction, pin)) = &step.dataset {
+                let endpoint = match direction {
+                    Direction::Read => &step.from,
+                    Direction::Write => &step.to,
+                    Direction::Edit => return Err(isotrip_format::Code::Bind.into()),
+                };
+                let Format::Rdf(alias) = self.endpoint(endpoint)?.format else {
+                    return Err(isotrip_format::Code::Bind.into());
+                };
+                if self.grammar(&alias)?.plan(*direction)?.pin() != pin.as_ref() {
+                    return Err(isotrip_format::Code::Bind.into());
+                }
+            }
         }
         let expected = replay(&unit)?;
         if expected.primary != product.primary

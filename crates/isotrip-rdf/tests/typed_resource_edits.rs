@@ -209,8 +209,12 @@ fn title_edit_preserves_unrelated_facts_and_physical_provenance_through_trig() {
         G,
     );
     check_claim_refusals(&mut dataset, &plan, &before, &new_binding, &annotation);
-    plan.apply(&mut dataset, &[new_binding.clone(), annotation.clone()])
-        .unwrap();
+    plan.apply(
+        &mut dataset,
+        &[new_binding.clone(), annotation.clone()],
+        ViewLimits::default(),
+    )
+    .unwrap();
 
     // Compare the complete physical set to an expected one-row ordinary patch
     // plus exactly the supplied provenance. Unrelated facts cannot disappear.
@@ -243,7 +247,9 @@ fn check_claim_refusals(
 ) {
     let reused = binding(PRIOR, &title("New", G));
     assert_claim(
-        &plan.apply(dataset, &[reused]).unwrap_err(),
+        &plan
+            .apply(dataset, &[reused], ViewLimits::default())
+            .unwrap_err(),
         "a replacement reifier already owns statement metadata in this graph",
     );
     assert_eq!(records(dataset), before);
@@ -258,7 +264,11 @@ fn check_claim_refusals(
         kind: RecordKind::Annotation,
     };
     assert!(matches!(
-        plan.apply(dataset, &[new_binding.clone(), invalid]),
+        plan.apply(
+            dataset,
+            &[new_binding.clone(), invalid],
+            ViewLimits::default()
+        ),
         Err(EditError::Native(_))
     ));
     assert_eq!(records(dataset), before);
@@ -281,7 +291,9 @@ fn stale_changes_are_localized_and_an_untouched_edit_needs_no_liveness_check() {
     assert!(untouched.is_empty());
     let mut empty = MutableDataset::new(parse(""));
     let prior_work = empty.work_stats();
-    untouched.apply(&mut empty, &[]).unwrap();
+    untouched
+        .apply(&mut empty, &[], ViewLimits::default())
+        .unwrap();
     assert_eq!(empty.work_stats(), prior_work);
 
     let mut edit = open();
@@ -291,7 +303,9 @@ fn stale_changes_are_localized_and_an_untouched_edit_needs_no_liveness_check() {
     assert!(conflicting.remove_record(&title("Old", G)));
     assert!(conflicting.insert_record(&title("Concurrent", G)).unwrap());
     let before = records(&conflicting);
-    let Err(EditError::Resource(Fault::Field(conflict))) = plan.apply(&mut conflicting, &[]) else {
+    let Err(EditError::Resource(Fault::Field(conflict))) =
+        plan.apply(&mut conflicting, &[], ViewLimits::default())
+    else {
         panic!("expected a stale title");
     };
     assert_eq!(conflict.location.graph, GraphSelector::Named(iri(G)));
@@ -324,7 +338,7 @@ fn stale_changes_are_localized_and_an_untouched_edit_needs_no_liveness_check() {
     score_edit.value.score = literal("8", XsdDatatype::Integer);
     let score_plan = score_edit.plan(|_, _| unreachable!()).unwrap();
     assert!(matches!(
-        score_plan.apply(&mut unrelated, &[]),
+        score_plan.apply(&mut unrelated, &[], ViewLimits::default()),
         Err(EditError::Resource(Fault::Field(conflict)))
             if conflict.location.field == "score" && matches!(conflict.kind, FieldFault::Conflict)
     ));
@@ -332,7 +346,8 @@ fn stale_changes_are_localized_and_an_untouched_edit_needs_no_liveness_check() {
     assert!(unrelated.remove_record(&title("Other graph", H)));
     let changed_elsewhere = title("Changed elsewhere", H);
     assert!(unrelated.insert_record(&changed_elsewhere).unwrap());
-    plan.apply(&mut unrelated, &[]).unwrap();
+    plan.apply(&mut unrelated, &[], ViewLimits::default())
+        .unwrap();
     let after = records(&unrelated);
     assert!(after.contains(&new_score));
     assert!(after.contains(&changed_elsewhere));
@@ -359,7 +374,8 @@ fn case_only_language_edit_is_a_semantic_no_op() {
     assert!(plan.is_empty());
     let mut current = MutableDataset::new(base);
     let before = current.work_stats();
-    plan.apply(&mut current, &[]).unwrap();
+    plan.apply(&mut current, &[], ViewLimits::default())
+        .unwrap();
     assert_eq!(current.work_stats(), before);
     assert_eq!(current.added_len(), 0);
     assert_eq!(current.suppressed_len(), 0);
@@ -444,18 +460,18 @@ ex:g {
     );
     assert!(stale.insert_record(&changed).unwrap());
     assert!(
-        matches!(plan.apply(&mut stale, &[]), Err(EditError::Resource(Fault::Field(conflict)))
+        matches!(plan.apply(&mut stale, &[], ViewLimits::default()), Err(EditError::Resource(Fault::Field(conflict)))
         if conflict.location.field == "items" && matches!(conflict.kind, FieldFault::Conflict))
     );
 
     let mut valid = MutableDataset::new(base);
     let before = records(&valid);
     assert!(matches!(
-        reused.apply(&mut valid, &[]),
+        reused.apply(&mut valid, &[], ViewLimits::default()),
         Err(EditError::Native(_))
     ));
     assert_eq!(records(&valid), before);
-    plan.apply(&mut valid, &[]).unwrap();
+    plan.apply(&mut valid, &[], ViewLimits::default()).unwrap();
     let current = valid.snapshot_view().unwrap();
     assert_eq!(
         address.follow(&current, &mapping).unwrap().unwrap().value.0,
@@ -568,7 +584,8 @@ ex:g {
         .plan(|_, _| Ok(iri("https://example.org/fresh")))
         .unwrap();
     let mut dataset = MutableDataset::new(Arc::clone(&base));
-    plan.apply(&mut dataset, &[]).unwrap();
+    plan.apply(&mut dataset, &[], ViewLimits::default())
+        .unwrap();
     let view = dataset.snapshot_view().unwrap();
     let changed = address.follow(&view, &mapping).unwrap().unwrap().value;
     assert_eq!(changed.items, [iri(REPLACEMENT)]);
@@ -610,7 +627,8 @@ ex:h { rdf:nil rdf:first ex:other . }
     edit.value.note = iri(PRIOR);
     let plan = edit.plan(|_, _| unreachable!()).unwrap();
     let mut dataset = MutableDataset::new(Arc::clone(&base));
-    plan.apply(&mut dataset, &[]).unwrap();
+    plan.apply(&mut dataset, &[], ViewLimits::default())
+        .unwrap();
     let view = dataset.snapshot_view().unwrap();
     let changed = address.follow(&view, &mapping).unwrap().unwrap().value;
     assert_eq!(changed.items, Vec::<TermValue>::new());
@@ -687,13 +705,13 @@ ex:g {
     let mut dataset = MutableDataset::new(Arc::clone(&base));
     edit.plan(|_, _| unreachable!())
         .unwrap()
-        .apply(&mut dataset, &[])
+        .apply(&mut dataset, &[], ViewLimits::default())
         .unwrap();
     let mut edit = open(&book);
     edit.value.first = Some(iri(REPLACEMENT));
     edit.plan(|_, _| unreachable!())
         .unwrap()
-        .apply(&mut dataset, &[])
+        .apply(&mut dataset, &[], ViewLimits::default())
         .unwrap();
 
     // Removing an edge the terminator already carries repairs it and is valid.
@@ -710,7 +728,7 @@ ex:g { rdf:nil a ex:Book ; rdf:first ex:stray ; ex:source ex:old . }
     let mut repaired = MutableDataset::new(Arc::clone(&broken));
     edit.plan(|_, _| unreachable!())
         .unwrap()
-        .apply(&mut repaired, &[])
+        .apply(&mut repaired, &[], ViewLimits::default())
         .unwrap();
     assert!(
         !records(&repaired)
@@ -731,7 +749,7 @@ ex:g { rdf:nil a ex:Book ; rdf:first ex:stray ; rdf:rest ex:stray ; ex:source ex
     let mut partial = MutableDataset::new(Arc::clone(&both));
     edit.plan(|_, _| unreachable!())
         .unwrap()
-        .apply(&mut partial, &[])
+        .apply(&mut partial, &[], ViewLimits::default())
         .unwrap();
     let rows = records(&partial);
     assert!(!rows.iter().any(|record| record.quad.p == iri(rdf::FIRST)));
@@ -752,7 +770,7 @@ ex:g { rdf:nil a ex:Book ; rdf:first ex:stray ; rdf:rest ex:stray ; ex:source ex
 }
 
 #[test]
-fn apply_with_limits_uses_the_callers_snapshot_ceilings() {
+fn apply_uses_the_callers_snapshot_ceilings() {
     let base = books();
     let mapping = Mapping::new(CLASS, BOOK_FIELDS).unwrap();
     let address = ResourceRef::<Book>::new(iri(A), GraphSelector::Named(iri(G))).unwrap();
@@ -769,12 +787,12 @@ fn apply_with_limits_uses_the_callers_snapshot_ceilings() {
     let mut dataset = MutableDataset::new(Arc::clone(&base));
     let before = records(&dataset);
     assert!(matches!(
-        plan.apply_with_limits(&mut dataset, &[], tight),
+        plan.apply(&mut dataset, &[], tight),
         Err(EditError::Native(_))
     ));
     assert_eq!(records(&dataset), before);
 
-    plan.apply_with_limits(&mut dataset, &[], ViewLimits::default())
+    plan.apply(&mut dataset, &[], ViewLimits::default())
         .unwrap();
     assert!(records(&dataset).contains(&title("New", G)));
 }
@@ -803,7 +821,9 @@ fn a_plan_refuses_a_resource_whose_class_assertion_is_gone_in_the_selected_graph
     assert!(gone.remove_record(&class_in(G)));
     assert!(gone.insert_record(&class_in(H)).unwrap());
     let before = records(&gone);
-    let error = plan.apply(&mut gone, &[]).unwrap_err();
+    let error = plan
+        .apply(&mut gone, &[], ViewLimits::default())
+        .unwrap_err();
     assert!(matches!(error, EditError::ResourceMissing));
     assert_eq!(
         Capture::read(&error).code,
@@ -814,10 +834,11 @@ fn a_plan_refuses_a_resource_whose_class_assertion_is_gone_in_the_selected_graph
     // Restoring the assertion in the selected graph lets the same plan apply.
     assert!(gone.remove_record(&class_in(H)));
     assert!(gone.insert_record(&class_in(G)).unwrap());
-    plan.apply(&mut gone, &[]).unwrap();
+    plan.apply(&mut gone, &[], ViewLimits::default()).unwrap();
     assert!(records(&gone).contains(&title("New", G)));
     let mut untouched = MutableDataset::new(base);
-    plan.apply(&mut untouched, &[]).unwrap();
+    plan.apply(&mut untouched, &[], ViewLimits::default())
+        .unwrap();
     assert!(records(&untouched).contains(&title("New", G)));
 }
 
@@ -865,7 +886,9 @@ fn claims_that_do_not_describe_an_added_assertion_are_refused_and_valid_claims_a
     let mut dataset = MutableDataset::new(Arc::clone(&base));
     let before = records(&dataset);
     for (reason, claims) in refused {
-        let error = plan.apply(&mut dataset, claims).unwrap_err();
+        let error = plan
+            .apply(&mut dataset, claims, ViewLimits::default())
+            .unwrap_err();
         assert_claim(&error, reason);
         assert_eq!(records(&dataset), before);
         assert_eq!((dataset.added_len(), dataset.suppressed_len()), (0, 0));
@@ -874,15 +897,22 @@ fn claims_that_do_not_describe_an_added_assertion_are_refused_and_valid_claims_a
     // An edit that changes nothing has no assertion for a claim to describe.
     let mut empty = MutableDataset::new(Arc::clone(&base));
     let error = untouched
-        .apply(&mut empty, std::slice::from_ref(&valid_binding))
+        .apply(
+            &mut empty,
+            std::slice::from_ref(&valid_binding),
+            ViewLimits::default(),
+        )
         .unwrap_err();
     assert_claim(&error, "an empty edit has no replacement targets");
     assert_eq!(records(&empty), before);
-    untouched.apply(&mut empty, &[]).unwrap();
+    untouched
+        .apply(&mut empty, &[], ViewLimits::default())
+        .unwrap();
 
     plan.apply(
         &mut dataset,
         &[valid_binding.clone(), valid_annotation.clone()],
+        ViewLimits::default(),
     )
     .unwrap();
     let after = records(&dataset);

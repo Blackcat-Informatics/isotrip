@@ -290,6 +290,11 @@ impl Context<'_> {
         {
             report.push("matrixDefinition", definition);
         }
+        if success.is_some()
+            && let Some(context) = self.dataset_context(c)?
+        {
+            report.push("datasetDefinitions", context);
+        }
         Ok(report)
     }
 }

@@ -7,7 +7,7 @@ use super::Receiver;
 use super::document::{Fields, items, string, tuple, variant};
 use super::{
     Adapter, COMPARE, Cancellation, Digest, Error, Profile, Projection, Result, Sha256, Source,
-    Syntax, Value, bounded, canonical, climate,
+    Value, bounded, canonical, climate,
     contract::{Authority, METHODS, Mapping, Method, pair, triple},
     decode, digest, ensure, hex, parse, rdf,
 };
@@ -105,8 +105,17 @@ fn seals(delivery: Option<&Delivery>) -> (Option<&Digest>, Option<&Digest>) {
     )
 }
 
-fn compare(left: &Projection, right: &Projection, stop: &Cancellation) -> Result<()> {
-    ensure(left.view_equal(right, COMPARE, stop)?)
+impl Mapping<'_> {
+    fn compare(&self, left: &Projection, right: &Projection, stop: &Cancellation) -> Result<()> {
+        let limits = if let Some(binding) = &self.intermediate {
+            binding
+                .restrict(rdf(self.host.limits[Quantity::Product]))?
+                .comparison
+        } else {
+            COMPARE
+        };
+        ensure(left.view_equal(right, limits, stop)?)
+    }
 }
 
 fn adapter(limit: usize, stop: &Cancellation) -> Adapter<'_> {
@@ -144,17 +153,22 @@ fn reopen(
     Ok(project(rows)?)
 }
 
-fn graph(profile: &Profile, bytes: &[u8], limit: usize, stop: &Cancellation) -> Result<Projection> {
-    let source = isotrip_rdf::Source {
-        bytes,
-        syntax: Syntax::TriG,
-        base: None,
-    };
-    let data = adapter(limit, stop).read(source)?;
+fn graph(
+    syntax: &isotrip_rdf::Binding,
+    profile: &Profile,
+    bytes: &[u8],
+    limit: usize,
+    stop: &Cancellation,
+) -> Result<Projection> {
+    let data = adapter(limit, stop).reopen(syntax, bytes)?;
     Ok(profile.recover(&data, false, stop)?)
 }
 
 impl Mapping<'_> {
+    fn syntax(&self) -> Result<&isotrip_rdf::Binding> {
+        self.intermediate.as_ref().ok_or(Error::Bind)
+    }
+
     fn write(
         &self,
         profile: &Profile,
@@ -198,9 +212,15 @@ impl Mapping<'_> {
     ) -> Result<(Delivery, Option<Vec<u8>>)> {
         if let Some(to) = &self.to {
             let rdf = adapter(self.host.limits[Quantity::Product], stop)
-                .write(view.dataset(), Syntax::TriG)?;
-            let mapped = graph(to, &rdf, self.host.limits[Quantity::Product], stop)?;
-            compare(view, &mapped, stop)?;
+                .write(view.dataset(), self.syntax()?)?;
+            let mapped = graph(
+                self.syntax()?,
+                to,
+                &rdf,
+                self.host.limits[Quantity::Product],
+                stop,
+            )?;
+            self.compare(view, &mapped, stop)?;
             let primary = Hashed::new(self.write(to, &self.target_plan, &mapped, stop)?);
             Ok((
                 Delivery {
@@ -252,7 +272,7 @@ impl Mapping<'_> {
                 primary.digest,
                 stop,
             )?;
-            compare(source, &delivered, stop)?;
+            self.compare(source, &delivered, stop)?;
             Ok(Some(delivered))
         } else {
             climate::check(self, &primary.bytes, source, stop)?;
@@ -285,9 +305,15 @@ impl Mapping<'_> {
                 Ok,
             )?;
             let rdf = adapter(self.host.limits[Quantity::Product], stop)
-                .write(delivered.dataset(), Syntax::TriG)?;
-            let inverse = graph(&self.from, &rdf, self.host.limits[Quantity::Product], stop)?;
-            compare(&delivered, &inverse, stop)?;
+                .write(delivered.dataset(), self.syntax()?)?;
+            let inverse = graph(
+                self.syntax()?,
+                &self.from,
+                &rdf,
+                self.host.limits[Quantity::Product],
+                stop,
+            )?;
+            self.compare(&delivered, &inverse, stop)?;
             let plans = self.source_plan.as_ref().ok_or(Error::Bind)?;
             let recovered = self.write(&self.from, plans, &inverse, stop)?;
             let readback = reopen(
@@ -298,7 +324,7 @@ impl Mapping<'_> {
                 Sha256::digest(&recovered),
                 stop,
             )?;
-            compare(&inverse, &readback, stop)?;
+            self.compare(&inverse, &readback, stop)?;
             Ok((recovered, readback))
         } else {
             let witness = delivery.witness.as_ref().ok_or(Error::Evidence)?;
@@ -323,7 +349,7 @@ impl Mapping<'_> {
             let (delivery, rdf) = self.produce(view, source, stop)?;
             let delivered = self.forward(view, &delivery.primary, stop)?;
             let (_, returned) = self.inverse(&delivery, delivered, stop)?;
-            compare(view, &returned, stop)?;
+            self.compare(view, &returned, stop)?;
             ensure(view.same_authority(&returned))?;
             reply.insert("status", "committed");
             reply.insert("primary", hex::encode(&delivery.primary.bytes));
@@ -435,8 +461,12 @@ fn verify(
         if map.to.is_some() {
             let limit = map.host.limits[Quantity::Product];
             let rdf = required(cmd.rdf.as_deref(), limit)?;
-            ensure(rdf == adapter(limit, stop).write(view.dataset(), Syntax::TriG)?)?;
-            compare(view, &graph(&map.from, &rdf, limit, stop)?, stop)?;
+            ensure(rdf == adapter(limit, stop).write(view.dataset(), map.syntax()?)?)?;
+            map.compare(
+                view,
+                &graph(map.syntax()?, &map.from, &rdf, limit, stop)?,
+                stop,
+            )?;
             ensure(
                 required(cmd.rows.as_deref(), limit)? == super::logical::rows(view, limit, stop)?,
             )?;
@@ -445,7 +475,7 @@ fn verify(
         }
         let (_, returned) = map.inverse(delivery, delivered, stop)?;
         ensure(view.same_authority(&returned))?;
-        compare(view, &returned, stop)?;
+        map.compare(view, &returned, stop)?;
     } else {
         ensure(cmd.rows.is_none() && cmd.rdf.is_none())?;
     }
@@ -454,7 +484,7 @@ fn verify(
 
 fn evidence(error: Error) -> Error {
     match error.code().as_str() {
-        "E_LIMIT" | "E_CANCEL" => error,
+        "E_LIMIT" | "E_CANCEL" | "E_EXCLUDED" | "E_CAPABILITY" => error,
         _ => Error::Evidence,
     }
 }

@@ -499,56 +499,56 @@ count = 1
 
 [[row]]
 id = 'direction:isotrip-rdf:nquads-read'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-rdf/src/read.rs'
 anchor = "pub fn read(&self, source: Source<'_>)"
 count = 1
 
 [[row]]
 id = 'direction:isotrip-rdf:nquads-write'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-rdf/src/write.rs'
 anchor = 'pub fn write<V: FallibleDatasetView>('
 count = 1
 
 [[row]]
 id = 'direction:isotrip-rdf:ntriples-read'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-rdf/src/read.rs'
 anchor = "pub fn read(&self, source: Source<'_>)"
 count = 1
 
 [[row]]
 id = 'direction:isotrip-rdf:ntriples-write'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-rdf/src/write.rs'
 anchor = 'pub fn write<V: FallibleDatasetView>('
 count = 1
 
 [[row]]
 id = 'direction:isotrip-rdf:trig-read'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-rdf/src/read.rs'
 anchor = "pub fn read(&self, source: Source<'_>)"
 count = 1
 
 [[row]]
 id = 'direction:isotrip-rdf:trig-write'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-rdf/src/write.rs'
 anchor = 'pub fn write<V: FallibleDatasetView>('
 count = 1
 
 [[row]]
 id = 'direction:isotrip-rdf:turtle-read'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-rdf/src/read.rs'
 anchor = "pub fn read(&self, source: Source<'_>)"
 count = 1
 
 [[row]]
 id = 'direction:isotrip-rdf:turtle-write'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-rdf/src/write.rs'
 anchor = 'pub fn write<V: FallibleDatasetView>('
 count = 1
@@ -1100,20 +1100,6 @@ anchor = 'items: 1_000_000'
 count = 1
 
 [[row]]
-id = 'limit:isotrip-convert:portable-parser'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/limits.rs'
-anchor = 'parser_memory: 64 << 20'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-convert:portable-rdf-body'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/limits.rs'
-anchor = 'graphs: 10_000'
-count = 1
-
-[[row]]
 id = 'limit:isotrip-convert:portable-workspace'
 state = 'bypass'
 path = 'crates/isotrip-convert/src/limits.rs'
@@ -1201,7 +1187,7 @@ count = 1
 id = 'limit:isotrip-exchange:compare-use'
 state = 'bypass'
 path = 'crates/isotrip-exchange/src/exchange.rs'
-anchor = 'view_equal(right, COMPARE'
+anchor = 'left.view_equal(right, limits, stop)'
 count = 1
 
 [[row]]
@@ -1417,15 +1403,8 @@ count = 1
 [[row]]
 id = 'limit:isotrip-rdf:decimal-digits'
 state = 'annotation'
-path = 'crates/isotrip-rdf/src/resource/layout.rs'
+path = 'crates/isotrip-rdf/src/operation/number.rs'
 anchor = 'kept.checked_add(zeros)? > 39'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-rdf:view-limits'
-state = 'bypass'
-path = 'crates/isotrip-rdf/src/resource/edit.rs'
-anchor = 'ViewLimits::default()'
 count = 1
 
 [[row]]
@@ -1660,13 +1639,6 @@ anchor = 'isotrip_convert::portable_limits()'
 count = 1
 
 [[row]]
-id = 'route:adapters:rdf-syntax-table'
-state = 'bypass'
-path = 'adapters/README.md'
-anchor = '| Route token | Syntax | Admitted graph structure |'
-count = 1
-
-[[row]]
 id = 'route:architecture:present-readers'
 state = 'bypass'
 path = 'docs/architecture/README.md'
@@ -1737,20 +1709,6 @@ anchor = 'names in Profiles U, T and N and Binary §§7.3.4 and 8.1 bind to the 
 count = 1
 
 [[row]]
-id = 'route:fidelity:native-admission'
-state = 'bypass'
-path = 'spec/fidelity/isotrip-fidelity-0.3.md'
-anchor = '| Target | Exact `dataset` admission |'
-count = 1
-
-[[row]]
-id = 'route:fidelity:rdf-dataset'
-state = 'bypass'
-path = 'spec/fidelity/isotrip-fidelity-0.3.md'
-anchor = 'Use `rdf-dataset-1` between an advertised pair of native syntaxes'
-count = 1
-
-[[row]]
 id = 'route:fidelity:t5-bindings'
 state = 'bypass'
 path = 'spec/fidelity/isotrip-fidelity-0.3.md'
@@ -1769,13 +1727,6 @@ id = 'route:integrations:gzip-suffix'
 state = 'definition'
 path = 'integrations/README.md'
 anchor = 'Append `.gz` once per gzip layer'
-count = 1
-
-[[row]]
-id = 'route:integrations:rdf-tokens'
-state = 'bypass'
-path = 'integrations/README.md'
-anchor = 'For RDF 1.2 use `ttl`, `trig`, `nt` or `nq`.'
 count = 1
 
 [[row]]
@@ -1978,7 +1929,7 @@ count = 1
 id = 'selector:isotrip-convert:format-name'
 state = 'bypass'
 path = 'crates/isotrip-convert/src/plan.rs'
-anchor = 'Self::Rdf(s) => s.token(),'
+anchor = 'Self::Itp => "itp",'
 count = 1
 
 [[row]]
@@ -2028,13 +1979,6 @@ id = 'selector:isotrip-convert:refuse-empty-schema'
 state = 'bypass'
 path = 'crates/isotrip-convert/src/columnar.rs'
 anchor = 'return Err("empty columnar schema".into());'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-convert:report-trig'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/rdf_report.rs'
-anchor = '.write(data.as_ref(), Syntax::TriG)?'
 count = 1
 
 [[row]]
@@ -2090,7 +2034,7 @@ count = 1
 id = 'selector:isotrip-convert:unobserved-names'
 state = 'bypass'
 path = 'crates/isotrip-convert/src/lib.rs'
-anchor = 'Format::Rdf(_) | Format::Itp => ledger.unobserved(name, "unit", &bytes),'
+anchor = 'Format::Itp => ledger.unobserved(name, "unit", &bytes),'
 count = 1
 
 [[row]]
@@ -2133,13 +2077,6 @@ id = 'selector:isotrip-exchange:execute'
 state = 'bypass'
 path = 'crates/isotrip-exchange/src/lib.rs'
 anchor = 'pub fn execute('
-count = 1
-
-[[row]]
-id = 'selector:isotrip-exchange:intermediate-syntax'
-state = 'bypass'
-path = 'crates/isotrip-exchange/src/exchange.rs'
-anchor = 'syntax: Syntax::TriG,'
 count = 1
 
 [[row]]
@@ -2249,7 +2186,7 @@ count = 1
 
 [[row]]
 id = 'selector:isotrip-ledger:registry-unit-rdf'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-ledger/src/lib.rs'
 anchor = 'contract_profile("unit", to, &[conversion::ASSET])'
 count = 1
@@ -2409,73 +2346,10 @@ anchor = "pub fn new(slot: u8, maxima: &'a [u32])"
 count = 1
 
 [[row]]
-id = 'selector:isotrip-rdf:capture-source'
-state = 'bypass'
-path = 'crates/isotrip-rdf/src/lib.rs'
-anchor = '(vec![], vec![Exclusion::SourceBytes(source.bytes.len())])'
-count = 1
-
-[[row]]
 id = 'selector:isotrip-rdf:layout-binding'
 state = 'annotation'
 path = 'crates/isotrip-rdf/src/resource/layout.rs'
 anchor = "pub struct LayoutBinding<'a> {"
-count = 1
-
-[[row]]
-id = 'selector:isotrip-rdf:refuse-empty-named-graph'
-state = 'bypass'
-path = 'crates/isotrip-rdf/src/write.rs'
-anchor = '"empty-named-graph"'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-rdf:refuse-literal-read'
-state = 'bypass'
-path = 'crates/isotrip-rdf/src/resource/literal.rs'
-anchor = '(XsdValue::Binary { bytes, .. }, Shape::Bytes) => Scalar::Bytes(Cow::Owned(bytes)),'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-rdf:refuse-literal-write'
-state = 'bypass'
-path = 'crates/isotrip-rdf/src/resource/literal.rs'
-anchor = 'Scalar::Bytes(bytes) if datatype == XsdDatatype::Base64Binary => {'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-rdf:refuse-named-graph'
-state = 'bypass'
-path = 'crates/isotrip-rdf/src/write.rs'
-anchor = 'Syntax::NTriples | Syntax::Turtle => ("named-graph"'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-rdf:refuse-tag-case'
-state = 'bypass'
-path = 'crates/isotrip-rdf/src/resource/term.rs'
-anchor = 'if !langtag::is_identity_folded(language) {'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-rdf:syntax-enum'
-state = 'bypass'
-path = 'crates/isotrip-rdf/src/lib.rs'
-anchor = 'pub enum Syntax {'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-rdf:syntax-native'
-state = 'bypass'
-path = 'crates/isotrip-rdf/src/lib.rs'
-anchor = 'Self::Turtle => NativeRdfFormat::Turtle,'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-rdf:syntax-token'
-state = 'bypass'
-path = 'crates/isotrip-rdf/src/lib.rs'
-anchor = 'Self::Turtle => "turtle12",'
 count = 1
 
 [[row]]
@@ -2654,13 +2528,6 @@ anchor = 'FILES.contains(&c.to.as_str())'
 count = 3
 
 [[row]]
-id = 'selector:isotrip:plan-native'
-state = 'bypass'
-path = 'crates/isotrip/src/routes.rs'
-anchor = '"rdf-dataset-1" => self.native_plan(c, source, facts)?.into(),'
-count = 1
-
-[[row]]
 id = 'selector:isotrip:refuse-control-revision'
 state = 'bypass'
 path = 'crates/isotrip/src/control.rs'
@@ -2693,13 +2560,6 @@ id = 'selector:isotrip:route-mode'
 state = 'bypass'
 path = 'crates/isotrip/src/routes.rs'
 anchor = '"itp-a" => Ok(Mode::Archive),'
-count = 1
-
-[[row]]
-id = 'selector:isotrip:route-native'
-state = 'bypass'
-path = 'crates/isotrip/src/routes.rs'
-anchor = 'pub(super) const NATIVE: [Syntax; 4] = ['
 count = 1
 
 [[row]]
@@ -2759,11 +2619,6 @@ count = 2
 bypass = 0
 
 [[name]]
-id = 'name:crates/isotrip-convert/src/documents.rs:ntriples'
-count = 1
-bypass = 1
-
-[[name]]
 id = 'name:crates/isotrip-convert/src/documents.rs:org'
 count = 2
 bypass = 0
@@ -2794,49 +2649,14 @@ count = 5
 bypass = 5
 
 [[name]]
-id = 'name:crates/isotrip-convert/src/plan.rs:nq'
-count = 1
-bypass = 1
-
-[[name]]
-id = 'name:crates/isotrip-convert/src/plan.rs:nquads'
-count = 2
-bypass = 2
-
-[[name]]
-id = 'name:crates/isotrip-convert/src/plan.rs:nt'
-count = 1
-bypass = 1
-
-[[name]]
-id = 'name:crates/isotrip-convert/src/plan.rs:ntriples'
-count = 2
-bypass = 2
-
-[[name]]
-id = 'name:crates/isotrip-convert/src/plan.rs:trig'
-count = 3
-bypass = 3
-
-[[name]]
-id = 'name:crates/isotrip-convert/src/plan.rs:ttl'
-count = 1
-bypass = 1
-
-[[name]]
-id = 'name:crates/isotrip-convert/src/plan.rs:turtle'
-count = 2
-bypass = 2
-
-[[name]]
 id = 'name:crates/isotrip-convert/src/rdf_report.rs:itp'
 count = 1
 bypass = 1
 
 [[name]]
 id = 'name:crates/isotrip-convert/src/rdf_report.rs:trig'
-count = 2
-bypass = 2
+count = 1
+bypass = 1
 
 [[name]]
 id = 'name:crates/isotrip-convert/src/rdf_report.rs:xml'
@@ -2872,11 +2692,6 @@ bypass = 11
 id = 'name:crates/isotrip-exchange/src/exchange.rs:json'
 count = 2
 bypass = 2
-
-[[name]]
-id = 'name:crates/isotrip-exchange/src/exchange.rs:trig'
-count = 4
-bypass = 4
 
 [[name]]
 id = 'name:crates/isotrip-exchange/src/lib.rs:json'
@@ -2965,13 +2780,13 @@ bypass = 1
 
 [[name]]
 id = 'name:crates/isotrip-ledger/src/lib.rs:nquads'
-count = 3
-bypass = 3
+count = 2
+bypass = 2
 
 [[name]]
 id = 'name:crates/isotrip-ledger/src/lib.rs:ntriples'
-count = 3
-bypass = 3
+count = 2
+bypass = 2
 
 [[name]]
 id = 'name:crates/isotrip-ledger/src/lib.rs:rdfxml'
@@ -2980,13 +2795,13 @@ bypass = 3
 
 [[name]]
 id = 'name:crates/isotrip-ledger/src/lib.rs:trig'
-count = 3
-bypass = 3
+count = 2
+bypass = 2
 
 [[name]]
 id = 'name:crates/isotrip-ledger/src/lib.rs:turtle'
-count = 3
-bypass = 3
+count = 2
+bypass = 2
 
 [[name]]
 id = 'name:crates/isotrip-ledger/src/lib.rs:xml'
@@ -3195,8 +3010,8 @@ bypass = 3
 
 [[name]]
 id = 'name:crates/isotrip/src/routes.rs:gpd'
-count = 6
-bypass = 6
+count = 1
+bypass = 1
 
 [[name]]
 id = 'name:crates/isotrip/src/routes.rs:itp'
@@ -3205,26 +3020,6 @@ bypass = 14
 
 [[name]]
 id = 'name:crates/isotrip/src/routes.rs:json'
-count = 1
-bypass = 1
-
-[[name]]
-id = 'name:crates/isotrip/src/routes.rs:nquads'
-count = 1
-bypass = 1
-
-[[name]]
-id = 'name:crates/isotrip/src/routes.rs:ntriples'
-count = 1
-bypass = 1
-
-[[name]]
-id = 'name:crates/isotrip/src/routes.rs:trig'
-count = 1
-bypass = 1
-
-[[name]]
-id = 'name:crates/isotrip/src/routes.rs:turtle'
 count = 1
 bypass = 1
 

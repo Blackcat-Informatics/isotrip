@@ -202,7 +202,9 @@ with the code `E_LIMIT`. A refusal whose evidence does not fit still
 replies with its `error` and the status `refused`, and its `ledger` is
 `null`.
 
-For RDF 1.2 use `ttl`, `trig`, `nt` or `nq`. The ordinary CSV and JSON
+For RDF 1.2 select an endpoint from the advertised
+[dataset definitions](../spec/formats/README.md#dataset-documents).
+The ordinary CSV and JSON
 exports produce one record per distinct assertion, including reifier and
 annotation assertions. Each record names the graph, subject, predicate
 and readable object. Empty graphs have no record. `Engine::mapped`

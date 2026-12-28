@@ -914,96 +914,104 @@ id = 'direction:isotrip-rdf:nquads-read'
 path = 'crates/isotrip-rdf/src/read.rs'
 anchor = "pub fn read(&self, source: Source<'_>)"
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:datasets:direction-admission'
 format = 'N-Quads'
 edition = '1.2'
 direction = 'read'
 model = 'graph'
-note = 'The adapter selects the N-Quads parser from a closed syntax enumeration and yields a dataset with named graphs.'
+note = 'The grammar declaration selects the reader and the admitted dataset features.'
 
 [[direction]]
 id = 'direction:isotrip-rdf:nquads-write'
 path = 'crates/isotrip-rdf/src/write.rs'
 anchor = 'pub fn write<V: FallibleDatasetView>('
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:datasets:direction-admission'
 format = 'N-Quads'
 edition = '1.2'
 direction = 'write'
 model = 'graph'
-note = 'The adapter writes N-Quads with graph refusals chosen by the syntax and reopens the output to compare datasets.'
+note = 'The selected grammar controls graph admission, writing and dataset comparison.'
 
 [[direction]]
 id = 'direction:isotrip-rdf:ntriples-read'
 path = 'crates/isotrip-rdf/src/read.rs'
 anchor = "pub fn read(&self, source: Source<'_>)"
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:datasets:direction-admission'
 format = 'N-Triples'
 edition = '1.2'
 direction = 'read'
 model = 'graph'
-note = 'The adapter selects the N-Triples parser from a closed syntax enumeration and yields a default graph only.'
+note = 'The grammar declaration selects the reader and the admitted dataset features.'
 
 [[direction]]
 id = 'direction:isotrip-rdf:ntriples-write'
 path = 'crates/isotrip-rdf/src/write.rs'
 anchor = 'pub fn write<V: FallibleDatasetView>('
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:datasets:direction-admission'
 format = 'N-Triples'
 edition = '1.2'
 direction = 'write'
 model = 'graph'
-note = 'The adapter writes N-Triples with graph refusals chosen by the syntax and reopens the output to compare datasets.'
+note = 'The selected grammar controls graph admission, writing and dataset comparison.'
 
 [[direction]]
 id = 'direction:isotrip-rdf:trig-read'
 path = 'crates/isotrip-rdf/src/read.rs'
 anchor = "pub fn read(&self, source: Source<'_>)"
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:datasets:direction-admission'
 format = 'TriG'
 edition = '1.2'
 direction = 'read'
 model = 'graph'
-note = 'The adapter selects the TriG parser from a closed syntax enumeration and yields a dataset with named graphs.'
+note = 'The grammar declaration selects the reader and the admitted dataset features.'
 
 [[direction]]
 id = 'direction:isotrip-rdf:trig-write'
 path = 'crates/isotrip-rdf/src/write.rs'
 anchor = 'pub fn write<V: FallibleDatasetView>('
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:datasets:direction-admission'
 format = 'TriG'
 edition = '1.2'
 direction = 'write'
 model = 'graph'
-note = 'The adapter writes TriG with graph refusals chosen by the syntax and reopens the output to compare datasets.'
+note = 'The selected grammar controls graph admission, writing and dataset comparison.'
 
 [[direction]]
 id = 'direction:isotrip-rdf:turtle-read'
 path = 'crates/isotrip-rdf/src/read.rs'
 anchor = "pub fn read(&self, source: Source<'_>)"
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:datasets:direction-admission'
 format = 'Turtle'
 edition = '1.2'
 direction = 'read'
 model = 'graph'
-note = 'The adapter selects the Turtle parser from a closed syntax enumeration and yields a default graph only.'
+note = 'The grammar declaration selects the reader and the admitted dataset features.'
 
 [[direction]]
 id = 'direction:isotrip-rdf:turtle-write'
 path = 'crates/isotrip-rdf/src/write.rs'
 anchor = 'pub fn write<V: FallibleDatasetView>('
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:datasets:direction-admission'
 format = 'Turtle'
 edition = '1.2'
 direction = 'write'
 model = 'graph'
-note = 'The adapter writes Turtle with graph refusals chosen by the syntax and reopens the output to compare datasets.'
+note = 'The selected grammar controls graph admission, writing and dataset comparison.'
 
 [[direction]]
 id = 'direction:isotrip-toml:toml-cover'
