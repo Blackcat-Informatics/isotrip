@@ -4,8 +4,8 @@
 //! Manifest validation, exact part concatenation and verified global indices.
 
 use super::{
-    AssetLimits, Body, Cancellation, Code, Decoder, Error, append, checkpoint, cursor, debit,
-    storage, verify,
+    AssetLimits, Body, Code, Decoder, Error, Source, append, checkpoint, cursor, debit, storage,
+    verify,
 };
 use std::ops::Range;
 
@@ -131,8 +131,9 @@ impl AssetLimits {
         profile: u8,
         record: usize,
         source: &mut Vec<u8>,
-        stop: &Cancellation,
+        admission: Source<'_>,
     ) -> Result<MapIndex, Error> {
+        let stop = admission.stop;
         let at = input.offset();
         let tag = input.octet()?;
         let length_at = input.offset();
@@ -200,7 +201,7 @@ impl AssetLimits {
             .try_reserve_exact(length)
             .map_err(|_reserve| Code::Limit.at(at))?;
         for (i, body) in parts.iter().enumerate() {
-            self.part(&index, i, *body, source, stop)
+            self.part(&index, i, *body, source, admission)
                 .map_err(|error| error.in_record(index.first + i))?;
         }
         verify(source, digest, digest_at, stop)?;
@@ -213,8 +214,9 @@ impl AssetLimits {
         i: usize,
         body: Body<'_>,
         source: &mut Vec<u8>,
-        stop: &Cancellation,
+        admission: Source<'_>,
     ) -> Result<(), Error> {
+        let stop = admission.stop;
         let at = body.offset;
         checkpoint(stop, at)?;
         let start = source.len();
@@ -239,9 +241,8 @@ impl AssetLimits {
                         rows: items,
                         width,
                     }),
-                    usize::try_from(body.key).map_err(|_key| Code::Order.at(at))?,
                     source,
-                    stop,
+                    admission,
                 )?;
             }
             (0x34, _) => return Err(Code::Map.at(at)),
@@ -254,7 +255,8 @@ impl AssetLimits {
                 items,
                 i + 1 == index.len(),
                 at,
-                stop,
+                admission,
+                self.scratch,
             )?;
         }
         Ok(())
@@ -267,13 +269,29 @@ fn boundaries(
     items: usize,
     last: bool,
     at: usize,
-    stop: &Cancellation,
+    admission: Source<'_>,
+    scratch: usize,
 ) -> Result<(), Error> {
+    let stop = admission.stop;
     if !last && !bytes.ends_with(b"\n") {
         return Err(Code::Map.at(at));
     }
     if let Layout::Csv(width) = layout {
-        if super::csv_dimensions(bytes, at, Code::Map, stop)? != (items, width) {
+        // The complete source admits its initial mark once. A continuation
+        // can begin with that same scalar as ordinary cell content.
+        let summary = admission.binding(scratch, at)?.visit(
+            bytes,
+            true,
+            stop,
+            |problem| match problem {
+                isotrip_matrix::Problem::Syntax(offset) if last || offset < bytes.len() => {
+                    Code::Profile.at(at + offset)
+                }
+                _ => admission.refused(problem.code(), at, Code::Map),
+            },
+            |_| Ok(()),
+        )?;
+        if (summary.records, summary.width) != (items, Some(width)) {
             return Err(Code::Map.at(at));
         }
     } else {

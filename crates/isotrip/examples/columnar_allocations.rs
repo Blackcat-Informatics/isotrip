@@ -15,9 +15,9 @@
 //! `read` and `write` go through the profile, so they include the source
 //! digest, the profile checks and the projection; `write` also reopens its
 //! output. `physical` is `describe`, and the matrix lines are
-//! `read_matrix` and `write_matrix`, which decode and encode without a profile.
+//! `Matrices::read` and `Matrices::write`, which decode and encode without a profile.
 
-use isotrip_columnar::{BINDINGS, describe, read, read_matrix, write, write_matrix};
+use isotrip_columnar::{BINDINGS, Matrices, describe, read, write};
 use isotrip_profile::{Alias, Amounts, Cell, Pin, Profile, Source, Store, Table};
 use std::hint::black_box;
 use std::io::Write as _;
@@ -215,21 +215,21 @@ fn table(
 fn matrix(out: &mut std::fs::File, case: &str, bytes: &[u8]) -> Result<(), Failure> {
     let stop = Stop::default();
     let limits = Amounts::default();
-    let strings = read_matrix(bytes, limits, &stop)?;
+    let strings = Matrices::installed().read(bytes, limits, &stop)?;
     let octets = strings.iter().flatten().map(String::len).sum();
     measure(
         out,
         &format!("{case} arrow read"),
         bytes.len(),
         |_| octets,
-        || Ok(read_matrix(bytes, limits, &stop)?),
+        || Ok(Matrices::installed().read(bytes, limits, &stop)?),
     )?;
     measure(
         out,
         &format!("{case} arrow write"),
         octets,
         Vec::len,
-        || Ok(write_matrix(&strings, limits, &stop)?),
+        || Ok(Matrices::installed().write(&strings, limits, &stop)?),
     )
 }
 
@@ -270,6 +270,6 @@ fn main() -> Result<(), Failure> {
     let strings = (0..ROWS)
         .map(|i| (0..4).map(|k| format!("cell {i}.{k} é")).collect())
         .collect::<Vec<Vec<String>>>();
-    let bytes = write_matrix(&strings, Amounts::default(), &Stop::default())?;
+    let bytes = Matrices::installed().write(&strings, Amounts::default(), &Stop::default())?;
     matrix(&mut out, "matrix-4096x4", &bytes)
 }

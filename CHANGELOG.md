@@ -5,6 +5,15 @@
 
 ## Unreleased packages
 
+- [`isotrip-matrix`](crates/isotrip-matrix/src/lib.rs) binds text matrices,
+  named records and spelling recovery to a registered definition. Replace
+  `Format::Csv` with `Format::matrix()` or `Format::Matrix(alias)`. Supply
+  `UnitOptions.matrix` for text matrix assets and `Physical::matrices` on
+  a custom host. Use `Binding::visit` for borrowed cells and `Matrices::read`
+  and `Matrices::write` for Arrow batches. The command supplies both bindings.
+  Set `SuppliedBinding.terms` to `RecordTerms::default()` for IRI keys and
+  cells that accept IRIs and literals.
+
 - [`isotrip-tree`](crates/isotrip-tree/src/lib.rs) binds ordered documents,
   typed objects, matrices, named records and [edits](docs/capabilities/README.md#edit-a-document)
   to registered definitions. Resolve the carrier with `Engine::endpoint`,

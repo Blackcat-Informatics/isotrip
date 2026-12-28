@@ -27,9 +27,7 @@
     reason = "a helper outside a test function fails its test"
 )]
 
-use isotrip_columnar::{
-    BINDINGS, Error, PageUnion, describe, read, read_matrix, write, write_matrix,
-};
+use isotrip_columnar::{BINDINGS, Error, Matrices, PageUnion, describe, read, write};
 use isotrip_core::Cancellation;
 use isotrip_profile::{Alias, Amounts, Cell, Code, Pin, Profile, Quantity, Source, Store, Table};
 use purrdf_xsd as _;
@@ -297,13 +295,20 @@ fn stored_and_newly_written_matrix_streams_hold_the_same_strings() {
         (file!("matrix.arrow"), matrix()),
         (file!("matrix-empty.arrow"), Vec::new()),
     ] {
-        let written = write_matrix(&strings, limits, &stop).expect("matrix");
+        let written = Matrices::installed()
+            .write(&strings, limits, &stop)
+            .expect("matrix");
         assert_framed(
             &Alias::lookup("arrow").expect("installed carrier"),
             &written,
         );
         for bytes in [stored, written.as_slice()] {
-            assert_eq!(read_matrix(bytes, limits, &stop).expect("matrix"), strings);
+            assert_eq!(
+                Matrices::installed()
+                    .read(bytes, limits, &stop)
+                    .expect("matrix"),
+                strings
+            );
         }
     }
 }
@@ -932,7 +937,9 @@ fn damaged_matrix_streams_are_refused() {
         ("trailing octet", Edit::Add(&[0]), Variant::Invalid),
         ("second schema", Edit::Restart(440), Variant::Invalid),
     ] {
-        let refused = read_matrix(&edit.apply(file), Amounts::default(), &stop).expect_err(name);
+        let refused = Matrices::installed()
+            .read(&edit.apply(file), Amounts::default(), &stop)
+            .expect_err(name);
         assert_eq!(variant(&refused), expected, "{name}");
     }
 }

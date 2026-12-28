@@ -19,6 +19,7 @@ pub(crate) fn operations() -> Registry {
     isotrip_columnar::registry()
         .join(isotrip_octets::registry())
         .and_then(|r| r.join(isotrip_tree::registry()))
+        .and_then(|r| r.join(isotrip_matrix::registry()))
         .expect("INVARIANT: no operation belongs to two packages")
 }
 
@@ -26,6 +27,7 @@ pub(crate) struct Local {
     pub registry: Registry,
     pub limits: Amounts,
     pub tree_limits: Amounts,
+    pub matrix_limits: Amounts,
     pub storage: Vec<(Alias, isotrip_format::Plan)>,
 }
 
@@ -34,6 +36,7 @@ impl Local {
         Self {
             registry: operations(),
             tree_limits: limits,
+            matrix_limits: limits,
             limits,
             storage: Vec::new(),
         }
@@ -73,17 +76,52 @@ impl Local {
         )
     }
 
+    pub(crate) fn matrix(&self) -> Result<isotrip_matrix::Binding, Code> {
+        let known = isotrip_matrix::installed().alias();
+        let (alias, spec) = self
+            .registry
+            .carriers()
+            .find(|(alias, _)| *alias == known)
+            .ok_or(Code::Bind)?;
+        isotrip_matrix::Binding::compile(
+            &self.registry,
+            alias.clone(),
+            &self.selected(alias, spec),
+            self.matrix_limits,
+        )
+    }
+
+    pub(crate) fn batches(&self) -> Result<isotrip_columnar::Matrices, Code> {
+        let known = isotrip_format::matrix_binding();
+        let (alias, spec) = self
+            .registry
+            .carriers()
+            .find(|(alias, _)| *alias == &known)
+            .ok_or(Code::Bind)?;
+        isotrip_columnar::Matrices::compile(&self.registry, alias, self.selected(alias, spec))
+    }
+
     pub(crate) fn physical(&self) -> Result<Physical, Code> {
-        let mut host = Physical::new(self.limits);
+        let mut host = Physical::with_matrix_limits(self.limits, self.matrix_limits);
         // The registrations whose definition takes the whole extent alone.
         let mut whole = Vec::new();
         // The definitions of the model of lines.
         let mut lines = Vec::new();
         let mut trees = Vec::new();
+        let mut matrices = Vec::new();
         for (alias, spec) in self.registry.carriers() {
             let selected = self.selected(alias, spec);
             match &selected.storage {
                 Storage::Rows(_) => (),
+                Storage::Matrix(_) => {
+                    matrices.push(isotrip_matrix::Binding::compile(
+                        &self.registry,
+                        alias.clone(),
+                        &selected,
+                        self.matrix_limits,
+                    )?);
+                    continue;
+                }
                 Storage::Tree(_) => {
                     trees.push(isotrip_tree::Binding::compile(
                         &self.registry,
@@ -128,7 +166,10 @@ impl Local {
             }
         }
         let host = host.lines(compile_lines(&self.registry, lines)?);
-        Ok(host.trees(trees).whole_extent(octets_name(&whole)))
+        Ok(host
+            .trees(trees)
+            .matrices(matrices)
+            .whole_extent(octets_name(&whole)))
     }
 }
 
@@ -203,7 +244,9 @@ pub(crate) fn installed_lines() -> Result<&'static Plan, Code> {
 fn profile_framing() -> Result<LineFraming, Code> {
     match installed_lines()?.storage() {
         Storage::Lines(binding) => Ok(binding.framing),
-        Storage::Rows(_) | Storage::Octets(_) | Storage::Tree(_) => Err(Code::Capability),
+        Storage::Rows(_) | Storage::Octets(_) | Storage::Tree(_) | Storage::Matrix(_) => {
+            Err(Code::Capability)
+        }
     }
 }
 
@@ -315,6 +358,7 @@ pub fn physical(registry: Registry, limits: Amounts) -> Result<Physical, Code> {
         registry,
         limits,
         tree_limits: limits,
+        matrix_limits: limits,
         storage: Vec::new(),
     }
     .physical()
@@ -379,7 +423,7 @@ mod tests {
         let data = include_bytes!("../tests/list-v2.parquet");
         let origin = engine.endpoint("parquet")?;
         let unit = engine.read(origin.format.clone(), data)?;
-        let target = Format::Csv.into();
+        let target = Format::matrix().into();
         let product = engine.export(&unit, &target, Preset::Sidecar)?;
         assert_eq!(
             product.primary,

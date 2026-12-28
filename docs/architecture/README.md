@@ -343,6 +343,16 @@ Every adapter of a format is two parts.
 library that owns its format. A binding that holds nothing of the bytes
 keeps what a format admits in its definition.
 
+[`isotrip-matrix`](../../crates/isotrip-matrix/src/lib.rs) binds the
+reader and writer of `thin-rust-delimited` to a
+[rectangular text definition](../../crates/isotrip-format/src/matrix.rs).
+A visitor sees each decoded cell, its quoting choice and the ending of
+each row. A named record uses the first row for field names. A matrix
+keeps that row as data. Neither reading needs RDF or a semantic profile.
+The asset binding checks the fixed grammar of Profile 02 before it
+projects cells to RDF. A different delimiter or quote belongs to a
+separate document mapping.
+
 [`isotrip-tree`](../../crates/isotrip-tree/src/lib.rs) runs without an
 RDF model. Its [operations](../../crates/isotrip-tree/src/operation/mod.rs)
 scan ordered occurrences, locate scalar ranges, spell replacements and

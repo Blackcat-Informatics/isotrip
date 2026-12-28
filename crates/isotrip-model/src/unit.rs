@@ -73,11 +73,11 @@ pub enum UnitError {
         source: isotrip_tree::Error,
     },
     /// A CSV record failed grammar or width checks.
-    Csv {
+    Matrix {
         /// One-based asset position.
         key: usize,
         /// Table reader failure.
-        source: purrdf_core::csv::CsvError,
+        source: isotrip_matrix::Code,
     },
     /// A typed source or binding could not be verified.
     Typed(isotrip_gpd::Error),
@@ -101,7 +101,7 @@ impl std::fmt::Display for UnitError {
             Self::Utf8 { key, source, .. } => write!(f, "E_UTF8 at asset {key}: {source}"),
             Self::Lines { key, source, .. } => write!(f, "lines of asset {key}: {source}"),
             Self::Tree { key, source, .. } => write!(f, "E_PROFILE at JSON asset {key}: {source}"),
-            Self::Csv { key, source, .. } => write!(f, "E_PROFILE at CSV asset {key}: {source}"),
+            Self::Matrix { key, source, .. } => write!(f, "E_PROFILE at CSV asset {key}: {source}"),
             Self::Typed(value) => write!(f, "typed interchange: {value}"),
             Self::Ownership => f.write_str("E_OWNERSHIP: generated graph conflict"),
             Self::Allocation(value) => write!(f, "unit allocation refused: {value}"),
@@ -119,7 +119,7 @@ impl std::error::Error for UnitError {
             Self::Utf8 { source, .. } => Some(source),
             Self::Lines { source, .. } => Some(source),
             Self::Tree { source, .. } => Some(source),
-            Self::Csv { source, .. } => Some(source),
+            Self::Matrix { source, .. } => Some(source),
             Self::Typed(e) => Some(e),
             Self::Allocation(e) => Some(e),
             Self::Storage(e) => Some(e),
@@ -200,6 +200,8 @@ pub struct UnitOptions<'a> {
     pub lines: Option<&'a dyn LineOperation>,
     /// Traversal for ordered document assets. Without one these assets fail with a missing capability.
     pub tree: Option<&'a isotrip_tree::Binding>,
+    /// Selected grammar of rectangular text assets. These assets require a reader.
+    pub matrix: Option<&'a isotrip_matrix::Binding>,
 }
 
 impl From<Limits> for UnitOptions<'_> {
@@ -210,6 +212,7 @@ impl From<Limits> for UnitOptions<'_> {
             expected: &[],
             lines: None,
             tree: None,
+            matrix: None,
         }
     }
 }

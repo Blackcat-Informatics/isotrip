@@ -39,6 +39,7 @@ dependencies = [
  "isotrip-convert",
  "isotrip-exchange",
  "isotrip-format",
+ "isotrip-matrix",
  "isotrip-model",
  "isotrip-octets",
  "isotrip-profile",
@@ -84,6 +85,7 @@ dependencies = [
  "isotrip-json",
  "isotrip-ledger",
  "isotrip-markdown",
+ "isotrip-matrix",
  "isotrip-mime",
  "isotrip-model",
  "isotrip-octets",
@@ -184,6 +186,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "isotrip-matrix"
+version = "0.1.0"
+dependencies = [
+ "isotrip-format",
+ "thin-rust-delimited",
+]
+
+[[package]]
 name = "isotrip-mime"
 version = "0.1.0"
 dependencies = [
@@ -201,6 +211,7 @@ version = "0.1.0"
 dependencies = [
  "isotrip-core",
  "isotrip-gpd",
+ "isotrip-matrix",
  "isotrip-tree",
  "purrdf-core",
  "purrdf-lex",
@@ -316,6 +327,7 @@ name = "isotrip-wire"
 version = "0.1.0"
 dependencies = [
  "isotrip-core",
+ "isotrip-matrix",
  "isotrip-model",
  "purrdf-core",
  "purrdf-lex",

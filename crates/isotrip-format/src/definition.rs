@@ -6,8 +6,8 @@
 //! traverses its selected operations in reverse.
 
 use super::{
-    Amounts, Cancellation, Code, Column, Direction, Kind, LINES, LinesBinding, OCTETS,
-    OctetsBinding, Pin, Quantity, ROWS, Store, TREE,
+    Amounts, Cancellation, Code, Column, Direction, Kind, LINES, LinesBinding, MATRIX,
+    MatrixBinding, OCTETS, OctetsBinding, Pin, Quantity, ROWS, Store, TREE,
 };
 use super::{canonical, unpack_with};
 use isotrip_value::Model;
@@ -40,6 +40,8 @@ pub enum Port {
     Lines,
     /// An ordered tree of occurrences with source ranges.
     Tree,
+    /// Rectangular text cells with optional spelling information.
+    Matrix,
 }
 
 /// An algorithm identity. Operand values belong to individual uses.
@@ -97,6 +99,12 @@ pub enum Algorithm {
     ReplaceScalar,
     /// Add a named member at the end of an object.
     InsertMember,
+    /// Traverse delimited records of present text.
+    TextRecords,
+    /// Read record endings other than the canonical separator.
+    MixedEndings,
+    /// Admit a final record without a line ending.
+    LastRecord,
 }
 
 /// Versioned operation interface. Bounds refer to the caller's account.
@@ -140,6 +148,9 @@ impl Algorithm {
             Self::Members | Self::FurtherMembers => (Bytes, Bytes, Quantity::Decoded),
             Self::Lines | Self::FinalLine => (Bytes, Lines, Quantity::Rows),
             Self::LeadingMark => (Bytes, Lines, Quantity::Input),
+            Self::TextRecords | Self::MixedEndings | Self::LastRecord => {
+                (Bytes, Port::Matrix, Quantity::Cells)
+            }
             Self::OrderedValues | Self::RepeatedKeys => (Bytes, Port::Tree, Quantity::Values),
             Self::ReplaceScalar | Self::InsertMember => (Port::Tree, Port::Tree, Quantity::Work),
         };
@@ -156,6 +167,8 @@ impl Algorithm {
                 Self::FinalLine => Some((Self::Lines, Feature::UnterminatedLine)),
                 Self::LeadingMark => Some((Self::Lines, Feature::ByteOrderMark)),
                 Self::RepeatedKeys => Some((Self::OrderedValues, Feature::RepeatedKey)),
+                Self::MixedEndings => Some((Self::TextRecords, Feature::AlternateEnding)),
+                Self::LastRecord => Some((Self::TextRecords, Feature::FinalRecord)),
                 Self::InsertMember => Some((Self::ReplaceScalar, Feature::Insertion)),
                 _ => None,
             },
@@ -448,6 +461,8 @@ pub enum Feature {
     CompositeTarget,
     /// Supply null as the content of an edit.
     NullContent,
+    /// An admitted noncanonical line ending on a record.
+    AlternateEnding,
 }
 
 impl PageLayout {
@@ -573,6 +588,8 @@ pub enum Storage {
     Lines(LinesBinding),
     /// An ordered tree with independently selected edit operations.
     Tree(TreeBinding),
+    /// Rectangular text with quoting and line endings.
+    Matrix(MatrixBinding),
 }
 
 impl Storage {
@@ -584,6 +601,7 @@ impl Storage {
             Self::Octets(_) => OCTETS,
             Self::Lines(_) => LINES,
             Self::Tree(_) => TREE,
+            Self::Matrix(_) => MATRIX,
         }
     }
 
@@ -595,6 +613,7 @@ impl Storage {
             Self::Octets(binding) => &binding.read,
             Self::Lines(binding) => &binding.read,
             Self::Tree(binding) => &binding.read,
+            Self::Matrix(binding) => &binding.read,
         }
     }
 
@@ -606,6 +625,7 @@ impl Storage {
             Self::Octets(binding) => &binding.write,
             Self::Lines(binding) => &binding.write,
             Self::Tree(binding) => &binding.write,
+            Self::Matrix(binding) => &binding.write,
         }
     }
 
@@ -614,7 +634,7 @@ impl Storage {
     pub fn edit(&self) -> &[Algorithm] {
         match self {
             Self::Tree(binding) => &binding.edit,
-            Self::Rows(_) | Self::Octets(_) | Self::Lines(_) => &[],
+            Self::Rows(_) | Self::Octets(_) | Self::Lines(_) | Self::Matrix(_) => &[],
         }
     }
 
@@ -634,6 +654,7 @@ impl Storage {
             Self::Octets(binding) => &binding.exclusions,
             Self::Lines(binding) => &binding.exclusions,
             Self::Tree(binding) => &binding.exclusions,
+            Self::Matrix(binding) => &binding.exclusions,
         }
     }
 
@@ -642,7 +663,7 @@ impl Storage {
     pub fn literals(&self) -> &[Vec<u8>] {
         match self {
             Self::Rows(binding) => &binding.literals,
-            Self::Octets(_) | Self::Lines(_) | Self::Tree(_) => &[],
+            Self::Octets(_) | Self::Lines(_) | Self::Tree(_) | Self::Matrix(_) => &[],
         }
     }
 
@@ -651,7 +672,7 @@ impl Storage {
     pub const fn rows(&self) -> Option<&StorageBinding> {
         match self {
             Self::Rows(binding) => Some(binding),
-            Self::Octets(_) | Self::Lines(_) | Self::Tree(_) => None,
+            Self::Octets(_) | Self::Lines(_) | Self::Tree(_) | Self::Matrix(_) => None,
         }
     }
 }
@@ -914,6 +935,7 @@ impl Registry {
     fn other_operands(storage: &Storage, steps: &[Algorithm]) -> Result<(), Code> {
         match storage {
             Storage::Rows(_) => Ok(()),
+            Storage::Matrix(binding) => binding.check(),
             Storage::Tree(binding) => {
                 let extent = binding.extent;
                 if extent.max_values == 0
@@ -1025,6 +1047,8 @@ impl Registry {
             Storage::Rows(_) => Port::Rows,
             Storage::Octets(_) => Port::Bytes,
             Storage::Lines(_) => Port::Lines,
+            Storage::Matrix(_) if steps == [Algorithm::TextRecords] => Port::Matrix,
+            Storage::Matrix(_) => return Err(Code::Capability),
             Storage::Tree(binding) => {
                 let scan = [Algorithm::OrderedValues];
                 let supported = match direction {
@@ -1091,7 +1115,7 @@ impl Registry {
         }
         // A model that this language edition does not state is one that the
         // receiver lacks, and the stored member list of its storage is unknown.
-        if ![ROWS, OCTETS, LINES, TREE].contains(&spec.model.as_str()) {
+        if ![ROWS, OCTETS, LINES, TREE, MATRIX].contains(&spec.model.as_str()) {
             return Err(Code::Capability);
         }
         // One selects the other: the stored form cannot say both.
@@ -1277,7 +1301,9 @@ impl Plan {
         let (written, read) = (self.storage().write(), reader.storage().read());
         match self.storage() {
             Storage::Rows(_) => written.iter().all(|op| read.contains(op)),
-            Storage::Octets(_) | Storage::Lines(_) | Storage::Tree(_) => written == read,
+            Storage::Octets(_) | Storage::Lines(_) | Storage::Tree(_) | Storage::Matrix(_) => {
+                written == read
+            }
         }
     }
 

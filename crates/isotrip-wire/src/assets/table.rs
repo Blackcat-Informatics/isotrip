@@ -5,7 +5,7 @@
 //! digits, 18 fractional digits, an optional sign and a decimal point.
 
 use super::{
-    AssetLimits, Cancellation, Code, Decoder, Error, append, checkpoint, cursor, debit,
+    AssetLimits, Cancellation, Code, Decoder, Error, Refusal, Source, cursor, debit,
     map::TablePart, storage, verify,
 };
 use std::fmt::NumBuffer;
@@ -110,6 +110,8 @@ fn column<'a>(
     mut input: Decoder<'a, '_>,
     rows: usize,
     cells: &mut Vec<Cell<'a>>,
+    binding: &isotrip_matrix::Binding,
+    stop: &Cancellation,
 ) -> Result<(), Error> {
     let at = input.offset();
     let flags = input.take(rows.div_ceil(8))?;
@@ -139,8 +141,15 @@ fn column<'a>(
         let quoted = flags[i / 8] & (1 << (i % 8)) != 0;
         let value = if tag == 0 {
             let text = input.t(usize::MAX)?;
-            let special = |hit: bool, b: u8| hit | matches!(b, b',' | b'"' | b'\r' | b'\n');
-            if !quoted && text.bytes().fold(false, special) {
+            if !quoted
+                && binding
+                    .requires_quotes(text, false, stop)
+                    .map_err(|code| match code {
+                        Refusal::Cancel => Code::Cancel.at(at),
+                        Refusal::Limit => Code::Limit.at(at),
+                        _ => Code::Table.at(at + i / 8),
+                    })?
+            {
                 return Err(Code::Table.at(at + i / 8));
             }
             Value::Text(text)
@@ -183,6 +192,7 @@ impl<'a> Matrix<'a> {
         rows: usize,
         width: usize,
         stop: &Cancellation,
+        binding: &isotrip_matrix::Binding,
     ) -> Result<Self, Error> {
         let at = input.offset();
         let endings = input.take(rows)?;
@@ -199,7 +209,7 @@ impl<'a> Matrix<'a> {
         for _ in 0..width {
             let bytes = input.b(usize::MAX)?;
             let col = cursor(bytes, input.offset() - bytes.len(), stop)?;
-            column(col, rows, &mut cells)?;
+            column(col, rows, &mut cells, binding, stop)?;
         }
         input.finish()?;
         Ok(Self {
@@ -210,82 +220,65 @@ impl<'a> Matrix<'a> {
         })
     }
 
-    fn render(
+    fn restore(
         &self,
-        output: &mut Vec<u8>,
-        length: usize,
+        bytes: &mut [u8],
         at: usize,
-        stop: &Cancellation,
+        admission: Source<'_>,
+        scratch_limit: usize,
     ) -> Result<(), Error> {
-        let mut remaining = length;
-        let mut scratch = String::new();
-        let mut emit = |bytes: &[u8]| {
-            remaining = remaining
-                .checked_sub(bytes.len())
-                .ok_or_else(|| Code::Length.at(at))?;
-            append(output, bytes, at)
+        use isotrip_matrix::Ending;
+        let refuse = |code| match code {
+            Refusal::Evidence => Code::Length.at(at),
+            _ => admission.refused(code, at, Code::Profile),
         };
+        let binding = admission.binding(scratch_limit, at)?;
+        let mut writer = binding.restore(bytes, admission.stop).map_err(refuse)?;
+        let mut scratch = String::new();
         for (i, &ending) in self.endings.iter().enumerate() {
+            let end = match ending {
+                1 => Ending::Lf,
+                2 => Ending::CrLf,
+                _ => Ending::None,
+            };
             for j in 0..self.width {
-                checkpoint(stop, at)?;
-                if j != 0 {
-                    emit(b",")?;
-                }
                 let cell = &self.cells[j * self.rows + i];
                 let text = cell.value.text(&mut scratch);
-                if cell.quoted {
-                    emit(b"\"")?;
-                    for (k, chunk) in text.split('"').enumerate() {
-                        if k != 0 {
-                            emit(b"\"\"")?;
-                        }
-                        emit(chunk.as_bytes())?;
-                    }
-                    emit(b"\"")?;
-                } else {
-                    emit(text.as_bytes())?;
-                }
-            }
-            match ending {
-                1 => emit(b"\n")?,
-                2 => emit(b"\r\n")?,
-                _ => {}
+                writer
+                    .field(text, cell.quoted, (j + 1 == self.width).then_some(end))
+                    .map_err(refuse)?;
             }
         }
-        if remaining != 0 {
-            return Err(Code::Length.at(at));
-        }
-        Ok(())
+        writer.finish().map_err(refuse)
     }
 
     fn reparse(
         &self,
         limits: &AssetLimits,
         bytes: &[u8],
-        key: usize,
         at: usize,
-        stop: &Cancellation,
+        admission: Source<'_>,
     ) -> Result<(), Error> {
-        let text = str::from_utf8(bytes).map_err(|_utf8| Code::Profile.at(at))?;
-        let mut reader = limits.reader(text, key, self.width, at)?;
-        let mut rows = reader.records();
         let mut scratch = String::new();
-        for i in 0..self.rows {
-            checkpoint(stop, at)?;
-            let row = rows
-                .next()
-                .ok_or_else(|| Code::Profile.at(at))?
-                .map_err(|_csv| Code::Profile.at(at))?;
-            if row.len() != self.width
-                || row
-                    .iter()
-                    .enumerate()
-                    .any(|(j, t)| self.cells[j * self.rows + i].value.text(&mut scratch) != t)
-            {
-                return Err(Code::Profile.at(at));
-            }
-        }
-        if rows.next().is_some() {
+        let summary = admission.binding(limits.scratch, at)?.visit(
+            bytes,
+            false,
+            admission.stop,
+            |problem| admission.refused(problem.code(), at, Code::Profile),
+            |field| {
+                if field.row >= self.rows || field.column >= self.width {
+                    return Err(Code::Profile.at(at));
+                }
+                let expected = &self.cells[field.column * self.rows + field.row];
+                if expected.value.text(&mut scratch) != field.value
+                    || expected.quoted != field.quoted
+                {
+                    return Err(Code::Profile.at(at));
+                }
+                Ok(())
+            },
+        )?;
+        if (summary.records, summary.width.unwrap_or(0)) != (self.rows, self.width) {
             return Err(Code::Profile.at(at));
         }
         Ok(())
@@ -297,10 +290,10 @@ impl AssetLimits {
         &mut self,
         mut input: Decoder<'_, '_>,
         part: Option<TablePart>,
-        key: usize,
         source: &mut Vec<u8>,
-        stop: &Cancellation,
+        admission: Source<'_>,
     ) -> Result<(), Error> {
+        let stop = admission.stop;
         let at = input.offset();
         let length = input.length(usize::MAX)?;
         let digest_at = input.offset();
@@ -329,14 +322,21 @@ impl AssetLimits {
         }
         let mut local = *self;
         debit(&mut local.scratch, storage::<Cell<'_>>(count, at)?, at)?;
-        let matrix = Matrix::parse(input, rows, width, stop)?;
+        let matrix = Matrix::parse(
+            input,
+            rows,
+            width,
+            stop,
+            &admission.binding(local.scratch, at)?,
+        )?;
         let start = source.len();
         source
             .try_reserve_exact(length)
             .map_err(|_reserve| Code::Limit.at(at))?;
-        matrix.render(source, length, at, stop)?;
+        source.resize(start + length, 0);
+        matrix.restore(&mut source[start..], at, admission, local.scratch)?;
         let bytes = &source[start..];
         verify(bytes, digest, digest_at, stop)?;
-        matrix.reparse(&local, bytes, key, at, stop)
+        matrix.reparse(&local, bytes, at, admission)
     }
 }

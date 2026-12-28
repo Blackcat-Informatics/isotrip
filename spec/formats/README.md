@@ -225,6 +225,29 @@ types, order and nullability. A declared schema constrains that input.
 A record source requires a schema. No physical direction supplies
 predicates, keys or facts.
 
+A [text matrix](../../crates/isotrip-format/src/matrix.rs) holds ordered
+rows of equal width. An empty field is present. The `TextRecords`
+operation takes the field separator and quote from the definition.
+`MixedEndings` admits a noncanonical row ending through `AlternateEnding`.
+`LastRecord` admits a final record without a separator through
+`FinalRecord`. The writer chooses its canonical ending, quotes all cells
+or only those that need quotes, and checks the reopened matrix. A named
+record has a separate choice for quoting empty fields.
+
+Profile 02 uses the installed matrix registration. A replacement definition
+for that registration must preserve its delimiter, quote and canonical
+ending to admit a Profile 02 asset. The record companion of a typed file
+also keeps the installed spelling of empty cells so another receiver can
+verify the same bytes. A separate export of named records uses the selected
+writer's empty-cell rule.
+
+The matrix mapping names the text, sequence and batch endpoints, their
+directions, the two compared features and the spelling witness. It orders
+the recovery methods. A receiver intersects them with the caller's
+choices and checks the costs of the inverse. See
+[Profile N](../fidelity/isotrip-fidelity-0.3.md#n1-csv-to-json-with-an-exact-optional-return)
+for the installed spelling and the comparison of witnesses.
+
 An ordered tree retains each occurrence, its parent, ordinal, path and
 source span. A repeated member name still has a distinct occurrence.
 `OrderedValues` reads this model and reopens the product of its writer.

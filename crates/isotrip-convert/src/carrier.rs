@@ -141,6 +141,7 @@ impl Engine<'_> {
         let lines = self.line_reader(limits.input);
         limits.lines = Some(&lines);
         limits.tree = self.tree_media(&isotrip_format::tree_definition().0.media);
+        limits.matrix = self.asset_matrix();
         let assets = carrier.assets.to_vec();
         let unit = if assets.is_empty() || carrier.selection == View::Explicit {
             Unit::attach(data, assets, limits, self.stop)?
@@ -162,6 +163,7 @@ impl Engine<'_> {
             let lines = self.line_reader(unit_limits.input);
             unit_limits.lines = Some(&lines);
             unit_limits.tree = self.tree_media(&isotrip_format::tree_definition().0.media);
+            unit_limits.matrix = self.asset_matrix();
             Unit::validate(unit.explicit(), unit.assets(), unit_limits, self.stop)?;
         } else if !carrier.assets.is_empty() {
             self.freeze(carrier)?;

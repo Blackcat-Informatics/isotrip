@@ -126,11 +126,9 @@ impl Context<'_> {
         recipe: &Recipe<'_>,
     ) -> Result<(Plan, Digests)> {
         let c = &request.control;
-        let forward = if c.route == "csv-matrix-1" {
-            "cells"
-        } else {
-            c.requested.as_str()
-        };
+        let forward = self
+            .spelling(c)
+            .map_or(c.requested.as_str(), |m| m.cells.as_str());
         let exclusions = recipe
             .facts
             .exclusions
@@ -181,7 +179,10 @@ impl Context<'_> {
                 ("method", recipe.method.map(Method::name).into()),
                 ("request", Field::Text(request)),
                 ("stage", Field::Text("stageProjected")),
-                ("witness", recipe.witness.as_ref().map(|w| w.format).into()),
+                (
+                    "witness",
+                    recipe.witness.as_ref().map(|w| w.format.as_str()).into(),
+                ),
             ])
         })
     }
@@ -198,7 +199,10 @@ impl Context<'_> {
     ) -> Result<Vec<u8>> {
         let committed = recipe.failure.is_none();
         let witness = match &recipe.witness {
-            Some(w) => Some((w.format, digests.witness.as_deref().ok_or(Code::Evidence)?)),
+            Some(w) => Some((
+                w.format.as_str(),
+                digests.witness.as_deref().ok_or(Code::Evidence)?,
+            )),
             None => None,
         };
         let projection = self.hash(projection)?;

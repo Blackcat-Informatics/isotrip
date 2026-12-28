@@ -8,18 +8,7 @@ use isotrip_exchange::document::{Fields, items, members, string, strings, varian
 use purrdf_lex::json::{Object, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Return procedure in Core preference order.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Method {
-    /// Primary alone under authorized interpretation.
-    Intrinsic,
-    /// Primary plus missing distinctions.
-    Residual,
-    /// Independently complete source witness.
-    Archival,
-    /// Explicitly waived return losses.
-    Irreversible,
-}
+pub use isotrip_format::Recovery as Method;
 
 pub(super) const ORDER: [Method; 4] = [
     Method::Intrinsic,
@@ -35,17 +24,6 @@ pub(super) const METHODS: [(&str, Method); 4] = [
     ("archival", Method::Archival),
     ("irreversible", Method::Irreversible),
 ];
-
-impl Method {
-    pub(super) fn name(self) -> &'static str {
-        match self {
-            Self::Intrinsic => "intrinsic",
-            Self::Residual => "residual",
-            Self::Archival => "archival",
-            Self::Irreversible => "irreversible",
-        }
-    }
-}
 
 /// A method list in its JSON spellings.
 pub(super) fn methods(value: Value) -> Option<Vec<Method>> {
@@ -257,7 +235,7 @@ impl Context<'_> {
             let hex = digests.witness.insert(self.seal(request, &w.bytes)?);
             let entry = Object::new()
                 .with("role", w.role)
-                .with("format", w.format)
+                .with("format", w.format.as_str())
                 .with("commitment", commitment(hex));
             witnesses.push(Value::from(entry));
         }
@@ -306,6 +284,11 @@ impl Context<'_> {
             .with("error", result.as_ref().err().map(super::Failure::value));
         if let Some(asset) = &facts.asset {
             report.push("asset", asset.clone());
+        }
+        if success.is_some()
+            && let Some(definition) = self.matrix_commitment(c)?
+        {
+            report.push("matrixDefinition", definition);
         }
         Ok(report)
     }

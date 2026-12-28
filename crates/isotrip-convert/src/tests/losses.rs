@@ -284,7 +284,7 @@ fn a_permitted_loss_that_does_not_occur_counts_zero_and_an_unobserved_one_counts
         known(&[(report::ASSET, 0)])
     );
     assert_eq!(scalars(&exact.ledger.json()?)?["/counts/0/count"], "0");
-    let covered = engine.read(Format::Csv, b"a\r\n1\r\n")?;
+    let covered = engine.read(Format::matrix(), b"a\r\n1\r\n")?;
     let lossy = engine.export(&covered, &trig, Preset::Useful)?;
     assert_eq!(
         counts(&lossy.ledger, "trig12"),
@@ -335,7 +335,7 @@ fn losses_are_partitioned_by_cause_once_per_occurrence() -> Result<()> {
         &unit,
         &Resolution::default(),
         &fields,
-        &Format::Csv.into(),
+        &Format::matrix().into(),
         Preset::Useful,
     )?;
     // The empty string is a value; the absent code is a missing cell.
@@ -585,7 +585,7 @@ fn every_later_operation_states_the_losses_of_the_first() -> Result<()> {
 fn a_target_that_carries_less_than_predicted_is_refused_with_its_evidence() -> Result<()> {
     let stop = Cancellation::default();
     let engine = Engine::new(&stop);
-    let csv: Endpoint = Format::Csv.into();
+    let csv: Endpoint = Format::matrix().into();
     let json: Endpoint = Format::tree().into();
     // Two columns share a name, and a JSON record holds one member for it.
     // The reopened record lacks the first cell, which no prediction covers.

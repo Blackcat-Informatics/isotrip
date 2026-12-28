@@ -13,21 +13,21 @@ apart from the row of a place that the register missed.
 
 | Kind | Bypass rows | Annotation rows | Definition rows |
 | --- | ---: | ---: | ---: |
-| direction | 116 | 0 | 19 |
-| limit | 91 | 49 | 0 |
-| route | 40 | 0 | 1 |
-| selector | 176 | 13 | 4 |
-| total | 423 | 62 | 24 |
+| direction | 103 | 0 | 32 |
+| limit | 90 | 49 | 0 |
+| route | 30 | 0 | 1 |
+| selector | 147 | 13 | 5 |
+| total | 370 | 62 | 38 |
 
-The figure of the register is 423 bypass rows. Name rows are counted
+The figure of the register is 370 bypass rows. Name rows are counted
 apart. Each states how often one source file names one format:
 
 | Name rows | Count |
 | --- | ---: |
-| rows that hold a bypass | 146 |
+| rows that hold a bypass | 121 |
 | rows that hold none | 7 |
-| occurrences | 921 |
-| occurrences that are bypasses | 902 |
+| occurrences | 776 |
+| occurrences that are bypasses | 757 |
 
 ## What the guard does not find
 
@@ -109,7 +109,7 @@ bounds it.
 
 | Class | Rows | State |
 | --- | ---: | --- |
-| `policy` | 91 | `bypass` |
+| `policy` | 90 | `bypass` |
 | `invariant` | 26 | `annotation` |
 | `accounting` | 23 | `annotation` |
 
@@ -125,12 +125,12 @@ and a refusal that an outside package raises.
 
 | Kind | Bypass rows | Annotation rows | Definition rows |
 | --- | ---: | ---: | ---: |
-| `table` | 50 | 0 | 0 |
-| `dispatch` | 19 | 0 | 0 |
-| `default` | 9 | 0 | 0 |
-| `entry` | 15 | 13 | 0 |
-| `refusal` | 63 | 0 | 3 |
-| `policy` | 20 | 0 | 1 |
+| `table` | 39 | 0 | 0 |
+| `dispatch` | 12 | 0 | 1 |
+| `default` | 8 | 0 | 0 |
+| `entry` | 13 | 13 | 0 |
+| `refusal` | 56 | 0 | 3 |
+| `policy` | 19 | 0 | 1 |
 
 ## Directions
 
@@ -142,23 +142,23 @@ octets and has no row.
 
 | Row | Format | Edition | Direction | Model | Path | Own | State |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `direction:isotrip-columnar:arrow-matrix-read` | `Arrow IPC matrix` | `V5` | `read` | matrix | `crates/isotrip-columnar/src/lib.rs` |  | `bypass` |
-| `direction:isotrip-columnar:arrow-matrix-write` | `Arrow IPC matrix` | `V5` | `write` | matrix | `crates/isotrip-columnar/src/lib.rs` |  | `bypass` |
+| `direction:isotrip-columnar:arrow-matrix-read` | `Arrow IPC matrix` | `V5` | `read` | matrix | `crates/isotrip-columnar/src/lib.rs` |  | `definition` |
+| `direction:isotrip-columnar:arrow-matrix-write` | `Arrow IPC matrix` | `V5` | `write` | matrix | `crates/isotrip-columnar/src/lib.rs` |  | `definition` |
 | `direction:isotrip-columnar:arrow-read` | `Arrow IPC` | `V5` | `read` | typed records | `crates/isotrip-columnar/src/operation/ipc.rs` |  | `definition` |
 | `direction:isotrip-columnar:arrow-schema-read` | `Arrow IPC` | `V5` | `read` | typed records | `crates/isotrip-columnar/src/operation/ipc.rs` |  | `definition` |
 | `direction:isotrip-columnar:arrow-write` | `Arrow IPC` | `V5` | `write` | typed records | `crates/isotrip-columnar/src/operation/ipc/writer.rs` |  | `definition` |
 | `direction:isotrip-columnar:parquet-infer` | `Parquet` | `2.10.0` | `infer` | typed records | `crates/isotrip-columnar/src/operation/parquet/reader.rs` |  | `definition` |
 | `direction:isotrip-columnar:parquet-read` | `Parquet` | `2.10.0` | `read` | typed records | `crates/isotrip-columnar/src/operation/parquet/reader.rs` |  | `definition` |
 | `direction:isotrip-columnar:parquet-write` | `Parquet` | `2.10.0` | `write` | typed records | `crates/isotrip-columnar/src/operation/parquet/writer.rs` |  | `definition` |
-| `direction:isotrip-convert:arrow-cover` | `Arrow IPC` | `V5` | `cover` | source-bearing unit | `crates/isotrip-convert/src/columnar.rs` |  | `bypass` |
+| `direction:isotrip-convert:arrow-cover` | `Arrow IPC` | `V5` | `cover` | source-bearing unit | `crates/isotrip-convert/src/columnar.rs` |  | `definition` |
 | `direction:isotrip-convert:conversion-report-json-write` | `conversion report JSON` | `2` | `write` | typed records | `crates/isotrip-convert/src/report.rs` | `format` | `bypass` |
 | `direction:isotrip-convert:conversion-report-trig-write` | `conversion report TriG` | not stated | `write` | graph | `crates/isotrip-convert/src/rdf_report.rs` | `format` | `bypass` |
-| `direction:isotrip-convert:csv-cover` | `CSV` | not stated | `cover` | source-bearing unit | `crates/isotrip-convert/src/lib.rs` |  | `bypass` |
-| `direction:isotrip-convert:csv-records-read` | `CSV` | not stated | `read` | typed records | `crates/isotrip-convert/src/records.rs` |  | `bypass` |
-| `direction:isotrip-convert:csv-records-write` | `CSV` | `RFC 4180` | `write` | typed records | `crates/isotrip-convert/src/records.rs` |  | `bypass` |
+| `direction:isotrip-convert:csv-cover` | `CSV` | not stated | `cover` | source-bearing unit | `crates/isotrip-convert/src/lib.rs` |  | `definition` |
+| `direction:isotrip-convert:csv-records-read` | `CSV` | not stated | `read` | typed records | `crates/isotrip-convert/src/records.rs` |  | `definition` |
+| `direction:isotrip-convert:csv-records-write` | `CSV` | `RFC 4180` | `write` | typed records | `crates/isotrip-convert/src/records.rs` |  | `definition` |
 | `direction:isotrip-convert:json-records-read` | `JSON` | not stated | `read` | typed records | `crates/isotrip-tree/src/records.rs` |  | `definition` |
 | `direction:isotrip-convert:json-records-write` | `JSON` | not stated | `write` | typed records | `crates/isotrip-tree/src/records.rs` |  | `definition` |
-| `direction:isotrip-convert:parquet-cover` | `Parquet` | `2.10.0` | `cover` | source-bearing unit | `crates/isotrip-convert/src/columnar.rs` |  | `bypass` |
+| `direction:isotrip-convert:parquet-cover` | `Parquet` | `2.10.0` | `cover` | source-bearing unit | `crates/isotrip-convert/src/columnar.rs` |  | `definition` |
 | `direction:isotrip-exchange:climate-context-read` | `climate-context-1` | `1` | `read` | typed records | `crates/isotrip-exchange/src/climate.rs` | `format` | `bypass` |
 | `direction:isotrip-exchange:climate-context-write` | `climate-context-1` | `1` | `write` | typed records | `crates/isotrip-exchange/src/climate.rs` | `format` | `bypass` |
 | `direction:isotrip-exchange:climate-flat-read` | `climate flat CSV` | `climate-flat-1` | `read` | matrix | `crates/isotrip-exchange/src/climate.rs` |  | `definition` |
@@ -196,9 +196,9 @@ octets and has no row.
 | `direction:isotrip-mime:mime-describe` | `MIME` | `RFC 2045` | `describe` | graph | `crates/isotrip-mime/src/project.rs` |  | `bypass` |
 | `direction:isotrip-mime:mime-read` | `MIME` | `RFC 2045` | `read` | ordered tree | `crates/isotrip-mime/src/parse.rs` |  | `bypass` |
 | `direction:isotrip-mime:mime-transfer-read` | `MIME` | `RFC 2045` | `decode` | octets | `crates/isotrip-mime/src/model.rs` |  | `bypass` |
-| `direction:isotrip-model:asset-csv-describe` | `CSV` | `0.3` | `describe` | graph | `crates/isotrip-model/src/profiles.rs` |  | `bypass` |
+| `direction:isotrip-model:asset-csv-describe` | `CSV` | `0.3` | `describe` | graph | `crates/isotrip-model/src/profiles.rs` |  | `definition` |
 | `direction:isotrip-model:asset-json-describe` | `JSON` | `0.3` | `describe` | graph | `crates/isotrip-model/src/profiles.rs` |  | `definition` |
-| `direction:isotrip-model:csv-read` | `CSV` | `0.3` | `read` | matrix | `crates/isotrip-model/src/profiles.rs` |  | `bypass` |
+| `direction:isotrip-model:csv-read` | `CSV` | `0.3` | `read` | matrix | `crates/isotrip-matrix/src/lib.rs` |  | `definition` |
 | `direction:isotrip-org:org-author` | `Org` | not stated | `author` | source-bearing unit | `crates/isotrip-org/src/graph.rs` |  | `bypass` |
 | `direction:isotrip-org:org-cover` | `Org` | not stated | `cover` | source-bearing unit | `crates/isotrip-org/src/graph.rs` |  | `bypass` |
 | `direction:isotrip-org:org-describe` | `Org` | not stated | `describe` | graph | `crates/isotrip-org/src/graph.rs` |  | `bypass` |
@@ -265,14 +265,14 @@ octets and has no row.
 | `direction:isotrip:command-reply-write` | `host reply JSON` | not stated | `write` | typed records | `crates/isotrip/src/command.rs` | `format` | `bypass` |
 | `direction:isotrip:contract-write` | `isotrip-ledger-1 contract` | `1` | `write` | typed records | `crates/isotrip/src/ledger.rs` | `format` | `bypass` |
 | `direction:isotrip:control-read` | `control request JSON` | `0.3` | `read` | typed records | `crates/isotrip/src/control.rs` | `format` | `bypass` |
-| `direction:isotrip:csv-matrix-read` | `CSV` | `0.3` | `read` | matrix | `crates/isotrip/src/csv.rs` |  | `bypass` |
-| `direction:isotrip:csv-matrix-write` | `CSV` | `0.3` | `write` | matrix | `crates/isotrip/src/csv.rs` |  | `bypass` |
-| `direction:isotrip:csv-shape-read` | `csv-shape-1` | `1` | `read` | typed records | `crates/isotrip/src/csv.rs` | `format` | `bypass` |
-| `direction:isotrip:csv-shape-write` | `csv-shape-1` | `1` | `write` | typed records | `crates/isotrip/src/csv.rs` | `format` | `bypass` |
+| `direction:isotrip:csv-matrix-read` | `CSV` | `0.3` | `read` | matrix | `crates/isotrip/src/delimited.rs` |  | `definition` |
+| `direction:isotrip:csv-matrix-write` | `CSV` | `0.3` | `write` | matrix | `crates/isotrip/src/delimited.rs` |  | `definition` |
+| `direction:isotrip:csv-shape-read` | `csv-shape-1` | `1` | `read` | typed records | `crates/isotrip/src/delimited.rs` | `format` | `definition` |
+| `direction:isotrip:csv-shape-write` | `csv-shape-1` | `1` | `write` | typed records | `crates/isotrip/src/delimited.rs` | `format` | `definition` |
 | `direction:isotrip:discovery-reply-write` | `discovery reply JSON` | not stated | `write` | typed records | `crates/isotrip/src/operations.rs` | `format` | `bypass` |
 | `direction:isotrip:inspection-reply-write` | `inspection reply JSON` | not stated | `write` | typed records | `crates/isotrip/src/operations.rs` | `format` | `bypass` |
-| `direction:isotrip:json-matrix-read` | `JSON matrix` | `0.3` | `read` | matrix | `crates/isotrip/src/csv.rs` | `format` | `definition` |
-| `direction:isotrip:json-matrix-write` | `JSON matrix` | `0.3` | `write` | matrix | `crates/isotrip/src/csv.rs` | `format` | `definition` |
+| `direction:isotrip:json-matrix-read` | `JSON matrix` | `0.3` | `read` | matrix | `crates/isotrip/src/delimited.rs` | `format` | `definition` |
+| `direction:isotrip:json-matrix-write` | `JSON matrix` | `0.3` | `write` | matrix | `crates/isotrip/src/delimited.rs` | `format` | `definition` |
 | `direction:isotrip:projection-write` | `isotrip-ledger-1 projection` | `1` | `write` | typed records | `crates/isotrip/src/ledger.rs` | `format` | `bypass` |
 | `direction:isotrip:realization-write` | `isotrip-ledger-1 realization` | `1` | `write` | typed records | `crates/isotrip/src/ledger.rs` | `format` | `bypass` |
 | `direction:isotrip:report-read` | `report JSON` | `0.3` | `read` | typed records | `crates/isotrip/src/transfer.rs` | `format` | `bypass` |

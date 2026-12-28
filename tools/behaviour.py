@@ -30,7 +30,8 @@ LINES_SHA256 = "536e36c533a8c06d4d3e40eb25f55c0eee4a022133c981b6bbd44ceb820fd7be
 LINES_PRODUCT_SHA256 = "e9e96755de6db57bd1a7257e23226200274748e8e9cf603a22b5b36db840680f"
 EDIT = "case:tree:edit-admission"
 TREE = "case:tree:document-admission"
-REQUIRED = (PAGE_VERSIONS, TABLES, CLIMATE, MEMBERS, LINES, EDIT, TREE)
+MATRIX = "case:matrix:spelling-admission"
+REQUIRED = (PAGE_VERSIONS, TABLES, CLIMATE, MEMBERS, LINES, EDIT, TREE, MATRIX)
 JOINED = b"first member\nsecond member\n"
 PRODUCT = {"primary": b"AB\n\n~~\n".hex()}
 EXCLUDED = {
@@ -189,6 +190,25 @@ def observe_lines(root, binary, fixture, work):
             raise ValueError(f"expected the refusal {expected!r} but read {reply!r}")
 
 
+def expect(reply, expected):
+    if any(reply.get(key) != value for key, value in expected.items()):
+        raise ValueError(f"expected {expected!r} and got {reply!r}")
+
+
+def refused(reply, failure):
+    expect(reply, {"status": "refused", "primary": None})
+    expect(json.loads(bytes.fromhex(reply["report"])), {"error": failure["error"]})
+
+
+def transfer(data, route, start, end, **extra):
+    control = dict(revision="0.3", id="transfer", route=route, scope="document", requested="view",
+                   recover="view", methods=["intrinsic"], allowLoss=[], input=None,
+                   dependencies=[], pins={}, **{"from": start, "to": end})
+    control.update(extra)
+    return dict(op="convert", source=data.hex(), methods=control["methods"], waivers=[],
+                control=json.dumps(control).encode().hex())
+
+
 def observe_tree(root, binary, source, work):
     """Bind one source to two independent publications in the same executable."""
     def run(command, definition="tree", **authority):
@@ -196,10 +216,6 @@ def observe_tree(root, binary, source, work):
         scope = dict(authority, storage={"json": pin},
                      store={pin: artifact(root, definition, "cbor")})
         return invoke(binary, work, dict(command, authority=scope))
-
-    def expect(reply, expected):
-        if any(reply.get(key) != value for key, value in expected.items()):
-            raise ValueError(f"tree request expected {expected!r} and got {reply!r}")
 
     change = {"change": "insert", "at": {"path": []}, "name": "n", "value": {"boolean": True}}
     edit = {"op": "edit", "carrier": "json", "source": source.hex(), "changes": [change]}
@@ -228,21 +244,9 @@ def observe_tree(root, binary, source, work):
            {"status": "converted", "primary": records.hex()})
     expect(convert(source, "json", "csv", without=["OrderedValues"]), WITHDRAWN)
 
-    def transfer(data, route, start, end, **extra):
-        control = dict(revision="0.3", id="tree", route=route, scope="document", requested="view",
-                       recover="view", methods=["intrinsic"], allowLoss=[], input=None,
-                       dependencies=[], pins={}, **{"from": start, "to": end})
-        control.update(extra)
-        return dict(op="convert", source=data.hex(), methods=["intrinsic"], waivers=[],
-                    control=json.dumps(control).encode().hex())
-
     lift = transfer(repeated, "itp-lift-1", "asset-01", "itp-a", scope="asset/1",
                     requested="source", recover="source", parameters={"media": "application/json"})
     expect(run(lift), {"status": "committed"})
-    def refused(reply, failure):
-        expect(reply, {"status": "refused", "primary": None})
-        expect(json.loads(bytes.fromhex(reply["report"])), {"error": failure["error"]})
-
     refused(run(lift, "tree-narrow"), excluded)
     # The cover depth does not restrict the ordered asset of an archive.
     deep = b"[" * 129 + b"0" + b"]" * 129
@@ -265,6 +269,97 @@ def observe_tree(root, binary, source, work):
         expect(run(request, without=["OrderedValues"]), WITHDRAWN)
         limited = dict(request, authority={"limits": {"Values": "2"}})
         refused(invoke(binary, work, limited), OVER_CEILING)
+
+
+def observe_matrix(root, binary, source, pages, work):
+    """Select the dialect and recovery rules after building the command."""
+    def run(command, name="matrix", **authority):
+        pin = artifact(root, name, "pin")
+        scope = dict(authority, storage={"csv": pin}, store={pin: artifact(root, name, "cbor")})
+        return invoke(binary, work, dict(command, authority=scope))
+
+    def projection(data, route="csv-matrix-1", methods=("intrinsic", "residual")):
+        return transfer(data, route, "csv-rect", "json-matrix", recover="source", methods=methods)
+
+    def roundtrip(command, definition, cells, witness):
+        reply = run(command, definition)
+        expect(reply, {"status": "committed", "primary": cells.hex()})
+        if json.loads(bytes.fromhex(reply["witness"])) != witness:
+            raise ValueError("wrong quote flags or record endings")
+        evidence = {k: reply[k] for k in ("report", "primary", "witness")}
+        common = dict(control=command["control"], methods=command["methods"], waivers=[], **evidence)
+        recover = dict(common, op="recover")
+        size = len(bytes.fromhex(reply["witness"]))
+        expect(run(recover, definition, limits={"Product": str(size - 1)}), OVER_CEILING)
+        expect(run(recover, definition, limits={"Product": str(size)}),
+               {"status": "recovered", "source": command["source"]})
+        ledgers = {k: reply[k] for k in ("contract", "projection", "realization")}
+        expect(run(dict(common, op="verify", source=command["source"], **ledgers), definition),
+               {"status": "verified"})
+
+    # Cross the smaller default byte ceiling of a structural table.
+    text = b"a" * (2 ** 20 + 1)
+    wide = transfer(b'[["' + text + b'"]]', "matrix-arrow", "json-matrix", "arrow-matrix-1")
+    expect(invoke(binary, work, wide), {"status": "committed"})
+    refused(invoke(binary, work, dict(wide, authority={"limits": {"Text": str(len(text))}})),
+            OVER_CEILING)
+    request = projection(source)
+    cells = b'[["a","b,b",""],["1","two\\"x",""]]'
+    roundtrip(request, "matrix", cells, ["csv-shape-1", [["010", "lf"], ["010", "none"]]])
+    refused(run(request, "matrix-narrow"), {"error": {
+        "code": "E_EXCLUDED", "record": "urn:example:matrix", "offset": None}})
+    refused(run(request, without=["LastRecord"]), WITHDRAWN)
+    expect(run(request, without=["TextRecords"]), WITHDRAWN)
+    refused(run(request, limits={"Cells": "5"}), OVER_CEILING)
+    reverse = transfer(cells, "matrix-csv-1", "json-matrix", "csv-rect")
+    canonical = b'"a","b,b",""\r\n"1","two""x",""\r\n'
+    expect(run(reverse), {"status": "committed", "primary": canonical.hex()})
+    refused(run(reverse, limits={"Product": str(len(canonical) - 1)}), OVER_CEILING)
+    # Typed transfers keep their structural path. Only a unit needs a record companion.
+    direct = {"op": "transcode", "from": "parquet", "to": "arrow", "source": pages.hex()}
+    batches = invoke(binary, work, dict(direct, authority={"without": ["TextRecords"]}))
+    expect(batches, {"status": "converted"})
+    for carrier, content in (("parquet", pages.hex()), ("arrow", batches["primary"])):
+        cover = {"op": "transcode", "from": carrier, "to": "itp", "source": content}
+        expect(run(cover), {"status": "converted"})
+        expect(invoke(binary, work, dict(cover, authority={"without": ["TextRecords"]})), WITHDRAWN)
+    records = {"op": "transcode", "from": "csv", "to": "json", "source": b"a,b\n1,\n".hex()}
+    expect(run(records), {"status": "converted", "primary": b'[{"a":"1","b":""}]'.hex()})
+    expect(run(records, "matrix-narrow"), {"status": "error", "error": {
+        "code": "E_EXCLUDED", "record": None, "offset": None}})
+    expect(run(records, limits={"Cells": "3"}), OVER_CEILING)
+
+    def budget(command, **limits):
+        return invoke(binary, work, dict(command, authority=dict(limits=limits)))
+
+    ordered = b'"a","b","c"' + b"\r\n"
+    for command, limits in (
+        (projection(ordered, methods=["intrinsic"]), {"Work": "5"}),
+        (projection(b"x\n", methods=["residual"]), {"Values": "3"}),
+        (projection(b"x\n", methods=["residual"]), {"Product": "7"}),
+    ):
+        expect(budget(dict(command, op="plan"), **limits),
+               {"status": "refused", "error": OVER_CEILING["error"]})
+        refused(budget(command, **limits), OVER_CEILING)
+    archive = projection(ordered, methods=["intrinsic", "archival"])
+    expect(budget(dict(archive, op="plan"), Work="5"), {"status": "planned", "method": "archival"})
+    expect(budget(archive, Work="5"), {"status": "committed", "witness": ordered.hex()})
+    other = b"'a';'b;b';\n"
+    table = b'[["a","b;b",""]]'
+    roundtrip(projection(other, "table-project"), "matrix-dialect", table,
+              ["table-witness", [["110", "lf"]]])
+    render = transfer(table, "table-render", "json-matrix", "csv-rect")
+    expect(run(render, "matrix-dialect"),
+           {"status": "committed", "primary": b"a;'b;b';\n".hex()})
+    discovery = run({"op": "discover"}, "matrix-dialect")
+    if any("asset-02" in route for route in discovery["routes"]):
+        raise ValueError("the alternate dialect cannot interpret a fixed matrix asset")
+    if ["table-project", "csv-rect", "json-matrix"] not in discovery["routes"]:
+        raise ValueError("the supplied mapping is absent from discovery")
+    for operation, route in [("Arrays", "matrix-arrow"), ("TextRecords", "csv-matrix-1")]:
+        discovered = invoke(binary, work, {"op": "discover", "authority": {"without": [operation]}})
+        if any(r[0] == route for r in discovered["routes"]):
+            raise ValueError(f"advertised {route} after withdrawal of {operation}")
 
 
 def check(root: Path, binary: Path) -> list[str]:
@@ -291,6 +386,7 @@ def check(root: Path, binary: Path) -> list[str]:
             if fixtures[EDIT] != fixtures[TREE]:
                 return ["the ordered tree cases require one shared source"]
             observe_tree(root, binary, fixtures[TREE].read_bytes(), Path(work))
+            observe_matrix(root, binary, fixtures[MATRIX].read_bytes(), pages, Path(work))
         subprocess.run([
             sys.executable, "-B", root / "conformance/profile_exchange.py", binary,
             "--registered", fixtures[TABLES], fixtures[CLIMATE],

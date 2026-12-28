@@ -4,7 +4,7 @@
 //! The host links byte operations. Neither a declaration nor a semantic
 //! interpreter supplies executable code.
 use super::{
-    Amounts, Cancellation, Code, Column, Direction, FormatSpec, Plan, Registry, Row, Table,
+    Alias, Amounts, Cancellation, Code, Column, Direction, FormatSpec, Plan, Registry, Row, Table,
 };
 use std::sync::Arc;
 
@@ -64,5 +64,79 @@ impl Directions {
     #[must_use]
     pub const fn writer(&self) -> &Plan {
         &self.writer
+    }
+}
+
+/// The available directions of one document registration. A missing reader
+/// also withdraws the directions that must reopen their products.
+#[derive(Debug)]
+pub struct Traversals {
+    alias: Alias,
+    reader: Option<Plan>,
+    writer: Option<Plan>,
+    edit: Option<Plan>,
+}
+
+impl Traversals {
+    /// Compile each available direction and require a matching reader for writes.
+    /// # Errors
+    /// Reject an incompatible registration or invalid traversal.
+    pub fn compile(registry: &Registry, alias: Alias, spec: Arc<FormatSpec>) -> Result<Self, Code> {
+        let compile = |spec, direction| match registry.compile(spec, direction) {
+            Ok(plan) => Ok(Some(plan)),
+            Err(Code::Capability) => Ok(None),
+            Err(code) => Err(code),
+        };
+        let reader = compile(Arc::clone(&spec), Direction::Read)?;
+        let (writer, edit) = if let Some(read) = &reader {
+            read.check_alias(&alias)?;
+            let writer = compile(Arc::clone(&spec), Direction::Write)?;
+            if let Some(write) = &writer {
+                write.check_reopen(read)?;
+            }
+            let edit = if spec.storage.edit().is_empty() {
+                None
+            } else {
+                compile(spec, Direction::Edit)?
+            };
+            (writer, edit)
+        } else {
+            (None, None)
+        };
+        Ok(Self {
+            alias,
+            reader,
+            writer,
+            edit,
+        })
+    }
+
+    /// The name, media and original storage pin of this registration.
+    #[must_use]
+    pub fn alias(&self) -> &Alias {
+        &self.alias
+    }
+
+    /// Select one admitted direction.
+    /// # Errors
+    /// Refuse a direction withdrawn by the definition or receiver.
+    pub fn plan(&self, direction: Direction) -> Result<&Plan, Code> {
+        match direction {
+            Direction::Read => self.reader.as_ref(),
+            Direction::Write => self.writer.as_ref(),
+            Direction::Edit => self.edit.as_ref(),
+        }
+        .ok_or(Code::Capability)
+    }
+
+    /// Admit an exact copy of an already checked document.
+    /// # Errors
+    /// Refuse a missing writer or a copy larger than the receiver permits.
+    pub fn check_product(&self, bytes: &[u8], limits: &Amounts) -> Result<(), Code> {
+        self.plan(Direction::Write)?;
+        if bytes.len() > limits[super::Quantity::Product] {
+            return Err(Code::Limit);
+        }
+        Ok(())
     }
 }

@@ -5,9 +5,10 @@
 
 mod files;
 mod matrix;
+use matrix::Flow;
 mod native;
 
-use super::csv::Matrix;
+use super::delimited::Matrix;
 use super::{Code, Context, Control, Failure, Method, Observations, Recipe, Result, once};
 use isotrip_model::Unit;
 use isotrip_rdf::Syntax;
@@ -97,34 +98,28 @@ impl Control {
         }
     }
 
-    pub(super) fn route(&self) -> Result<()> {
+    pub(super) fn route(&self, context: &Context<'_>) -> Result<()> {
         let (a, b) = (self.from.as_str(), self.to.as_str());
         let (file, target) = (FILES.contains(&a), FILES.contains(&b));
         if self
             .allow_loss
             .iter()
-            .any(|k| self.route != "csv-matrix-1" || k != "csv-syntax")
+            .any(|k| context.spelling(self).is_none_or(|m| k != &m.spelling))
         {
             return Err(Code::Selection.into());
         }
         if !(file || (a == "gpd-values" && self.route == "gpd-values") || self.pins.is_empty()) {
             return Err(Code::Bind.into());
         }
+        if let Some(flow) = context.matrix_route(self)? {
+            let recover = if flow == Flow::Project {
+                "source"
+            } else {
+                "view"
+            };
+            return self.select("document", "view", recover, &[]);
+        }
         match self.route.as_str() {
-            "matrix-arrow"
-                if matches!(
-                    (a, b),
-                    ("json-matrix", "arrow-matrix-1") | ("arrow-matrix-1", "json-matrix")
-                ) =>
-            {
-                self.select("document", "view", "view", &[])
-            }
-            "csv-matrix-1" if (a, b) == ("csv-rect", "json-matrix") => {
-                self.select("document", "view", "source", &[])
-            }
-            "matrix-csv-1" if (a, b) == ("json-matrix", "csv-rect") => {
-                self.select("document", "view", "view", &[])
-            }
             "itp-repack-1" if file && target => self.select("unit", "unit", "unit", &[]),
             "itp-copy-1" if file && a == b => self.select("file", "wire", "wire", &[]),
             "itp-extract-1" if file && a != "itp-c" && ASSETS.contains(&b) => {
@@ -160,16 +155,14 @@ impl Context<'_> {
         source: &'a [u8],
         facts: &mut Observations,
     ) -> Result<Recipe<'a>> {
-        c.route()?;
-        if c.route == "csv-matrix-1" {
-            return self.csv_plan(source, c);
-        }
-        let primary = match c.route.as_str() {
-            "matrix-arrow" => self
+        c.route(self)?;
+        let primary = match self.matrix_route(c)? {
+            Some(Flow::Project) => return self.matrix_plan(source, c),
+            Some(Flow::Columns) => self
                 .columnar_matrix(&self.read_table(&c.from, source)?, &c.from)?
                 .into(),
-            "matrix-csv-1" => self.render_csv(&self.matrix(source)?, None)?.into(),
-            "rdf-dataset-1" => self.native_plan(c, source, facts)?.into(),
+            Some(Flow::Render) => self.render_text(&self.matrix(source)?, None)?.into(),
+            None if c.route == "rdf-dataset-1" => self.native_plan(c, source, facts)?.into(),
             _ => self.file_plan(c, source, facts)?,
         };
         self.input(&primary)?;
@@ -186,24 +179,26 @@ impl Context<'_> {
         primary: &[u8],
         delivered: &mut Side,
     ) -> Result<()> {
-        match c.route.as_str() {
-            "matrix-arrow" => {
+        match self.matrix_route(c)? {
+            Some(Flow::Columns) => {
                 let left = self.read_table(&c.from, source)?;
                 let right = once(&mut delivered.matrix, || self.read_table(&c.to, primary))?;
                 equal(left == *right)
             }
-            "csv-matrix-1" => {
-                let cells = self.csv_cells(source)?;
+            Some(Flow::Project) => {
+                let cells = self.text_cells(source)?;
                 let table = once(&mut delivered.matrix, || self.matrix(primary))?;
                 equal(cells == *table).map_err(|_mismatch| Code::Loss.into())
             }
-            "matrix-csv-1" => {
-                let cells = once(&mut delivered.matrix, || self.csv_cells(primary))?;
+            Some(Flow::Render) => {
+                let cells = once(&mut delivered.matrix, || self.text_cells(primary))?;
                 equal(*cells == self.matrix(source)?).map_err(|_mismatch| Code::Loss)?;
                 // The source has these cells, so its canonical text is theirs.
-                equal(self.render_csv(cells, None)? == primary)
+                equal(self.render_text(cells, None)? == primary)
             }
-            "rdf-dataset-1" => self.native_compare(c, source, primary, false, delivered),
+            None if c.route == "rdf-dataset-1" => {
+                self.native_compare(c, source, primary, false, delivered)
+            }
             _ => self.file_compare(c, source, primary, false, delivered),
         }
     }
@@ -219,22 +214,24 @@ impl Context<'_> {
         mut delivered: Side,
     ) -> Result<Cow<'a, [u8]>> {
         self.input(primary)?;
-        if c.route == "csv-matrix-1" {
-            return self.csv_inverse(primary, method, witness, &mut delivered);
+        if self.matrix_route(c)? == Some(Flow::Project) {
+            return self.matrix_inverse(primary, method, witness, &mut delivered);
         }
         if method != Method::Intrinsic || witness.is_some() {
             return Err(Code::Evidence.into());
         }
-        let recovered = match c.route.as_str() {
-            "matrix-arrow" => {
+        let recovered = match self.matrix_route(c)? {
+            Some(Flow::Columns) => {
                 let table = once(&mut delivered.matrix, || self.read_table(&c.to, primary))?;
                 self.columnar_matrix(table, &c.to)?.into()
             }
-            "matrix-csv-1" => {
-                let cells = once(&mut delivered.matrix, || self.csv_cells(primary))?;
+            Some(Flow::Render) => {
+                let cells = once(&mut delivered.matrix, || self.text_cells(primary))?;
                 self.cells(cells)?.into()
             }
-            "rdf-dataset-1" => self.native_inverse(c, primary, &mut delivered)?.into(),
+            None if c.route == "rdf-dataset-1" => {
+                self.native_inverse(c, primary, &mut delivered)?.into()
+            }
             _ => self.file_inverse(c, primary, &mut delivered)?,
         };
         self.input(&recovered)?;
@@ -244,13 +241,13 @@ impl Context<'_> {
     /// Check `recovered` against `source`, opening both from their bytes.
     pub(super) fn returned(&self, c: &Control, source: &[u8], recovered: &[u8]) -> Result<()> {
         let mut back = Side::default();
-        let same = match c.route.as_str() {
-            "matrix-arrow" => {
+        let same = match self.matrix_route(c)? {
+            Some(Flow::Columns) => {
                 self.read_table(&c.from, source)? == self.read_table(&c.from, recovered)?
             }
-            "csv-matrix-1" => source == recovered,
-            "matrix-csv-1" => self.matrix(source)? == self.matrix(recovered)?,
-            "rdf-dataset-1" => {
+            Some(Flow::Project) => source == recovered,
+            Some(Flow::Render) => self.matrix(source)? == self.matrix(recovered)?,
+            None if c.route == "rdf-dataset-1" => {
                 return self.native_compare(c, source, recovered, true, &mut back);
             }
             _ => return self.file_compare(c, source, recovered, true, &mut back),

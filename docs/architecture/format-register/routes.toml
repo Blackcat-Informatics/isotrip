@@ -28,44 +28,12 @@ state = 'bypass'
 note = 'Prose fixes which routes compose.'
 
 [[route]]
-id = 'route:capabilities:csv-matrix-account'
-path = 'docs/capabilities/README.md'
-anchor = 'For `csv-matrix-1`, account for each cell'
-count = 1
-state = 'bypass'
-note = 'Ledger accounting differs for the CSV matrix route and all other routes.'
-
-[[route]]
-id = 'route:capabilities:field-mapping-targets'
-path = 'docs/capabilities/README.md'
-anchor = 'writes one record per subject and graph, as CSV or JSON text'
-count = 1
-state = 'bypass'
-note = 'Field mappings write four listed target formats.'
-
-[[route]]
-id = 'route:capabilities:matrix-arrow'
-path = 'docs/capabilities/README.md'
-anchor = 'Use `matrix-arrow` between `json-matrix` and `arrow-matrix-1`'
-count = 1
-state = 'bypass'
-note = 'The matrix pair and its request parameters are fixed in prose.'
-
-[[route]]
 id = 'route:capabilities:typed-routes'
 path = 'docs/capabilities/README.md'
 anchor = '| The other typed format, or `mapped` to a typed target |'
 count = 1
 state = 'bypass'
 note = 'A table fixes the ledger operation and result for each kind of typed request.'
-
-[[route]]
-id = 'route:columnar:selection-table'
-path = 'adapters/columnar.md'
-anchor = '| Selection | Read | Write |'
-count = 1
-state = 'bypass'
-note = 'The matrix binding still has a fixed schema and no supplied definition.'
 
 [[route]]
 id = 'route:crates:value-formats'
@@ -90,22 +58,6 @@ anchor = '### U.4 Asset admission and generated graphs'
 count = 1
 state = 'bypass'
 note = 'Asset profile codes 00 to 04 fix which formats a unit interprets and the graph each one generates.'
-
-[[route]]
-id = 'route:fidelity:csv-asset-matrix'
-path = 'spec/fidelity/isotrip-fidelity-0.3.md'
-anchor = 'the route `csv-matrix` outputs `json-matrix`'
-count = 1
-state = 'bypass'
-note = 'The route from a selected CSV asset to a JSON matrix is defined in prose and no code offers it.'
-
-[[route]]
-id = 'route:fidelity:csv-matrix'
-path = 'spec/fidelity/isotrip-fidelity-0.3.md'
-anchor = 'The directed mapping `csv-matrix-1` takes `csv-rect`'
-count = 1
-state = 'bypass'
-note = 'The route from rectangular CSV to a JSON string matrix with its return methods is defined in prose.'
 
 [[route]]
 id = 'route:fidelity:gpd-binding-sources'
@@ -138,22 +90,6 @@ anchor = '- **`gts-rdf`** takes'
 count = 1
 state = 'bypass'
 note = 'The GTS dataset projection route is defined in prose and no code offers it.'
-
-[[route]]
-id = 'route:fidelity:matrix-arrow'
-path = 'spec/fidelity/isotrip-fidelity-0.3.md'
-anchor = 'The additional `matrix-arrow` pair'
-count = 1
-state = 'bypass'
-note = 'The pair between a JSON matrix and an Arrow IPC matrix is defined in prose.'
-
-[[route]]
-id = 'route:fidelity:matrix-csv'
-path = 'spec/fidelity/isotrip-fidelity-0.3.md'
-anchor = 'This operation is `matrix-csv-1`'
-count = 1
-state = 'bypass'
-note = 'The route from a JSON string matrix to canonical CSV is defined in prose.'
 
 [[route]]
 id = 'route:fidelity:named-route-binding'
@@ -213,14 +149,6 @@ case = 'case:octets:member-admission'
 note = 'The document names the suffix of gzip, and the suffix of any registered definition of octets stacks a layer the same way.'
 
 [[route]]
-id = 'route:integrations:json-to-csv'
-path = 'integrations/README.md'
-anchor = 'Flat JSON objects and arrays of objects with the same ordered, unique'
-count = 1
-state = 'bypass'
-note = 'JSON of one fixed shape maps to CSV columns and other JSON to the assertion view.'
-
-[[route]]
 id = 'route:integrations:rdf-tokens'
 path = 'integrations/README.md'
 anchor = 'For RDF 1.2 use `ttl`, `trig`, `nt` or `nq`.'
@@ -243,14 +171,6 @@ anchor = '**Climate.** Use `climate-flat-1`'
 count = 1
 state = 'bypass'
 note = 'The climate ledger fixes the witness grammar and the allowed methods in prose.'
-
-[[route]]
-id = 'route:loss-ledger:csv-contract'
-path = 'spec/loss-ledger/README.md'
-anchor = '**CSV.** Use `csv-matrix-1`'
-count = 1
-state = 'bypass'
-note = 'The loss contract of the CSV matrix route is written in prose.'
 
 [[route]]
 id = 'route:profiles:codec-storage-table'

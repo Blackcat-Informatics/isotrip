@@ -182,7 +182,7 @@ fn each_source_recovers_through_an_archive() -> Result<()> {
 fn a_lossy_sidecar_recovers_blank_nodes() -> Result<()> {
     let stop = Cancellation::default();
     let engine = octets_engine(&stop)?;
-    let records = engine.read(Format::Csv, b"a,b\r\n1,2\r\n")?;
+    let records = engine.read(Format::matrix(), b"a,b\r\n1,2\r\n")?;
     let overlay = engine.read(Format::Rdf(Syntax::TriG), CASES[1].1.as_bytes())?;
     let unit = Unit::attach(
         Arc::clone(overlay.explicit()),
@@ -233,7 +233,7 @@ fn views_with_blank_nodes_recover_their_witnessed_products() -> Result<()> {
     ] {
         recovers(&engine, &target, &product)?;
     }
-    let records = engine.read(Format::Csv, b"a,b\r\n1,2\r\n")?;
+    let records = engine.read(Format::matrix(), b"a,b\r\n1,2\r\n")?;
     let unit = Unit::attach(
         first,
         records.assets().to_vec(),
@@ -292,7 +292,7 @@ fn recover_each<V: FallibleDatasetView>(
 fn an_expansion_recovers_through_each_carrier() -> Result<()> {
     let stop = Cancellation::default();
     let engine = Engine::new(&stop);
-    let records = engine.read(Format::Csv, b"a,b\r\n1,2\r\n")?;
+    let records = engine.read(Format::matrix(), b"a,b\r\n1,2\r\n")?;
     let limits = portable_limits().2.unit;
     let assets = records.assets();
     let mut control = CanonicalizationControl::new(SearchPolicy::Finite(10_000), None);
@@ -341,7 +341,7 @@ fn an_expansion_recovers_through_each_carrier() -> Result<()> {
 fn a_unit_with_an_asset_read_from_an_archive_keeps_its_text() -> Result<()> {
     let stop = Cancellation::default();
     let engine = octets_engine(&stop)?;
-    let records = engine.read(Format::Csv, b"a,b\r\n1,2\r\n")?;
+    let records = engine.read(Format::matrix(), b"a,b\r\n1,2\r\n")?;
     let source = engine.read(Format::Rdf(Syntax::TriG), b"_:1 <urn:p> _:3 .")?;
     let unit = Unit::attach(
         Arc::clone(source.explicit()),
@@ -406,7 +406,7 @@ fn reifier_rows_recover_mapped_and_assertion_exports() -> Result<()> {
     let engine = octets_engine(&stop)?;
     let fields = [field("f", "urn:p")];
     let resolution = Resolution::default();
-    let records = engine.read(Format::Csv, b"a,b\r\n1,2\r\n")?;
+    let records = engine.read(Format::matrix(), b"a,b\r\n1,2\r\n")?;
     for case in &CASES[5..] {
         let source = engine.read(Format::Rdf(Syntax::TriG), case.1.as_bytes())?;
         let held = Unit::attach(

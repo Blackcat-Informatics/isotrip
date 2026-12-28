@@ -86,6 +86,7 @@ fn reader(mode: Mode, store: &PriorStore) -> Reader<'_> {
             unit: UnitOptions {
                 lines: Some(&Framing),
                 tree: Some(isotrip_tree::installed()),
+                matrix: Some(isotrip_matrix::installed()),
                 ..WORK.into()
             },
         },

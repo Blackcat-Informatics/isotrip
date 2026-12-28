@@ -12,8 +12,40 @@ pub use map::{Location, MapIndex};
 use crate::{
     Cancellation, Code, Decoder, Encoder, Error, Limits, checkpoint, debit, frame::cursor, hash,
 };
-use isotrip_model::{Asset, csv_reader};
-use purrdf_core::csv::Reader;
+use isotrip_matrix::{Binding, Code as Refusal};
+use isotrip_model::Asset;
+
+#[derive(Clone, Copy)]
+struct Source<'a> {
+    matrix: Option<&'a Binding>,
+    key: usize,
+    stop: &'a Cancellation,
+}
+
+impl Source<'_> {
+    fn refused(self, source: Refusal, at: usize, malformed: Code) -> Error {
+        match source {
+            Refusal::Cancel => Code::Cancel.at(at),
+            Refusal::Limit => Code::Limit.at(at),
+            Refusal::Type => malformed.at(at),
+            _ => Error {
+                source: Some(std::io::Error::other(isotrip_model::UnitError::Matrix {
+                    key: self.key,
+                    source,
+                })),
+                ..Code::Profile.at(at)
+            },
+        }
+    }
+
+    fn binding(self, scratch: usize, at: usize) -> Result<Binding, Error> {
+        self.matrix
+            .ok_or(Refusal::Capability)
+            .and_then(Binding::asset)
+            .map(|binding| binding.with_scratch(scratch))
+            .map_err(|code| self.refused(code, at, Code::Profile))
+    }
+}
 
 /// One integrity-checked, decompressed record body. Preserve physical order.
 #[derive(Debug, Clone, Copy)]
@@ -73,7 +105,9 @@ pub fn encode(asset: &Asset, limits: Limits, stop: &Cancellation) -> Result<Vec<
 
 /// Reconstruct all assets from the contiguous asset section after framing,
 /// codec and decoded-length checks. Supply the zero-based record index of
-/// the first body. The first asset key is always one.
+/// the first body. The first asset key is always one. This entry uses the
+/// installed matrix grammar and its portable limits. Supply a binding to
+/// [`decode_with`] to choose other matrix ceilings.
 ///
 /// # Errors
 /// Returns a field, order, profile, MAP, TABLE, digest, limit or cancellation
@@ -82,7 +116,30 @@ pub fn encode(asset: &Asset, limits: Limits, stop: &Cancellation) -> Result<Vec<
 pub fn decode(
     bodies: &[Body<'_>],
     first_record: usize,
+    limits: AssetLimits,
+    stop: &Cancellation,
+) -> Result<DecodedAssets, Error> {
+    decode_with(
+        bodies,
+        first_record,
+        limits,
+        Some(isotrip_matrix::installed()),
+        stop,
+    )
+}
+
+/// Reconstruct the complete sequence as in [`decode`], using the supplied
+/// matrix binding for Profile 02. Both sets of ceilings apply. With no
+/// binding, a body requiring the matrix reader fails with a profile error.
+///
+/// # Errors
+/// Return the first body, order, profile, integrity, resource or cancellation
+/// error. Submit the whole result to unit admission before exposing it.
+pub fn decode_with(
+    bodies: &[Body<'_>],
+    first_record: usize,
     mut limits: AssetLimits,
+    matrix: Option<&Binding>,
     stop: &Cancellation,
 ) -> Result<DecodedAssets, Error> {
     checkpoint(stop, 0)?;
@@ -107,7 +164,7 @@ pub fn decode(
         let record = first_record + pos;
         let key = result.assets.len() + 1;
         let (asset, index) = limits
-            .read(&bodies[pos..], key, record, stop)
+            .read(&bodies[pos..], record, Source { matrix, key, stop })
             .map_err(|e| {
                 if e.record.is_some() {
                     e
@@ -168,13 +225,45 @@ fn source_error(
 }
 
 impl AssetLimits {
+    fn check_matrix(
+        &mut self,
+        text: &str,
+        index: Option<&MapIndex>,
+        at: usize,
+        admission: Source<'_>,
+        invalid: impl Fn(usize) -> Error,
+    ) -> Result<(), Error> {
+        let paid = index.and_then(MapIndex::csv_width);
+        let binding = admission.binding(self.scratch, at)?;
+        let summary = binding.visit(
+            text.as_bytes(),
+            false,
+            admission.stop,
+            |problem| match problem {
+                isotrip_matrix::Problem::Syntax(offset) if offset < text.len() => invalid(offset),
+                _ => admission.refused(problem.code(), at, Code::Profile),
+            },
+            |_| {
+                if paid.is_some() {
+                    Ok(())
+                } else {
+                    debit(&mut self.cells, 1, at)
+                }
+            },
+        )?;
+        if paid.is_some_and(|width| summary.width != Some(width)) {
+            return Err(Code::Map.at(at));
+        }
+        Ok(())
+    }
+
     fn read(
         &mut self,
         bodies: &[Body<'_>],
-        key: usize,
         record: usize,
-        stop: &Cancellation,
+        admission: Source<'_>,
     ) -> Result<(Asset, Option<MapIndex>), Error> {
+        let key = admission.key;
         let body = bodies[0];
         let at = body.offset;
         if body.key != key as u64 || !matches!(body.kind, 0x30 | 0x31 | 0x33) {
@@ -182,7 +271,7 @@ impl AssetLimits {
         }
         debit(&mut self.assets.items, 1, at)?;
         debit(&mut self.scratch, size_of::<Asset>(), at)?;
-        let mut fields = cursor(body.bytes, at, stop)?;
+        let mut fields = cursor(body.bytes, at, admission.stop)?;
         let (profile, media) = if body.kind == 0x33 {
             (2, "text/csv")
         } else {
@@ -206,10 +295,11 @@ impl AssetLimits {
                 append(&mut source, bytes, at)?;
             }
             0x31 => {
-                index = Some(self.mapped(fields, bodies, profile, record, &mut source, stop)?);
+                index =
+                    Some(self.mapped(fields, bodies, profile, record, &mut source, admission)?);
             }
             _ => {
-                self.table(fields, None, key, &mut source, stop)?;
+                self.table(fields, None, &mut source, admission)?;
                 return Ok((
                     Asset {
                         profile,
@@ -227,13 +317,7 @@ impl AssetLimits {
                 return Err(invalid(0));
             }
             if profile == 2 {
-                self.csv(
-                    text,
-                    key,
-                    at,
-                    index.as_ref().and_then(MapIndex::csv_width),
-                    stop,
-                )?;
+                self.check_matrix(text, index.as_ref(), at, admission, invalid)?;
             }
         }
         Ok((
@@ -245,45 +329,6 @@ impl AssetLimits {
             index,
         ))
     }
-
-    fn csv(
-        &mut self,
-        text: &str,
-        key: usize,
-        at: usize,
-        paid_width: Option<usize>,
-        stop: &Cancellation,
-    ) -> Result<(), Error> {
-        let width = if let Some(width) = paid_width {
-            width
-        } else {
-            let (rows, width) = csv_dimensions(text.as_bytes(), at, Code::Profile, stop)?;
-            let count = rows.checked_mul(width).ok_or_else(|| Code::Limit.at(at))?;
-            debit(&mut self.cells, count, at)?;
-            width
-        };
-        let mut reader = self.reader(text, key, width, at)?;
-        for record in reader.records() {
-            checkpoint(stop, at)?;
-            record.map_err(|_csv| Code::Profile.at(at))?;
-        }
-        Ok(())
-    }
-
-    fn reader<'a>(
-        &self,
-        text: &'a str,
-        key: usize,
-        width: usize,
-        at: usize,
-    ) -> Result<Reader<'a>, Error> {
-        // One row in the CSV parser plus its returned record. Charge a
-        // conservative full-source bound for both text buffers.
-        let mut scratch = self.scratch;
-        debit(&mut scratch, storage::<[u8; 2]>(text.len(), at)?, at)?;
-        debit(&mut scratch, storage::<[usize; 3]>(width, at)?, at)?;
-        csv_reader(text, key).map_err(|_profile| Code::Profile.at(at))
-    }
 }
 
 fn append(out: &mut Vec<u8>, bytes: &[u8], at: usize) -> Result<(), Error> {
@@ -291,47 +336,6 @@ fn append(out: &mut Vec<u8>, bytes: &[u8], at: usize) -> Result<(), Error> {
         .map_err(|_reserve| Code::Limit.at(at))?;
     out.extend_from_slice(bytes);
     Ok(())
-}
-
-// Each adjacent quote pair toggles twice. The complete source receives
-// a separate grammar check. Size rows before allocating CSV field buffers.
-fn csv_dimensions(
-    bytes: &[u8],
-    at: usize,
-    code: Code,
-    stop: &Cancellation,
-) -> Result<(usize, usize), Error> {
-    let mut quoted = false;
-    let mut width = 0;
-    let mut rows = 0;
-    let mut columns = 1;
-    let ending = if bytes.is_empty() || bytes.ends_with(b"\n") {
-        None
-    } else {
-        Some(b'\n')
-    };
-    for (i, b) in bytes.iter().copied().chain(ending).enumerate() {
-        if i.is_multiple_of(65_536) {
-            checkpoint(stop, at)?;
-        }
-        match b {
-            b'"' => quoted = !quoted,
-            b',' if !quoted => columns += 1,
-            b'\n' if !quoted => {
-                if width != 0 && width != columns {
-                    return Err(code.at(at));
-                }
-                width = columns;
-                columns = 1;
-                rows += 1;
-            }
-            _ => {}
-        }
-    }
-    if quoted {
-        return Err(code.at(at));
-    }
-    Ok((rows, width))
 }
 
 #[cfg(test)]

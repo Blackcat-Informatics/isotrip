@@ -51,6 +51,85 @@ fn committed(
 }
 
 #[test]
+fn matrix_mapping_uses_its_endpoints_when_a_file_route_has_the_same_name() -> Check {
+    let stop = Cancellation::default();
+    let store = PriorStore::new();
+    let alias = isotrip_matrix::installed().alias();
+    let mut spec = isotrip_format::definition(alias).ok_or("matrix definition")?;
+    let isotrip_format::Storage::Matrix(controls) = &mut spec.storage else {
+        return Err("matrix controls".into());
+    };
+    controls.mapping.forward = "itp-lift-1".into();
+    let binding = isotrip_matrix::Binding::compile(
+        &isotrip_matrix::registry(),
+        alias.clone(),
+        &spec.into(),
+        isotrip_matrix::ceilings(),
+    )?;
+    let mut ctx = context(&stop, &store);
+    ctx.file.unit.matrix = Some(&binding);
+    let mut control = tree(&kit("examples/residual.request.json")?)?;
+    control["route"] = "itp-lift-1".into();
+    let control = json::write_compact(&control);
+    let result = committed(&ctx, control.as_bytes(), CSV)?;
+    assert_eq!(
+        ctx.recover(
+            control.as_bytes(),
+            &result.report,
+            result.primary.as_deref().ok_or("no primary")?,
+            result.witness.as_deref()
+        )?,
+        CSV
+    );
+    Ok(())
+}
+
+#[test]
+fn recovery_checks_the_text_definition_before_splitting_cells() -> Check {
+    let stop = Cancellation::default();
+    let store = PriorStore::new();
+    let alias = isotrip_matrix::installed().alias();
+    let mut spec = isotrip_format::definition(alias).ok_or("matrix definition")?;
+    let isotrip_format::Storage::Matrix(controls) = &mut spec.storage else {
+        return Err("matrix controls".into());
+    };
+    controls.delimiter = b';';
+    controls.quote_all = false;
+    let binding = isotrip_matrix::Binding::compile(
+        &isotrip_matrix::registry(),
+        alias.clone(),
+        &spec.into(),
+        isotrip_matrix::ceilings(),
+    )?;
+    let mut ctx = context(&stop, &store);
+    ctx.file.unit.matrix = Some(&binding);
+    let control = json::write_compact(&request(
+        "matrix-csv-1",
+        "json-matrix",
+        "csv-rect",
+        "document",
+        "view",
+    ));
+    let source = br#"[["a","b"]]"#;
+    let result = committed(&ctx, control.as_bytes(), source)?;
+    let primary = result.primary.as_deref().ok_or("no primary")?;
+    assert_eq!(primary, b"a;b\r\n");
+    assert_eq!(
+        ctx.recover(control.as_bytes(), &result.report, primary, None)?,
+        source
+    );
+    // The installed grammar would accept the same bytes as a single cell.
+    assert_eq!(
+        context(&stop, &store)
+            .recover(control.as_bytes(), &result.report, primary, None)
+            .expect_err("a different delimiter")
+            .code,
+        "E_EVIDENCE"
+    );
+    Ok(())
+}
+
+#[test]
 fn exact_kit_reports_recovery_and_refusal() -> Check {
     let stop = Cancellation::default();
     let store = PriorStore::new();
@@ -173,6 +252,10 @@ fn reject_invalid_controls_missing_authority_and_cancellation() -> Check {
         "E_LOSS"
     );
     stop.cancel();
+    assert_eq!(
+        isotrip_matrix::installed().canonical_quote("a", true, &stop),
+        Err(isotrip_format::Code::Cancel)
+    );
     assert_eq!(
         ctx.convert(&control, CSV)
             .err()
@@ -515,6 +598,7 @@ fn supplied_bindings_run_forward_and_a_reverse_request_is_refused()
         br#"<urn:a> <urn:title> "Alpha" . <urn:b> <urn:title> "Beta" ."#,
     )?;
     let bindings = [SuppliedBinding {
+        terms: crate::convert::RecordTerms::default(),
         id: "title".into(),
         order: 1,
         source: "SELECT ?s ?t WHERE { ?s <urn:title> ?t }".into(),
@@ -531,7 +615,7 @@ fn supplied_bindings_run_forward_and_a_reverse_request_is_refused()
         diagnostics: vec![],
     }];
     let schema = Schema::of(unit.expanded());
-    let target = Format::Csv.into();
+    let target = Format::matrix().into();
     let mut supplied = Supplied {
         bindings: &bindings,
         schema: &schema,

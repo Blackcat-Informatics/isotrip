@@ -180,6 +180,39 @@ fn trees(path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Keep the source fixed and change the accepted endings, then change its dialect.
+fn matrices(path: &Path) -> Result<()> {
+    let mut spec = definition(&Alias::lookup("csv")?).ok_or(Code::Capability)?;
+    spec.id = "urn:example:matrix".into();
+    store(path, "matrix", &spec)?;
+    spec.revision = "2".into();
+    let Storage::Matrix(binding) = &mut spec.storage else {
+        return Err(Code::Schema.into());
+    };
+    binding.exclusions.insert(Feature::FinalRecord);
+    binding.exclusions.insert(Feature::AlternateEnding);
+    store(path, "matrix-narrow", &spec)?;
+    spec.revision = "3".into();
+    let Storage::Matrix(binding) = &mut spec.storage else {
+        return Err(Code::Schema.into());
+    };
+    binding.exclusions.clear();
+    binding.delimiter = b';';
+    binding.quote = b'\'';
+    binding.crlf = false;
+    binding.quote_all = false;
+    binding.mapping.spelling = "table-spelling".into();
+    binding.mapping.witness = "table-witness".into();
+    binding.mapping.forward = "table-project".into();
+    binding.mapping.reverse = "table-render".into();
+    binding.mapping.recovery = vec![
+        isotrip_format::Recovery::Intrinsic,
+        isotrip_format::Recovery::Residual,
+    ];
+    store(path, "matrix-dialect", &spec)?;
+    Ok(())
+}
+
 fn main() -> Result<()> {
     let folder = env::args_os()
         .nth(1)
@@ -208,6 +241,7 @@ fn main() -> Result<()> {
     members(path)?;
     text_lines(path)?;
     trees(path)?;
+    matrices(path)?;
     mapping(
         path,
         "forward",

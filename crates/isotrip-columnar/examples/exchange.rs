@@ -5,7 +5,7 @@
 //! and two string matrices. The companion observer supplies its files and
 //! grades the Rust outputs.
 
-use isotrip_columnar::{BINDINGS, Error, read, read_matrix, write, write_matrix};
+use isotrip_columnar::{BINDINGS, Error, Matrices, read, write};
 use isotrip_core::Cancellation;
 use isotrip_format::Alias;
 use isotrip_profile::{Amounts, Cell, Pin, Profile, Source, Store};
@@ -71,10 +71,10 @@ fn matrices(directory: &Path) -> Result<(), Box<dyn std::error::Error>> {
     for (stem, cells) in ["empty-matrix", "matrix"].into_iter().zip(cells) {
         let rows: Vec<Vec<String>> = cells.iter().map(|r| r.map(String::from).into()).collect();
         let input = fs::read(directory.join(format!("{stem}.arrow")))?;
-        if read_matrix(&input, Amounts::default(), &stop)? != rows {
+        if Matrices::installed().read(&input, Amounts::default(), &stop)? != rows {
             return Err("matrix values changed".into());
         }
-        let output = write_matrix(&rows, Amounts::default(), &stop)?;
+        let output = Matrices::installed().write(&rows, Amounts::default(), &stop)?;
         fs::write(directory.join(format!("rust-{stem}.arrow")), output)?;
     }
     Ok(())

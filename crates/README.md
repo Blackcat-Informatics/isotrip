@@ -22,7 +22,9 @@ compiles and pins the structural definitions and mappings. Neither package
 depends on the RDF model. [`isotrip-octets`](isotrip-octets/src/lib.rs) runs
 the operations of the models of opaque octets and of lines: the whole extent,
 a sequence of gzip members and UTF-8 text as ordered lines. It names nothing
-of the RDF model either. [`isotrip-tree`](isotrip-tree/src/lib.rs) reads,
+of the RDF model either. [`isotrip-matrix`](isotrip-matrix/src/lib.rs)
+checks rectangular text, writes named records and restores the original
+spelling from a witness. [`isotrip-tree`](isotrip-tree/src/lib.rs) reads,
 writes and edits ordered trees without RDF. [`isotrip-json`](isotrip-json/SPEC.md)
 binds their occurrences to the RDF byte cover. [`isotrip-profile`](isotrip-profile/src/lib.rs)
 checks optional interpretations. [`isotrip-exchange`](isotrip-exchange/src/lib.rs)
@@ -67,6 +69,8 @@ flowchart TD
     Convert --> Markdown[isotrip-markdown]
     Convert --> Org[isotrip-org]
     Convert --> MIME[isotrip-mime]
+    API & Convert & Model & Wire --> Matrix[isotrip-matrix]
+    Matrix --> Format
     API & Convert & Model & Wire & JSON --> Tree[isotrip-tree]
     Tree --> Core & Format
     JSON --> Format
@@ -239,8 +243,8 @@ Set `AssetLimits` for the complete section. Bound body count and bytes,
 asset count and combined source and media bytes, total parts and total CSV
 cells. Scratch covers retained asset and MAP descriptors and cumulative
 part offsets. Each TABLE temporarily adds a cell descriptor per field.
-CSV parsing reserves logical space for two source-sized text buffers and
-three machine words per column. Input slices, allocator overhead, spare
+The text matrix visitor uses the remaining scratch for its largest
+field that needs unescaping. Input slices, allocator overhead, spare
 capacity and a single decimal prediction of at most 275 bytes are outside
 that count. Logical unit processing uses its own budget.
 

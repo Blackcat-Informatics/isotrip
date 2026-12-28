@@ -18,8 +18,8 @@ pub enum Format {
     Rdf(Syntax),
     /// A typed endpoint identified by a local storage binding.
     Typed(Alias),
-    /// CSV records.
-    Csv,
+    /// A registered text matrix or set of named records.
+    Matrix(Alias),
     /// A registered ordered document.
     Tree(Alias),
     /// TOML document.
@@ -35,6 +35,14 @@ pub enum Format {
 }
 
 impl Format {
+    /// The installed text matrix registration.
+    /// # Panics
+    /// Panics if the embedded catalog is invalid.
+    #[must_use]
+    pub fn matrix() -> Self {
+        Self::Matrix(isotrip_matrix::installed().alias().clone())
+    }
+
     /// The installed ordered document registration.
     /// # Panics
     /// Panics if the embedded catalog is invalid.
@@ -49,8 +57,9 @@ impl Format {
         match self {
             Self::Rdf(s) => s.token(),
             Self::Itp => "itp",
-            Self::Octets(codec) | Self::Tree(codec) | Self::Typed(codec) => &codec.name,
-            Self::Csv => "csv",
+            Self::Octets(codec) | Self::Matrix(codec) | Self::Tree(codec) | Self::Typed(codec) => {
+                &codec.name
+            }
             Self::Toml => "toml",
             Self::Yaml => "yaml",
             Self::Markdown => "markdown",
@@ -60,8 +69,9 @@ impl Format {
     }
     pub(super) fn media(&self) -> &str {
         match self {
-            Self::Octets(codec) | Self::Tree(codec) | Self::Typed(codec) => &codec.media,
-            Self::Csv => "text/csv",
+            Self::Octets(codec) | Self::Matrix(codec) | Self::Tree(codec) | Self::Typed(codec) => {
+                &codec.media
+            }
             Self::Toml => "application/toml",
             Self::Yaml => "application/yaml",
             Self::Markdown => "text/markdown",
@@ -122,6 +132,7 @@ pub(super) enum Named {
     /// A typed file of the rows model.
     Rows(Alias),
     Tree(Alias),
+    Matrix(Alias),
     /// The model of opaque octets.
     Octets(Alias),
 }
@@ -138,7 +149,6 @@ impl Endpoint {
         let mut parts = name.split('.');
         let format = match parts.next() {
             Some("itp") => Format::Itp,
-            Some("csv") => Format::Csv,
             Some("toml") => Format::Toml,
             Some("yaml" | "yml") => Format::Yaml,
             Some("org") => Format::Org,
@@ -149,6 +159,7 @@ impl Endpoint {
             Some("nq" | "nquads12") => Format::Rdf(Syntax::NQuads),
             Some("nt" | "ntriples12") => Format::Rdf(Syntax::NTriples),
             Some(token) => match lookup(token) {
+                Some(Named::Matrix(codec)) => Format::Matrix(codec),
                 Some(Named::Tree(codec)) => Format::Tree(codec),
                 Some(Named::Rows(codec)) => Format::Typed(codec),
                 Some(Named::Octets(codec)) => Format::Octets(codec),

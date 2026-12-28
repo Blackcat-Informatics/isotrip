@@ -9,8 +9,8 @@
 //! written exactly as the derive writes them.
 
 use super::{
-    Code, Column, FormatSpec, LINES, LinesBinding, OCTETS, OctetsBinding, Part, ROWS, Storage,
-    StorageBinding, TREE, TreeBinding,
+    Code, Column, FormatSpec, LINES, LinesBinding, MATRIX, MatrixBinding, OCTETS, OctetsBinding,
+    Part, ROWS, Storage, StorageBinding, TREE, TreeBinding,
 };
 use isotrip_value::{
     Compound, Decode, Describe, Description, Encode, EnumTag, Event, FieldDescription, ModelError,
@@ -65,6 +65,7 @@ impl Encode for FormatSpec {
             Storage::Octets(binding) => member(path, writer, "storage", binding)?,
             Storage::Lines(binding) => member(path, writer, "storage", binding)?,
             Storage::Tree(binding) => member(path, writer, "storage", binding)?,
+            Storage::Matrix(binding) => member(path, writer, "storage", binding)?,
         }
         writer.write(path, Event::End)
     }
@@ -160,6 +161,9 @@ impl Members {
             LINES => read_field(&mut self.storage, at, reader, |path, reader| {
                 LinesBinding::decode(path, reader).map(Storage::Lines)
             }),
+            MATRIX => read_field(&mut self.storage, at, reader, |path, reader| {
+                MatrixBinding::decode(path, reader).map(Storage::Matrix)
+            }),
             TREE => read_field(&mut self.storage, at, reader, |path, reader| {
                 TreeBinding::decode(path, reader).map(Storage::Tree)
             }),
@@ -172,7 +176,7 @@ impl Members {
             |name: &'static str| ModelError::mismatch(&path.field(name), "required model field");
         let model = self.model.ok_or_else(|| required("model"))?;
         // The receiver lacks this model. Say so, and never that it is malformed.
-        if ![ROWS, OCTETS, LINES, TREE].contains(&model.as_str()) {
+        if ![ROWS, OCTETS, LINES, TREE, MATRIX].contains(&model.as_str()) {
             return Err(conversion(
                 path,
                 "model that the receiver implements",
@@ -227,6 +231,10 @@ fn storage_alternatives() -> Description {
                 VariantDescription {
                     name: "Lines",
                     payload: VariantPayload::Newtype(LinesBinding::describe),
+                },
+                VariantDescription {
+                    name: "Matrix",
+                    payload: VariantPayload::Newtype(MatrixBinding::describe),
                 },
                 VariantDescription {
                     name: "Tree",

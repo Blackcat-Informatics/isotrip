@@ -17,7 +17,7 @@ rows, reopens the staged file, compares every cell and checks the target
 profile before returning bytes. Both operations can require supported
 conclusions. Physical identity requires separate evidence.
 
-| Selection | Read | Write |
+| Installed registration | Reader | Writer |
 | --- | --- | --- |
 | `arrow-ipc-1` | One little-endian IPC V5 stream with one schema, uncompressed batches, continuation markers, contiguous buffers padded to eight bytes and an explicit end | Same format, one batch for nonempty input |
 | `parquet-1` | One unencrypted file with contiguous column chunks in physical row group order, uncompressed V1 or V2 data pages, PLAIN values and hybrid RLE and packed levels | V1, one data page per column and one group for nonempty input |
@@ -111,8 +111,11 @@ release 20.0.0, including for an embedded schema. A Compact Thrift annotation th
 operation interprets gives `E_CAPABILITY`. The diagnostic identifies its
 union, field number and enclosing column when there is one.
 
-Use `read_matrix` and `write_matrix` for the ordered string matrix. The
-JSON representation is a separate operation. Reject dictionaries, schema
+Use `Matrices::compile` to bind the registered reader and writer for
+ordered text columns. The binding checks the schema and the availability
+of both traversals. Pass the caller's ceilings and cancellation token to
+`Matrices::read` and `Matrices::write`. The writer reopens the stream and
+compares every cell. The ordered tree binding handles the JSON representation. Reject dictionaries, schema
 changes, extension types, compression, external chunks, indexes, page
 checksums and unsupported metadata. Parquet requires logical annotations.
 Any legacy annotation and embedded Arrow schema must agree with them.

@@ -44,3 +44,9 @@ id = 'case:tree:document-admission'
 state = 'met'
 fixture = 'crates/isotrip/tests/ordered-tree.json'
 note = 'Read a source cover and an asset under two definitions, distinguish repeated decoded keys and check flat records in both directions. Transfer a text matrix to an Arrow stream and back, then withdraw the tree traversal.'
+
+[[case]]
+id = 'case:matrix:spelling-admission'
+state = 'met'
+fixture = 'crates/isotrip/tests/spelling.csv'
+note = 'Two supplied definitions admit or exclude a final unterminated record and a line feed. Check the exact inverse from the spelling witness, the quoted and bare empty cells, the cell and product ceilings, the named records and the withdrawal of each traversal. Both physical covers need the companion writer. Direct typed transfer works without it. A third definition changes both delimiter and quote, the mapping names and the choice of recovery.'

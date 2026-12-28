@@ -10,8 +10,8 @@
 use super::records::Charges;
 use super::{
     Asset, Cancellation, Column as Declared, Engine, Error, Format, Ledger, LineReader, Operation,
-    Preset, Product, Read, Refusal, Result, Step, Unit, plan::Named, portable_limits, records,
-    report, units_equal,
+    Preset, Product, Read, Refusal, Result, Step, Unit, plan::Named, portable_limits, report,
+    units_equal,
 };
 use isotrip_format::{Amounts, Cell, Code, Column, Interpretation, Kind, Plan, Row, Table};
 pub use isotrip_profile::{Alias, Direction, Pin, Profile, Quantity};
@@ -85,6 +85,8 @@ pub struct Physical {
     bindings: Vec<(Alias, Functions)>,
     octets: Vec<Octets>,
     trees: Option<Vec<isotrip_tree::Binding>>,
+    matrices: Option<Vec<isotrip_matrix::Binding>>,
+    matrix_limits: Amounts,
     whole_extent: std::result::Result<Alias, Code>,
     lines: std::result::Result<Arc<Plan>, Code>,
     limits: Amounts,
@@ -110,6 +112,8 @@ impl std::fmt::Debug for Physical {
                     .collect::<Vec<_>>(),
             )
             .field("trees", &self.trees)
+            .field("matrices", &self.matrices)
+            .field("matrix_limits", &self.matrix_limits)
             .field("whole_extent", &self.whole_extent)
             .field("lines", &self.lines.as_ref().map(|plan| plan.pin()))
             .field("limits", &self.limits)
@@ -121,14 +125,27 @@ impl Physical {
     /// Start with no physical operations and the receiver's explicit ceilings.
     #[must_use]
     pub const fn new(limits: Amounts) -> Self {
-        Self::configured(limits, Some(Vec::new()))
+        Self::with_matrix_limits(limits, limits)
     }
 
-    const fn configured(limits: Amounts, trees: Option<Vec<isotrip_tree::Binding>>) -> Self {
+    /// Start with separate receiver ceilings for physical tables and text matrices.
+    #[must_use]
+    pub const fn with_matrix_limits(limits: Amounts, matrix_limits: Amounts) -> Self {
+        Self::configured(limits, matrix_limits, Some(Vec::new()), Some(Vec::new()))
+    }
+
+    const fn configured(
+        limits: Amounts,
+        matrix_limits: Amounts,
+        trees: Option<Vec<isotrip_tree::Binding>>,
+        matrices: Option<Vec<isotrip_matrix::Binding>>,
+    ) -> Self {
         Self {
             bindings: Vec::new(),
             octets: Vec::new(),
             trees,
+            matrices,
+            matrix_limits,
             whole_extent: Err(Code::Capability),
             lines: Err(Code::Capability),
             limits,
@@ -137,7 +154,7 @@ impl Physical {
 
     /// The standalone engine borrows the portable document binding.
     pub(super) const fn portable_documents() -> Self {
-        Self::configured(Amounts::ZERO, None)
+        Self::configured(Amounts::ZERO, Amounts::ZERO, None, None)
     }
 
     /// Supply the ordered documents and their compiled ceilings to this receiver.
@@ -145,6 +162,22 @@ impl Physical {
     pub fn trees(mut self, bindings: Vec<isotrip_tree::Binding>) -> Self {
         self.trees = Some(bindings);
         self
+    }
+
+    /// Supply the authorized text matrix and named record traversals.
+    #[must_use]
+    pub fn matrices(mut self, mut bindings: Vec<isotrip_matrix::Binding>) -> Self {
+        for binding in &mut bindings {
+            binding.restrict(self.matrix_limits);
+        }
+        self.matrices = Some(bindings);
+        self
+    }
+
+    fn texts(&self) -> &[isotrip_matrix::Binding] {
+        self.matrices
+            .as_deref()
+            .unwrap_or_else(|| std::slice::from_ref(isotrip_matrix::installed()))
     }
 
     fn documents(&self) -> &[isotrip_tree::Binding] {
@@ -503,6 +536,13 @@ impl Engine<'_> {
             octets
                 .or_else(|| {
                     self.physical
+                        .texts()
+                        .iter()
+                        .find(|binding| binding.alias().recognizes(token))
+                        .map(|binding| Named::Matrix(binding.alias().clone()))
+                })
+                .or_else(|| {
+                    self.physical
                         .documents()
                         .iter()
                         .find(|binding| binding.alias().recognizes(token))
@@ -529,6 +569,25 @@ impl Engine<'_> {
         Ok(endpoint)
     }
 
+    pub(super) fn matrix(&self, alias: &Alias) -> Result<&isotrip_matrix::Binding> {
+        self.physical
+            .texts()
+            .iter()
+            .find(|binding| binding.alias() == alias)
+            .ok_or_else(|| Code::Capability.into())
+    }
+
+    pub(super) fn asset_matrix(&self) -> Option<&isotrip_matrix::Binding> {
+        self.physical
+            .texts()
+            .iter()
+            .find(|binding| binding.alias() == isotrip_matrix::installed().alias())
+    }
+
+    pub(super) fn companion(&self) -> Result<&isotrip_matrix::Binding> {
+        Ok(self.asset_matrix().ok_or(Code::Capability)?.asset()?)
+    }
+
     pub(super) fn tree(&self, alias: &Alias) -> Result<&isotrip_tree::Binding> {
         self.physical
             .documents()
@@ -545,12 +604,28 @@ impl Engine<'_> {
     }
 
     pub(super) fn document_pins(&self, format: &Format) -> Result<Option<Vec<Pin>>> {
+        if let Format::Matrix(alias) = format {
+            return Ok(Some(vec![
+                self.matrix(alias)?.plan(Direction::Write)?.pin().clone(),
+            ]));
+        }
         if let Format::Tree(alias) = format {
             return Ok(Some(vec![
                 self.tree(alias)?.plan(Direction::Write)?.pin().clone(),
             ]));
         }
         Ok(None)
+    }
+
+    /// Bind the selected record writer and its dependencies before preparing a mapping.
+    pub(super) fn record_pins(&self, format: &Format, columns: &[Declared]) -> Result<Vec<Pin>> {
+        if let Some(pins) = self.document_pins(format)? {
+            return Ok(pins);
+        }
+        if format.codec().is_some() {
+            return self.typed_target(format, columns);
+        }
+        Err("the target has no record writer".into())
     }
 
     /// The registration that names uninterpreted octets.
@@ -763,6 +838,9 @@ impl<'a> Engine<'a> {
     /// the target's write direction. Another source, such as an archive,
     /// decides its needs once its source asset is known.
     pub(super) fn preflight(&self, source: &Format, target: &Format) -> Result<()> {
+        if let Format::Matrix(alias) = source {
+            self.matrix(alias)?.plan(Direction::Read)?;
+        }
         if let Format::Tree(alias) = source {
             self.tree(alias)?.plan(Direction::Read)?;
         }
@@ -820,22 +898,13 @@ impl<'a> Engine<'a> {
                 media: format.media().to_owned(),
                 source: bytes.to_vec(),
             },
-            Asset {
-                profile: 2,
-                media: Format::Csv.media().to_owned(),
-                source: records::csv(&rows)?.exact()?,
-            },
+            Asset::matrix(self.write_companion(&rows)?),
         ];
         let data = match typed.dataset {
             Some(data) => data,
             None => purrdf_core::RdfDatasetBuilder::new().freeze()?,
         };
-        Ok(Unit::attach(
-            data,
-            assets,
-            portable_limits().2.unit,
-            self.stop,
-        )?)
+        self.attach(data, assets)
     }
 
     /// Reopen the original file of a typed unit and spell its rows. Charge each
@@ -863,7 +932,7 @@ impl<'a> Engine<'a> {
         step: &mut Step,
     ) -> Result<Vec<u8>> {
         let (original, records, source) = match unit.assets() {
-            [original, records] if original.profile == 0 && records.profile == 2 => self
+            [original, records] if original.profile == 0 && records.is_matrix() => self
                 .typed_format(&original.media)
                 .map(|source| (original, records, source)),
             _ => None,
@@ -887,7 +956,7 @@ impl<'a> Engine<'a> {
         }
         let typed = self.decode(&source, &original.source)?;
         let spelled = readable(&source, &typed, None, self.stop)?;
-        if records::csv(&spelled)?.exact()? != records.source {
+        if self.write_companion(&spelled)? != records.source {
             return Err("typed record projection does not match the source file".into());
         }
         drop(spelled);
@@ -1017,15 +1086,8 @@ impl<'a> Engine<'a> {
     /// The pins of the binding that the engine holds for a typed format, in
     /// postorder, or `None` for another format.
     pub(super) fn pins(&self, format: &Format) -> Option<Vec<Pin>> {
-        if let Format::Tree(alias) = format {
-            return Some(vec![
-                self.tree(alias)
-                    .ok()?
-                    .plan(Direction::Write)
-                    .ok()?
-                    .pin()
-                    .clone(),
-            ]);
+        if let Some(pins) = self.document_pins(format).ok()? {
+            return Some(pins);
         }
         self.binding(&format.codec()?).map(closure_pins)
     }

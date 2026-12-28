@@ -370,49 +370,7 @@ impl Context<'_> {
         let converted =
             match crate::compound::transcode_with(engine, from, to, &decode(source)?, &bindings) {
                 Ok(converted) => converted,
-                Err(error) => {
-                    let error = match error.downcast::<isotrip_columnar::Error>() {
-                        Ok(physical) => return Err((*physical).into()),
-                        Err(other) => other,
-                    };
-                    if let Some(tree) = error.downcast_ref::<isotrip_tree::Error>() {
-                        return Err(tree.into());
-                    }
-                    let error = match error.downcast::<isotrip_octets::Error>() {
-                        Ok(octets) => return Err((*octets).into()),
-                        Err(other) => other,
-                    };
-                    let error = match error.downcast::<isotrip_format::Code>() {
-                        Ok(code) => return Err((*code).into()),
-                        Err(other) => other,
-                    };
-                    // An archive whose lines the definition of the receiver
-                    // does not admit.
-                    let error: crate::convert::Error = match error.downcast::<isotrip_wire::Error>()
-                    {
-                        Ok(wire)
-                            if super::lines_refusal(&wire).is_some()
-                                || matches!(
-                                    wire.unit(),
-                                    Some(isotrip_model::UnitError::Tree { .. })
-                                ) =>
-                        {
-                            return Err((*wire).into());
-                        }
-                        Ok(wire) => wire,
-                        Err(other) => other,
-                    };
-                    if matches!(
-                        error.downcast_ref::<crate::convert::TypedRefusal>(),
-                        Some(crate::convert::TypedRefusal::Unsupplied { .. })
-                    ) {
-                        return Err(isotrip_format::Code::Capability.into());
-                    }
-                    let refusal = error
-                        .downcast::<crate::convert::Refusal>()
-                        .map_err(|_failure| Code::Route)?;
-                    return self.refusal(&refusal);
-                }
+                Err(error) => return self.transcode_error(error),
             };
         let ledger = self.ledger_value(converted.ledger.json())?;
         self.reply(&[
@@ -421,6 +379,63 @@ impl Context<'_> {
             ("status", Field::Text("converted")),
             ("witness", product(converted.witness.as_deref())),
         ])
+    }
+
+    fn transcode_error(&self, error: crate::convert::Error) -> Result<Vec<u8>> {
+        let error = match error.downcast::<isotrip_columnar::Error>() {
+            Ok(physical) => return Err((*physical).into()),
+            Err(other) => other,
+        };
+        let error = match error.downcast::<isotrip_model::UnitError>() {
+            Ok(unit) => return Err((*unit).into()),
+            Err(other) => other,
+        };
+        if let Some(interrupt) = error.downcast_ref::<isotrip_model::Interrupt>() {
+            return Err((*interrupt).into());
+        }
+        if let Some(tree) = error.downcast_ref::<isotrip_tree::Error>() {
+            return Err(tree.into());
+        }
+        let error = match error.downcast::<isotrip_octets::Error>() {
+            Ok(octets) => return Err((*octets).into()),
+            Err(other) => other,
+        };
+        let error = match error.downcast::<isotrip_format::Code>() {
+            Ok(code) => return Err((*code).into()),
+            Err(other) => other,
+        };
+        // Keep archive diagnostics for the selected reader and its limits.
+        let error: crate::convert::Error = match error.downcast::<isotrip_wire::Error>() {
+            Ok(wire)
+                if matches!(
+                    wire.code,
+                    isotrip_wire::Code::Limit
+                        | isotrip_wire::Code::Cancel
+                        | isotrip_wire::Code::Utf8
+                ) || super::lines_refusal(&wire).is_some()
+                    || matches!(
+                        wire.unit(),
+                        Some(
+                            isotrip_model::UnitError::Tree { .. }
+                                | isotrip_model::UnitError::Matrix { .. }
+                        )
+                    ) =>
+            {
+                return Err((*wire).into());
+            }
+            Ok(wire) => wire,
+            Err(other) => other,
+        };
+        if matches!(
+            error.downcast_ref::<crate::convert::TypedRefusal>(),
+            Some(crate::convert::TypedRefusal::Unsupplied { .. })
+        ) {
+            return Err(isotrip_format::Code::Capability.into());
+        }
+        let refusal = error
+            .downcast::<crate::convert::Refusal>()
+            .map_err(|_failure| Code::Route)?;
+        self.refusal(&refusal)
     }
 
     fn edit(&self, doc: Value, local: &crate::host::Local) -> Result<Vec<u8>> {
@@ -624,9 +639,15 @@ fn run(command: &[u8], stop: &Cancellation) -> Result<Vec<u8>> {
     let mut context = Context::portable(stop, &store, &methods, &waivers);
     let command = Command::read(doc).ok_or(Code::Route)?;
     let tree;
+    let matrix;
+    let batches;
     if !matches!(command, Command::Discover | Command::Transcode { .. }) {
         tree = local.tree(&isotrip_format::tree_definition().0.name)?;
         context.file.unit.tree = Some(&tree);
+        matrix = local.matrix()?;
+        context.file.unit.matrix = Some(&matrix);
+        batches = local.batches();
+        context.batches = batches.as_ref().map_err(|code| *code);
     }
     context.dispatch(command, &local)
 }

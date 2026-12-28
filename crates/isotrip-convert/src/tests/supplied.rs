@@ -21,6 +21,7 @@ fn binding(id: &str, order: usize, source: &str) -> SuppliedBinding {
         source: source.into(),
         base: None,
         template: "CONSTRUCT { ?s <urn:title> ?t }".into(),
+        terms: RecordTerms::default(),
         selected: vec![
             Selected {
                 field: format!("{id}-title"),
@@ -81,7 +82,7 @@ fn a_supplied_mapping_runs_over_two_inputs_and_carries_its_notes_through() -> Re
     let engine = Engine::shared(&stop);
     let (first, second) = (turtle(&engine, FIRST)?, turtle(&engine, SECOND)?);
     let schema = Schema::of(first.expanded());
-    let target = Format::Csv.into();
+    let target = Format::matrix().into();
     let bindings = [binding("b", 1, SELECTION)];
     let plan = engine.prepare_supplied(&supplied(&bindings, &schema, &target))?;
     assert_eq!((plan.preparations(), engine.preparations()), (2, 1));
@@ -130,7 +131,7 @@ fn unsafe_programs_are_refused_before_any_run() -> Result<()> {
     let engine = Engine::shared(&stop);
     let unit = turtle(&engine, FIRST)?;
     let schema = Schema::of(unit.expanded());
-    let target = Format::Csv.into();
+    let target = Format::matrix().into();
     let mut residue = binding("b", 1, SELECTION);
     residue.residue = vec!["FILTER (?t != \"x\")".into()];
     let error = engine
@@ -186,7 +187,7 @@ fn a_selection_whose_value_differs_between_two_runs_is_refused() -> Result<()> {
     let engine = Engine::shared(&stop);
     let unit = turtle(&engine, FIRST)?;
     let schema = Schema::of(unit.expanded());
-    let target = Format::Csv.into();
+    let target = Format::matrix().into();
     for (name, source) in [
         (
             "NOW",
@@ -237,7 +238,7 @@ fn a_malformed_final_match_releases_no_output() -> Result<()> {
         r#"<urn:a> <urn:title> "ok" . _:x <urn:title> "bad" ."#,
     )?;
     let schema = Schema::of(unit.expanded());
-    let target = Format::Csv.into();
+    let target = Format::matrix().into();
     let bindings = [binding("b", 1, SELECTION)];
     let plan = engine.prepare_supplied(&supplied(&bindings, &schema, &target))?;
     let error = run(&engine, &plan, &unit).expect_err("blank subject");
@@ -258,6 +259,32 @@ fn a_malformed_final_match_releases_no_output() -> Result<()> {
     Ok(())
 }
 
+/// Record admission is bound to the plan independently of the structural target.
+#[test]
+fn selected_terms_restrict_names_and_values() -> Result<()> {
+    let stop = Arc::new(Cancellation::default());
+    let engine = Engine::shared(&stop);
+    let unit = turtle(&engine, FIRST)?;
+    let schema = Schema::of(unit.expanded());
+    let target = Format::matrix().into();
+    let mut bindings = [binding("titles", 1, SELECTION)];
+    let prepare = |b: &[SuppliedBinding]| engine.prepare_supplied(&supplied(b, &schema, &target));
+    let wide = prepare(&bindings)?;
+    run(&engine, &wide, &unit)?;
+    bindings[0].terms.values = RecordValues::Iri;
+    let iri = prepare(&bindings)?;
+    assert_ne!(wide.identity(), iri.identity());
+    let error = run(&engine, &iri, &unit).expect_err("literal title");
+    assert!(matches!(refusal(&error)?, MapRefusal::Malformed { variable, .. } if variable == "t"));
+    bindings[0].terms.values = RecordValues::Text;
+    bindings[0].terms.subject_prefix = "urn:a".into();
+    let narrow = prepare(&bindings)?;
+    assert_ne!(wide.identity(), narrow.identity());
+    let error = run(&engine, &narrow, &unit).expect_err("second subject outside prefix");
+    assert!(matches!(refusal(&error)?, MapRefusal::Malformed { variable, .. } if variable == "s"));
+    Ok(())
+}
+
 /// An exhausted ceiling, a cancellation and an evaluation failure each return
 /// an error and no product.
 #[test]
@@ -266,7 +293,7 @@ fn a_ceiling_a_cancellation_and_a_failed_evaluation_return_no_product() -> Resul
     let engine = Engine::shared(&stop);
     let unit = turtle(&engine, FIRST)?;
     let schema = Schema::of(unit.expanded());
-    let target = Format::Csv.into();
+    let target = Format::matrix().into();
     let bindings = [binding("b", 1, SELECTION)];
 
     let starved = Supplied {
@@ -304,7 +331,7 @@ fn bindings_that_select_one_source_are_reported_as_overlapping() -> Result<()> {
     let engine = Engine::shared(&stop);
     let unit = turtle(&engine, FIRST)?;
     let schema = Schema::of(unit.expanded());
-    let target = Format::Csv.into();
+    let target = Format::matrix().into();
     let bindings = [binding("b", 1, SELECTION), binding("c", 2, SELECTION)];
     let plan = engine.prepare_supplied(&supplied(&bindings, &schema, &target))?;
     assert_eq!(
@@ -348,7 +375,7 @@ fn single(id: &str, source: &str, field: &str, value: &str) -> SuppliedBinding {
 
 fn csv(engine: &Engine<'_>, bindings: &[SuppliedBinding], unit: &Unit) -> Result<Execution> {
     let schema = Schema::of(unit.expanded());
-    let target = Format::Csv.into();
+    let target = Format::matrix().into();
     let plan = engine.prepare_supplied(&supplied(bindings, &schema, &target))?;
     run(engine, &plan, unit)
 }
@@ -368,7 +395,7 @@ fn an_answer_keeps_only_the_variables_that_a_template_reads() -> Result<()> {
             OPTIONAL { ?s <urn:other> ?o } OPTIONAL { ?s <urn:author> ?a } }",
     )];
     let schema = Schema::of(unit.expanded());
-    let target = Format::Csv.into();
+    let target = Format::matrix().into();
     let plan = engine.prepare_supplied(&supplied(&wide, &schema, &target))?;
     let crate::prepared::Body::Select(select) = &plan.body else {
         return Err("a supplied plan selects".into());
@@ -496,7 +523,7 @@ fn notes_belong_to_their_binding() -> Result<()> {
     let engine = Engine::shared(&stop);
     let unit = turtle(&engine, FIRST)?;
     let schema = Schema::of(unit.expanded());
-    let target = Format::Csv.into();
+    let target = Format::matrix().into();
     let with_proof = |on: &str| {
         ["b", "c"].map(|id| SuppliedBinding {
             proofs: if id == on { vec!["p".into()] } else { vec![] },
@@ -527,7 +554,7 @@ fn an_unprojected_variable_is_refused_at_preparation() -> Result<()> {
     let engine = Engine::shared(&stop);
     let unit = turtle(&engine, FIRST)?;
     let schema = Schema::of(unit.expanded());
-    let target = Format::Csv.into();
+    let target = Format::matrix().into();
     let modified = "SELECT DISTINCT ?s ?t WHERE { ?s <urn:title> ?t } ORDER BY ?s LIMIT 5";
     let projected = [single("b", modified, "title", "t")];
     engine.prepare_supplied(&supplied(&projected, &schema, &target))?;
@@ -557,7 +584,7 @@ fn the_item_limit_bounds_the_matches_of_a_supplied_plan() -> Result<()> {
     let engine = Engine::shared(&stop);
     let unit = turtle(&engine, r#"<urn:a> <urn:title> "Alpha" ."#)?;
     let schema = Schema::of(unit.expanded());
-    let target = Format::Csv.into();
+    let target = Format::matrix().into();
     let bindings = [binding(
         "b",
         1,
@@ -588,7 +615,7 @@ fn a_replaced_stop_token_refuses_a_supplied_run() -> Result<()> {
     let mut engine = Engine::shared(&stop);
     let unit = turtle(&engine, FIRST)?;
     let schema = Schema::of(unit.expanded());
-    let target = Format::Csv.into();
+    let target = Format::matrix().into();
     let bindings = [binding("b", 1, SELECTION)];
     let plan = engine.prepare_supplied(&supplied(&bindings, &schema, &target))?;
     run(&engine, &plan, &unit)?;
@@ -612,7 +639,7 @@ fn a_supplied_product_recovers_unless_its_answer_depends_on_a_blank_label() -> R
             <urn:b> <urn:title> "Beta" ; <urn:by> _:y ."#,
     )?;
     let schema = Schema::of(unit.expanded());
-    let target = Format::Csv.into();
+    let target = Format::matrix().into();
     let sidecar = |order: &str| -> Result<(Prepared, Product)> {
         let source = format!(
             "SELECT ?s ?t WHERE {{ ?s <urn:title> ?t ; <urn:by> ?b }} ORDER BY {order} LIMIT 1"

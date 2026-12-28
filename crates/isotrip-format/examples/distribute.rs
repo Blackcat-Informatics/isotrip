@@ -198,6 +198,46 @@ fn lines() -> FormatSpec {
     spec
 }
 
+fn matrix() -> FormatSpec {
+    use isotrip_format::{MatrixBinding, MatrixMapping, Recovery};
+    FormatSpec {
+        language: 1,
+        id: "https://isotrip.dev/format/csv-1".into(),
+        revision: "1".into(),
+        edition: "csv-rect".into(),
+        model: isotrip_format::MATRIX.into(),
+        parts: part(),
+        columns: Vec::new(),
+        storage: Storage::Matrix(MatrixBinding {
+            delimiter: b',',
+            quote: b'"',
+            crlf: true,
+            quote_all: true,
+            quote_empty: true,
+            mapping: MatrixMapping {
+                text: "csv-rect".into(),
+                sequences: "json-matrix".into(),
+                batches: "arrow-matrix-1".into(),
+                forward: "csv-matrix-1".into(),
+                reverse: "matrix-csv-1".into(),
+                columns: "matrix-arrow".into(),
+                cells: "cells".into(),
+                spelling: "csv-syntax".into(),
+                witness: "csv-shape-1".into(),
+                recovery: vec![
+                    Recovery::Intrinsic,
+                    Recovery::Residual,
+                    Recovery::Archival,
+                    Recovery::Irreversible,
+                ],
+            },
+            read: vec![A::TextRecords],
+            write: vec![A::TextRecords],
+            exclusions: BTreeSet::new(),
+        }),
+    }
+}
+
 fn tree() -> FormatSpec {
     use Feature::{
         ByteString, NonFiniteNumber, NonTextKey, OtherTag, PresentNull, SurrogateName,
@@ -303,6 +343,7 @@ fn publication() -> Result<Vec<u8>> {
         ("gzip", Some("gz"), "application/gzip", members()),
         ("lines", None, "text/plain", lines()),
         ("json", None, "application/json", tree()),
+        ("csv", None, "text/csv", matrix()),
     ] {
         carriers.push(Registration {
             time: isotrip_format::TimeDisplay::Rfc3339,
@@ -328,7 +369,7 @@ fn publication() -> Result<Vec<u8>> {
             projection(&mut store)?,
         ],
     };
-    let (root, data) = artifact("https://isotrip.dev/catalog/tables", "3", &catalog)?;
+    let (root, data) = artifact("https://isotrip.dev/catalog/tables", "4", &catalog)?;
     store.insert(root.clone(), data);
     let distribution = Distribution {
         root,
