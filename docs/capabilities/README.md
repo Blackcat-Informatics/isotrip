@@ -1015,6 +1015,8 @@ the corresponding identifiers in the control. No digest triggers a fetch.
 | `verifychain` | Initial `source`, `outer`, `steps`, `triples` | Verified composition |
 
 Each step and `outer` contains `control` and the six conversion results.
+Supply the same optional `authority` for `compose` and `verifychain` to
+check every step under the same definitions and ceilings.
 Use `parameters.via` on the outer control. Supply either consecutive unit
 repacks or alternating CSV and JSON matrix operations ending in JSON.
 Only the first matrix conversion may require a witness or waive spelling.

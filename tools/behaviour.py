@@ -244,6 +244,17 @@ def observe_tree(root, binary, source, work):
         expect(json.loads(bytes.fromhex(reply["report"])), {"error": failure["error"]})
 
     refused(run(lift, "tree-narrow"), excluded)
+    # The cover depth does not restrict the ordered asset of an archive.
+    deep = b"[" * 129 + b"0" + b"]" * 129
+    archive = run(dict(lift, source=deep.hex()))
+    expect(archive, {"status": "committed"})
+    extract = transfer(bytes.fromhex(archive["primary"]), "itp-extract-1", "itp-a", "asset-01",
+                       scope="asset/1", requested="source", recover="source")
+    expect(run(extract), {"status": "committed", "primary": deep.hex()})
+    # The wire reader reports a unit ceiling at the end record.
+    end_record = str(len(bytes.fromhex(archive["primary"])) - 4)
+    refused(run(extract, limits={"Depth": "128"}),
+            {"error": dict(OVER_CEILING["error"], offset=end_record)})
     matrix = b'[["a","b"]]'
     forward = transfer(matrix, "matrix-arrow", "json-matrix", "arrow-matrix-1")
     arrow = run(forward)

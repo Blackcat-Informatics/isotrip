@@ -73,11 +73,11 @@ impl Binding {
         if body.iter().any(|row| row.len() != fields.len()) {
             return Err(Code::Type.into());
         }
-        // Bound repeated key comparisons before constructing the record maps.
-        let mut remaining = limit;
-        for field in fields {
-            let repeated = field.as_ref().len().saturating_mul(body.len());
-            remaining = remaining.checked_sub(repeated).ok_or(Code::Limit)?;
+        // Every input cell is compared, including the ones omitted by name.
+        // Only bytes reaching the encoder count toward the product.
+        stop.check().map_err(|_stop| Code::Cancel)?;
+        if fields.len().saturating_mul(body.len()) > self.limits[Quantity::Work] {
+            return Err(Code::Limit.into());
         }
         let order = if body.is_empty() {
             Vec::new()
@@ -94,8 +94,7 @@ impl Binding {
             .collect();
         let bytes = self.encode(&records, limit, stop)?;
         drop(records);
-        drop(order);
-        let lost = self.check_records(&bytes, fields, body)?;
+        let lost = self.check_records(&bytes, fields, body, &order)?;
         Ok(Written { bytes, lost })
     }
 
@@ -110,11 +109,11 @@ impl Binding {
         bytes: &[u8],
         fields: &[impl AsRef<str>],
         body: &[Vec<impl AsRef<str>>],
+        owners: &[usize],
     ) -> Result<Vec<(usize, Option<usize>)>, Error> {
         let checked: Vec<OrderedMap<Cow<'_, str>, Cow<'_, str>>> = self.decode_admitted(bytes)?;
-        let owners = name_order(fields);
         let mut owned = vec![false; fields.len()];
-        for &column in &owners {
+        for &column in owners {
             owned[column] = true;
         }
         let mut lost = Vec::new();
@@ -215,9 +214,12 @@ mod tests {
         );
         // A repeated field name writes its last column, and the reopened
         // record lacks the first. An output refusal takes precedence.
-        let repeated = [vec!["a", "a"], vec!["1", "2"]];
-        assert_eq!(write(&repeated, 11)?.lost, [(1, Some(0))]);
-        assert!(write(&repeated, 10).is_err());
+        let repeated = [vec!["abcdefghijk", "abcdefghijk"], vec!["1", "2"]];
+        let retained = br#"[{"abcdefghijk":"2"}]"#;
+        let result = write(&repeated, retained.len())?;
+        assert_eq!(result.bytes, retained);
+        assert_eq!(result.lost, [(1, Some(0))]);
+        assert!(write(&repeated, retained.len() - 1).is_err());
         // The loss does not depend on the values: equal cells lose a column
         // too, and each record of the table is charged.
         let equal = [vec!["a", "a"], vec!["1", "1"], vec!["1", "2"]];
@@ -228,7 +230,10 @@ mod tests {
         let fields = ["a"];
         let body = [vec!["1"]];
         let extra = br#"[{"a":"1","z":"2"}]"#;
-        assert_eq!(binding.check_records(extra, &fields, &body)?, [(1, None)]);
+        assert_eq!(
+            binding.check_records(extra, &fields, &body, &[0])?,
+            [(1, None)]
+        );
         Ok(())
     }
 }

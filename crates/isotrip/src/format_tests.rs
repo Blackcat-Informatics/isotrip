@@ -973,7 +973,11 @@ fn a_second_name_for_one_definition_is_no_second_candidate() -> Result<(), crate
     };
     let (lines, bytes) = (shipped("lines")?, shipped("bytes")?);
     let mut store = Store::new();
-    let root = octets_catalog(&[("second", &lines), ("opaque", &bytes)], &mut store)?;
+    let tree = shipped("json")?;
+    let root = octets_catalog(
+        &[("second", &lines), ("opaque", &bytes), ("objects", &tree)],
+        &mut store,
+    )?;
     let supplied = command("describe", &root, &store);
     let authority: Value = Object::new()
         .with("catalog", supplied["root"].clone())
@@ -984,6 +988,9 @@ fn a_second_name_for_one_definition_is_no_second_candidate() -> Result<(), crate
         request["authority"] = authority.clone();
         run(&request)
     };
+    let projected = convert("csv", "objects", b"key\r\nvalue\r\n");
+    assert_eq!(projected["status"], "converted", "{projected}");
+    assert_eq!(projected["primary"], hex::encode(br#"[{"key":"value"}]"#));
     let archive = include_bytes!("../tests/unterminated-line.itp");
     let reply = convert("itp", "nq", archive);
     assert_eq!(reply["status"], "converted", "{reply}");
@@ -1223,6 +1230,32 @@ fn ordered_documents_honor_local_limits_and_do_not_gate_unrelated_reads()
     let engine = Engine::new(&stop).with_physical(Physical::new(limits));
     engine.read(engine.endpoint("nq")?.format, b"")?;
     assert!(engine.endpoint("json").is_err());
+    let mut spec = definition(isotrip_format::tree_definition().0).ok_or("tree definition")?;
+    let isotrip_format::Storage::Tree(ref mut controls) = spec.storage else {
+        return Err("expected tree storage".into());
+    };
+    controls.write.clear();
+    let mut store = Store::new();
+    let supplied = command("describe", &add(&spec, &mut store), &store);
+    let discovery = run(&Object::new()
+        .with("op", "discover")
+        .with(
+            "authority",
+            Object::new()
+                .with(
+                    "storage",
+                    Object::new().with("json", supplied["root"].clone()),
+                )
+                .with("store", supplied["store"].clone()),
+        )
+        .into());
+    assert!(
+        discovery["routes"]
+            .as_array()
+            .ok_or("routes")?
+            .iter()
+            .all(|route| route[1] != "json-matrix" && route[2] != "json-matrix")
+    );
     let deep = format!("{}0{}", "[".repeat(33), "]".repeat(33));
     let mut request = transcode("json", "json", deep.as_bytes());
     assert_eq!(run(&request)["status"], "converted");

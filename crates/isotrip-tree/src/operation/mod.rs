@@ -118,7 +118,7 @@ impl Value {
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Bounds {
     pub values: u32,
-    pub depth: u16,
+    pub depth: usize,
     pub pointer_bytes: u64,
 }
 
@@ -181,6 +181,12 @@ impl std::error::Error for ScanError {}
 /// Decoded fields of an occurrence.
 #[derive(Debug)]
 pub struct Item<'a> {
+    /// Immediate parent in preorder, absent at the root.
+    pub parent: Option<usize>,
+    /// Position within the immediate parent.
+    pub ordinal: usize,
+    /// The syntactic kind of this occurrence.
+    pub kind: Kind,
     /// Present only on members of objects.
     pub key: Option<Cow<'a, str>>,
     /// Text of a scalar other than null, with number spelling intact.
@@ -202,7 +208,42 @@ pub(super) fn item<'a>(source: &'a str, value: &Value) -> Result<Item<'a>, ScanE
         Kind::Array | Kind::Object | Kind::Null => None,
         _ => source.get(value.span()).map(Cow::Borrowed),
     };
-    Ok(Item { key, content })
+    Ok(Item {
+        key,
+        content,
+        parent: value.parent(),
+        ordinal: value.ordinal(),
+        kind: value.kind(),
+    })
+}
+
+pub(super) fn occurrences(
+    text: &str,
+    bounds: Bounds,
+) -> Result<impl ExactSizeIterator<Item = lex::Occurrence> + use<>, ScanError> {
+    let limits = Limits {
+        max_depth: bounds.depth,
+        max_values: u64::from(bounds.values),
+        ..Limits::DEFAULT
+    };
+    lex::occurrences(text, limits)
+        .map(Vec::into_iter)
+        .map_err(|error| refusal(error, bounds))
+}
+
+pub(super) fn items(
+    text: &str,
+    bounds: Bounds,
+) -> Result<impl ExactSizeIterator<Item = Result<Item<'_>, ScanError>> + '_, ScanError> {
+    Ok(occurrences(text, bounds)?.map(move |occurrence| {
+        item(
+            text,
+            &Value {
+                occurrence,
+                path: String::new(),
+            },
+        )
+    }))
 }
 
 #[expect(
@@ -214,12 +255,7 @@ pub(super) fn parse(
     bounds: Bounds,
     cancelled: impl Fn() -> bool,
 ) -> Result<(Vec<Value>, Vec<Range<usize>>), ScanError> {
-    let limits = Limits {
-        max_depth: usize::from(bounds.depth),
-        max_values: u64::from(bounds.values),
-        ..Limits::DEFAULT
-    };
-    let occurrences = lex::occurrences(text, limits).map_err(|error| refusal(error, bounds))?;
+    let occurrences = occurrences(text, bounds)?;
     let mut values: Vec<Value> = Vec::with_capacity(occurrences.len());
     let mut remaining = bounds.pointer_bytes;
     let mut reserve = |length: usize| -> Result<String, ScanError> {
@@ -348,7 +384,7 @@ fn refusal(error: lex::Error, bounds: Bounds) -> ScanError {
         ErrorKind::Trailing => ScanError::Trailing { at },
         ErrorKind::Depth { .. } => ScanError::Limit {
             resource: "container depth",
-            limit: u64::from(bounds.depth),
+            limit: bounds.depth as u64,
         },
         ErrorKind::Values { .. } => ScanError::Limit {
             resource: "value occurrences",

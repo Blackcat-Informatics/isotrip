@@ -198,13 +198,24 @@ impl Step {
 
     pub(super) fn for_target(format: &super::Format, preset: Preset) -> Result<Self> {
         let mut step = Self::new("unit", format.name(), preset);
-        if let super::Format::Typed(alias) = format
-            && isotrip_profile()
-                .description("unit", format.name(), SCALE.0)
-                .is_none()
-        {
-            step.local = Some(Arc::new(isotrip_ledger::typed_profile(alias)?));
-        }
+        let profile = isotrip_profile();
+        step.local = match format {
+            super::Format::Typed(alias)
+                if profile
+                    .description("unit", format.name(), SCALE.0)
+                    .is_none() =>
+            {
+                Some(Arc::new(isotrip_ledger::typed_profile(alias)?))
+            }
+            super::Format::Tree(alias)
+                if profile
+                    .description("unit", format.name(), ASSET.0)
+                    .is_none() =>
+            {
+                Some(Arc::new(isotrip_ledger::record_profile(alias)?))
+            }
+            _ => None,
+        };
         Ok(step)
     }
 

@@ -585,6 +585,7 @@ fn run(command: &[u8], stop: &Cancellation) -> Result<Vec<u8>> {
                 | "verify"
                 | "recover"
                 | "compose"
+                | "verifychain"
         )
     ) {
         formats::local(&mut doc, stop)?

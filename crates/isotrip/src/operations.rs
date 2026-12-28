@@ -78,16 +78,12 @@ impl<'a> Context<'a> {
         let mut add =
             |route: &str, from: &str, to: &str| routes.push(Value::array([route, from, to]));
         let tree = local.tree(&isotrip_format::tree_definition().0.name)?;
-        let writes = tree.plan(Direction::Write).is_ok();
-        if writes {
+        // Reversible transfers need both the outgoing traversal and its inverse.
+        if tree.plan(Direction::Read).is_ok() && tree.plan(Direction::Write).is_ok() {
             add("csv-matrix-1", "csv-rect", "json-matrix");
-        }
-        if tree.plan(Direction::Read).is_ok() {
             add("matrix-csv-1", "json-matrix", "csv-rect");
-            if writes {
-                add("matrix-arrow", "json-matrix", "arrow-matrix-1");
-                add("matrix-arrow", "arrow-matrix-1", "json-matrix");
-            }
+            add("matrix-arrow", "json-matrix", "arrow-matrix-1");
+            add("matrix-arrow", "arrow-matrix-1", "json-matrix");
         }
         for format in FILES {
             add("itp-copy-1", format, format);

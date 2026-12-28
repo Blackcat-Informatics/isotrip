@@ -66,10 +66,14 @@ pub fn decode_with(
         return Err(JsonError::ProfileMismatch);
     }
     let length = root.number("byteLength")?;
-    if length > profile.bounds().max_source_bytes {
+    let limit = profile
+        .bounds()
+        .max_source_bytes
+        .min(binding.bounds().max_source_bytes);
+    if length > limit {
         return Err(JsonError::Limit {
             resource: "source bytes",
-            limit: profile.bounds().max_source_bytes,
+            limit,
         });
     }
     let digest = root.literal("sourceDigest", profile.vocabulary().iri("digest"))?;

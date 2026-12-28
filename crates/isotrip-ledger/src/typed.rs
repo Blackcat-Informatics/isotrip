@@ -26,7 +26,14 @@ pub const TYPED_FILE: &[(&str, &str)] = &[
 use isotrip_format::{Alias, catalog};
 
 fn losses(codec: &Alias) -> impl Iterator<Item = LossDefinition> + '_ {
-    TYPED_FILE
+    definitions(codec, TYPED_FILE)
+}
+
+fn definitions<'a>(
+    codec: &'a Alias,
+    vocabulary: &'static [(&'static str, &'static str)],
+) -> impl Iterator<Item = LossDefinition> + 'a {
+    vocabulary
         .iter()
         .map(move |&(code, description)| LossDefinition {
             from: Cow::Borrowed("unit"),
@@ -49,6 +56,13 @@ fn rows_carriers() -> impl Iterator<Item = &'static Alias> {
 /// Reject any conflict with the builtin loss vocabulary.
 pub fn typed_profile(codec: &Alias) -> Result<LossProfile, crate::LossProfileError> {
     LossProfile::builtin().extend(losses(codec))
+}
+
+/// The unit export vocabulary for a registered named record target.
+/// # Errors
+/// Reject any conflict with the builtin loss vocabulary.
+pub fn record_profile(codec: &Alias) -> Result<LossProfile, crate::LossProfileError> {
+    LossProfile::builtin().extend(definitions(codec, crate::conversion::EXPORT))
 }
 
 /// The builtin loss profile extended with [`TYPED_FILE`] for each installed

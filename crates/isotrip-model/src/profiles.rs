@@ -347,16 +347,16 @@ impl Emitter<'_, '_> {
             _ => UnitError::Tree { key, source },
         };
         let binding = binding.ok_or_else(|| invalid(Code::Capability.into()))?;
-        let tree = binding.read(text.as_bytes(), stop).map_err(invalid)?;
+        let values = binding.asset(text, stop).map_err(invalid)?;
         let mut nodes = Vec::new();
-        nodes.try_reserve_exact(tree.values().len())?;
-        for (index, value) in tree.values().iter().enumerate() {
+        nodes.try_reserve_exact(values.len())?;
+        for (index, value) in values.enumerate() {
             self.budget.charge(0, 0)?;
-            let item = tree.item(index).map_err(invalid)?;
+            let item = value.map_err(invalid)?;
             let node = self.node(format_args!("/j/{index}"))?;
-            if let Some(parent) = value.parent() {
+            if let Some(parent) = item.parent {
                 self.emit(node, "parent", nodes[parent])?;
-                self.integer(node, "index", value.ordinal())?;
+                self.integer(node, "index", item.ordinal)?;
                 if let Some(label) = item.key {
                     self.string(node, "key", &label)?;
                 }
@@ -364,7 +364,7 @@ impl Emitter<'_, '_> {
                 self.emit(self.root, "root", node)?;
             }
             nodes.push(node);
-            let kind = match value.kind() {
+            let kind = match item.kind {
                 Kind::True | Kind::False => "boolean",
                 kind => kind.name(),
             };

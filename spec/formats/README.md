@@ -233,6 +233,10 @@ enter the [identity of the cover](../../crates/isotrip-json/SPEC.md#identity).
 Apply the smaller of each declared extent and the corresponding local
 ceiling. A lower ceiling leaves the identity unchanged.
 
+The ordered asset of Profile U uses the same traversal without cover
+paths. Its depth is bounded by the source length and the caller's depth
+ceiling. The document cover depth applies only to the cover.
+
 The traversal offers `RepeatedKey` through `RepeatedKeys`. The typed
 object mapping requires unique text keys. Its exclusions cover byte
 strings, temporal values, other tag representations, non-text keys,

@@ -59,9 +59,11 @@ pub fn installed() -> &'static Binding {
 pub fn ceilings() -> Amounts {
     let mut limits = Amounts::PORTABLE;
     let extent = Bounds::standard();
-    limits.set(Quantity::Depth, usize::from(extent.max_depth));
     limits.set(Quantity::Values, extent.max_values as usize);
     let source = usize::try_from(extent.max_source_bytes).unwrap_or(usize::MAX);
+    // An asset has at most one opening delimiter per byte. Cover reads
+    // additionally apply the depth committed by the document profile.
+    limits.set(Quantity::Depth, source);
     limits.set(Quantity::Input, source);
     limits.set(Quantity::Product, source);
     limits.set(
@@ -186,6 +188,51 @@ impl Binding {
         limited
     }
 
+    /// Traverse ordered asset values without constructing cover paths.
+    /// Asset admission uses the receiver's depth and the source length. The
+    /// cover's own depth describes documents of that profile alone.
+    /// Consume the entire iterator before accepting the asset.
+    /// # Errors
+    /// Reject unavailable features, malformed values, exhausted ceilings or
+    /// cancellation during admission or traversal.
+    pub fn asset<'a>(
+        &'a self,
+        text: &'a str,
+        stop: &'a Cancellation,
+    ) -> Result<impl ExactSizeIterator<Item = Result<Item<'a>, Error>> + 'a, Error> {
+        let plan = self.plan(Direction::Read)?;
+        stop.check().map_err(|_stop| Code::Cancel)?;
+        let limits = self.bounds();
+        if text.len() as u64 > limits.max_source_bytes {
+            return Err(Code::Limit.into());
+        }
+        let bounds = operation::Bounds {
+            depth: self.limits[Quantity::Depth].min(text.len()),
+            values: limits.max_values,
+            pointer_bytes: limits.max_pointer_bytes,
+        };
+        let invalid = move |error| match error {
+            ScanError::LoneSurrogate { .. } => refusal(plan, Feature::SurrogateName),
+            _ => Error::Scan(error),
+        };
+        let unique = plan.feature(Feature::RepeatedKey).is_err();
+        let mut seen = BTreeSet::new();
+        let mut scratch = bounds.pointer_bytes;
+        Ok(operation::items(text, bounds)
+            .map_err(invalid)?
+            .map(move |item| {
+                stop.check().map_err(|_stop| Code::Cancel)?;
+                let item = item.map_err(invalid)?;
+                if unique && let Some(key) = &item.key {
+                    scratch = scratch.checked_sub(key.len() as u64).ok_or(Code::Limit)?;
+                    if !seen.insert((item.parent, key.clone())) {
+                        return Err(refusal(plan, Feature::RepeatedKey));
+                    }
+                }
+                Ok(item)
+            }))
+    }
+
     /// Read an ordered tree, preserving every scalar spelling and repeated name.
     /// # Errors
     /// Reject missing operations, excluded features, malformed sources and exhausted ceilings.
@@ -216,7 +263,7 @@ impl Binding {
             })
         })?;
         let bounds = operation::Bounds {
-            depth: admitted.max_depth,
+            depth: usize::from(admitted.max_depth),
             values: admitted.max_values,
             pointer_bytes: admitted.max_pointer_bytes,
         };
