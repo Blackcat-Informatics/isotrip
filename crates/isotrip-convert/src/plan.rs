@@ -63,6 +63,20 @@ impl Format {
             | Self::Typed(codec) => &codec.name,
         }
     }
+    /// Whether this format reads documents under a media type of its own. A
+    /// dataset source does not.
+    pub(super) fn has_documents(&self) -> bool {
+        matches!(
+            self,
+            Self::Documents(_)
+                | Self::Outline(_)
+                | Self::Parts(_)
+                | Self::Octets(_)
+                | Self::Matrix(_)
+                | Self::Tree(_)
+                | Self::Typed(_)
+        )
+    }
     pub(super) fn media(&self) -> &str {
         match self {
             Self::Documents(codec)

@@ -74,6 +74,21 @@ fn a_cancelled_conversion_returns_no_product() {
         error.downcast_ref::<Interrupt>(),
         Some(&Interrupt::Cancelled)
     );
+    // A recovery stops in the same way, before it reads the witness.
+    let error = engine
+        .recover_delivered(&isotrip::convert::Delivered {
+            source: &source,
+            target: &target,
+            preset: Preset::Archive,
+            primary: b"",
+            witness: b"",
+            report: b"",
+        })
+        .expect_err("a cancelled recovery must not return a unit");
+    assert_eq!(
+        error.downcast_ref::<Interrupt>(),
+        Some(&Interrupt::Cancelled)
+    );
 }
 
 /// A product budget that admits the source but not the product refuses the
@@ -208,6 +223,23 @@ fn kinds() -> Vec<(&'static str, Vec<u8>, &'static str, Restored)> {
             .expect("a packed document")
             .primary
     };
+    // Raw bytes are archived only as the witness of their own copy.
+    let raw = {
+        let source = engine.endpoint("bytes").expect("bytes endpoint");
+        engine
+            .convert(&source, CSV, &source, Preset::Archive)
+            .expect("copied bytes")
+            .witness
+            .expect("an archive of the bytes")
+    };
+    let zipped = |bytes: &[u8]| {
+        let source = engine.endpoint("bytes").expect("bytes endpoint");
+        let target = engine.endpoint("bytes.gz").expect("a layered endpoint");
+        engine
+            .convert(&source, bytes, &target, Preset::Useful)
+            .expect("packed bytes")
+            .primary
+    };
     vec![
         ("csv", CSV.to_vec(), "json.gz.gz", Restored::Source),
         ("yaml", b"a: 1\n".to_vec(), "json", Restored::Source),
@@ -216,6 +248,9 @@ fn kinds() -> Vec<(&'static str, Vec<u8>, &'static str, Restored)> {
         ("itp", archive("ttl", TURTLE), "csv", Restored::Unit),
         ("itp", archive("csv", CSV), "json", Restored::Unit),
         ("itp", archive("parquet", PARQUET), "csv", Restored::Unit),
+        // An archive of raw bytes is a unit, not the raw bytes.
+        ("itp", raw.clone(), "csv", Restored::Unit),
+        ("itp.gz", zipped(&raw), "csv", Restored::Unit),
         ("csv.gz", packed("csv.gz"), "json", Restored::Content),
         (
             "csv.gz.gz",
@@ -235,9 +270,11 @@ fn kinds() -> Vec<(&'static str, Vec<u8>, &'static str, Restored)> {
 }
 
 /// Refuse or withhold the verdict on a report whose admission was changed.
+/// `withheld` states that no replayed step depends on the first claim.
 fn changed_admission(
     product: &Product,
     report: &str,
+    withheld: bool,
     evidence: impl Fn(&str) -> Result<Recovered, isotrip::convert::Error>,
 ) {
     let admitted = product.ledger.steps()[0].primary.as_str();
@@ -257,8 +294,8 @@ fn changed_admission(
             continue;
         }
         match evidence(&edited) {
-            Ok(recovered) => assert!(!recovered.verified(), "{edited}"),
-            Err(refused) => assert!(evidence_refusal(&*refused), "{refused}"),
+            Ok(recovered) => assert!(withheld && !recovered.verified(), "{edited}"),
+            Err(refused) => assert!(!withheld && evidence_refusal(&*refused), "{refused}"),
         }
     }
     // Every pin, layer and record of the admission is replayed locally.
@@ -305,6 +342,14 @@ fn each_source_kind_restores_what_its_witness_holds() {
             Restored::Unit => assert_eq!(from == "itp", witness == bytes, "{from} to {to}"),
         }
 
-        changed_admission(&product, &report, evidence);
+        // A single layer records the digest of the content, which the witness
+        // or the next step binds. An outer layer records bytes that nothing
+        // holds, as does the reading of a dataset source without layers.
+        let withheld = match restored {
+            Restored::Source => false,
+            Restored::Content => source.layers.len() > 1,
+            Restored::Unit => source.layers.len() != 1,
+        };
+        changed_admission(&product, &report, withheld, evidence);
     }
 }

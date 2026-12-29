@@ -297,29 +297,15 @@ fn refused(reply: &str) {
     }
 }
 
-/// The files that `convert` writes are enough for a later process. The reply
-/// states what it restored and withholds the verdict on what no file binds.
-#[test]
-fn a_later_process_recovers_the_files_of_each_source_kind() -> io::Result<()> {
-    const PARQUET: &[u8] =
-        include_bytes!("../../../crates/isotrip-columnar/tests/files/bounds.parquet");
-    const TRIPLE: &[u8] = b"<urn:s> <urn:p> \"1\"^^<urn:t> .\n";
-    let scratch = Scratch::new("kinds")?;
-    let [archive, ..] = converted(&scratch, ("nt", "itp+archive"), TRIPLE, "made.itp")?;
-    let [packed, ..] = converted(&scratch, ("csv", "csv.gz+archive"), CSV, "made.gz")?;
-    let cases: [(&str, &str, &[u8], &str); 6] = [
-        ("csv", "json.gz.gz+archive", CSV, "source"),
-        ("yaml", "json+archive", b"a: 1\n", "source"),
-        ("parquet", "csv+sidecar", PARQUET, "source"),
-        ("csv.gz", "json+archive", &packed, "content"),
-        ("nt", "csv+sidecar", TRIPLE, "unit"),
-        ("itp", "csv+archive", &archive, "unit"),
-    ];
+/// Deliver each case as the files of `convert` and recover it in a later
+/// process. The reply states what it restored and withholds the verdict on what
+/// no file binds. A `content` reply restores the CSV document.
+fn recover_files(scratch: &Scratch, cases: [(&str, &str, &[u8], &str); 3]) -> io::Result<()> {
     for (at, (from, to, source, restored)) in cases.into_iter().enumerate() {
-        let made = converted(&scratch, (from, to), source, &format!("out{at}"))?;
+        let made = converted(scratch, (from, to), source, &format!("out{at}"))?;
         let [primary, witness, report] = made.each_ref().map(Vec::as_slice);
         let reply = run(
-            &scratch,
+            scratch,
             &files((from, to), [primary, witness, report], ""),
             &format!("reply{at}"),
         )?;
@@ -350,14 +336,44 @@ fn a_later_process_recovers_the_files_of_each_source_kind() -> io::Result<()> {
         let mut stale = text.into_bytes();
         stale[pin + 20] = if stale[pin + 20] == b'0' { b'1' } else { b'0' };
         let pinned = files((from, to), [primary, witness, &stale], "");
-        refused(&run(&scratch, &pinned, &format!("pin{at}"))?);
+        refused(&run(scratch, &pinned, &format!("pin{at}"))?);
         let priors = files((from, to), [primary, witness, report], r#","priors":{}"#);
-        refused(&run(&scratch, &priors, &format!("priors{at}"))?);
+        refused(&run(scratch, &priors, &format!("priors{at}"))?);
         let bare = files((from, to), [primary, b"", report], "");
-        let bare = run(&scratch, &bare, &format!("bare{at}"))?;
+        let bare = run(scratch, &bare, &format!("bare{at}"))?;
         assert_eq!(top_level(&bare, "status"), Some("error"), "{bare}");
     }
     Ok(())
+}
+
+#[test]
+fn a_later_process_recovers_the_files_of_a_document_or_typed_source() -> io::Result<()> {
+    const PARQUET: &[u8] =
+        include_bytes!("../../../crates/isotrip-columnar/tests/files/bounds.parquet");
+    recover_files(
+        &Scratch::new("sources")?,
+        [
+            ("csv", "json.gz.gz+archive", CSV, "source"),
+            ("yaml", "json+archive", b"a: 1\n", "source"),
+            ("parquet", "csv+sidecar", PARQUET, "source"),
+        ],
+    )
+}
+
+#[test]
+fn a_later_process_recovers_the_files_of_an_encoded_or_dataset_source() -> io::Result<()> {
+    const TRIPLE: &[u8] = b"<urn:s> <urn:p> \"1\"^^<urn:t> .\n";
+    let scratch = Scratch::new("units")?;
+    let [archive, ..] = converted(&scratch, ("nt", "itp+archive"), TRIPLE, "made.itp")?;
+    let [packed, ..] = converted(&scratch, ("csv", "csv.gz+archive"), CSV, "made.gz")?;
+    recover_files(
+        &scratch,
+        [
+            ("csv.gz", "json+archive", &packed, "content"),
+            ("nt", "csv+sidecar", TRIPLE, "unit"),
+            ("itp", "csv+archive", &archive, "unit"),
+        ],
+    )
 }
 
 /// Two sources with one readable view have equal targets and different

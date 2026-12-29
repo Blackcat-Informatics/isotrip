@@ -9,6 +9,12 @@ use purrdf_core::{RdfDataset, RdfDatasetBuilder};
 /// An engine with the shipped definitions of opaque octets and of the
 /// compression layer, compiled as a host compiles them.
 pub(super) fn octets_engine(stop: &Cancellation) -> Result<Engine<'_>> {
+    octets_engine_under(stop, None)
+}
+
+/// [`octets_engine`] with the compression layer under another identity when
+/// `layer` states one.
+fn octets_engine_under<'a>(stop: &'a Cancellation, layer: Option<&str>) -> Result<Engine<'a>> {
     let registry = isotrip_octets::registry();
     let mut physical = Physical::new(isotrip_format::Amounts::PORTABLE)
         .datasets(isotrip_rdf::installed().to_vec())
@@ -19,7 +25,11 @@ pub(super) fn octets_engine(stop: &Cancellation) -> Result<Engine<'_>> {
         .matrices(vec![isotrip_matrix::installed().clone()]);
     for name in ["bytes", "gzip"] {
         let codec = Alias::lookup(name)?;
-        let spec = Arc::new(isotrip_format::definition(&codec).ok_or("missing definition")?);
+        let mut spec = isotrip_format::definition(&codec).ok_or("missing definition")?;
+        if let Some(id) = layer.filter(|_| name == "gzip") {
+            spec.id = id.into();
+        }
+        let spec = Arc::new(spec);
         let read = registry.compile(Arc::clone(&spec), Direction::Read)?;
         let write = registry.compile(spec, Direction::Write)?;
         physical = physical.octets(codec, Some(read), Some(write));
@@ -338,6 +348,39 @@ fn a_dataset_witness_requires_the_same_writer_even_for_identical_bytes() -> Resu
     );
     assert!(changed.recover(&product, &target).is_err());
     assert!(changed.recover(&chained, &next).is_err());
+    Ok(())
+}
+
+#[test]
+fn a_continued_product_recovers_across_an_encoding_step() -> Result<()> {
+    let stop = Cancellation::default();
+    let engine = octets_engine(&stop)?;
+    let csv = engine.endpoint("csv")?;
+    let packed = engine.endpoint("csv.gz")?;
+    let json = engine.endpoint("json")?;
+    let first = engine.convert(&csv, b"x,y\r\n1,2\r\n", &packed, Preset::Archive)?;
+    let next = engine.convert_after(
+        &first.ledger,
+        &packed,
+        &first.primary,
+        &json,
+        Preset::Archive,
+    )?;
+    engine.recover(&next, &json)?;
+
+    // The earlier encoding step is still checked against its definitions.
+    let other_stop = Cancellation::default();
+    let changed = octets_engine_under(&other_stop, Some("urn:example:other"))?;
+    assert!(changed.recover(&next, &json).is_err());
+
+    // A continued ledger names the reader of its own product only.
+    let yaml = engine.endpoint("yaml")?;
+    let bytes = engine.endpoint("bytes")?;
+    let read = engine.convert(&yaml, b"a: 1\n", &json, Preset::Archive)?;
+    let copied =
+        engine.convert_after(&read.ledger, &bytes, &read.primary, &bytes, Preset::Strict)?;
+    assert!(read.ledger.reader.is_some());
+    assert!(copied.ledger.reader.is_none());
     Ok(())
 }
 

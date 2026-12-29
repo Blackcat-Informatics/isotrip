@@ -736,10 +736,12 @@ impl<'a> Engine<'a> {
         if layers > 0 {
             unchecked.push("the removal of the source encodings");
         }
+        // An archive can carry raw bytes under the media of a dataset source,
+        // and they are not its document.
         let original = unit
             .assets()
             .first()
-            .filter(|asset| asset.media == source.media());
+            .filter(|asset| source.has_documents() && asset.media == source.media());
         let (restored, expected) = if let Some(original) = original {
             ledger.continues(&original.source)?;
             let bytes = Cow::Borrowed(original.source.as_slice());

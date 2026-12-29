@@ -752,14 +752,18 @@ impl Engine<'_> {
 
     /// Require that this engine still selects each definition that `step` names.
     pub(super) fn same_definitions(&self, step: &Step) -> Result<()> {
+        // A step that writes first reads its own product back, so both of its
+        // definitions are those of the target.
+        let reads_back = matches!(step.definitions.first(), Some((Direction::Write, _)));
         for direction in [Direction::Read, Direction::Write] {
             let named = step.definitions.iter().filter(|(way, _)| *way == direction);
             if named.clone().next().is_none() {
                 continue;
             }
-            let name = match direction {
-                Direction::Write => &step.to,
-                _ => &step.from,
+            let name = if reads_back || direction == Direction::Write {
+                &step.to
+            } else {
+                &step.from
             };
             let endpoint = self.endpoint(name)?;
             let current = match endpoint.layers.last() {

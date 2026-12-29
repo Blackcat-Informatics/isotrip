@@ -697,6 +697,8 @@ impl Ledger {
     /// Begin a new operation at the next step. An empty ledger has none to
     /// separate from.
     pub(super) fn begin_operation(&mut self) {
+        // The reader belongs to one product.
+        self.reader = None;
         if !self.steps.is_empty() {
             self.boundaries.push(self.steps.len());
         }

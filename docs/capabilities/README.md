@@ -53,8 +53,14 @@ A `withheld` reply names in `unchecked` each claim of the report that no
 product binds. The witness holds neither the encoded file nor the text or
 archive that was read as a unit, so the replay takes the digests that the
 report states for those steps on trust. The recovered content or unit itself
-is checked. A holder of the original can compare its SHA-256 with the
-`primary` of the step.
+is checked.
+
+A step that removes an encoding records the digest of the decoded content, and
+the report holds no digest of the encoded file. A holder of the original
+removes the encodings one at a time, the outermost first, and compares each
+result with the `primary` of its step. For RDF text or an archive without an
+encoding, the holder compares the SHA-256 of the file with the `primary` of the
+first step.
 
 A refused recovery is an error with no product: `E_EVIDENCE` for a difference
 in the primary, the witness, the report or the reader, and the code of the
