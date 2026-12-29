@@ -87,6 +87,15 @@ make check
 make test
 ```
 
+Dependency guidance is reviewed in each workspace's `raf-skills.ttl`. Trusted
+setup installs the approved copies for both clients with the Census release
+that provides `discovery-skills`, which the pinned 0.10.1 check gate does not.
+Run `cargo raf-census discovery-skills --sync` in the root, `bindings` and
+`conformance/identity` workspaces, passing a `--local` grant for each
+path-dependent isotrip crate that the workspace uses. The copies under
+`.agents/skills` and `.claude/skills` are generated and untracked. Each
+workspace currently approves no skill, so setup installs only `raf-discovery`.
+
 `make build` builds the release libraries. The hook runs `make precommit`
 for staged prose, workspace policy, outside packages, formatting, dependency
 sources and Census with production Clippy. `make check` adds all-target Clippy and a WebAssembly
