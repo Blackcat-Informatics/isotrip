@@ -12,7 +12,7 @@
 )]
 
 use isotrip::Cancellation;
-use isotrip::convert::{Preset, Product};
+use isotrip::convert::{Preset, Product, Recovered, Restored};
 use isotrip::format::{Amounts, Quantity};
 use isotrip_model::Interrupt;
 use {
@@ -128,6 +128,9 @@ fn delivered_evidence_recovers_the_source_and_refuses_every_altered_output() {
         panic!("one asset");
     };
     assert_eq!(asset.source.as_slice(), CSV);
+    assert!(recovered.verified());
+    let exact = product.ledger.counts();
+    assert!(exact.is_empty(), "an exact route lost {exact:?}");
 
     let mut altered = product.primary.clone();
     altered[0] ^= 1;
@@ -174,4 +177,134 @@ fn delivered_evidence_recovers_the_source_and_refuses_every_altered_output() {
     let other_witness = other.witness.expect("other archive");
     let refused = evidence(&product.primary, &other_witness, &report).expect_err("swapped witness");
     assert!(refused.to_string().contains("E_EVIDENCE"), "{refused}");
+}
+
+/// Whether `text` is an `E_EVIDENCE` refusal.
+fn evidence_refusal(refused: &(dyn std::error::Error + Send + Sync)) -> bool {
+    refused.to_string().contains("E_EVIDENCE")
+}
+
+/// One source of each kind with its target and what its recovery restores.
+fn kinds() -> Vec<(&'static str, Vec<u8>, &'static str, Restored)> {
+    const TURTLE: &[u8] =
+        b"<http://e/s> <http://e/p> [ <http://e/q> 1 ], \"v\"@en .\n_:b <http://e/p> 2.50 .\n";
+    const TRIG: &[u8] = b"<http://e/g> { <http://e/s> <http://e/p> _:x }\n";
+    const PARQUET: &[u8] = include_bytes!("../../isotrip-columnar/tests/files/bounds.parquet");
+    let stop = Cancellation::default();
+    let engine = isotrip::engine(&stop, Amounts::PORTABLE);
+    let archive = |from: &str, bytes: &[u8]| {
+        let source = engine.endpoint(from).expect("a source endpoint");
+        let itp = engine.endpoint("itp").expect("itp endpoint");
+        engine
+            .convert(&source, bytes, &itp, Preset::Useful)
+            .expect("an archive")
+            .primary
+    };
+    let packed = |to: &str| {
+        let source = engine.endpoint("csv").expect("csv endpoint");
+        let target = engine.endpoint(to).expect("a layered endpoint");
+        engine
+            .convert(&source, CSV, &target, Preset::Useful)
+            .expect("a packed document")
+            .primary
+    };
+    vec![
+        ("csv", CSV.to_vec(), "json.gz.gz", Restored::Source),
+        ("yaml", b"a: 1\n".to_vec(), "json", Restored::Source),
+        ("parquet", PARQUET.to_vec(), "csv", Restored::Source),
+        ("parquet", PARQUET.to_vec(), "arrow", Restored::Source),
+        ("itp", archive("ttl", TURTLE), "csv", Restored::Unit),
+        ("itp", archive("csv", CSV), "json", Restored::Unit),
+        ("itp", archive("parquet", PARQUET), "csv", Restored::Unit),
+        ("csv.gz", packed("csv.gz"), "json", Restored::Content),
+        (
+            "csv.gz.gz",
+            packed("csv.gz.gz"),
+            "json.gz",
+            Restored::Content,
+        ),
+        (
+            "nt",
+            b"<http://e/s> <http://e/p> \"v\"@en .\n".to_vec(),
+            "csv",
+            Restored::Unit,
+        ),
+        ("ttl", TURTLE.to_vec(), "json", Restored::Unit),
+        ("trig", TRIG.to_vec(), "csv.gz", Restored::Unit),
+    ]
+}
+
+/// Refuse or withhold the verdict on a report whose admission was changed.
+fn changed_admission(
+    product: &Product,
+    report: &str,
+    evidence: impl Fn(&str) -> Result<Recovered, isotrip::convert::Error>,
+) {
+    let admitted = product.ledger.steps()[0].primary.as_str();
+    // A changed digest of the first admission step never gives a verified
+    // report, also when it names the witness itself.
+    for other in [
+        "0".repeat(64),
+        product
+            .ledger
+            .steps()
+            .iter()
+            .find_map(|step| step.witness.clone())
+            .expect("a witness digest"),
+    ] {
+        let edited = report.replacen(admitted, &other, 1);
+        if edited == report {
+            continue;
+        }
+        match evidence(&edited) {
+            Ok(recovered) => assert!(!recovered.verified(), "{edited}"),
+            Err(refused) => assert!(evidence_refusal(&*refused), "{refused}"),
+        }
+    }
+    // Every pin, layer and record of the admission is replayed locally.
+    let renamed = report.replacen("\"operation\":\"exact\"", "\"operation\":\"typed\"", 1);
+    assert_ne!(renamed, report);
+    let refused = evidence(&renamed).expect_err("a changed admission step");
+    assert!(evidence_refusal(&*refused), "{refused}");
+}
+
+/// Each kind of source, delivered as files and recovered by a fresh engine:
+/// what is restored, and whether the delivered files bind the whole report.
+#[test]
+fn each_source_kind_restores_what_its_witness_holds() {
+    let stop = Cancellation::default();
+    let engine = isotrip::engine(&stop, Amounts::PORTABLE);
+    for (from, bytes, to, restored) in kinds() {
+        let source = engine.endpoint(from).expect("a source endpoint");
+        let target = engine.endpoint(to).expect("a target endpoint");
+        let product = engine
+            .convert(&source, &bytes, &target, Preset::Archive)
+            .unwrap_or_else(|error| panic!("{from} to {to}: {error}"));
+        let witness = product.witness.clone().expect("archive witness");
+        let report = product.ledger.json().expect("report");
+
+        let fresh_stop = Cancellation::default();
+        let fresh = isotrip::engine(&fresh_stop, Amounts::PORTABLE);
+        let evidence = |report: &str| {
+            fresh.recover_delivered(&isotrip::convert::Delivered {
+                source: &source,
+                target: &target,
+                preset: Preset::Archive,
+                primary: &product.primary,
+                witness: &witness,
+                report: report.as_bytes(),
+            })
+        };
+        let recovered = evidence(&report).unwrap_or_else(|error| panic!("{from} to {to}: {error}"));
+        assert_eq!(recovered.restored, restored, "{from} to {to}");
+        let bound = restored == Restored::Source;
+        assert_eq!(recovered.verified(), bound, "{from} to {to}");
+        match restored {
+            Restored::Source => assert_eq!(recovered.unit.assets()[0].source, bytes),
+            Restored::Content => assert_eq!(recovered.unit.assets()[0].source, CSV),
+            Restored::Unit => assert_eq!(from == "itp", witness == bytes, "{from} to {to}"),
+        }
+
+        changed_admission(&product, &report, evidence);
+    }
 }

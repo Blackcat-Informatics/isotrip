@@ -5,7 +5,7 @@
 //! temporary file fails, the command exits nonzero, and no output or temporary
 //! name remains. Standard output carries only the version, and a failed write
 //! to it is a failure of the command.
-#![cfg(unix)]
+#![cfg(target_os = "linux")]
 
 mod support;
 

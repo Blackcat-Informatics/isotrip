@@ -148,13 +148,13 @@ enum Command {
 }
 
 impl Command {
-    /// The command named by its `op` member, with its closed member set.
     /// Whether the command runs on the physical codecs alone, without the
     /// dataset, tree and matrix bindings.
     const fn transcodes(&self) -> bool {
         matches!(self, Self::Transcode { .. } | Self::RecoverTranscode(_))
     }
 
+    /// The command named by its `op` member, with its closed member set.
     fn read(value: Value) -> Option<Self> {
         let mut fields = Fields::of(value)?;
         let op = fields.required("op", string)?;
@@ -437,9 +437,10 @@ impl Context<'_> {
         Ok(engine)
     }
 
-    /// Recover the source of a transcode from the delivered primary, witness
-    /// and report, and check its reader against the replay. The reply holds the
-    /// original bytes and their media. A refused replay returns the refusal reply.
+    /// Recover what the delivered primary, witness and report of a transcode
+    /// restore, and check a named reader against the replay. The reply states
+    /// what was restored and which claims of the report stay unchecked. A
+    /// refused replay returns the refusal reply.
     fn recover_transcode(&self, delivery: Delivery, local: &crate::host::Local) -> Result<Vec<u8>> {
         let primary = decode(&delivery.primary)?;
         let witness = decode(&delivery.witness)?;
@@ -454,14 +455,40 @@ impl Context<'_> {
             Ok(recovered) => recovered,
             Err(error) => return self.transcode_error(error),
         };
-        let [asset] = recovered.unit.assets() else {
-            return self.transcode_error(isotrip_format::Code::Evidence.into());
+        let unchecked = recovered.unchecked.join("; ");
+        let verification = if recovered.verified() {
+            Field::Text("complete")
+        } else {
+            Field::Text("withheld")
         };
-        self.reply(&[
-            ("media", Field::Text(asset.media.as_str())),
-            ("source", Field::Hex(&asset.source)),
-            ("status", Field::Text("recovered")),
-        ])
+        let media = ("media", Field::Text(&recovered.media));
+        let original = recovered.unit.assets().first();
+        let mut fields = Vec::with_capacity(6);
+        match (recovered.restored, original) {
+            (crate::convert::Restored::Source, Some(asset)) => fields.extend([
+                media,
+                ("restored", Field::Text("source")),
+                ("source", Field::Hex(&asset.source)),
+            ]),
+            (crate::convert::Restored::Content, Some(asset)) => fields.extend([
+                ("content", Field::Hex(&asset.source)),
+                media,
+                ("restored", Field::Text("content")),
+            ]),
+            (crate::convert::Restored::Unit, _) => {
+                fields.push(("restored", Field::Text("unit")));
+            }
+            (_, None) => return Err(Code::Evidence.into()),
+        }
+        fields.push(("status", Field::Text("recovered")));
+        if !recovered.verified() {
+            fields.push(("unchecked", Field::Text(&unchecked)));
+        }
+        if recovered.restored == crate::convert::Restored::Unit {
+            fields.push(("unit", Field::Hex(&witness)));
+        }
+        fields.push(("verification", verification));
+        self.reply(&fields)
     }
 
     /// Replay a transcode under the local engine and compare its reader with the
@@ -491,7 +518,9 @@ impl Context<'_> {
             ),
             None => Value::Null,
         };
-        if reader.unwrap_or(Value::Null) != expected {
+        // The report already holds the reader, so a request that names one is
+        // only a cross-check. The request may omit it.
+        if reader.is_some_and(|named| named != expected) {
             return Err(isotrip_format::Code::Evidence.into());
         }
         Ok(recovered)
@@ -825,6 +854,10 @@ fn run(command: &[u8], stop: &Cancellation, limits: &super::CommandLimits<'_>) -
             parse_field(&mut doc, "waivers", strings)?,
         )
     };
+    // A replay takes no prior data, so a recovery that names some is refused.
+    if recovers && doc.get("priors").is_some() {
+        return Err(Code::Evidence.into());
+    }
     if doc.get("priors").is_some() {
         let priors: BTreeMap<String, String> = parse_field(&mut doc, "priors", |v| {
             Some(members(v, string)?.into_iter().collect())
