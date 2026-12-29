@@ -3,7 +3,8 @@
 
 //! A full sink stops the staged reply in the shipped command: the write of the
 //! temporary file fails, the command exits nonzero, and no output or temporary
-//! name remains.
+//! name remains. Standard output carries only the version, and a failed write
+//! to it is a failure of the command.
 #![cfg(unix)]
 
 mod support;
@@ -48,5 +49,44 @@ fn a_full_sink_fails_the_staged_reply_and_publishes_nothing() -> io::Result<()> 
         ["command.json", "unlimited.json"],
         "no reply and no temporary name"
     );
+    Ok(())
+}
+
+#[test]
+fn standard_output_carries_the_version_and_reports_a_full_sink() -> io::Result<()> {
+    let version = || {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_isotrip"));
+        command.arg("--version");
+        command
+    };
+    let run = version().output()?;
+    assert!(run.status.success(), "{run:?}");
+    assert_eq!(
+        run.stdout,
+        concat!("isotrip ", env!("CARGO_PKG_VERSION"), "\n").as_bytes()
+    );
+    assert_eq!(run.stderr, b"", "{run:?}");
+
+    let full = fs::OpenOptions::new().write(true).open("/dev/full")?;
+    let run = version().stdout(full).output()?;
+    assert_eq!(run.status.code(), Some(1), "{run:?}");
+    assert!(run.stderr.starts_with(b"Error: "), "{run:?}");
+    Ok(())
+}
+
+/// A stream is an existing name, so the command never publishes a product to it.
+#[test]
+fn a_product_is_never_written_to_standard_output() -> io::Result<()> {
+    let scratch = Scratch::new("stream")?;
+    fs::write(scratch.path.join("in.csv"), "a,b\n1,2\n")?;
+    let run = Command::new(env!("CARGO_BIN_EXE_isotrip"))
+        .args(["convert", "csv", "json", "in.csv", "/dev/stdout"])
+        .current_dir(&scratch.path)
+        .output()?;
+    let message = String::from_utf8_lossy(&run.stderr);
+    assert_eq!(run.status.code(), Some(1), "{message}");
+    assert!(message.contains("output exists"), "{message}");
+    assert_eq!(run.stdout, b"");
+    assert_eq!(scratch.names()?, ["in.csv"]);
     Ok(())
 }

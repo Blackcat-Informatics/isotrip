@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
-//! A transcode is recovered by a later process that holds only the delivered
-//! fields and the local registrations. The recovery refuses an altered primary
-//! and a swapped witness with no source in the reply.
+//! A transcode and a mapped export are each recovered by a later process that
+//! holds only the delivered fields and the local authority. The recovery refuses
+//! an altered primary and a swapped witness with no source in the reply.
 
 mod support;
 
@@ -11,6 +11,8 @@ use std::{fmt::Write as _, fs, io, process::Command};
 use support::Scratch;
 
 const CSV: &[u8] = include_bytes!("../../../reference/isotrip-0.3/examples/input.csv");
+const DEFINITION: &[u8] = include_bytes!("../../../examples/definitions/matrix.cbor");
+const PIN: &[u8] = include_bytes!("../../../examples/definitions/matrix.pin");
 
 fn hex(bytes: &[u8]) -> String {
     let mut text = String::with_capacity(bytes.len() * 2);
@@ -183,5 +185,60 @@ fn a_later_process_recovers_the_transcode_and_refuses_altered_evidence() -> io::
             .all(|name| !name.starts_with(".isotrip-")),
         "a temporary name remains"
     );
+    Ok(())
+}
+
+/// A command for the mapped route under the local authority. `proof` holds the
+/// remaining fields.
+fn mapped(op: &str, proof: &str) -> String {
+    let control = r#"{"revision":"0.3","id":"transfer","route":"csv-matrix-1","from":"csv-rect","to":"json-matrix","scope":"document","requested":"view","recover":"source","methods":["intrinsic","residual"],"allowLoss":[],"input":null,"dependencies":[],"pins":{}}"#;
+    let pin = hex(PIN);
+    format!(
+        r#"{{"op":"{op}","control":"{}","methods":["intrinsic","residual"],"waivers":[],"authority":{{"storage":{{"csv":"{pin}"}},"store":{{"{pin}":"{}"}}}},{proof}}}"#,
+        hex(control.as_bytes()),
+        hex(DEFINITION)
+    )
+}
+
+/// Two sources that differ only in their line ends have one primary, so only
+/// the witness tells them apart.
+#[test]
+fn a_later_process_recovers_a_mapped_export_and_refuses_the_witness_of_its_twin() -> io::Result<()>
+{
+    let scratch = Scratch::new("mapped")?;
+    let source = b"a,\"b,b\",\n\"1\",\"two\"\"x\",\r\n";
+    let twin = b"a,\"b,b\",\r\n\"1\",\"two\"\"x\",\n";
+    let export = |source: &[u8], name: &str| {
+        let proof = format!(r#""source":"{}""#, hex(source));
+        run(&scratch, &mapped("convert", &proof), name)
+    };
+    let made = export(source, "made.json")?;
+    let other = export(twin, "other.json")?;
+    assert_eq!(top_level(&made, "status"), Some("committed"), "{made}");
+    let (report, primary) = (field(&made, "report")?, field(&made, "primary")?);
+    let (witness, twin_witness) = (field(&made, "witness")?, field(&other, "witness")?);
+    assert_eq!(primary, field(&other, "primary")?);
+    assert_ne!(witness, twin_witness);
+
+    let recover = |primary: &str, witness: &str, name: &str| {
+        let proof = format!(r#""report":"{report}","primary":"{primary}"{witness}"#);
+        run(&scratch, &mapped("recover", &proof), name)
+    };
+    let own = format!(r#","witness":"{witness}""#);
+    let recovered = recover(primary, &own, "recovered.json")?;
+    assert_eq!(unhex(field(&recovered, "source")?)?, source);
+
+    let swapped = format!(r#","witness":"{twin_witness}""#);
+    let altered = format!("{primary}20");
+    for (primary, witness, name) in [
+        (primary, swapped.as_str(), "swapped.json"),
+        (primary, "", "missing.json"),
+        (altered.as_str(), own.as_str(), "altered.json"),
+    ] {
+        let refused = recover(primary, witness, name)?;
+        assert_eq!(top_level(&refused, "status"), Some("error"), "{refused}");
+        assert!(refused.contains("E_EVIDENCE"), "{name}: {refused}");
+        assert!(top_level(&refused, "source").is_none(), "{refused}");
+    }
     Ok(())
 }
