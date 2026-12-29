@@ -85,6 +85,17 @@ impl Decoded {
     }
 }
 
+/// The delivered fields of a transcode, as a `recover_transcode` request
+/// holds them.
+struct Delivery {
+    from: String,
+    to: String,
+    primary: String,
+    witness: String,
+    report: String,
+    reader: Option<Value>,
+}
+
 enum Command {
     Discover,
     Transcode {
@@ -94,6 +105,7 @@ enum Command {
         roots: Option<Value>,
         store: Option<Value>,
     },
+    RecoverTranscode(Delivery),
     Inspect {
         control: String,
         source: String,
@@ -137,6 +149,12 @@ enum Command {
 
 impl Command {
     /// The command named by its `op` member, with its closed member set.
+    /// Whether the command runs on the physical codecs alone, without the
+    /// dataset, tree and matrix bindings.
+    const fn transcodes(&self) -> bool {
+        matches!(self, Self::Transcode { .. } | Self::RecoverTranscode(_))
+    }
+
     fn read(value: Value) -> Option<Self> {
         let mut fields = Fields::of(value)?;
         let op = fields.required("op", string)?;
@@ -150,6 +168,14 @@ impl Command {
                 roots: fields.optional("roots", Some)?,
                 store: fields.optional("store", Some)?,
             },
+            "recover_transcode" => Self::RecoverTranscode(Delivery {
+                from: text("from")?,
+                to: text("to")?,
+                primary: text("primary")?,
+                witness: text("witness")?,
+                report: text("report")?,
+                reader: fields.optional("documentReader", Some)?,
+            }),
             "inspect" => Self::Inspect {
                 control: text("control")?,
                 source: text("source")?,
@@ -366,16 +392,17 @@ impl Context<'_> {
             })?,
             _ => return Err(Code::Bind.into()),
         };
-        let mut engine = crate::convert::Engine::new(self.stop).with_physical(local.physical()?);
-        engine.rdf = self.rdf;
-        engine.file = self.file.into();
-        engine.document = self.limits;
+        let engine = self.transcode_engine(local)?;
         let converted =
             match crate::compound::transcode_with(engine, from, to, &decode(source)?, &bindings) {
                 Ok(converted) => converted,
                 Err(error) => return self.transcode_error(error),
             };
-        let ledger = self.ledger_value(converted.ledger.json())?;
+        let report = converted
+            .ledger
+            .json()
+            .map_err(|_conflict| Code::Evidence)?;
+        let ledger = self.ledger_value(Ok(report.clone()))?;
         let reader = match converted.document_reader() {
             Some((alias, pin)) if converted.witness.is_some() => Value::from(
                 Object::new()
@@ -384,18 +411,90 @@ impl Context<'_> {
             ),
             _ => Value::Null,
         };
-        let fields = [
-            ("documentReader", Field::Value(&reader)),
-            ("ledger", Field::Value(&ledger)),
-            ("primary", Field::Hex(&converted.primary)),
-            ("status", Field::Text("converted")),
-            ("witness", product(converted.witness.as_deref())),
-        ];
-        self.reply(if reader == Value::Null {
-            &fields[1..]
-        } else {
-            &fields
-        })
+        let mut fields = Vec::with_capacity(6);
+        if reader != Value::Null {
+            fields.push(("documentReader", Field::Value(&reader)));
+        }
+        fields.push(("ledger", Field::Value(&ledger)));
+        fields.push(("primary", Field::Hex(&converted.primary)));
+        // Only a reply with a witness can be recovered, so only it spends the
+        // reply bound on the exact report bytes that recovery compares.
+        if converted.witness.is_some() {
+            fields.push(("report", Field::Hex(report.as_bytes())));
+        }
+        fields.push(("status", Field::Text("converted")));
+        fields.push(("witness", product(converted.witness.as_deref())));
+        self.reply(&fields)
+    }
+
+    /// The engine of a transcode: the physical codecs of the receiver with its
+    /// file, RDF and document ceilings.
+    fn transcode_engine(&self, local: &crate::host::Local) -> Result<crate::convert::Engine<'_>> {
+        let mut engine = crate::convert::Engine::new(self.stop).with_physical(local.physical()?);
+        engine.rdf = self.rdf;
+        engine.file = self.file.into();
+        engine.document = self.limits;
+        Ok(engine)
+    }
+
+    /// Recover the source of a transcode from the delivered primary, witness
+    /// and report, and check its reader against the replay. The reply holds the
+    /// original bytes and their media. A refused replay returns the refusal reply.
+    fn recover_transcode(&self, delivery: Delivery, local: &crate::host::Local) -> Result<Vec<u8>> {
+        let primary = decode(&delivery.primary)?;
+        let witness = decode(&delivery.witness)?;
+        let report = decode(&delivery.report)?;
+        let engine = self.transcode_engine(local)?;
+        let recovered = match Self::replay_transcode(
+            &engine,
+            (&delivery.from, &delivery.to),
+            (&primary, &witness, &report),
+            delivery.reader,
+        ) {
+            Ok(recovered) => recovered,
+            Err(error) => return self.transcode_error(error),
+        };
+        let [asset] = recovered.unit.assets() else {
+            return self.transcode_error(isotrip_format::Code::Evidence.into());
+        };
+        self.reply(&[
+            ("media", Field::Text(asset.media.as_str())),
+            ("source", Field::Hex(&asset.source)),
+            ("status", Field::Text("recovered")),
+        ])
+    }
+
+    /// Replay a transcode under the local engine and compare its reader with the
+    /// delivered one.
+    fn replay_transcode(
+        engine: &crate::convert::Engine<'_>,
+        (from, to): (&str, &str),
+        (primary, witness, report): (&[u8], &[u8], &[u8]),
+        reader: Option<Value>,
+    ) -> std::result::Result<crate::convert::Recovered, crate::convert::Error> {
+        let (name, policy) = to.split_once('+').unwrap_or((to, "useful"));
+        let source = engine.endpoint(from)?;
+        let target = engine.endpoint(name)?;
+        let recovered = engine.recover_delivered(&crate::convert::Delivered {
+            source: &source,
+            target: &target,
+            preset: policy.parse::<crate::convert::Preset>()?,
+            primary,
+            witness,
+            report,
+        })?;
+        let expected = match &recovered.reader {
+            Some((alias, pin)) => Value::from(
+                Object::new()
+                    .with("carrier", alias.name.as_str())
+                    .with("pin", hex::encode(&isotrip_format::canonical(pin)?)),
+            ),
+            None => Value::Null,
+        };
+        if reader.unwrap_or(Value::Null) != expected {
+            return Err(isotrip_format::Code::Evidence.into());
+        }
+        Ok(recovered)
     }
 
     fn transcode_error(&self, error: crate::convert::Error) -> Result<Vec<u8>> {
@@ -540,6 +639,24 @@ impl Context<'_> {
         ])
     }
 
+    /// Recover under a control document and reply with the source bytes.
+    fn recovery_reply(
+        &self,
+        (control, report, primary): (&str, &str, &str),
+        witness: Option<&str>,
+    ) -> Result<Vec<u8>> {
+        let bytes = self.recover(
+            &decode(control)?,
+            &decode(report)?,
+            &decode(primary)?,
+            witness.map(decode).transpose()?.as_deref(),
+        )?;
+        self.reply(&[
+            ("source", Field::Hex(&bytes)),
+            ("status", Field::Text("recovered")),
+        ])
+    }
+
     fn dispatch(&self, command: Command, local: &crate::host::Local) -> Result<Vec<u8>> {
         match command {
             Command::Discover => self.discover_with(local),
@@ -550,6 +667,7 @@ impl Context<'_> {
                 roots,
                 store,
             } => self.transcode_reply((&from, &to, &source), (roots, store), local),
+            Command::RecoverTranscode(delivery) => self.recover_transcode(delivery, local),
             Command::Inspect { control, source } => {
                 self.inspect(&decode(&control)?, &decode(&source)?)
             }
@@ -562,18 +680,7 @@ impl Context<'_> {
                 report,
                 primary,
                 witness,
-            } => {
-                let bytes = self.recover(
-                    &decode(&control)?,
-                    &decode(&report)?,
-                    &decode(&primary)?,
-                    witness.as_deref().map(decode).transpose()?.as_deref(),
-                )?;
-                self.reply(&[
-                    ("source", Field::Hex(&bytes)),
-                    ("status", Field::Text("recovered")),
-                ])
-            }
+            } => self.recovery_reply((&control, &report, &primary), witness.as_deref()),
             Command::Verify {
                 control,
                 source,
@@ -650,6 +757,7 @@ fn authority(doc: &mut Value, stop: &Cancellation) -> Result<crate::host::Local>
             "profile"
                 | "discover"
                 | "transcode"
+                | "recover_transcode"
                 | "edit"
                 | "rewrite"
                 | "outline"
@@ -707,15 +815,16 @@ fn run(command: &[u8], stop: &Cancellation, limits: &super::CommandLimits<'_>) -
             stop,
         ));
     }
-    let (methods, waivers): (Vec<Method>, Vec<String>) =
-        if doc["op"] == "discover" || doc["op"] == "transcode" {
-            (ORDER.to_vec(), Vec::new())
-        } else {
-            (
-                parse_field(&mut doc, "methods", methods)?,
-                parse_field(&mut doc, "waivers", strings)?,
-            )
-        };
+    let ordered = doc["op"] == "discover" || doc["op"] == "transcode";
+    let recovers = doc["op"] == "recover_transcode";
+    let (methods, waivers): (Vec<Method>, Vec<String>) = if ordered || recovers {
+        (ORDER.to_vec(), Vec::new())
+    } else {
+        (
+            parse_field(&mut doc, "methods", methods)?,
+            parse_field(&mut doc, "waivers", strings)?,
+        )
+    };
     if doc.get("priors").is_some() {
         let priors: BTreeMap<String, String> = parse_field(&mut doc, "priors", |v| {
             Some(members(v, string)?.into_iter().collect())
@@ -729,14 +838,14 @@ fn run(command: &[u8], stop: &Cancellation, limits: &super::CommandLimits<'_>) -
     let mut context = limits.context(stop, &store, &methods, &waivers);
     let command = Command::read(doc).ok_or(Code::Route)?;
     let datasets;
-    if !matches!(command, Command::Transcode { .. }) {
+    if !command.transcodes() {
         datasets = local.datasets()?;
         context.datasets = &datasets;
     }
     let tree;
     let matrix;
     let batches;
-    if !matches!(command, Command::Discover | Command::Transcode { .. }) {
+    if !(matches!(command, Command::Discover) || command.transcodes()) {
         tree = local.tree(&isotrip_format::tree_definition().0.name)?;
         context.file.unit.tree = Some(&tree);
         matrix = local.matrix()?;

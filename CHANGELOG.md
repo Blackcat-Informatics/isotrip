@@ -5,6 +5,12 @@
 
 ## Packages 0.2.0
 
+- `Engine::recover_delivered` and the command `recover_transcode` recover
+  the source of a [transcode](docs/capabilities/README.md#recover-a-transcode)
+  from its delivered outputs. A `transcode` reply with a witness gains
+  `report`. The `isotrip convert` command refuses two spellings of one
+  output path, where it could publish a ledger and no product.
+
 - The Rust workspaces use PurRDF 5.1.5. Markdown reference lookup uses
   `thin-rust-fixed-hash`.
 

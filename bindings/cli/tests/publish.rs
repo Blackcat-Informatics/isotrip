@@ -37,6 +37,8 @@ fn an_existing_target_is_never_replaced() -> io::Result<()> {
     assert!(!run.status.success());
     // Several outputs: nothing is written when one of them exists.
     assert!(!convert(&scratch.path, "taken", "ledger.json")?);
+    // Two spellings of one output are one repeated path, so nothing is written.
+    assert!(!convert(&scratch.path, "out.json", "./out.json")?);
 
     assert_eq!(fs::read(scratch.path.join("taken"))?, b"kept");
     assert_eq!(scratch.names()?, ["command.json", "in.csv", "taken"]);

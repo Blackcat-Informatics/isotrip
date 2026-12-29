@@ -28,6 +28,23 @@ ledger uses the shared Rust occurrence registry and follows the
 operation contract below for requests with explicit comparison and
 verification controls.
 
+### Recover a transcode
+
+A `transcode` reply that holds a `witness` also holds `report`, the exact
+ledger bytes in lowercase hexadecimal. A later invocation recovers the
+source with `recover_transcode`. Send the `from` and `to` of the
+transcode, its `primary`, `witness` and `report`, and its `documentReader`
+when the reply has one. The receiver replays the conversion from the source
+that the witness holds, under its own registrations. The primary, the
+witness, the report and the reader must equal the replay, or the reply is
+`E_EVIDENCE` with no source. A recovered reply holds the `source` bytes and
+their `media`.
+
+The `from` endpoint has no encodings. The request declares no bindings, so
+a transcode that used `roots` does not replay. In Rust,
+`Engine::recover_delivered` in [`isotrip-convert`](../../crates/isotrip-convert/src/lib.rs)
+checks the same outputs and returns the reader for the caller to compare.
+
 ## Edit a document
 
 Send one `edit` request to the [host command](../../bindings/README.md).

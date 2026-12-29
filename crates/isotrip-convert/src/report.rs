@@ -941,6 +941,13 @@ fn carried_json(ledger: &Ledger, i: usize) -> Result<String> {
     Ok(carried)
 }
 
+impl Ledger {
+    /// The exact report bytes that [`Ledger::json`] renders.
+    pub(crate) fn report_bytes(&self) -> Result<Vec<u8>> {
+        render(self, None).map(String::into_bytes)
+    }
+}
+
 fn render(ledger: &Ledger, refusal: Option<&Refusal>) -> Result<String> {
     let mut out = String::from(r#"{"version":2,"status":"#);
     match refusal {

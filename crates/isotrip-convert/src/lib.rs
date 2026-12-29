@@ -84,6 +84,33 @@ impl Product {
     }
 }
 
+/// The delivered outputs of a conversion, with the endpoints and preset that
+/// produced them. [`Engine::recover_delivered`] checks each output by replay.
+#[derive(Clone, Copy, Debug)]
+pub struct Delivered<'a> {
+    /// The source endpoint. It has no layers.
+    pub source: &'a Endpoint,
+    /// The target endpoint, with its layers.
+    pub target: &'a Endpoint,
+    /// The preset of the conversion.
+    pub preset: Preset,
+    /// The primary bytes of the target.
+    pub primary: &'a [u8],
+    /// The archive witness of the source.
+    pub witness: &'a [u8],
+    /// The exact bytes of the ledger report.
+    pub report: &'a [u8],
+}
+
+/// A recovered source with the reader that its replay names.
+#[derive(Debug)]
+pub struct Recovered {
+    /// The unit whose single asset is the source.
+    pub unit: Unit,
+    /// The reader and pin of the replayed product, when it names one.
+    pub reader: Option<(Alias, Pin)>,
+}
+
 /// Portable conversions use a shared cancellation signal.
 #[derive(Debug)]
 pub struct Engine<'a> {
@@ -616,6 +643,46 @@ impl<'a> Engine<'a> {
         })
     }
 
+    /// Recover the source of a conversion from its delivered evidence. The
+    /// witness supplies the source asset, and the conversion is replayed under
+    /// this engine's registrations. The delivered primary, witness and report
+    /// must equal the replay. The caller compares the reader with
+    /// [`Recovered::reader`].
+    /// # Errors
+    /// Refuse a source with layers, a witness that is not an archive of one
+    /// asset of the source's media, and any difference between the delivered
+    /// primary, witness or report and the replay. The replay's own
+    /// refusals and cancellation are returned unchanged.
+    pub fn recover_delivered(&self, evidence: &Delivered<'_>) -> Result<Recovered> {
+        self.stop.check()?;
+        if !evidence.source.layers.is_empty() {
+            return Err(isotrip_format::Code::Capability.into());
+        }
+        let unit = self.witness_unit(evidence.witness)?;
+        let [asset] = unit.assets() else {
+            return Err(isotrip_format::Code::Evidence.into());
+        };
+        if asset.media != evidence.source.format.media() {
+            return Err(isotrip_format::Code::Evidence.into());
+        }
+        let expected = self.convert(
+            evidence.source,
+            &asset.source,
+            evidence.target,
+            evidence.preset,
+        )?;
+        if expected.primary != evidence.primary
+            || expected.witness.as_deref() != Some(evidence.witness)
+            || expected.ledger.report_bytes()? != evidence.report
+        {
+            return Err(isotrip_format::Code::Evidence.into());
+        }
+        let reader = expected
+            .document_reader()
+            .map(|(alias, pin)| (alias.clone(), pin.clone()));
+        Ok(Recovered { unit, reader })
+    }
+
     /// Reopen a mapped export using its original fields and resolution.
     /// The replay requests inference again where the original export did.
     /// # Errors
@@ -634,6 +701,12 @@ impl<'a> Engine<'a> {
         })
     }
 
+    /// Read the archive of a recovery witness.
+    fn witness_unit(&self, witness: &[u8]) -> Result<Unit> {
+        let unit = self.read(Format::Itp, witness)?;
+        Ok(unit)
+    }
+
     fn recover_with(
         &self,
         product: &Product,
@@ -643,7 +716,7 @@ impl<'a> Engine<'a> {
             .witness
             .as_deref()
             .ok_or("missing recovery archive")?;
-        let mut unit = self.read(Format::Itp, witness)?;
+        let mut unit = self.witness_unit(witness)?;
         if let Some(source) = &product.document_source {
             let endpoint = self
                 .endpoint(&source.alias.name)
