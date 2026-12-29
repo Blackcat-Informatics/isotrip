@@ -64,7 +64,9 @@ mod store {
 
 use store::Accounted;
 
-pub use crate::operation::assignment::{Bounds, Error, Location, Parsed, Retain, parse_bytes};
+pub use crate::operation::assignment::{
+    Bounds, Error, Integers, Location, Parsed, Retain, parse_bytes,
+};
 pub use crate::operation::assignment::{Float, Key, Kind, Node, Scalar, Statement, TableOrigin};
 pub use read::Reader;
 pub use temporal::{LocalDate, LocalDateTime, LocalTime, OffsetDateTime};
@@ -90,16 +92,31 @@ impl Bounds {
 }
 
 /// A TOML codec with explicit limits and no source identifier or vocabulary.
+///
+/// The codec keeps integers within the signed 64-bit range. An application
+/// whose fields need the whole range of `u64` selects it with
+/// [`Assignment::integers`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Assignment {
     bounds: Bounds,
+    integers: Integers,
 }
 
 impl Assignment {
     /// Construct a codec with these input and output limits.
     #[must_use]
     pub const fn new(bounds: Bounds) -> Self {
-        Self { bounds }
+        Self {
+            bounds,
+            integers: Integers::Signed,
+        }
+    }
+
+    /// Read and write the integers of this range.
+    #[must_use]
+    pub const fn integers(mut self, integers: Integers) -> Self {
+        self.integers = integers;
+        self
     }
 }
 
@@ -114,7 +131,7 @@ impl Codec for Assignment {
     type Writer<'codec, 'out, S: Sink + ?Sized + 'out> = Writer<'out, S>;
 
     fn reader(&self, input: &[u8]) -> Result<Reader, ModelError> {
-        let (_, (nodes, _, _)) = parse_bytes(input, self.bounds, Retain::Nodes)
+        let (_, (nodes, _, _)) = parse_bytes(input, self.bounds, self.integers, Retain::Nodes)
             .map_err(|cause| ModelError::malformed(&ModelPath::root(), "table document", cause))?;
         Ok(read::reader(nodes, self.bounds.max_model_bytes))
     }
@@ -123,7 +140,7 @@ impl Codec for Assignment {
         &self,
         sink: &'out mut S,
     ) -> Result<Writer<'out, S>, ModelError> {
-        Ok(write::writer(sink, self.bounds))
+        Ok(write::writer(sink, self.bounds, self.integers))
     }
 }
 

@@ -237,6 +237,7 @@ fn read_scalar<'de>(
             )
         }
         Scalar::Integer(value) => EventScalar::Signed(i128::from(*value)),
+        Scalar::Unsigned(value) => EventScalar::Unsigned(u128::from(*value)),
         Scalar::Float(value) => read_float(*value, shape, path)?,
         Scalar::OffsetDateTime(text) => read_time(TemporalKind::OffsetDateTime, text),
         Scalar::LocalDateTime(text) => read_time(TemporalKind::LocalDateTime, text),

@@ -335,10 +335,13 @@ impl Binding {
         };
         let source = match &d.rules {
             DocumentRules::Assignments => {
-                use assignment::{Float, Kind, Scalar};
+                use assignment::{Float, Integers, Kind, Scalar};
                 let bounds = Self::assignment_bounds(d, &available);
+                // The scan takes the widest range. The definition decides below
+                // whether an integer beyond the signed range is admitted.
                 let (text, parsed) =
-                    assignment::parse_bytes(bytes, bounds, retain).map_err(Error::Assignment)?;
+                    assignment::parse_bytes(bytes, bounds, Integers::Unsigned, retain)
+                        .map_err(Error::Assignment)?;
                 for node in &parsed.0 {
                     charge()?;
                     match node.kind {
@@ -349,6 +352,9 @@ impl Binding {
                             | Scalar::LocalDate(_),
                         ) => {
                             require(Feature::TemporalValue)?;
+                        }
+                        Kind::Scalar(Scalar::Unsigned(_)) => {
+                            require(Feature::WideInteger)?;
                         }
                         Kind::Scalar(Scalar::Float(Float::Infinity { .. } | Float::Nan { .. }))
                             if d.exclusions.contains(&Feature::NonFiniteNumber) =>

@@ -10,7 +10,10 @@ valid UTF-8. BOM, duplicate definitions and invalid control characters refuse.
 The parser recognizes all string forms, radix/decimal integers, floats,
 booleans, local dates/times, local/offset date-times, arrays, inline tables,
 dotted/quoted keys, explicit/implicit tables and arrays of tables. Integers
-must fit signed 64-bit values. Finite floating values use IEEE 754 double
+must fit signed 64-bit values, unless the document definition admits the
+feature `WideInteger`. It then admits integers through the unsigned 64-bit
+maximum. A cover states either kind as an XSD integer with the kind `integer`.
+Finite floating values use IEEE 754 double
 precision; infinity and signed NaN have distinct typed cases. Date/time values
 are validated by the shared RFC 3339 reader, supplying omitted seconds for
 TOML 1.1 while preserving complete fractional spelling. Local temporal values
@@ -26,6 +29,13 @@ are sequences. The root must be a table. Date and time events distinguish
 offset date-time, local date-time, local date and local time from ordinary
 text. Model input constraints and parse bounds do not require a source IRI
 for this mapping.
+
+The codec reads and writes signed 64-bit integers. Select
+`Integers::Unsigned` with `Assignment::integers` for an application whose
+fields need values through 18446744073709551615. Both directions keep each
+value exactly. A source integer outside the selected range is refused with
+`Error::IntegerRange`, which gives the location of its first byte. A field
+refuses an integer outside the range of its own type.
 
 Fresh output sorts table keys by decoded text. It writes nested assignments
 with dotted quoted keys and emits a nonempty sequence of tables assigned to a

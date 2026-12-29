@@ -43,6 +43,16 @@
   each shortened field with the number of elements that the new layout
   leaves out.
 
+- The typed TOML codec reads and writes integers through `u64::MAX` when an
+  application selects `Assignment::integers(Integers::Unsigned)`. The default
+  keeps the signed 64-bit range. `parse_bytes` takes the range as a new
+  argument. `Scalar::Unsigned` holds an integer above the signed maximum, and
+  `Error::IntegerRange` reports one outside the selected range with the
+  location of its first byte. A document definition that does not exclude
+  `WideInteger` admits the same values through the operation `WideAssignment`.
+  The installed definition excludes the feature. It answers `E_EXCLUDED` for
+  an integer from 2^63 through 2^64 - 1, where it answered `E_TYPE`.
+
 - A fourth foundation states that a format is a definition and that code
   names no format. The companion [Format definitions](spec/formats/README.md)
   states what a definition declares. The

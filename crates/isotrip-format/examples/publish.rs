@@ -307,6 +307,14 @@ fn configured_trees(path: &Path) -> Result<()> {
         d.exclusions.insert(feature);
         store(path, &format!("{name}-narrow"), &spec)?;
     }
+    let mut spec = definition(&Alias::lookup("toml")?).ok_or(Code::Capability)?;
+    spec.id = "urn:example:toml".into();
+    spec.revision = "3".into();
+    let Storage::Documents(d) = &mut spec.storage else {
+        return Err(Code::Schema.into());
+    };
+    d.exclusions.remove(&Feature::WideInteger);
+    store(path, "toml-wide", &spec)?;
     Ok(())
 }
 

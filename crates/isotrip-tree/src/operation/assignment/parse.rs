@@ -6,11 +6,12 @@
 //! dotted string: quoted dots and distinct array elements cannot alias.
 
 use super::{
-    Bounds, Error, Float, Key, Kind, Location, Node, Scalar, Statement, TableOrigin, cost,
+    Bounds, Error, Float, Integers, Key, Kind, Location, Node, Scalar, Statement, TableOrigin, cost,
 };
 use purrdf_lex::allocation::{Admission, Memory, Resident, StorageError};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
+use std::num::ParseIntError;
 use std::ops::Range;
 
 /// The nodes, statements and key tokens that one parse retains.
@@ -29,14 +30,20 @@ pub enum Retain {
 /// Parse one TOML 1.1 document into the flat arena of its nodes.
 ///
 /// Returns the source text, which borrows `input`, and the retained
-/// occurrences chosen by `retain`.
+/// occurrences chosen by `retain`. `integers` states the admitted integers.
 ///
 /// # Errors
 /// Returns [`Error::Limit`] when the source or its model exceeds `bounds`,
 /// [`Error::Utf8`] for invalid UTF-8, [`Error::Syntax`] for a grammar or
 /// table-definition conflict or a decimal literal that overflows `f64`,
+/// [`Error::IntegerRange`] for an integer outside `integers`,
 /// and [`Error::Storage`] when admission refuses the retained model.
-pub fn parse_bytes(input: &[u8], bounds: Bounds, retain: Retain) -> Result<(&str, Parsed), Error> {
+pub fn parse_bytes(
+    input: &[u8],
+    bounds: Bounds,
+    integers: Integers,
+    retain: Retain,
+) -> Result<(&str, Parsed), Error> {
     if input.len() as u64 > bounds.max_source_bytes {
         return Err(Error::Limit {
             location: Location {
@@ -51,14 +58,15 @@ pub fn parse_bytes(input: &[u8], bounds: Bounds, retain: Retain) -> Result<(&str
     let text = std::str::from_utf8(input).map_err(|error| Error::Utf8 {
         at: error.valid_up_to(),
     })?;
-    Ok((text, parse(text, bounds, retain)?))
+    Ok((text, parse(text, bounds, integers, retain)?))
 }
 
-fn parse(text: &str, bounds: Bounds, retain: Retain) -> Result<Parsed, Error> {
+fn parse(text: &str, bounds: Bounds, integers: Integers, retain: Retain) -> Result<Parsed, Error> {
     let mut reader = Reader {
         text,
         at: 0,
         bounds,
+        integers,
         retain,
         nodes: Vec::new(),
         statements: Vec::new(),
@@ -124,6 +132,7 @@ struct Reader<'a> {
     text: &'a str,
     at: usize,
     bounds: Bounds,
+    integers: Integers,
     retain: Retain,
     nodes: Vec<Node>,
     statements: Vec<Statement>,
@@ -690,7 +699,17 @@ impl<'a> Reader<'a> {
                     if has_temporal_prefix(bytes, 4, b'-') || has_temporal_prefix(bytes, 2, b':') {
                         temporal(raw, &mut Memory::new(&mut Resident))?
                     } else {
-                        atom(raw)
+                        match atom(raw, self.integers) {
+                            Atom::Scalar(scalar) => Some(scalar),
+                            Atom::IntegerRange => {
+                                self.at = start;
+                                return Err(Error::IntegerRange {
+                                    location: self.location(),
+                                    integers: self.integers,
+                                });
+                            }
+                            Atom::Malformed => None,
+                        }
                     };
                 let scalar = value.ok_or_else(|| Error::Syntax {
                     location: self.location(),
@@ -769,21 +788,38 @@ fn digit_group(text: &str, radix: u32) -> bool {
             .all(|part| !part.is_empty() && part.chars().all(|c| c.is_ascii() && c.is_digit(radix)))
 }
 
+/// The reading of one unquoted value that is no date or time.
+enum Atom {
+    Scalar(Scalar),
+    /// Well-formed digits outside the admitted integers.
+    IntegerRange,
+    Malformed,
+}
+
+/// Classify the value of digits that already satisfy the grammar, so that a
+/// failed conversion can only be an overflow.
+fn in_range(value: Result<i128, ParseIntError>, integers: Integers) -> Atom {
+    value
+        .ok()
+        .and_then(|value| integers.admit(value))
+        .map_or(Atom::IntegerRange, Atom::Scalar)
+}
+
 #[expect(
     clippy::string_slice,
     reason = "The cursor advances by complete scalars or ASCII punctuation."
 )]
-fn atom(raw: &str) -> Option<Scalar> {
+fn atom(raw: &str, integers: Integers) -> Atom {
     match raw {
-        "true" => return Some(Scalar::Boolean(true)),
-        "false" => return Some(Scalar::Boolean(false)),
+        "true" => return Atom::Scalar(Scalar::Boolean(true)),
+        "false" => return Atom::Scalar(Scalar::Boolean(false)),
         "inf" | "+inf" | "-inf" => {
-            return Some(Scalar::Float(Float::Infinity {
+            return Atom::Scalar(Scalar::Float(Float::Infinity {
                 negative: raw.starts_with('-'),
             }));
         }
         "nan" | "+nan" | "-nan" => {
-            return Some(Scalar::Float(Float::Nan {
+            return Atom::Scalar(Scalar::Float(Float::Nan {
                 negative: raw.starts_with('-'),
             }));
         }
@@ -792,11 +828,9 @@ fn atom(raw: &str) -> Option<Scalar> {
     for (prefix, radix) in [("0x", 16), ("0o", 8), ("0b", 2)] {
         if let Some(digits) = raw.strip_prefix(prefix) {
             if !digit_group(digits, radix) {
-                return None;
+                return Atom::Malformed;
             }
-            return i64::from_str_radix(&ungrouped(digits), radix)
-                .ok()
-                .map(Scalar::Integer);
+            return in_range(i128::from_str_radix(&ungrouped(digits), radix), integers);
         }
     }
     let unsigned = raw.strip_prefix(['+', '-']).unwrap_or(raw);
@@ -809,22 +843,22 @@ fn atom(raw: &str) -> Option<Scalar> {
         None => (mantissa, None),
     };
     if !digit_group(integer, 10) || integer.starts_with('0') && integer.len() > 1 {
-        return None;
+        return Atom::Malformed;
     }
     if fraction.is_some_and(|part| !digit_group(part, 10))
         || exponent
             .is_some_and(|part| !digit_group(part.strip_prefix(['+', '-']).unwrap_or(part), 10))
     {
-        return None;
+        return Atom::Malformed;
     }
     let normalized = ungrouped(raw);
     if fraction.is_none() && exponent.is_none() {
-        return normalized.parse().ok().map(Scalar::Integer);
+        return in_range(normalized.parse(), integers);
     }
-    let value: f64 = normalized.parse().ok()?;
-    value
-        .is_finite()
-        .then_some(Scalar::Float(Float::Finite(value)))
+    match normalized.parse::<f64>() {
+        Ok(value) if value.is_finite() => Atom::Scalar(Scalar::Float(Float::Finite(value))),
+        _ => Atom::Malformed,
+    }
 }
 
 pub(crate) fn temporal(

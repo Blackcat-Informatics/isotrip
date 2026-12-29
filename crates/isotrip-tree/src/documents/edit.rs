@@ -116,6 +116,7 @@ impl Source<'_> {
         let value = content(change.get("value").ok_or(Error::Route)?, plan)?;
         if let (Self::Assignments(..), Content::Decimal(text)) = (self, &value)
             && text.parse::<i64>().is_err()
+            && plan.feature(Feature::WideInteger).is_err()
         {
             return Err(refusal(plan, Feature::WideInteger));
         }
