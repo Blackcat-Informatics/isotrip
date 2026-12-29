@@ -106,7 +106,9 @@ implement an Org evaluator, inline markup nesting or a calendar engine.
 This section states the exact spelling and boundary of each form that the
 syntax section names. Matching ignores leading and trailing spaces and tabs
 on a line unless a rule says otherwise. A line ending is never part of a
-spelling. Where a rule refers to the drawer word constituents or to the
+spelling. Letter case means ASCII case: only the letters A to Z fold, so a
+name that holds another letter compares exactly. Digits are the ASCII digits
+0 to 9 wherever a rule names a number, a date or a counter. Where a rule refers to the drawer word constituents or to the
 Emacs whitespace set, the enumerated sets are those in the crate source,
 and their separate reviews remain open.
 
@@ -123,8 +125,8 @@ case, followed by a name. The name is the text up to the first Emacs
 whitespace character, and it is nonempty. A name compares case-insensitively,
 and the name `src` makes a source block. The block closes at a line that
 reads `#+end_` in any letter case, followed by the same name in any letter
-case, and nothing else. A dynamic block opens with `#+begin:` followed by a
-character that is not whitespace. It closes at a line that reads `#+end:` or
+case, and nothing else. A dynamic block opens with `#+begin:`, then any run of spaces and tabs,
+then a name whose first character is not Emacs whitespace. It closes at a line that reads `#+end:` or
 `#+end` in any letter case, and nothing else.
 
 **Attachment, citation and priority cookie.** An attachment link is a bracket
@@ -136,8 +138,8 @@ body is one ASCII letter or digit, or a number from 10 to 64 written without
 a leading zero.
 
 **Timestamps and repeaters.** A timestamp opens with `[` for an inactive
-timestamp or `<` for an active one, directly followed by four digits, a
-hyphen, two digits, a hyphen and two digits. It ends at the first `]` or
+timestamp or `<` for an active one, directly followed by four ASCII digits,
+a hyphen, two ASCII digits, a hyphen and two ASCII digits. It ends at the first `]` or
 `>`, respectively, after that, on its line. A repeater is a word inside the
 timestamp, separated by spaces or tabs. It begins with `+`, `++` or `.+`,
 then one or more ASCII digits, then one unit letter: `h`, `d`, `w`, `m` or
@@ -145,10 +147,11 @@ then one or more ASCII digits, then one unit letter: `h`, `d`, `w`, `m` or
 
 **Bullets and checkboxes.** A bullet is a first word of `-` or `+`, or of `*`
 on an indented line, or a first word of one or more digits followed by `.` or
-`)`. After a bullet, a list counter may appear: `[@` followed by a number,
-`[@start:` followed by a number, or `[@` followed by one ASCII letter or
-digit, closed by `]`. A checkbox is `[ ]`, `[X]` or `[-]`, in that exact
-case, and it is followed by the line end or a space or tab. A checkbox may
+`)`. After a bullet, a list counter may appear: `[@`, then either one or more
+ASCII digits or one ASCII letter or digit, then `]`. A `start:` prefix, in
+any ASCII letter case, may precede that body, as in `[@START:a]`. A
+checkbox is `[ ]`, `[X]` or `[-]`, in that exact case, and it is followed
+by the line end or a space or tab. A checkbox may
 follow the bullet, or the counter after it.
 
 **Property names.** A property line begins with a first word that starts and
