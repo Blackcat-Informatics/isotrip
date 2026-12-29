@@ -4,3 +4,11 @@
 /target/
 
 /conformance/__pycache__/
+
+# Installed dependency guidance: materialized from raf-skills.ttl by trusted setup.
+/.agents/skills/
+/.claude/skills/
+/bindings/.agents/skills/
+/bindings/.claude/skills/
+/conformance/identity/.agents/skills/
+/conformance/identity/.claude/skills/
