@@ -88,8 +88,9 @@ make test
 ```
 
 Dependency guidance is reviewed in each workspace's `raf-skills.ttl`. Trusted
-setup installs the approved copies for both clients with the Census release
-that provides `discovery-skills`, which the pinned 0.10.1 check gate does not.
+setup installs the approved copies for both clients with Census 0.12.0, the
+release that provides `discovery-skills` and was used for that setup. The
+pinned 0.10.1 check gate does not provide the command.
 Run `cargo raf-census discovery-skills --sync` in the root, `bindings` and
 `conformance/identity` workspaces, passing a `--local` grant for each
 path-dependent isotrip crate that the workspace uses. The copies under
