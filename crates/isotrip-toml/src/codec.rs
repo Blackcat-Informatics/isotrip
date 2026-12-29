@@ -255,6 +255,7 @@ pub fn project(document: &Document<'_>, profile: &Profile) -> Result<Arc<RdfData
                 let (kind, value) = match value {
                     Scalar::String(text) => ("string", Object::Typed(text, XSD_STRING)),
                     Scalar::Integer(integer) => ("integer", Object::Shown(integer, XSD_INTEGER)),
+                    Scalar::Unsigned(integer) => ("integer", Object::Shown(integer, XSD_INTEGER)),
                     Scalar::Boolean(flag) => ("boolean", Object::Shown(flag, XSD_BOOLEAN)),
                     Scalar::Float(float) => match float {
                         Float::Finite(value) => ("float", Object::Shown(value, XSD_DOUBLE)),

@@ -3,7 +3,7 @@
 
 use std::borrow::Cow;
 
-use super::{Account, Accounted, Bounds, Float, Scalar, cost, temporal};
+use super::{Account, Accounted, Bounds, Float, Integers, Scalar, cost, temporal};
 use isotrip_value::{
     Compound, Event, ExternalEnumWriter, ModelError, ModelPath, Representation,
     Scalar as EventScalar, Sink, ValueWriter,
@@ -22,11 +22,15 @@ use super::emit::{self, Body, Node};
 /// TOML codec builds.
 pub type Writer<'out, S> = ExternalEnumWriter<Accounted<Tree<'out, S>>>;
 
-/// A writer into `sink` whose document and storage `bounds` limit.
-pub(super) fn writer<S: Sink + ?Sized>(sink: &mut S, bounds: Bounds) -> Writer<'_, S> {
+/// A writer of `integers` into `sink` whose document and storage `bounds` limit.
+pub(super) fn writer<S: Sink + ?Sized>(
+    sink: &mut S,
+    bounds: Bounds,
+    integers: Integers,
+) -> Writer<'_, S> {
     ExternalEnumWriter::new(Accounted {
         account: Account::new(bounds.max_model_bytes),
-        state: Tree::new(sink, bounds),
+        state: Tree::new(sink, bounds, integers),
     })
 }
 
@@ -35,6 +39,7 @@ pub(super) fn writer<S: Sink + ?Sized>(sink: &mut S, bounds: Bounds) -> Writer<'
 pub struct Tree<'out, S: Sink + ?Sized> {
     sink: &'out mut S,
     bounds: Bounds,
+    integers: Integers,
     nodes: Vec<Node>,
     frames: Vec<Frame>,
     root: Option<usize>,
@@ -65,10 +70,11 @@ enum Frame {
 }
 
 impl<'out, S: Sink + ?Sized> Tree<'out, S> {
-    fn new(sink: &'out mut S, bounds: Bounds) -> Self {
+    fn new(sink: &'out mut S, bounds: Bounds, integers: Integers) -> Self {
         Self {
             sink,
             bounds,
+            integers,
             nodes: Vec::new(),
             frames: Vec::new(),
             root: None,
@@ -346,19 +352,21 @@ impl<S: Sink + ?Sized> Accounted<Tree<'_, S>> {
         if matches!(scalar, EventScalar::None) {
             return self.absent(path);
         }
+        let integers = self.state.integers;
+        // A definition can admit the unsigned range. No definition admits an
+        // integer beyond it, so that refusal names no representation.
         let integer_range = || {
-            ModelError::mismatch(path, "signed 64-bit table integer")
-                .unsupported(Representation::WideInteger)
+            let error = ModelError::mismatch(path, integers.expected());
+            match integers {
+                Integers::Signed => error.unsupported(Representation::WideInteger),
+                Integers::Unsigned => error,
+            }
         };
         let atom = |scalar| Body::Atom(scalar);
         let body = match scalar {
             EventScalar::Bool(value) => atom(Scalar::Boolean(value)),
-            EventScalar::Signed(value) => atom(Scalar::Integer(
-                i64::try_from(value).map_err(|_invalid| integer_range())?,
-            )),
-            EventScalar::Unsigned(value) => atom(Scalar::Integer(
-                i64::try_from(value).map_err(|_invalid| integer_range())?,
-            )),
+            EventScalar::Signed(value) => atom(integers.admit(value).ok_or_else(integer_range)?),
+            EventScalar::Unsigned(value) => atom(integers.admit(value).ok_or_else(integer_range)?),
             EventScalar::Float32(value) if value.is_nan() => atom(Scalar::Float(Float::Nan {
                 negative: value.is_sign_negative(),
             })),

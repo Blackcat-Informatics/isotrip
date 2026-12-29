@@ -9,7 +9,9 @@ use crate::{
     refusal,
     typed::{Output, REPRESENTATIONS},
 };
-use isotrip_format::{Amounts, Cancellation, Code, Direction, DocumentRules, Plan, Quantity};
+use isotrip_format::{
+    Amounts, Cancellation, Code, Direction, DocumentRules, Feature, Plan, Quantity,
+};
 use isotrip_value::{
     Codec, Decode, Encode, ModelError, ModelErrorKind, ModelPath, ReadHint, Sink, ValueReader,
     ValueWriter,
@@ -87,7 +89,14 @@ impl Binding {
         bounds.max_source_bytes = bounds
             .max_source_bytes
             .min(self.receiver.limits[Quantity::Product] as u64);
-        Ok(assignment::Assignment::new(bounds))
+        // Extensions are collected for reads only, so the read plan decides the range.
+        let wide = self.plan(Direction::Read)?.feature(Feature::WideInteger);
+        let integers = if wide.is_ok() {
+            assignment::Integers::Unsigned
+        } else {
+            assignment::Integers::Signed
+        };
+        Ok(assignment::Assignment::new(bounds).integers(integers))
     }
 
     fn stream(&self) -> Result<stream::Stream, Code> {

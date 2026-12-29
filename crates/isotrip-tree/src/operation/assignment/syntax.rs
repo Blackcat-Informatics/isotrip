@@ -39,6 +39,10 @@ pub enum Scalar {
     String(String),
     /// Signed 64-bit integer.
     Integer(i64),
+    /// Integer above the signed 64-bit maximum, read under [`Integers::Unsigned`].
+    ///
+    /// [`Integers::Unsigned`]: super::Integers::Unsigned
+    Unsigned(u64),
     /// Floating-point value, never coerced to JSON or text.
     Float(Float),
     /// Boolean.

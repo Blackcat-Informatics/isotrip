@@ -147,6 +147,8 @@ pub enum Algorithm {
     DocumentStream,
     /// Permit a typed date or time in a table assignment.
     TemporalAssignment,
+    /// Permit an integer above the signed range, through the unsigned 64-bit maximum.
+    WideAssignment,
     /// Read a reference to an earlier value.
     AliasReference,
     /// Permit another root in a stream.
@@ -251,6 +253,7 @@ impl Algorithm {
             }
             Self::TableAssignments
             | Self::TemporalAssignment
+            | Self::WideAssignment
             | Self::DocumentStream
             | Self::AliasReference
             | Self::NextDocument
@@ -291,6 +294,7 @@ impl Algorithm {
             Self::LeadingMark => Some((Self::Lines, Feature::ByteOrderMark)),
             Self::RepeatedKeys => Some((Self::OrderedValues, Feature::RepeatedKey)),
             Self::TemporalAssignment => Some((Self::TableAssignments, Feature::TemporalValue)),
+            Self::WideAssignment => Some((Self::TableAssignments, Feature::WideInteger)),
             Self::AliasReference => Some((Self::DocumentStream, Feature::Alias)),
             Self::InsertAssignment => Some((Self::TableAssignments, Feature::Insertion)),
             Self::InsertEntry => Some((Self::DocumentStream, Feature::Insertion)),

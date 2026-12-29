@@ -215,6 +215,12 @@ for `toml-narrow` or `yaml-narrow`. The table now excludes
 definitions, withdrawing `TemporalAssignment` or `AliasReference`
 instead returns `E_CAPABILITY`.
 
+The installed table definition and `toml` exclude `WideInteger`, so an
+integer from 9223372036854775808 through 18446744073709551615 returns
+`E_EXCLUDED`. Under `toml-wide` the same request keeps each integer through
+18446744073709551615 exactly. An integer beyond that maximum returns `E_TYPE`. Withdrawing `WideAssignment` returns
+`E_CAPABILITY`.
+
 ## Supply an event mapping
 
 Send `rewrite` with the fixture bytes in hexadecimal `source`. Supply the

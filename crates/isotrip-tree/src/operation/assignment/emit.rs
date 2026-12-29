@@ -293,6 +293,7 @@ impl<S: FnMut(&[u8]) -> std::io::Result<()>> Output<S> {
         match value {
             Scalar::String(text) => self.string(text),
             Scalar::Integer(value) => self.number(format_args!("{value}")),
+            Scalar::Unsigned(value) => self.number(format_args!("{value}")),
             Scalar::Boolean(value) => self.put(if *value { "true" } else { "false" }),
             // Debug's round-trippable spelling includes a decimal point or
             // exponent even for integer-valued floats, including signed zero.

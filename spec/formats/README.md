@@ -358,13 +358,14 @@ direction. A writer requires a matching reader. The edit chain appends
 
 | Traversal | Source structure | Optional operations |
 | --- | --- | --- |
-| `TableAssignments` | One table with ordered statements, keys, nested tables and scalar spans | `TemporalAssignment` admits dates and times. `InsertAssignment` adds a key. |
+| `TableAssignments` | One table with ordered statements, keys, nested tables and scalar spans | `TemporalAssignment` admits dates and times. `WideAssignment` admits integers above the signed 64-bit maximum. `InsertAssignment` adds a key. |
 | `DocumentStream` | Ordered roots with markers, trivia and lexical occurrences | `AliasReference` admits acyclic aliases when the grammar permits them. `NextDocument` admits a further root. `InsertEntry` adds a key. |
 
 A lexical read preserves the source. Typed projection is a separate
 choice. The [table mapping](../../crates/isotrip-toml/SPEC.md#application-model-mapping)
-requires text keys and signed 64-bit integers. It distinguishes temporal
-values from text. The [stream mapping](../../crates/isotrip-tree/src/stream.rs)
+requires text keys. Its integers fit the signed 64-bit range. A definition
+that does not exclude `WideInteger` extends that range through the unsigned
+64-bit maximum. The mapping distinguishes temporal values from text. The [stream mapping](../../crates/isotrip-tree/src/stream.rs)
 resolves Core scalars and aliases. It checks for duplicate resolved keys
 and permits scalar keys in maps. A lexical stream can contain values
 that a typed projection refuses. A receiver reports an explicit exclusion

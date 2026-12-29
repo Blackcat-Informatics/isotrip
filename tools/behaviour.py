@@ -560,6 +560,7 @@ def observe_documents(root, binary, source, work, name, scan, feature, insert):
         if b'1979-05-27' not in bytes.fromhex(fresh["primary"]):
             raise ValueError("lost the date in a typed document")
         path, before, after = [{"key": "a"}], b"a.b = 1\n", b'a."n" = true\na.b = 1\n'
+        observe_wide_integers(run, excluded)
     else:
         if b'&original' in bytes.fromhex(fresh["primary"]):
             raise ValueError("a typed rewrite left the anchor in place")
@@ -577,6 +578,23 @@ def observe_documents(root, binary, source, work, name, scan, feature, insert):
     insertion = dict(edit, source=before.hex(), changes=[add])
     expect(run(insertion), {"status": "edited", "primary": after.hex()})
     expect(run(insertion, without=[insert]), WITHDRAWN)
+
+
+def observe_wide_integers(run, excluded):
+    """Admit the unsigned 64-bit range only under the definition that declares it."""
+    source, widest = b"n = 1\n", 2**64 - 1
+    wide = {"op": "rewrite", "carrier": "toml", "source": (b"n = %d\n" % widest).hex()}
+    value = {"change": "set", "at": {"path": [{"key": "n"}]}, "value": {"integer": str(widest)}}
+    edit = {"op": "edit", "carrier": "toml", "source": source.hex(), "changes": [value]}
+    written = {"status": "rewritten", "primary": (b'"n" = %d\n' % widest).hex()}
+    expect(run(wide, "-wide"), written)
+    expect(run(edit, "-wide"), {"status": "edited", "primary": wide["source"]})
+    for request in (wide, edit):
+        expect(run(request), excluded)
+        expect(run(request, "-wide", without=["WideAssignment"]), WITHDRAWN)
+    beyond = dict(wide, source=(b"n = %d\n" % (widest + 1)).hex())
+    expect(run(beyond, "-wide"), {"status": "error", "error": {
+        "code": "E_TYPE", "record": None, "offset": None}})
 
 
 def observe_events(root, binary, source, work, name, traversal, extension, product):

@@ -44,9 +44,9 @@ const FORMATS: [Format; 3] = [Format::Json, Format::Toml, Format::Yaml];
 #[test]
 fn toml_infinity_requires_an_explicit_spelling() -> Outcome<()> {
     use isotrip_tree::assignment::{
-        Bounds, Error as ParseError, Float, Kind, Retain, Scalar, parse_bytes,
+        Bounds, Error as ParseError, Float, Integers, Kind, Retain, Scalar, parse_bytes,
     };
-    let read = |input| parse_bytes(input, Bounds::standard(), Retain::Nodes);
+    let read = |input| parse_bytes(input, Bounds::standard(), Integers::Signed, Retain::Nodes);
     for text in ["x = 1e400", "x = -1e400"] {
         assert!(
             matches!(read(text.as_bytes()), Err(ParseError::Syntax { .. })),
@@ -918,6 +918,133 @@ fn selected_bindings_preserve_borrowed_scalars_and_present_null_refusals() -> Ou
         refused,
         TreeError::Excluded(_, Feature::PresentNull)
     ));
+    Ok(())
+}
+
+/// Protects the exact unsigned range of a TOML setting: a value survives a
+/// write and a read, and the first integer beyond the range is refused at its
+/// place. The codec without the selection keeps the signed range.
+#[test]
+fn toml_settings_select_the_unsigned_integer_range() -> Outcome<()> {
+    use isotrip_tree::assignment::{Error as ParseError, Integers};
+    let wide = Toml::default().integers(Integers::Unsigned);
+    for number in [i64::MAX.cast_unsigned(), 1 << 63, u64::MAX] {
+        let mut out = Vec::new();
+        encode(&wide, &Held { value: number }, &mut out)?;
+        assert_eq!(
+            String::from_utf8(out.clone())?.trim(),
+            format!("\"value\" = {number}")
+        );
+        assert_eq!(decode::<Held<u64>>(&wide, &out, LIMITS)?.value, number);
+    }
+    assert_eq!(
+        decode::<Held<u64>>(&wide, b"value = 0xffff_ffff_ffff_ffff", LIMITS)?.value,
+        u64::MAX
+    );
+    assert_eq!(
+        decode::<Held<i64>>(&wide, b"value = -9223372036854775808", LIMITS)?.value,
+        i64::MIN
+    );
+    decode::<Held<i64>>(&wide, b"value = 9223372036854775808", LIMITS).expect_err("signed field");
+    encode(
+        &wide,
+        &Held {
+            value: u128::from(u64::MAX) + 1,
+        },
+        &mut Vec::new(),
+    )
+    .expect_err("no wider spelling");
+
+    let refused = |codec: &Toml, source: &[u8]| -> Outcome<(usize, usize, Integers)> {
+        let error = decode::<Held<u64>>(codec, source, LIMITS).expect_err("integer range");
+        match error
+            .source()
+            .and_then(|cause| cause.downcast_ref::<ParseError>())
+        {
+            Some(ParseError::IntegerRange { location, integers }) => {
+                Ok((location.line, location.column, *integers))
+            }
+            other => Err(format!("no integer range: {other:?}").into()),
+        }
+    };
+    let beyond = b"# limit\nvalue = 18446744073709551616\n";
+    assert_eq!(refused(&wide, beyond)?, (2, 9, Integers::Unsigned));
+    assert_eq!(
+        refused(&wide, b"value = -9223372036854775809")?,
+        (1, 9, Integers::Unsigned)
+    );
+    let signed = Toml::default();
+    assert_eq!(
+        refused(&signed, b"value = 9223372036854775808")?,
+        (1, 9, Integers::Signed)
+    );
+    write_refusal(Format::Toml, &Held { value: 1_u64 << 63 })?;
+    Ok(())
+}
+
+/// Protects the choice of the range by the definition: the installed one
+/// excludes it, one without the exclusion admits it in every direction, and a
+/// receiver without the operation lacks the capability.
+#[test]
+fn a_document_definition_admits_or_excludes_wide_integers() -> Outcome<()> {
+    use isotrip_format::{Algorithm, Cancellation, Code, Feature, Registry};
+    use isotrip_tree::{
+        Error as TreeError, Form,
+        documents::{self, Binding, ceilings},
+    };
+    let stop = Cancellation::default();
+    let source = b"value = 18446744073709551615\n";
+    let setting = Held { value: u64::MAX };
+    let change: Form = purrdf_lex::json::read(
+        r#"{"change":"set","at":{"path":[{"key":"value"}]},"value":{"integer":"9223372036854775808"}}"#,
+    )?;
+
+    let installed = Binding::standalone(documents::assignments().clone())?;
+    for error in [
+        installed
+            .decode::<Held<u64>>(source, &stop)
+            .expect_err("excluded read"),
+        installed
+            .encode(&setting, &stop)
+            .expect_err("excluded write"),
+        installed
+            .edit(b"value = 1\n", std::slice::from_ref(&change), &stop)
+            .expect_err("excluded edit"),
+    ] {
+        assert!(
+            matches!(error, TreeError::Excluded(_, Feature::WideInteger)),
+            "{error}"
+        );
+    }
+
+    let mut controls = documents::assignments().clone();
+    controls.exclusions.remove(&Feature::WideInteger);
+    let wide = Binding::standalone(controls)?;
+    let written = wide.encode(&setting, &stop)?;
+    assert_eq!(wide.decode::<Held<u64>>(&written, &stop)?, setting);
+    assert_eq!(wide.rewrite(source, false, &stop)?, written);
+    assert_eq!(
+        wide.edit(source, std::slice::from_ref(&change), &stop)?,
+        b"value = 9223372036854775808\n"
+    );
+    let beyond = wide
+        .decode::<Held<u64>>(b"value = 18446744073709551616", &stop)
+        .expect_err("beyond the unsigned range");
+    assert!(matches!(beyond, TreeError::Assignment(_)), "{beyond}");
+
+    let narrow = Registry::new([Algorithm::TableAssignments, Algorithm::ReplaceScalar]);
+    let plan = wide.plan(isotrip_format::Direction::Read)?;
+    let lacking = Binding::compile(&narrow, wide.alias().clone(), plan.definition(), ceilings())?;
+    for error in [
+        lacking
+            .decode::<Held<u64>>(source, &stop)
+            .expect_err("missing operation"),
+        lacking
+            .encode(&setting, &stop)
+            .expect_err("missing operation"),
+    ] {
+        assert_eq!(error.code(), Code::Capability);
+    }
     Ok(())
 }
 

@@ -14,6 +14,42 @@ pub use error::{Error, Location};
 pub use parse::{Parsed, Retain, parse_bytes};
 pub use syntax::{Float, Key, Kind, Node, Scalar, Statement, TableOrigin};
 
+/// The integers that a reader admits and a writer spells.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Integers {
+    /// The signed 64-bit range.
+    #[default]
+    Signed,
+    /// The signed 64-bit range extended through the unsigned 64-bit maximum.
+    Unsigned,
+}
+
+impl Integers {
+    /// The scalar of an integer within this range.
+    pub(crate) fn admit<T>(self, value: T) -> Option<Scalar>
+    where
+        T: Copy + TryInto<i64> + TryInto<u64>,
+    {
+        if let Ok(value) = value.try_into() {
+            return Some(Scalar::Integer(value));
+        }
+        match self {
+            Self::Signed => None,
+            Self::Unsigned => value.try_into().ok().map(Scalar::Unsigned),
+        }
+    }
+
+    /// What an integer outside this range fails to be.
+    pub(crate) const fn expected(self) -> &'static str {
+        match self {
+            Self::Signed => "signed 64-bit table integer",
+            Self::Unsigned => {
+                "table integer from the signed minimum to the unsigned 64-bit maximum"
+            }
+        }
+    }
+}
+
 /// Explicit portable resource contract. A profile that identifies a parse
 /// states these bounds as part of its identity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
