@@ -134,9 +134,38 @@ fn delivered_evidence_recovers_the_source_and_refuses_every_altered_output() {
     let refused = evidence(&altered, &witness, &report).expect_err("altered primary");
     assert!(refused.to_string().contains("E_EVIDENCE"), "{refused}");
 
-    let mut edited = report.clone();
-    edited.push(b' ');
-    let refused = evidence(&product.primary, &witness, &edited).expect_err("altered report");
+    // The admission comes first and the two layers last, in their order.
+    let text = String::from_utf8(report.clone()).expect("a report is text");
+    let [admission, .., inner, outer] = product.ledger.steps() else {
+        panic!("an admission, a projection and two layers");
+    };
+    assert_ne!(inner.primary, outer.primary);
+    let reordered = text
+        .replace(&inner.primary, "inner")
+        .replace(&outer.primary, &inner.primary)
+        .replace("inner", &outer.primary);
+    for edited in [
+        format!("{text} "),
+        text.replacen(&admission.primary, &outer.primary, 1),
+        reordered,
+    ] {
+        assert_ne!(edited, text);
+        let refused =
+            evidence(&product.primary, &witness, edited.as_bytes()).expect_err("altered report");
+        assert!(refused.to_string().contains("E_EVIDENCE"), "{refused}");
+    }
+
+    let single = fresh.endpoint("csv.gz").expect("one layer");
+    let refused = fresh
+        .recover_delivered(&isotrip::convert::Delivered {
+            source: &source,
+            target: &single,
+            preset: Preset::Archive,
+            primary: &product.primary,
+            witness: &witness,
+            report: &report,
+        })
+        .expect_err("another stack of layers");
     assert!(refused.to_string().contains("E_EVIDENCE"), "{refused}");
 
     let other = fresh

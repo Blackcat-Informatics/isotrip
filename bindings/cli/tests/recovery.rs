@@ -13,6 +13,8 @@ use support::Scratch;
 const CSV: &[u8] = include_bytes!("../../../reference/isotrip-0.3/examples/input.csv");
 const DEFINITION: &[u8] = include_bytes!("../../../examples/definitions/matrix.cbor");
 const PIN: &[u8] = include_bytes!("../../../examples/definitions/matrix.pin");
+const OTHER_DEFINITION: &[u8] = include_bytes!("../../../examples/definitions/matrix-dialect.cbor");
+const OTHER_PIN: &[u8] = include_bytes!("../../../examples/definitions/matrix-dialect.pin");
 
 fn hex(bytes: &[u8]) -> String {
     let mut text = String::with_capacity(bytes.len() * 2);
@@ -188,15 +190,19 @@ fn a_later_process_recovers_the_transcode_and_refuses_altered_evidence() -> io::
     Ok(())
 }
 
-/// A command for the mapped route under the local authority. `proof` holds the
+/// The local authority that selects one definition for the source.
+fn authority(pin: &[u8], definition: &[u8]) -> String {
+    let (pin, definition) = (hex(pin), hex(definition));
+    format!(r#"{{"storage":{{"csv":"{pin}"}},"store":{{"{pin}":"{definition}"}}}}"#)
+}
+
+/// A command for the mapped route under a local authority. `proof` holds the
 /// remaining fields.
-fn mapped(op: &str, proof: &str) -> String {
+fn mapped(op: &str, authority: &str, proof: &str) -> String {
     let control = r#"{"revision":"0.3","id":"transfer","route":"csv-matrix-1","from":"csv-rect","to":"json-matrix","scope":"document","requested":"view","recover":"source","methods":["intrinsic","residual"],"allowLoss":[],"input":null,"dependencies":[],"pins":{}}"#;
-    let pin = hex(PIN);
     format!(
-        r#"{{"op":"{op}","control":"{}","methods":["intrinsic","residual"],"waivers":[],"authority":{{"storage":{{"csv":"{pin}"}},"store":{{"{pin}":"{}"}}}},{proof}}}"#,
-        hex(control.as_bytes()),
-        hex(DEFINITION)
+        r#"{{"op":"{op}","control":"{}","methods":["intrinsic","residual"],"waivers":[],"authority":{authority},{proof}}}"#,
+        hex(control.as_bytes())
     )
 }
 
@@ -208,9 +214,10 @@ fn a_later_process_recovers_a_mapped_export_and_refuses_the_witness_of_its_twin(
     let scratch = Scratch::new("mapped")?;
     let source = b"a,\"b,b\",\n\"1\",\"two\"\"x\",\r\n";
     let twin = b"a,\"b,b\",\r\n\"1\",\"two\"\"x\",\n";
+    let local = authority(PIN, DEFINITION);
     let export = |source: &[u8], name: &str| {
         let proof = format!(r#""source":"{}""#, hex(source));
-        run(&scratch, &mapped("convert", &proof), name)
+        run(&scratch, &mapped("convert", &local, &proof), name)
     };
     let made = export(source, "made.json")?;
     let other = export(twin, "other.json")?;
@@ -220,24 +227,27 @@ fn a_later_process_recovers_a_mapped_export_and_refuses_the_witness_of_its_twin(
     assert_eq!(primary, field(&other, "primary")?);
     assert_ne!(witness, twin_witness);
 
-    let recover = |primary: &str, witness: &str, name: &str| {
+    let recover = |authority: &str, primary: &str, witness: &str, name: &str| {
         let proof = format!(r#""report":"{report}","primary":"{primary}"{witness}"#);
-        run(&scratch, &mapped("recover", &proof), name)
+        run(&scratch, &mapped("recover", authority, &proof), name)
     };
     let own = format!(r#","witness":"{witness}""#);
-    let recovered = recover(primary, &own, "recovered.json")?;
+    let recovered = recover(&local, primary, &own, "recovered.json")?;
     assert_eq!(unhex(field(&recovered, "source")?)?, source);
 
     let swapped = format!(r#","witness":"{twin_witness}""#);
     let altered = format!("{primary}20");
-    for (primary, witness, name) in [
-        (primary, swapped.as_str(), "swapped.json"),
-        (primary, "", "missing.json"),
-        (altered.as_str(), own.as_str(), "altered.json"),
+    let stale = authority(OTHER_PIN, OTHER_DEFINITION);
+    for (authority, primary, witness, code, name) in [
+        (&*local, primary, &*swapped, "E_EVIDENCE", "swapped.json"),
+        (&*local, primary, "", "E_EVIDENCE", "missing.json"),
+        (&*local, &*altered, &*own, "E_EVIDENCE", "altered.json"),
+        (&*stale, primary, &*own, "E_ROUTE", "stale.json"),
+        ("{}", primary, &*own, "E_EVIDENCE", "withheld.json"),
     ] {
-        let refused = recover(primary, witness, name)?;
+        let refused = recover(authority, primary, witness, name)?;
         assert_eq!(top_level(&refused, "status"), Some("error"), "{refused}");
-        assert!(refused.contains("E_EVIDENCE"), "{name}: {refused}");
+        assert!(refused.contains(code), "{name}: {refused}");
         assert!(top_level(&refused, "source").is_none(), "{refused}");
     }
     Ok(())

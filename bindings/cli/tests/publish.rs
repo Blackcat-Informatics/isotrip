@@ -77,6 +77,39 @@ fn a_failure_after_staging_leaves_no_temporary_file() -> io::Result<()> {
     Ok(())
 }
 
+/// Each preset decides which files one lossy conversion publishes. A refusal
+/// keeps its evidence in the ledger and publishes no product.
+#[test]
+fn each_preset_publishes_its_own_files() -> io::Result<()> {
+    let scratch = Scratch::new("presets")?;
+    fs::write(scratch.path.join("in.csv"), "a,b\n1,2\n")?;
+    for (preset, converted, files) in [
+        ("useful", true, &["ledger.json", "out"][..]),
+        ("sidecar", true, &["ledger.json", "out", "out.itp"]),
+        ("strict", false, &["ledger.json"]),
+        ("archive", true, &["ledger.json", "out", "out.itp"]),
+    ] {
+        let run = Command::new(env!("CARGO_BIN_EXE_isotrip"))
+            .args(["convert", "csv", &format!("json+{preset}")])
+            .args(["in.csv", "out", "ledger.json"])
+            .current_dir(&scratch.path)
+            .output()?;
+        assert_eq!(run.status.success(), converted, "{preset}: {run:?}");
+        let ledger = fs::read_to_string(scratch.path.join("ledger.json"))?;
+        assert!(
+            ledger.contains("source-cover-omitted"),
+            "{preset}: {ledger}"
+        );
+        let mut names = scratch.names()?;
+        names.retain(|name| name != "in.csv");
+        assert_eq!(names, files, "{preset}");
+        for name in names {
+            fs::remove_file(scratch.path.join(name))?;
+        }
+    }
+    Ok(())
+}
+
 /// A graph of blank nodes that every permutation of its rows and columns maps
 /// to itself: the cells of a square board, joined along each row and column.
 fn board(side: usize) -> String {
