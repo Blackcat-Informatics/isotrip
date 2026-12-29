@@ -101,6 +101,64 @@ access to links, and exact coverage for the other forms and all other
 syntax: a macro is text and a local-variables block is comment lines. It does not
 implement an Org evaluator, inline markup nesting or a calendar engine.
 
+## Spellings
+
+This section states the exact spelling and boundary of each form that the
+syntax section names. Matching ignores leading and trailing spaces and tabs
+on a line unless a rule says otherwise. A line ending is never part of a
+spelling. Where a rule refers to the drawer word constituents or to the
+Emacs whitespace set, the enumerated sets are those in the crate source,
+and their separate reviews remain open.
+
+**Planning and drawer openers.** A planning keyword is `SCHEDULED:`,
+`DEADLINE:` or `CLOSED:` in any letter case. It starts the line after a
+heading, and any text may follow its colon directly. The property drawer
+opener is `:PROPERTIES:` and the logbook opener is `:LOGBOOK:`, each in any
+letter case and alone on its line. Any other drawer opener is a colon, one
+or more drawer word constituents and a colon, alone on its line.
+
+**Drawer end and block delimiters.** A drawer ends at a line that reads
+`:END:` in any letter case. A block opens with `#+begin_` in any letter
+case, followed by a name. The name is the text up to the first Emacs
+whitespace character, and it is nonempty. A name compares case-insensitively,
+and the name `src` makes a source block. The block closes at a line that
+reads `#+end_` in any letter case, followed by the same name in any letter
+case, and nothing else. A dynamic block opens with `#+begin:` followed by a
+character that is not whitespace. It closes at a line that reads `#+end:` or
+`#+end` in any letter case, and nothing else.
+
+**Attachment, citation and priority cookie.** An attachment link is a bracket
+link whose path begins with `attachment:` in any letter case. A citation
+begins with `[cite:` or `[cite/`, case-sensitively, and ends at the first
+`]` after it on its line. A priority cookie opens with `[#` directly after
+the task word or after the stars, and ends at the first `]` after that. Its
+body is one ASCII letter or digit, or a number from 10 to 64 written without
+a leading zero.
+
+**Timestamps and repeaters.** A timestamp opens with `[` for an inactive
+timestamp or `<` for an active one, directly followed by four digits, a
+hyphen, two digits, a hyphen and two digits. It ends at the first `]` or
+`>`, respectively, after that, on its line. A repeater is a word inside the
+timestamp, separated by spaces or tabs. It begins with `+`, `++` or `.+`,
+then one or more ASCII digits, then one unit letter: `h`, `d`, `w`, `m` or
+`y`, in lowercase only.
+
+**Bullets and checkboxes.** A bullet is a first word of `-` or `+`, or of `*`
+on an indented line, or a first word of one or more digits followed by `.` or
+`)`. After a bullet, a list counter may appear: `[@` followed by a number,
+`[@start:` followed by a number, or `[@` followed by one ASCII letter or
+digit, closed by `]`. A checkbox is `[ ]`, `[X]` or `[-]`, in that exact
+case, and it is followed by the line end or a space or tab. A checkbox may
+follow the bullet, or the counter after it.
+
+**Property names.** A property line begins with a first word that starts and
+ends with a colon. The word ends at the first space or tab. The property name
+is the text between the first and the last colon of that word. It is
+nonempty and contains no Emacs whitespace character, so a colon inside the
+name stays part of it. The value is the rest of the line after the word,
+without its outer spaces and tabs. A name that equals `ID` in any letter case
+gives an authored ID.
+
 ## Exact carrier
 
 Isolate one carrier in the default graph. Store provenance, annotations and
