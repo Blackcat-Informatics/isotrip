@@ -101,22 +101,31 @@ The matrix lines gain from the cells and the reopened copy that they do not
 build. A profile line also includes the source digest, the profile checks
 and the projection.
 
-The three profile reads stay above the outside codec, and what they pay for
-is the format definition. The reader takes its choices from a compiled plan:
-it admits each declared column, compares the type, unit, zone and layout of
-each field with the plan, and checks each decimal and label against its
-declaration. This takes 1,690 to 2,440 instructions for one read, and the
-admission of the batch takes the 555 to 720 above. Fewer calls to the
-allocator return part of both. These shares come from samples of the
-retired instructions, whose sums agree with the counts to 0.2 %.
+The three profile reads stay above the outside codec. Three parts of this
+reader do work that the reader on the outside codec does not do or does in
+less, by samples of the retired instructions:
+
+- The admission of the batch takes the 555 to 720 instructions above.
+- The format definition is data. The reader finds its compiled plan, admits
+  each declared column, compares each field with the plan and checks each
+  decimal and label against its declaration. The reader on the outside codec
+  compares the type, unit, zone and layout with fixed values. This part takes
+  about 800 to 1,100 instructions, all of them counted.
+- `read` and `decode`, which carry the plan and the budget, take about 760 to
+  1,480 instructions together, against 100 to 180 for `read` on the outside
+  codec.
+
+Fewer calls to the allocator and less work for each row return most of this.
+The parts are gross and approximate: one sampled run can move a small part by
+a tenth or more, so they do not add up to the differences in the table.
 
 Two repetitions in the source stay because their removal costs more than it
 saves. `Batch::column` checks again the place of each buffer that
-`Batch::admit` has checked: without the second check a profile read takes
-about 150 to 240 instructions less, and the matrix read takes about 13 more
-for each cell. The children of a list field are resolved twice, and
-resolving them once makes each profile line about 150 to 220 instructions
-longer.
+`Batch::admit` has checked. Without the second check each profile line takes
+about 110 to 175 instructions less, and the matrix lines take about 15 more
+for each cell read and 5 more for each cell written. The children of a list
+field are resolved twice, and resolving them once makes each profile line
+about 160 to 250 instructions longer.
 
 The Parquet reader retires fewer instructions on every measured input, and
 allocates no more. It can still take longer when a program makes many

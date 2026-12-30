@@ -200,6 +200,71 @@ fn caller_supplied_enum_labels_constrain_both_table_directions() {
 }
 
 #[test]
+fn a_declared_decimal_range_constrains_both_table_directions() {
+    let stop = Cancellation::default();
+    let limits = Amounts::PORTABLE;
+    let fields = |high| {
+        [Field {
+            name: "amount".into(),
+            kind: Kind::Scaled {
+                scale: 2,
+                low: -high,
+                high,
+            },
+            nullable: false,
+        }]
+    };
+    let rows = [vec![Cell::Scaled(999)], vec![Cell::Scaled(1000)]];
+    for name in ["arrow", "parquet"] {
+        let codec = Alias::lookup(name).expect("installed carrier");
+        let writer = shipped(&codec, Direction::Write).expect("writer");
+        let reader = shipped(&codec, Direction::Read).expect("reader");
+        let bytes =
+            write_table(writer, reader, &fields(1000), &rows, limits, &stop).expect("in range");
+        let refused = Error::Invalid("decimal coefficient outside declaration").to_string();
+        for error in [
+            write_table(writer, reader, &fields(999), &rows, limits, &stop).map(|_| ()),
+            read_table(reader, &fields(999), &bytes, limits, &stop).map(|_| ()),
+        ] {
+            assert_eq!(error.expect_err("out of range").to_string(), refused);
+        }
+    }
+}
+
+#[test]
+fn a_type_that_the_definition_omits_is_excluded() {
+    let stop = Cancellation::default();
+    let limits = Amounts::PORTABLE;
+    let codec = Alias::lookup("arrow").expect("installed carrier");
+    let bytes = include_bytes!("../tests/files/bounds.arrow");
+    let reader = shipped(&codec, Direction::Read).expect("reader");
+    let (fields, _) = describe(reader, bytes, limits, &stop).expect("every type is declared");
+    for scalar in [
+        isotrip_format::Scalar::Text,
+        isotrip_format::Scalar::Decimal,
+        isotrip_format::Scalar::Milliseconds,
+    ] {
+        let mut spec = isotrip_format::definition(&codec).expect("shipped definition");
+        let isotrip_format::Storage::Rows(binding) = &mut spec.storage else {
+            panic!("rows definition");
+        };
+        assert!(binding.types.remove(&scalar));
+        let plan = registry()
+            .compile(spec, Direction::Read)
+            .expect("narrower definition");
+        // The stream alone selects the type, and then the declared columns do.
+        assert!(matches!(
+            describe(&plan, bytes, limits, &stop),
+            Err(Error::Excluded(..))
+        ));
+        assert!(matches!(
+            read_table(&plan, &fields, bytes, limits, &stop),
+            Err(Error::Excluded(..))
+        ));
+    }
+}
+
+#[test]
 fn records_keep_the_source_offset_and_require_the_declared_scale() {
     use isotrip_format::{DecimalSpelling, Dialect, records};
 
