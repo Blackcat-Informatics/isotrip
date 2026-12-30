@@ -12,9 +12,10 @@ mod support;
 use std::{fs, io, process::Command};
 use support::Scratch;
 
-/// The reply of `discover` is larger than this bound, so the write of the
-/// staged reply exceeds the file size limit and the command cannot finish it.
-const FILE_LIMIT: &str = "64";
+/// The reply of `discover` is larger than one block of the shell's file size
+/// limit, which is at most this many bytes, so the command cannot finish the
+/// write of the staged reply.
+const LARGEST_BLOCK: u64 = 1024;
 
 #[test]
 fn a_full_sink_fails_the_staged_reply_and_publishes_nothing() -> io::Result<()> {
@@ -28,15 +29,13 @@ fn a_full_sink_fails_the_staged_reply_and_publishes_nothing() -> io::Result<()> 
         .current_dir(&scratch.path)
         .output()?;
     assert!(unlimited.status.success(), "{unlimited:?}");
-    assert!(fs::metadata(scratch.path.join("unlimited.json"))?.len() > 64);
+    assert!(fs::metadata(scratch.path.join("unlimited.json"))?.len() > LARGEST_BLOCK);
 
-    // `RLIMIT_FSIZE` applies to the file the command writes. Its signal is
-    // ignored before the command starts, so the write fails with `EFBIG`
-    // rather than ending the process.
-    let limited = Command::new("prlimit")
-        .arg(format!("--fsize={FILE_LIMIT}"))
-        .arg("--")
-        .args(["sh", "-c", r#"trap "" XFSZ && exec "$0" "$@""#])
+    // The shell limits the size of the file that the command writes. The signal
+    // of that limit is ignored before the command starts, so the write fails
+    // with `EFBIG` rather than ending the process.
+    let limited = Command::new("sh")
+        .args(["-c", r#"trap "" XFSZ && ulimit -f 1 && exec "$0" "$@""#])
         .arg(env!("CARGO_BIN_EXE_isotrip"))
         .args(["command.json", "reply.json"])
         .current_dir(&scratch.path)
