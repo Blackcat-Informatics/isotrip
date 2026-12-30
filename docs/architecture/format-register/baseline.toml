@@ -828,9 +828,9 @@ count = 1
 
 [[row]]
 id = 'direction:isotrip:chain-triples-write'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip/src/chain.rs'
-anchor = 'fn step_evidence('
+anchor = 'fn step_digests('
 count = 1
 
 [[row]]
@@ -905,7 +905,7 @@ count = 1
 
 [[row]]
 id = 'direction:isotrip:inspection-reply-write'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip/src/operations.rs'
 anchor = 'pub fn inspect(&self, control: &[u8], bytes: &[u8]) -> Result<Vec<u8>> {'
 count = 1
@@ -940,16 +940,16 @@ count = 1
 
 [[row]]
 id = 'direction:isotrip:report-read'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip/src/transfer.rs'
 anchor = 'fn report_fields('
 count = 1
 
 [[row]]
 id = 'direction:isotrip:report-write'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip/src/control.rs'
-anchor = 'pub(super) fn report_document('
+anchor = 'pub(super) fn report_record<'
 count = 1
 
 [[row]]
@@ -2778,8 +2778,8 @@ bypass = 2
 
 [[name]]
 id = 'name:crates/isotrip/src/chain.rs:json'
-count = 2
-bypass = 2
+count = 1
+bypass = 1
 
 [[name]]
 id = 'name:crates/isotrip/src/command.rs:json'
@@ -2813,8 +2813,8 @@ bypass = 5
 
 [[name]]
 id = 'name:crates/isotrip/src/operations.rs:json'
-count = 3
-bypass = 3
+count = 2
+bypass = 2
 
 [[name]]
 id = 'name:crates/isotrip/src/routes.rs:gpd'
@@ -2840,11 +2840,6 @@ bypass = 14
 id = 'name:crates/isotrip/src/routes/files.rs:itp'
 count = 12
 bypass = 12
-
-[[name]]
-id = 'name:crates/isotrip/src/routes/files.rs:json'
-count = 1
-bypass = 1
 
 [[name]]
 id = 'name:crates/isotrip/src/routes/matrix.rs:ipc'

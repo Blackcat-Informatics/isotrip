@@ -410,7 +410,9 @@ at level one. An array or object at a broken level starts each element or
 member on its own line and closes on its own line, also when it is empty. A
 deeper one stays on one line with a space after each comma. A space follows
 each colon, and a newline ends the document. Options and newtypes add no
-level. A reader accepts any white space that the grammar permits.
+level. `Indented` states the spaces for each level and breaks every level
+in the same way, but an empty array or object stays on one line. A reader
+accepts any white space that the grammar permits.
 
 The receiver and the declaration cap input and product bytes, depth, event
 count and staging storage. Each scan charges source octets and events to

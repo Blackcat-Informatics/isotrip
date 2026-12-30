@@ -13,21 +13,21 @@ apart from the row of a place that the register missed.
 
 | Kind | Bypass rows | Annotation rows | Definition rows |
 | --- | ---: | ---: | ---: |
-| direction | 44 | 0 | 91 |
+| direction | 40 | 0 | 95 |
 | limit | 26 | 49 | 0 |
 | route | 23 | 0 | 1 |
 | selector | 86 | 13 | 9 |
-| total | 179 | 62 | 101 |
+| total | 175 | 62 | 105 |
 
-The figure of the register is 179 bypass rows. Name rows are counted
+The figure of the register is 175 bypass rows. Name rows are counted
 apart. Each states how often one source file names one format:
 
 | Name rows | Count |
 | --- | ---: |
-| rows that hold a bypass | 87 |
+| rows that hold a bypass | 86 |
 | rows that hold none | 7 |
-| occurrences | 611 |
-| occurrences that are bypasses | 594 |
+| occurrences | 608 |
+| occurrences that are bypasses | 591 |
 
 ## What the guard does not find
 
@@ -259,7 +259,7 @@ octets and has no row.
 | `direction:isotrip-yaml:yaml-describe` | `YAML` | `1.2` | `describe` | graph | `crates/isotrip-yaml/src/project.rs` |  | `definition` |
 | `direction:isotrip-yaml:yaml-edit` | `YAML` | `1.2` | `edit` | ordered tree | `crates/isotrip-tree/src/documents/edit.rs` |  | `definition` |
 | `direction:isotrip-yaml:yaml-read` | `YAML` | `1.2` | `read` | ordered tree | `crates/isotrip-yaml/src/model.rs` |  | `definition` |
-| `direction:isotrip:chain-triples-write` | `composition digest triples` | not stated | `write` | typed records | `crates/isotrip/src/chain.rs` | `format` | `bypass` |
+| `direction:isotrip:chain-triples-write` | `composition digest triples` | not stated | `write` | typed records | `crates/isotrip/src/chain.rs` | `format` | `definition` |
 | `direction:isotrip:command-error-reply-write` | `host reply JSON` | not stated | `write` | typed records | `crates/isotrip/src/command.rs` | `format` | `bypass` |
 | `direction:isotrip:command-read` | `host command JSON` | not stated | `read` | typed records | `crates/isotrip/src/command.rs` | `format` | `bypass` |
 | `direction:isotrip:command-reply-write` | `host reply JSON` | not stated | `write` | typed records | `crates/isotrip/src/command.rs` | `format` | `bypass` |
@@ -270,10 +270,10 @@ octets and has no row.
 | `direction:isotrip:csv-shape-read` | `csv-shape-1` | `1` | `read` | typed records | `crates/isotrip/src/delimited.rs` | `format` | `definition` |
 | `direction:isotrip:csv-shape-write` | `csv-shape-1` | `1` | `write` | typed records | `crates/isotrip/src/delimited.rs` | `format` | `definition` |
 | `direction:isotrip:discovery-reply-write` | `discovery reply JSON` | not stated | `write` | typed records | `crates/isotrip/src/operations.rs` | `format` | `bypass` |
-| `direction:isotrip:inspection-reply-write` | `inspection reply JSON` | not stated | `write` | typed records | `crates/isotrip/src/operations.rs` | `format` | `bypass` |
+| `direction:isotrip:inspection-reply-write` | `inspection reply JSON` | not stated | `write` | typed records | `crates/isotrip/src/operations.rs` | `format` | `definition` |
 | `direction:isotrip:json-matrix-read` | `JSON matrix` | `0.3` | `read` | matrix | `crates/isotrip/src/delimited.rs` | `format` | `definition` |
 | `direction:isotrip:json-matrix-write` | `JSON matrix` | `0.3` | `write` | matrix | `crates/isotrip/src/delimited.rs` | `format` | `definition` |
 | `direction:isotrip:projection-write` | `isotrip-ledger-1 projection` | `1` | `write` | typed records | `crates/isotrip/src/ledger.rs` | `format` | `definition` |
 | `direction:isotrip:realization-write` | `isotrip-ledger-1 realization` | `1` | `write` | typed records | `crates/isotrip/src/ledger.rs` | `format` | `definition` |
-| `direction:isotrip:report-read` | `report JSON` | `0.3` | `read` | typed records | `crates/isotrip/src/transfer.rs` | `format` | `bypass` |
-| `direction:isotrip:report-write` | `report JSON` | `0.3` | `write` | typed records | `crates/isotrip/src/control.rs` | `format` | `bypass` |
+| `direction:isotrip:report-read` | `report JSON` | `0.3` | `read` | typed records | `crates/isotrip/src/transfer.rs` | `format` | `definition` |
+| `direction:isotrip:report-write` | `report JSON` | `0.3` | `write` | typed records | `crates/isotrip/src/control.rs` | `format` | `definition` |

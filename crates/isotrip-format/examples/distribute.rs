@@ -666,14 +666,19 @@ fn datasets() -> impl Iterator<Item = (&'static str, Option<&'static str>, &'sta
     })
 }
 
-/// A definition of loss records with an extent for one row of each loss of a
-/// large source.
+/// A definition of loss records, broken into lines down to `levels`.
 fn loss_records(name: &str, levels: u8) -> FormatSpec {
     let rules = if levels == 0 {
         isotrip_format::EventRules::Members(isotrip_format::MemberLayout::Compact)
     } else {
         broken_lines(levels)
     };
+    member_records(name, rules)
+}
+
+/// A definition of records with an extent for one row of each loss of a large
+/// source.
+fn member_records(name: &str, rules: isotrip_format::EventRules) -> FormatSpec {
     let mut spec = events(name, rules);
     if let Storage::Events(binding) = &mut spec.storage {
         binding.bytes = 1 << 30;
@@ -707,23 +712,46 @@ fn losses() -> [(&'static str, Option<&'static str>, &'static str, FormatSpec); 
     ]
 }
 
-/// The published ledgers of a host transfer.
-fn host_ledgers() -> [(&'static str, Option<&'static str>, &'static str, FormatSpec); 3] {
+/// The published evidence of a host: the ledgers and report of a transfer, the
+/// step digests of a composed path and the reply of an inspection.
+fn host_evidence() -> [(&'static str, Option<&'static str>, &'static str, FormatSpec); 6] {
+    use isotrip_format::MemberLayout::{Compact, Indented};
     [
         (
             "host-contract",
             "application/vnd.isotrip.host-contract+json",
+            Compact,
         ),
         (
             "host-projection",
             "application/vnd.isotrip.host-projection+json",
+            Compact,
         ),
         (
             "host-realization",
             "application/vnd.isotrip.host-realization+json",
+            Compact,
+        ),
+        (
+            "host-report",
+            "application/vnd.isotrip.host-report+json",
+            Indented { indent: 2 },
+        ),
+        (
+            "host-steps",
+            "application/vnd.isotrip.host-steps+json",
+            Compact,
+        ),
+        (
+            "host-inspection",
+            "application/vnd.isotrip.host-inspection+json",
+            Compact,
         ),
     ]
-    .map(|(name, media)| (name, None, media, loss_records(name, 0)))
+    .map(|(name, media, layout)| {
+        let rules = isotrip_format::EventRules::Members(layout);
+        (name, None, media, member_records(name, rules))
+    })
 }
 
 /// The published documents of a table exchange.
@@ -797,7 +825,7 @@ fn publication() -> Result<Vec<u8>> {
     .into_iter()
     .chain(losses())
     .chain(exchange())
-    .chain(host_ledgers())
+    .chain(host_evidence())
     .chain(datasets())
     {
         carriers.push(Registration {

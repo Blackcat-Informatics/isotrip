@@ -25,6 +25,12 @@ pub enum MemberLayout {
         /// array or object stays on one line.
         levels: u8,
     },
+    /// One element or member on each line at every level. An empty array or
+    /// object stays on one line.
+    Indented {
+        /// Spaces for each level.
+        indent: u8,
+    },
 }
 
 /// The grammar and application mapping of an event stream.
@@ -92,7 +98,10 @@ impl EventBinding {
             || match &self.rules {
                 EventRules::Elements(layout) => !elements::valid(layout),
                 EventRules::Members(MemberLayout::Lines { levels, .. }) => *levels == 0,
-                EventRules::Items(_) | EventRules::Members(MemberLayout::Compact) => false,
+                EventRules::Items(_)
+                | EventRules::Members(MemberLayout::Compact | MemberLayout::Indented { .. }) => {
+                    false
+                }
             }
         {
             return Err(Code::Schema);

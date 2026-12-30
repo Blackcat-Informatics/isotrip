@@ -3,12 +3,12 @@
 
 //! Stage, compare and commit. Verification takes a new set of exact artifacts.
 
-use super::control::Feature;
-use super::control::METHODS;
+use super::control::{Feature, METHODS};
+use super::evidence::{Delivered, Document, Report};
 use super::routes::Side;
-use super::{Code, Context, Control, Delivery, Failure, Gap, Method, Recipe, Request, Result};
-use isotrip_exchange::document::variant;
-use purrdf_lex::json::{Object, Value};
+use super::{
+    Code, Context, Control, Delivery, Digests, Failure, Gap, Method, Recipe, Request, Result,
+};
 use std::borrow::Cow;
 
 /// Instance-level preservation decision. No delivery is implied.
@@ -194,76 +194,59 @@ impl Context<'_> {
         self.check()
     }
 
-    fn report_fields(&self, c: &Control, doc: &Value) -> Result<()> {
+    /// Read a report through its definition. Anything but a closed report
+    /// record is `E_EVIDENCE`.
+    fn report_record_of<'b>(&self, bytes: &'b [u8]) -> Result<Report<'b>> {
+        self.validate_json(bytes, Code::Evidence)?;
+        self.evidence_of(Document::Report, bytes)
+    }
+
+    fn report_fields(&self, c: &Control, doc: &Report<'_>) -> Result<()> {
         let echo = [
-            ("revision", &c.revision),
-            ("id", &c.id),
-            ("from", &c.from),
-            ("to", &c.to),
-            ("route", &c.route),
-            ("scope", &c.scope),
-            ("requested", &c.requested),
-            ("recover", &c.recover),
-            ("achieved", &c.requested),
+            (&doc.revision, &c.revision),
+            (&doc.id, &c.id),
+            (&doc.from, &c.from),
+            (&doc.to, &c.to),
+            (&doc.route, &c.route),
+            (&doc.scope, &c.scope),
+            (&doc.requested, &c.requested),
+            (&doc.recover, &c.recover),
         ];
         let expects_asset = self.matrix_route(c)?.is_none()
             && !self.native_route(c)?
             && matches!(c.route.as_str(), "itp-extract-1" | "itp-lift-1");
-        let definition = self.matrix_commitment(c)?;
-        let datasets = self.dataset_context(c)?;
-        let datasets = datasets.map(|pins| Value::array(pins.into_iter().map(Value::array)));
-        if doc.get("datasetDefinitions") != datasets.as_ref()
-            || doc.get("matrixDefinition") != definition.as_deref().map(Value::from).as_ref()
-        {
-            return Err(Code::Evidence.into());
-        }
-        let input = doc["input"]
-            .as_str()
-            .and_then(|s| s.strip_prefix("file-sha256:"));
-        if echo.iter().any(|(k, v)| doc[*k] != v.as_str())
+        let input = doc.input.strip_prefix("file-sha256:");
+        if doc.dataset_definitions != self.dataset_context(c)?
+            || doc.matrix_definition.as_deref() != self.matrix_commitment(c)?.as_deref()
+            || echo.iter().any(|(stated, asked)| stated != asked)
+            || doc.achieved.as_deref() != Some(&c.requested)
             || !input.is_some_and(super::control::digest)
-            || doc["check"] != "inverse"
-            || !doc.get("error").is_some_and(Value::is_null)
-            || doc["losses"]
-                .as_array()
-                .is_none_or(|losses| !losses.is_empty())
-            || doc["exclusions"].as_array().is_none()
-            || doc["types"].as_array().is_none()
-            || doc.get("asset").is_some() != expects_asset
-            || doc.as_object().is_none_or(|d| {
-                d.len()
-                    != 21
-                        + usize::from(expects_asset)
-                        + usize::from(definition.is_some())
-                        + usize::from(datasets.is_some())
-            })
+            || doc.check.as_deref() != Some("inverse")
+            || doc.error.is_some()
+            || doc.steps.is_some()
+            || !doc.losses.is_empty()
+            || doc.asset.is_some() != expects_asset
         {
             return Err(Code::Evidence.into());
         }
-        let ids = doc["dependencies"].as_array().ok_or(Code::Evidence)?;
         let mut seen = std::collections::BTreeSet::new();
-        for entry in ids {
-            let id = entry.as_str().ok_or(Code::Evidence)?;
+        for id in &doc.dependencies {
             if !seen.insert(id) || !c.dependencies.iter().any(|p| p == id) {
                 return Err(Code::Evidence.into());
             }
         }
-        if expects_asset {
-            let key = c.asset()?;
+        if let Some(asset) = &doc.asset {
             let profile = if c.route == "itp-extract-1" {
                 &c.to
             } else {
                 &c.from
             };
-            let media = doc["asset"]["media"].as_str().ok_or(Code::Evidence)?;
-            if c.parameters.get("media").is_some_and(|m| m != media) {
-                return Err(Code::Evidence.into());
-            }
-            let expected = Object::new()
-                .with("key", key.to_string())
-                .with("media", media)
-                .with("profile", super::routes::profile(profile)?.to_string());
-            if doc["asset"] != Value::from(expected) {
+            if c.parameters
+                .get("media")
+                .is_some_and(|m| m != asset.media.as_ref())
+                || asset.key != c.asset()?.to_string()
+                || asset.profile != super::routes::profile(profile)?.to_string()
+            {
                 return Err(Code::Evidence.into());
             }
         }
@@ -284,9 +267,12 @@ impl Context<'_> {
         witness: Option<&[u8]>,
     ) -> Result<Vec<u8>> {
         let mut c = self.control(control)?;
-        let mut doc = self.parse(report, Code::Evidence, Some)?;
+        let mut doc = self.report_record_of(report)?;
         c.direct(self, &mut doc)?;
-        let method = variant(&doc["recovery"], &METHODS).ok_or(Code::Evidence)?;
+        let method = METHODS
+            .into_iter()
+            .find_map(|(name, method)| (doc.recovery.as_deref() == Some(name)).then_some(method))
+            .ok_or(Code::Evidence)?;
         if !self.methods.contains(&method)
             || !c.methods.contains(&method)
             || method == Method::Irreversible
@@ -294,15 +280,14 @@ impl Context<'_> {
             return Err(Code::Loss.into());
         }
         self.report_fields(&c, &doc)?;
-        if doc["status"] != "committed"
-            || doc["request"] != self.commit(control)?
-            || doc["commitment"] != self.commit(primary)?
-            || (!c.input.is_null() && c.input != doc["input"])
+        if doc.status != "committed"
+            || doc.request != self.commit(control)?
+            || doc.commitment.as_deref() != Some(&self.commit(primary)?)
+            || (!c.input.is_null() && c.input != doc.input.as_ref())
         {
             return Err(Code::Evidence.into());
         }
-        let entries = doc["witnesses"].as_array().ok_or(Code::Evidence)?;
-        match (method, witness, entries.as_slice()) {
+        match (method, witness, doc.witnesses.as_slice()) {
             (Method::Intrinsic, None, []) => {}
             (Method::Residual | Method::Archival, Some(bytes), [entry]) => {
                 let mapping = self.spelling(&c).ok_or(Code::Evidence)?;
@@ -311,11 +296,12 @@ impl Context<'_> {
                 } else {
                     ("archive", mapping.text.as_str())
                 };
-                let expected = Object::new()
-                    .with("commitment", self.commit(bytes)?)
-                    .with("role", role)
-                    .with("format", format);
-                if *entry != Value::from(expected) {
+                let expected = Delivered {
+                    role: role.into(),
+                    format: format.into(),
+                    commitment: self.commit(bytes)?.into(),
+                };
+                if *entry != expected {
                     return Err(Code::Evidence.into());
                 }
             }
@@ -324,7 +310,7 @@ impl Context<'_> {
         let recovered = self.inverse(&c, primary, method, witness, Side::default())?;
         if matches!(c.recover.as_str(), "source" | "wire")
             && (self.spelling(&c).is_some() || c.route != "itp-extract-1")
-            && doc["input"] != self.commit(&recovered)?
+            && doc.input != self.commit(&recovered)?
         {
             return Err(Code::Evidence.into());
         }
@@ -347,6 +333,25 @@ impl Context<'_> {
         Ok(())
     }
 
+    /// Compare the delivered contract and projection with `plan`. The projection
+    /// links the delivered contract bytes, and `digests` keeps their digest.
+    pub(super) fn linked(
+        &self,
+        recipe: &Recipe<'_>,
+        plan: Plan,
+        digests: &mut Digests,
+        artifacts: Artifacts<'_>,
+    ) -> Result<()> {
+        self.same_document(&plan.contract, artifacts.contract)?;
+        let projection = if plan.contract == artifacts.contract {
+            plan.projection
+        } else {
+            digests.contract = self.hash(artifacts.contract)?;
+            self.projection(recipe, &digests.contract)?
+        };
+        self.same_document(&projection, artifacts.projection)
+    }
+
     /// Verify exact ledger links, permission, selection, actual products, inverse and classification
     /// in a fresh context. A verified refusal remains a refusal.
     ///
@@ -367,14 +372,7 @@ impl Context<'_> {
         let request = self.request(control, source)?;
         let mut recipe = self.evaluate(&request);
         let (plan, mut digests) = self.forecast(&request, &recipe)?;
-        self.same_document(&plan.contract, artifacts.contract)?;
-        let projection = if plan.contract == artifacts.contract {
-            plan.projection
-        } else {
-            digests.contract = self.hash(artifacts.contract)?;
-            self.projection(&recipe, &digests.contract)?
-        };
-        self.same_document(&projection, artifacts.projection)?;
+        self.linked(&recipe, plan, &mut digests, artifacts)?;
         match (&recipe.failure, artifacts.primary) {
             (Some(_), None) => {}
             (None, Some(bytes)) => {

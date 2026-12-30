@@ -3,6 +3,7 @@
 
 //! Receiver-selected presets and bounded inspection.
 
+use super::evidence::{Document, Inspected, Inspection};
 use super::{Cancellation, Code, Context, Method, Observations, PriorStore, Result};
 use crate::convert::Direction;
 use crate::routes::{ASSETS, FILES};
@@ -91,7 +92,7 @@ impl<'a> CommandLimits<'a> {
             file,
             datasets: isotrip_rdf::installed(),
             batches: Ok(isotrip_columnar::Matrices::installed()),
-            ledgers: Ok(super::LedgerDefinitions::installed()),
+            evidence: Ok(super::EvidenceDefinitions::installed()),
             rdf: self.rdf,
             store,
             methods,
@@ -237,24 +238,26 @@ impl<'a> Context<'a> {
         }
         let mut facts = Observations::default();
         let unit = self.open(c, &c.from, bytes, &mut facts)?;
-        let assets = unit.assets().iter().map(|a| {
-            Value::from(
-                Object::new()
-                    .with("profile", a.profile.to_string())
-                    .with("media", a.media.as_str())
-                    .with("bytes", a.source.len().to_string()),
-            )
+        let assets = unit.assets().iter().map(|a| Inspected {
+            bytes: a.source.len().to_string(),
+            media: a.media.as_str().into(),
+            profile: a.profile.to_string(),
         });
-        let reply = Object::new()
-            .with("status", "complete")
-            .with("verified", Value::array(["unit"]))
-            .with("omitted", Value::Array(Vec::new()))
-            .with("input", request.input.as_str())
-            .with("assets", Value::array(assets))
-            .with("dependencies", Value::array(facts.dependencies.iter()))
-            .with("types", facts.types.clone())
-            .with("explicit", unit.explicit().rdf_row_count().to_string())
-            .with("expanded", unit.expanded().rdf_row_count().to_string());
-        self.json(reply.into())
+        let reply = Inspection {
+            assets: assets.collect(),
+            dependencies: facts
+                .dependencies
+                .iter()
+                .map(|d| d.as_str().into())
+                .collect(),
+            expanded: unit.expanded().rdf_row_count().to_string(),
+            explicit: unit.explicit().rdf_row_count().to_string(),
+            input: request.input.as_str().into(),
+            omitted: Vec::new(),
+            status: "complete".into(),
+            types: facts.types,
+            verified: vec!["unit".into()],
+        };
+        self.document(Document::Inspection, &reply)
     }
 }

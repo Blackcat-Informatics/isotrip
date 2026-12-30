@@ -312,6 +312,9 @@ fn member_layouts(path: &Path) -> Result<()> {
         ("host-contract", lines),
         ("host-projection", lines),
         ("host-realization", lines),
+        ("host-report", Compact),
+        ("host-steps", lines),
+        ("host-inspection", lines),
     ] {
         let mut spec = definition(&Alias::lookup(name)?).ok_or(Code::Capability)?;
         spec.id = format!("urn:example:{name}");

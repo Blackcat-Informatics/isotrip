@@ -1169,6 +1169,11 @@ mod events {
         layout(&mut spec, MemberLayout::Compact)?;
         let binding = compile(alias.clone(), spec.clone())?;
         assert_eq!(binding.rewrite(lines, &stop)?, compact);
+        let indented = b"[\n {\n  \"code\": \"a\",\n  \"at\": null\n }\n]\n";
+        layout(&mut spec, MemberLayout::Indented { indent: 1 })?;
+        let binding = compile(alias.clone(), spec.clone())?;
+        assert_eq!(binding.rewrite(compact, &stop)?, indented);
+        assert_eq!(binding.rewrite(b"[ ]", &stop)?, b"[]\n");
         let none = MemberLayout::Lines {
             indent: 2,
             levels: 0,

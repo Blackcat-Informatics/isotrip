@@ -3,11 +3,11 @@
 
 //! Ledger language 1 occurrence accounting for edition 0.3 operations.
 
-use super::evidence::{Contract, Entry, Forecast, Ledger, Positions, Realized};
+use super::evidence::{Contract, Document, Entry, Forecast, Positions, Realized};
 use super::{Code, Context, Failure, Method, Plan, Recipe, Request, Result};
 use isotrip_format::{Amounts, Quantity};
 use isotrip_tree::events::Binding;
-use isotrip_value::Encode;
+use isotrip_value::{Decode, Encode};
 use std::borrow::Cow;
 use std::sync::Arc;
 
@@ -145,7 +145,7 @@ impl Context<'_> {
             scope: c.scope.as_str().into(),
             stage: "stageContract".into(),
         };
-        let contract = self.ledger(Ledger::Contract, &contract)?;
+        let contract = self.document(Document::Contract, &contract)?;
         let digests = Digests {
             control,
             contract: self.hash(&contract)?,
@@ -173,7 +173,7 @@ impl Context<'_> {
             stage: "stageProjected".into(),
             witness: recipe.witness.as_ref().map(|w| w.format.as_str().into()),
         };
-        self.ledger(Ledger::Projection, &ledger)
+        self.document(Document::Projection, &ledger)
     }
 
     /// The realized ledger linking the forecast contract, `projection` and `report`.
@@ -216,37 +216,53 @@ impl Context<'_> {
             steps: steps.map(Cow::Borrowed),
             witness: witness.map(|(format, hex)| [format.into(), hex.into()]),
         };
-        self.ledger(Ledger::Realization, &ledger)
+        self.document(Document::Realization, &ledger)
     }
 }
 
 impl Context<'_> {
-    /// Write `ledger` through its definition under the ceilings of this
-    /// context, then check it reads back.
-    pub(super) fn ledger(&self, ledger: Ledger, value: &impl Encode) -> Result<Vec<u8>> {
-        self.check()?;
-        let definitions = self.ledgers?;
-        let (alias, spec) = match ledger {
-            Ledger::Contract => &definitions.contract,
-            Ledger::Projection => &definitions.projection,
-            Ledger::Realization => &definitions.realization,
-        };
+    fn evidence_binding(&self, document: Document) -> Result<Binding> {
+        let definitions = self.evidence?;
+        let (alias, spec) = &definitions.selected[document as usize];
         let mut limits = Amounts::MAX;
         limits.set(Quantity::Product, self.limits.bytes);
         limits.set(Quantity::Depth, self.depth);
-        let bytes = Binding::compile(
+        Ok(Binding::compile(
             &definitions.registry,
             alias.clone(),
             Arc::clone(spec),
             limits,
-        )
-        .map_err(isotrip_tree::Error::from)
-        .and_then(|binding| binding.encode(value, self.stop))
-        .map_err(|error| Failure::from(&error));
+        )?)
+    }
+
+    /// Write `value` through the definition of `document` under the ceilings of
+    /// this context, then check it reads back.
+    pub(super) fn document(&self, document: Document, value: &impl Encode) -> Result<Vec<u8>> {
+        self.check()?;
+        let bytes = self
+            .evidence_binding(document)?
+            .encode(value, self.stop)
+            .map_err(|error| Failure::from(&error));
         self.check()?;
         let bytes = bytes?;
         self.validate_json(&bytes, Code::Evidence)?;
         Ok(bytes)
+    }
+
+    /// Read `bytes`, which the caller admitted under the ceilings of this
+    /// context, through the definition of `document`. A value outside its
+    /// record is `E_EVIDENCE`.
+    pub(super) fn evidence_of<'b, T: Decode<'b>>(
+        &self,
+        document: Document,
+        bytes: &'b [u8],
+    ) -> Result<T> {
+        let read = self.evidence_binding(document)?.decode(bytes, self.stop);
+        self.check()?;
+        read.map_err(|error| match error.code() {
+            isotrip_format::Code::Type => Code::Evidence.into(),
+            _ => Failure::from(&error),
+        })
     }
 }
 

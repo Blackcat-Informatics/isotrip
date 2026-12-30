@@ -107,7 +107,7 @@ def invoke(binary, work, request):
     path.write_text(json.dumps(request), encoding="utf-8")
     subprocess.run([binary, path, reply], timeout=120, check=True)
     result = json.loads(reply.read_bytes())
-    reply.unlink()
+    reply.replace(work / "last.json")
     if not isinstance(result, dict):
         raise ValueError("expected a reply object")
     return result
@@ -221,9 +221,10 @@ def transfer(data, route, start, end, **extra):
                 control=json.dumps(control).encode().hex())
 
 
-def observe_ledgers(root, binary, request, work):
-    """Change the declared white space of the three ledgers of a transfer."""
-    names = [f"host-{name}" for name in ("contract", "projection", "realization")]
+def observe_evidence(root, binary, request, work):
+    """Change the declared white space of the evidence that a host writes."""
+    ledgers = ("contract", "projection", "realization")
+    names = [f"host-{name}" for name in (*ledgers, "report", "steps", "inspection")]
     pins = {name: artifact(root, name, "pin") for name in names}
     supplied = dict(storage=pins,
                     store={pins[name]: artifact(root, name, "cbor") for name in names})
@@ -231,25 +232,75 @@ def observe_ledgers(root, binary, request, work):
     def run(command, **authority):
         return invoke(binary, work, dict(command, authority=authority))
 
+    def broken(data):
+        return data.count(b"\n") > 1
+
+    # Each of these members commits to the bytes of an earlier document.
+    links = {"request", "projection", "report", "steps"}
+
+    def compare(plain, spaced, keys):
+        for key in keys:
+            before, after = bytes.fromhex(plain[key]), bytes.fromhex(spaced[key])
+            if broken(before) == broken(after):
+                raise ValueError(f"the declared layout must reach the {key}")
+            before, after = json.loads(before), json.loads(after)
+            if key in ledgers:
+                before, after = ({k: v for k, v in data.items() if k not in links}
+                                 for data in (before, after))
+            if before != after:
+                raise ValueError(f"the declared layout must keep the values of the {key}")
+
+    def command(op, **members):
+        return dict(op=op, methods=["intrinsic"], waivers=[], **members)
+
+    parts = (*ledgers, "report", "primary", "witness")
     plain, spaced = run(request), run(request, **supplied)
     expect(spaced, {"status": "committed", "primary": plain["primary"]})
-    # Each of these members commits to the bytes of an earlier ledger.
-    bound = {"request", "projection"}
-    for key in ("contract", "projection", "realization"):
-        before, after = bytes.fromhex(plain[key]), bytes.fromhex(spaced[key])
-        if before.count(b"\n") or not after.count(b"\n"):
-            raise ValueError(f"the declared layout must reach the {key}")
-        before, after = ({k: v for k, v in json.loads(data).items() if k not in bound}
-                         for data in (before, after))
-        expect(after, before)
-    proof = {k: spaced[k] for k in ("report", "primary", "witness", "contract",
-                                    "projection", "realization")}
-    verify = dict(op="verify", control=request["control"], methods=request["methods"],
-                  waivers=[], source=request["source"], **proof)
+    compare(plain, spaced, (*ledgers, "report"))
+    verify = command("verify", control=request["control"], source=request["source"],
+                     **{k: spaced[k] for k in parts})
     expect(run(verify, **supplied), {"status": "verified"})
-    denied = run(request, without=["NamedMembers"])
-    expect(denied, {"status": "error"})
-    expect(denied["error"], {"code": "E_CAPABILITY"})
+    restore = command("recover", control=request["control"],
+                      **{k: spaced[k] for k in ("report", "primary", "witness")})
+    expect(run(restore, **supplied), {"status": "recovered"})
+    for denied in (request, restore):
+        denied = run(denied, without=["NamedMembers"])
+        expect(denied, {"status": "error"})
+        expect(denied["error"], {"code": "E_CAPABILITY"})
+
+    lift = run(transfer(b'{"a":1}', "itp-lift-1", "asset-01", "itp-a", scope="asset/1",
+                        requested="source", recover="source",
+                        parameters={"media": "application/json"}))
+    archive = bytes.fromhex(lift["primary"])
+    unit = dict(scope="unit", requested="unit", recover="unit")
+    legs = [transfer(archive, "itp-repack-1", "itp-a", "itp-s", id="out", **unit)]
+    steps = [dict(run(legs[0]), control=legs[0]["control"])]
+    legs.append(transfer(bytes.fromhex(steps[0]["primary"]), "itp-repack-1", "itp-s", "itp-a",
+                         id="back", **unit))
+    steps.append(dict(run(legs[1]), control=legs[1]["control"]))
+    steps = [{k: step[k] for k in ("control", *parts)} for step in steps]
+    via = ["file-sha256:" + hashlib.sha256(bytes.fromhex(leg["control"])).hexdigest()
+           for leg in legs]
+    outer = transfer(archive, "itp-repack-1", "itp-a", "itp-a", id="path",
+                     parameters={"via": via}, **unit)
+    path = command("compose", control=outer["control"], source=archive.hex(), steps=steps)
+    plain, spaced = run(path), run(path, **supplied)
+    expect(spaced, {"status": "committed", "primary": plain["primary"]})
+    compare(plain, spaced, (*ledgers, "report", "triples"))
+    check = command("verifychain", source=archive.hex(), steps=steps, triples=spaced["triples"],
+                    outer=dict({k: spaced[k] for k in parts}, control=outer["control"]))
+    # A receiver with another layout compares the values and the links.
+    for scope in (supplied, {}):
+        expect(run(check, **scope), {"status": "verified"})
+
+    look = command("inspect", control=legs[0]["control"], source=archive.hex())
+    replies = []
+    for scope in ({}, supplied):
+        reply = run(look, **scope)
+        expect(reply, {"status": "complete", "verified": ["unit"]})
+        replies.append((reply, broken((work / "last.json").read_bytes())))
+    if replies != [(replies[0][0], False), (replies[0][0], True)]:
+        raise ValueError("the declared layout must reach the inspection and keep its values")
 
 
 def observe_datasets(root, binary, source, work):
@@ -306,8 +357,8 @@ def observe_datasets(root, binary, source, work):
         raise ValueError("the other grammar must spell the report another way")
     back = transfer(bytes.fromhex(lines["primary"]), route, "nquads12", "trig12", **options)
     expect(run("trig12", back), {"status": "committed", "primary": written.hex()})
-    observe_ledgers(root, binary, transfer(source, route, "trig12", "nquads12", scope="explicit",
-                                          requested="dataset", recover="dataset"), work)
+    observe_evidence(root, binary, transfer(source, route, "trig12", "nquads12", scope="explicit",
+                                           requested="dataset", recover="dataset"), work)
     discovery = invoke(binary, work, {"op": "discover", "authority": {"without": ["DatasetText"]}})
     if any(r[0] == route for r in discovery["routes"]):
         raise ValueError("dataset routes require the document traversal")

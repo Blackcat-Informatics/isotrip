@@ -466,8 +466,8 @@ bypass = 2
 [[name]]
 path = 'crates/isotrip/src/chain.rs'
 token = 'json'
-count = 2
-bypass = 2
+count = 1
+bypass = 1
 
 [[name]]
 path = 'crates/isotrip/src/command.rs'
@@ -508,8 +508,8 @@ bypass = 5
 [[name]]
 path = 'crates/isotrip/src/operations.rs'
 token = 'json'
-count = 3
-bypass = 3
+count = 2
+bypass = 2
 
 [[name]]
 path = 'crates/isotrip/src/routes.rs'
@@ -540,12 +540,6 @@ path = 'crates/isotrip/src/routes/files.rs'
 token = 'itp'
 count = 12
 bypass = 12
-
-[[name]]
-path = 'crates/isotrip/src/routes/files.rs'
-token = 'json'
-count = 1
-bypass = 1
 
 [[name]]
 path = 'crates/isotrip/src/routes/matrix.rs'

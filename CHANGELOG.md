@@ -15,11 +15,22 @@
   conversion. It is compact throughout, so the ledgers inside it lose their
   line breaks and spaces. The members, their order and version 3 stay.
 
-- Definitions own the bytes of the contract, projection and realization of a
-  host transfer. The catalog registers `host-contract`, `host-projection` and
-  `host-realization`, and the bytes under them stay the same. A transfer now
-  requires the `NamedMembers` operation. `isotrip::Context` has a new public
-  field `ledgers` for the selected `LedgerDefinitions`.
+- Definitions own the bytes of the ledgers, report, step digests and
+  inspection reply that a host writes. The catalog registers `host-contract`,
+  `host-projection`, `host-realization`, `host-report`, `host-steps` and
+  `host-inspection`. The bytes under them stay the same except for the report
+  of a composed path, which now has its members in report order. A transfer
+  now requires the `NamedMembers` operation. `isotrip::Context` has a new
+  public field `evidence` for the selected `EvidenceDefinitions`.
+
+- `verify_chain` compares the documents of a composed path by value and checks
+  the digests that link them, as `verify` does. It accepts evidence that
+  release 0.2.0 wrote. `recover` reads a report through its definition: a
+  report with a member of the wrong type is refused with `E_EVIDENCE`, also
+  in `steps`, and a `null` optional member counts as absent.
+
+- A definition of records with named members can declare the `Indented`
+  layout, which breaks every level into lines and keeps an empty list on one.
 
 - Definitions own the bytes of the exchange documents. The catalog registers
   `exchange-projection`, `exchange-realization`, `exchange-rows` and

@@ -1,9 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
-//! The typed ledgers of a host transfer and the definitions that own their
+//! The typed evidence of a host transfer and the definitions that own its
 //! bytes.
 
+use super::control::Feature;
 use super::ledger::Column;
 use isotrip_format::{Alias, Amounts, Direction, FormatSpec, Plan, Registry};
 use isotrip_tree::events::Binding;
@@ -14,22 +15,26 @@ use isotrip_value::{
 use std::borrow::Cow;
 use std::sync::{Arc, LazyLock};
 
-const CONTRACT: &str = "https://isotrip.dev/format/host-contract-1";
-const PROJECTION: &str = "https://isotrip.dev/format/host-projection-1";
-const REALIZATION: &str = "https://isotrip.dev/format/host-realization-1";
+/// The definition of each [`Document`], in its order.
+const DEFINITIONS: [&str; 6] = [
+    "https://isotrip.dev/format/host-contract-1",
+    "https://isotrip.dev/format/host-projection-1",
+    "https://isotrip.dev/format/host-realization-1",
+    "https://isotrip.dev/format/host-report-1",
+    "https://isotrip.dev/format/host-steps-1",
+    "https://isotrip.dev/format/host-inspection-1",
+];
 
-/// The definitions of the ledgers that a transfer delivers, as one receiver
-/// selected them.
+/// The definitions of the ledgers, reports, step digests and inspections that
+/// a host writes, as one receiver selected them.
 #[derive(Debug, Clone)]
-pub struct LedgerDefinitions {
+pub struct EvidenceDefinitions {
     pub(super) registry: Registry,
-    pub(super) contract: (Alias, Arc<FormatSpec>),
-    pub(super) projection: (Alias, Arc<FormatSpec>),
-    pub(super) realization: (Alias, Arc<FormatSpec>),
+    pub(super) selected: [(Alias, Arc<FormatSpec>); DEFINITIONS.len()],
 }
 
-impl LedgerDefinitions {
-    /// Select the ledger definitions under the capabilities of `registry`.
+impl EvidenceDefinitions {
+    /// Select the evidence definitions under the capabilities of `registry`.
     /// A plan of `storage` replaces the definition of its alias.
     ///
     /// # Errors
@@ -50,37 +55,148 @@ impl LedgerDefinitions {
             binding.plan(Direction::Write)?;
             Ok((alias.clone(), spec))
         };
+        let [contract, projection, realization, report, steps, inspection] = DEFINITIONS;
         Ok(Self {
-            contract: select(CONTRACT)?,
-            projection: select(PROJECTION)?,
-            realization: select(REALIZATION)?,
+            selected: [
+                select(contract)?,
+                select(projection)?,
+                select(realization)?,
+                select(report)?,
+                select(steps)?,
+                select(inspection)?,
+            ],
             registry: registry.clone(),
         })
     }
 
     /// The definitions of the embedded catalog.
     /// # Panics
-    /// Panics if the embedded catalog lacks a ledger definition.
+    /// Panics if the embedded catalog lacks an evidence definition.
     #[must_use]
     pub fn installed() -> &'static Self {
         #[expect(
             clippy::expect_used,
-            reason = "The publication check requires the embedded ledger definitions."
+            reason = "The publication check requires the embedded evidence definitions."
         )]
-        static INSTALLED: LazyLock<LedgerDefinitions> = LazyLock::new(|| {
-            LedgerDefinitions::compile(&crate::host::operations(), &[])
-                .expect("INVARIANT: the embedded catalog registers the host ledgers")
+        static INSTALLED: LazyLock<EvidenceDefinitions> = LazyLock::new(|| {
+            EvidenceDefinitions::compile(&crate::host::operations(), &[])
+                .expect("INVARIANT: the embedded catalog registers the host evidence")
         });
         &INSTALLED
     }
 }
 
-/// One of the ledgers of [`LedgerDefinitions`].
+/// One of the documents of [`EvidenceDefinitions`].
 #[derive(Clone, Copy)]
-pub(super) enum Ledger {
+pub(super) enum Document {
     Contract,
     Projection,
     Realization,
+    Report,
+    Steps,
+    Inspection,
+}
+
+/// The report of one transfer or of a composed path, in report order.
+#[derive(Debug, Model)]
+#[model(rename_all = "camelCase")]
+pub(super) struct Report<'a> {
+    pub(super) revision: Cow<'a, str>,
+    pub(super) id: Cow<'a, str>,
+    pub(super) route: Cow<'a, str>,
+    pub(super) from: Cow<'a, str>,
+    pub(super) to: Cow<'a, str>,
+    pub(super) scope: Cow<'a, str>,
+    pub(super) requested: Cow<'a, str>,
+    pub(super) recover: Cow<'a, str>,
+    pub(super) input: Cow<'a, str>,
+    pub(super) request: Cow<'a, str>,
+    pub(super) status: Cow<'a, str>,
+    pub(super) achieved: Option<Cow<'a, str>>,
+    pub(super) recovery: Option<Cow<'a, str>>,
+    pub(super) commitment: Option<Cow<'a, str>>,
+    pub(super) witnesses: Vec<Delivered<'a>>,
+    pub(super) losses: Vec<Feature>,
+    pub(super) exclusions: Vec<Feature>,
+    pub(super) dependencies: Vec<Cow<'a, str>>,
+    pub(super) types: Vec<TypeBinding>,
+    pub(super) check: Option<Cow<'a, str>>,
+    pub(super) error: Option<Diagnostic<'a>>,
+    #[model(default, skip_if = Option::is_none)]
+    pub(super) asset: Option<Selected<'a>>,
+    #[model(default, skip_if = Option::is_none)]
+    pub(super) matrix_definition: Option<Cow<'a, str>>,
+    #[model(default, skip_if = Option::is_none)]
+    pub(super) dataset_definitions: Option<Vec<[String; 3]>>,
+    /// The request and report commitments of each step of a composed path.
+    #[model(default, skip_if = Option::is_none)]
+    pub(super) steps: Option<Vec<Reference<'a>>>,
+}
+
+/// A witness that accompanies a delivery.
+#[derive(Debug, PartialEq, Eq, Model)]
+pub(super) struct Delivered<'a> {
+    pub(super) role: Cow<'a, str>,
+    pub(super) format: Cow<'a, str>,
+    pub(super) commitment: Cow<'a, str>,
+}
+
+/// The refusal that a report states.
+#[derive(Debug, Model)]
+pub(super) struct Diagnostic<'a> {
+    pub(super) code: Cow<'a, str>,
+    pub(super) record: Option<Cow<'a, str>>,
+    pub(super) offset: Option<Cow<'a, str>>,
+}
+
+/// The asset that a route selected.
+#[derive(Debug, Clone, PartialEq, Eq, Model)]
+pub(super) struct Selected<'a> {
+    pub(super) key: Cow<'a, str>,
+    pub(super) media: Cow<'a, str>,
+    pub(super) profile: Cow<'a, str>,
+}
+
+/// The commitments of one step of a composed path.
+#[derive(Debug, Model)]
+pub(super) struct Reference<'a> {
+    pub(super) request: Cow<'a, str>,
+    pub(super) report: Cow<'a, str>,
+}
+
+/// The account of one offered or required type binding.
+#[derive(Debug, Clone, Model)]
+#[model(rename_all = "camelCase")]
+pub(super) struct TypeBinding {
+    pub(super) asset: String,
+    pub(super) check: String,
+    pub(super) coverage: String,
+    pub(super) mapping: String,
+    pub(super) pin: String,
+    pub(super) schema_hash: Option<String>,
+    pub(super) source_hash: Option<String>,
+}
+
+/// The reply of an inspection, with its members in name order.
+#[derive(Model)]
+pub(super) struct Inspection<'a> {
+    pub(super) assets: Vec<Inspected<'a>>,
+    pub(super) dependencies: Vec<Cow<'a, str>>,
+    pub(super) expanded: String,
+    pub(super) explicit: String,
+    pub(super) input: Cow<'a, str>,
+    pub(super) omitted: Vec<Cow<'a, str>>,
+    pub(super) status: Cow<'a, str>,
+    pub(super) types: Vec<TypeBinding>,
+    pub(super) verified: Vec<Cow<'a, str>>,
+}
+
+/// One asset of an inspected unit.
+#[derive(Model)]
+pub(super) struct Inspected<'a> {
+    pub(super) bytes: String,
+    pub(super) media: Cow<'a, str>,
+    pub(super) profile: String,
 }
 
 /// The request as a ledger states it, with its members in name order.

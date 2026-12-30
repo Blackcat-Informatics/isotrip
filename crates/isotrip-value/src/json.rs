@@ -61,6 +61,16 @@ pub enum Layout {
         /// Levels that are broken into lines.
         levels: u8,
     },
+    /// White space for a reader at every level, and a newline after the
+    /// document.
+    ///
+    /// Each element or member starts on its own line, and an array or object
+    /// that holds one closes on its own line. An empty one stays on one line.
+    /// A space follows each colon. Options and newtypes add no level.
+    Indented {
+        /// Spaces for each level.
+        indent: u8,
+    },
 }
 
 /// White space in front of an element, a member or a closing bracket.
@@ -88,14 +98,18 @@ impl Layout {
             Self::Pretty { indent, levels } if depth <= usize::from(levels) => {
                 Gap::Line(usize::from(indent) * depth)
             }
+            Self::Indented { indent } => Gap::Line(usize::from(indent) * depth),
             Self::Pretty { .. } if comma => Gap::Space,
             _ => Gap::None,
         }
     }
 
     /// The gap before the closing bracket of the container at `depth`.
-    fn before_close(self, depth: usize) -> Gap {
+    fn before_close(self, depth: usize, empty: bool) -> Gap {
         match self {
+            Self::Indented { indent } if !empty => {
+                Gap::Line(usize::from(indent) * depth.saturating_sub(1))
+            }
             Self::Pretty { indent, levels } if depth <= usize::from(levels) => {
                 Gap::Line(usize::from(indent) * depth.saturating_sub(1))
             }
@@ -792,7 +806,7 @@ impl<S: Sink + ?Sized> Compact<'_, S> {
         self.gap(path, gap)?;
         self.string(path, text)?;
         self.bytes(path, b":")?;
-        if matches!(self.layout, Layout::Pretty { .. }) {
+        if self.layout != Layout::Compact {
             self.bytes(path, b" ")?;
         }
         Ok(())
@@ -930,7 +944,10 @@ impl<S: Sink + ?Sized> Compact<'_, S> {
             return Err(ModelError::mismatch(path, "complete compound"));
         }
         if frame.kind.is_container() {
-            self.gap(path, self.layout.before_close(frame.depth))?;
+            self.gap(
+                path,
+                self.layout.before_close(frame.depth, frame.count == 0),
+            )?;
         }
         match frame.kind {
             Kind::Array => self.bytes(path, b"]"),
@@ -980,7 +997,7 @@ impl<S: Sink + ?Sized> ValueWriter for Compact<'_, S> {
 
     fn finish(&mut self, path: &ModelPath<'_>) -> Result<(), ModelError> {
         if self.started && self.frames.is_empty() {
-            if matches!(self.layout, Layout::Pretty { .. }) {
+            if self.layout != Layout::Compact {
                 self.bytes(path, b"\n")?;
             }
             Ok(())

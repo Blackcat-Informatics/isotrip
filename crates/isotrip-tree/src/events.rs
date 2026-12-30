@@ -253,6 +253,9 @@ impl Binding {
             MemberLayout::Lines { indent, levels } => {
                 self.write_with(&mapping.lines(depth, values, indent, levels), source, stop)
             }
+            MemberLayout::Indented { indent } => {
+                self.write_with(&mapping.indented(depth, values, indent), source, stop)
+            }
         }
     }
 

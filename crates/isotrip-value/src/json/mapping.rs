@@ -23,6 +23,13 @@ impl ObjectMapping {
         self.with_layout(depth, values, Layout::Pretty { indent, levels })
     }
 
+    /// The codec of [`Self::codec`] whose writer breaks every level into lines
+    /// with `indent` spaces for each, as [`Layout::Indented`] states.
+    #[must_use]
+    pub fn indented(self, depth: usize, values: u64, indent: u8) -> impl Codec {
+        self.with_layout(depth, values, Layout::Indented { indent })
+    }
+
     fn with_layout(self, depth: usize, values: u64, layout: Layout) -> Json {
         let mut codec = Json::new(lex::Limits {
             max_depth: depth,

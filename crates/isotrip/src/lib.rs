@@ -25,7 +25,7 @@ pub use chain::{Chain, Step};
 mod delimited;
 mod evidence;
 mod ledger;
-pub use evidence::LedgerDefinitions;
+pub use evidence::EvidenceDefinitions;
 mod operations;
 mod routes;
 mod transfer;
@@ -194,8 +194,8 @@ pub struct Context<'a> {
     pub file: FileLimits<'a>,
     /// Selected batch traversals, or the reason they are unavailable.
     pub batches: std::result::Result<&'a isotrip_columnar::Matrices, isotrip_format::Code>,
-    /// Selected ledger definitions, or the reason they are unavailable.
-    pub ledgers: std::result::Result<&'a LedgerDefinitions, isotrip_format::Code>,
+    /// Selected evidence definitions, or the reason they are unavailable.
+    pub evidence: std::result::Result<&'a EvidenceDefinitions, isotrip_format::Code>,
     /// Authorized native dataset readers and writers.
     pub datasets: &'a [isotrip_rdf::Binding],
     /// Native parser, dataset and output ceilings.

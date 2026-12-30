@@ -78,6 +78,11 @@ fn lines_break_down_to_the_declared_level_and_compact_is_the_default() -> Result
         })?
         .contains("\n   \"sites\": [\n    {\n     \"line\": 1,")
     );
+    // Every level breaks, and an empty list stays on one line.
+    let indented = written(Layout::Indented { indent: 2 })?;
+    assert!(indented.starts_with("{\n  \"rows\": [\n    {\n      \"code\": \"a\",\n"));
+    assert!(indented.contains("\n        {\n          \"line\": 1,\n"));
+    assert!(indented.ends_with("\"sites\": []\n    }\n  ],\n  \"rest\": []\n}\n"));
     assert_eq!(
         written(Layout::default())?,
         r#"{"rows":[{"code":"a","sites":[{"line":1,"path":null},{"line":2,"path":"x"}]},{"code":"b","sites":[]}],"rest":[]}"#
