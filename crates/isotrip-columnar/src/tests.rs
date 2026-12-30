@@ -347,6 +347,47 @@ fn matrix_requires_one_schema_and_explicit_end_even_with_zero_rows() {
 }
 
 #[test]
+fn matrix_readback_accepts_only_the_exact_cells() {
+    let limits = Amounts::default();
+    let stop = Cancellation::default();
+    let alias = isotrip_format::matrix_binding();
+    let mut spec = isotrip_format::definition(&alias).expect("matrix definition");
+    let isotrip_format::Storage::Rows(binding) = &mut spec.storage else {
+        panic!("rows definition");
+    };
+    // One row for each batch, so that the comparison crosses batches.
+    binding.group_rows = Some(1);
+    let batched = Matrices(
+        isotrip_format::Directions::compile(&registry(), spec).expect("matrix directions"),
+    );
+    let table = |rows: &[&[&str]]| -> Vec<Vec<String>> {
+        rows.iter()
+            .map(|row| row.iter().map(|&s| s.to_owned()).collect())
+            .collect()
+    };
+    let expected = table(&[&["a", "b"], &["c", "d"]]);
+    for (stored, same) in [
+        (expected.clone(), true),
+        (table(&[&["a", "b"], &["c", "D"]]), false),
+        (table(&[&["a", "b"]]), false),
+        (table(&[&["a", "b"], &["c", "d"], &["e", "f"]]), false),
+        (table(&[&["a"], &["c"]]), false),
+        (table(&[&["a", "b", ""], &["c", "d", ""]]), false),
+        (Vec::new(), false),
+    ] {
+        for pair in [Matrices::installed(), &batched] {
+            let data = pair.write(&stored, limits, &stop).expect("matrix");
+            let mut meter = Meter::new(limits, &stop, pair.0.reader()).expect("reader");
+            assert_eq!(
+                meter.matches_text(&data, &expected).expect("readable"),
+                same,
+                "{stored:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn damaged_ipc_metadata_is_refused_with_its_fault_and_offset() {
     let limits = Amounts::default();
     let stop = Cancellation::default();

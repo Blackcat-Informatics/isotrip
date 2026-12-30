@@ -724,20 +724,7 @@ impl Matrices {
     ) -> Result<Vec<Vec<String>>> {
         let mut meter = Meter::new(limits, stop, self.0.reader())?;
         meter.input(bytes.len())?;
-        let result = meter
-            .read_arrays(bytes, None, true)?
-            .1
-            .into_iter()
-            .map(|row| {
-                stop.check()?;
-                row.into_iter()
-                    .map(|cell| match cell {
-                        Cell::Text(s) => Ok(s),
-                        _ => Err(Error::Invalid("non-string matrix element")),
-                    })
-                    .collect()
-            })
-            .collect::<Result<Vec<_>>>()?;
+        let result = meter.read_text(bytes)?;
         stop.check()?;
         Ok(result)
     }
@@ -775,16 +762,7 @@ impl Matrices {
         meter.verify(&limits);
         meter.use_plan(self.0.reader())?;
         meter.input(bytes.len())?;
-        let reopened = meter.read_arrays(&bytes, None, true)?.1;
-        if reopened.len() != matrix.len()
-            || !reopened.iter().zip(matrix).all(|(cells, row)| {
-                cells.len() == row.len()
-                    && cells
-                        .iter()
-                        .zip(row)
-                        .all(|(cell, s)| matches!(cell, Cell::Text(text) if text==s))
-            })
-        {
+        if !meter.matches_text(&bytes, matrix)? {
             return Err(Error::Invalid("matrix comparison failed"));
         }
         stop.check()?;
