@@ -27,6 +27,12 @@ pub use write::encode;
 use isotrip_core::Interrupt;
 use thin_rust_sha2::Sha256;
 
+/// The largest body of a Compact envelope, in octets.
+const COMPACT_LIMIT: usize = 64 * 1024;
+
+/// Octets of input that one SHA-256 update takes, so that a cancellation is seen between them.
+const HASH_CHUNK: usize = 64 * 1024;
+
 /// Binary §12 diagnostic category.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Code {
@@ -213,7 +219,7 @@ pub fn hash(parts: &[&[u8]], stop: &Cancellation) -> Result<[u8; 32], Error> {
     let mut offset = 0usize;
     for part in parts {
         checkpoint(stop, offset)?;
-        for chunk in part.chunks(65536) {
+        for chunk in part.chunks(HASH_CHUNK) {
             checkpoint(stop, offset)?;
             offset = offset
                 .checked_add(chunk.len())

@@ -1355,21 +1355,21 @@ count = 1
 id = 'limit:isotrip-wire:compact-frame'
 state = 'annotation'
 path = 'crates/isotrip-wire/src/frame.rs'
-anchor = 'if data.len() > 65536'
+anchor = 'if data.len() > super::COMPACT_LIMIT'
 count = 1
 
 [[row]]
 id = 'limit:isotrip-wire:compact-frame-length'
 state = 'annotation'
 path = 'crates/isotrip-wire/src/frame.rs'
-anchor = 'inner.length(65536)'
+anchor = 'inner.length(super::COMPACT_LIMIT)'
 count = 1
 
 [[row]]
 id = 'limit:isotrip-wire:compact-payload'
 state = 'annotation'
 path = 'crates/isotrip-wire/src/payload.rs'
-anchor = 'inner.length(65536)'
+anchor = 'inner.length(crate::COMPACT_LIMIT)'
 count = 1
 
 [[row]]
@@ -1383,14 +1383,14 @@ count = 1
 id = 'limit:isotrip-wire:compact-read'
 state = 'annotation'
 path = 'crates/isotrip-wire/src/read.rs'
-anchor = 'input.b(65536)'
+anchor = 'input.b(crate::COMPACT_LIMIT)'
 count = 1
 
 [[row]]
 id = 'limit:isotrip-wire:compact-write'
 state = 'annotation'
 path = 'crates/isotrip-wire/src/write.rs'
-anchor = 'if data.len() > 65536'
+anchor = 'if data.len() > crate::COMPACT_LIMIT'
 count = 1
 
 [[row]]
@@ -1425,7 +1425,7 @@ count = 1
 id = 'limit:isotrip-wire:rows-body'
 state = 'annotation'
 path = 'crates/isotrip-wire/src/rdf/mod.rs'
-anchor = 'data.len() > 65_536'
+anchor = 'data.len() > crate::COMPACT_LIMIT'
 count = 1
 
 [[row]]
@@ -1439,7 +1439,7 @@ count = 1
 id = 'limit:isotrip-wire:rows-write'
 state = 'annotation'
 path = 'crates/isotrip-wire/src/rdf/write.rs'
-anchor = '.min(65_536)'
+anchor = '.min(crate::COMPACT_LIMIT)'
 count = 1
 
 [[row]]

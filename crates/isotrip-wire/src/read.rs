@@ -112,7 +112,7 @@ pub fn decode<'a>(
     let mut admission = Admission::new(limits, stop);
     let (result, commitment, at) = match mode {
         Mode::Compact => {
-            let data = input.b(65536)?;
+            let data = input.b(crate::COMPACT_LIMIT)?;
             let at = input.offset();
             let digest = hash(&[&bytes[..at]], stop)?;
             verify(&mut input, digest, Code::Hash)?;

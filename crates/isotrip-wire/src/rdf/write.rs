@@ -321,7 +321,7 @@ pub fn encode_rows(
         return Err(Code::Limit.at(0));
     }
     if layout == RowLayout::Rows {
-        limits.fields.bytes = limits.fields.bytes.min(65_536);
+        limits.fields.bytes = limits.fields.bytes.min(crate::COMPACT_LIMIT);
     }
     let mut ceiling = Ceiling(limits.memory);
     let mut mem = Memory::new(&mut ceiling);

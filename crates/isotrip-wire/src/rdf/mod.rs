@@ -359,7 +359,7 @@ pub fn decode_rows(
     limits: BodyLimits,
     stop: &Cancellation,
 ) -> Result<Arc<RdfDataset>, Error> {
-    if data.len() > 65_536 {
+    if data.len() > crate::COMPACT_LIMIT {
         return Err(Code::Limit.at(base));
     }
     RdfReader::new(limits, stop)

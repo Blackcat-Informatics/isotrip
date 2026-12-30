@@ -8,8 +8,9 @@
 PREFIX r: <https://blackcatinformatics.ca/raf/report/1#>
 
 <> r:minTokens 7 ;
-    r:job <#thin-rust-blake3>, <#thin-rust-deflate>, <#thin-rust-delimited>, <#thin-rust-error>,
+    r:job <#thin-rust-allocation>, <#thin-rust-blake3>, <#thin-rust-deflate>, <#thin-rust-delimited>, <#thin-rust-error>,
         <#thin-rust-base64>, <#thin-rust-fixed-hash>, <#thin-rust-frame>, <#thin-rust-hex>,
+        <#thin-rust-json>,
         <#thin-rust-sha2> ;
     r:pattern <#anyhow-path>, <#eyre-path>, <#miette-path>, <#snafu-path>,
         <#thiserror-path>,
@@ -19,6 +20,12 @@ PREFIX r: <https://blackcatinformatics.ca/raf/report/1#>
         <#inspection-trait-elided>, <#inspection-trait-elided-wrapped>,
         <#inspection-trait-elided-path2>, <#inspection-trait-elided-path2-wrapped>,
         <#inspection-trait-elided-path3>, <#inspection-trait-elided-path3-wrapped> .
+
+<#thin-rust-allocation> a r:LedgerJob ;
+    r:jobId "thin-rust-allocation" ;
+    r:summary "Admit decoder storage through thin-rust-allocation" ;
+    r:homeSymbol "thin_rust_allocation" ;
+    r:enforced true .
 
 <#thin-rust-base64> a r:LedgerJob ;
     r:jobId "thin-rust-base64" ;
@@ -74,6 +81,12 @@ PREFIX r: <https://blackcatinformatics.ca/raf/report/1#>
     r:jobId "thin-rust-hex" ;
     r:summary "Render and read hexadecimal text through thin-rust-hex" ;
     r:homeSymbol "thin_rust_hex" ;
+    r:enforced true .
+
+<#thin-rust-json> a r:LedgerJob ;
+    r:jobId "thin-rust-json" ;
+    r:summary "Decode JSON string bodies through thin-rust-json" ;
+    r:homeSymbol "thin_rust_json" ;
     r:enforced true .
 
 <#thin-rust-sha2> a r:LedgerJob ;

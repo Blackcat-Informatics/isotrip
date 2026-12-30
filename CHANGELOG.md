@@ -5,6 +5,10 @@
 
 ## Packages 0.2.0
 
+- `isotrip-tree` decodes the escapes of JSON member names and scalar text with
+  `thin-rust-json`. It accepts and refuses the same text, with the same errors
+  and byte positions.
+
 - GPD octets and the base64 transfer of MIME parts use `thin-rust-base64`.
   They accept the same text and give the same bytes. In a MIME refusal the
   cause of `mime-transfer-base64` now names the broken rule, such as

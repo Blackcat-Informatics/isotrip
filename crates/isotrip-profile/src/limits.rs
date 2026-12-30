@@ -12,6 +12,9 @@ use purrdf_lex::{
 };
 use thin_rust_sha2::Sha256;
 
+/// Octets of input that one SHA-256 update takes, so that a cancellation is seen between them.
+const HASH_CHUNK: usize = 64 * 1024;
+
 #[derive(Debug)]
 pub(super) struct Meter<'s> {
     pub(super) limits: Amounts,
@@ -145,7 +148,7 @@ impl<'s> Meter<'s> {
 
     pub(super) fn verify(&self, bytes: &[u8], digest: &[u8; 32]) -> Result<()> {
         let mut hash = Sha256::new();
-        for chunk in bytes.chunks(65536) {
+        for chunk in bytes.chunks(HASH_CHUNK) {
             self.poll()?;
             hash.update(chunk);
         }

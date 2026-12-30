@@ -150,7 +150,7 @@ impl<'a> Admission<'a> {
     }
 
     pub(super) fn compact(&mut self, data: &[u8], at: usize) -> Result<(), Error> {
-        if data.len() > 65536 {
+        if data.len() > super::COMPACT_LIMIT {
             return Err(Code::Limit.at(at));
         }
         let Some((&selector, bytes)) = data.split_first() else {
@@ -159,7 +159,7 @@ impl<'a> Admission<'a> {
         let mut inner = cursor(bytes, at + 1, self.stop)?;
         let length = match selector {
             0 | 1 => bytes.len(),
-            2 | 3 => inner.length(65536)?,
+            2 | 3 => inner.length(super::COMPACT_LIMIT)?,
             _ => return Err(Code::Codec.at(at)),
         };
         self.raw

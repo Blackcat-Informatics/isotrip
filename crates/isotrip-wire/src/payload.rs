@@ -136,7 +136,7 @@ impl<'a> Expansion<'a, '_> {
             Some(inner.octet()?)
         };
         let bytes = if matches!(selector, Some(2 | 3)) {
-            let n = inner.length(65536)?;
+            let n = inner.length(crate::COMPACT_LIMIT)?;
             Cow::Owned(self.inflate(inner.remaining(), n, &[], inner.offset())?)
         } else {
             Cow::Borrowed(inner.remaining())
