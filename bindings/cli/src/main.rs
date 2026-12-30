@@ -120,16 +120,41 @@ fn rendered(
     }
 }
 
+/// The directory entry that a path names, so that two spellings of one output
+/// compare equal. WASI resolves no path, so there only `.` parts are dropped.
+fn entry(path: &Path) -> Result<PathBuf, Error> {
+    let name = path.file_name().ok_or("expected an output file")?;
+    let parent = match path.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent,
+        _ => Path::new("."),
+    };
+    #[cfg(not(target_os = "wasi"))]
+    let parent = parent.canonicalize()?;
+    #[cfg(target_os = "wasi")]
+    let parent: PathBuf = parent
+        .components()
+        .filter(|part| *part != std::path::Component::CurDir)
+        .collect();
+    Ok(parent.join(name))
+}
+
 /// Write each file to its new path. Every file is staged before the first
 /// one appears, and an existing or repeated path writes nothing.
 fn publish_all(files: Vec<(PathBuf, Vec<u8>)>, stop: &Cancellation) -> Result<(), Error> {
     let mut stages = Vec::new();
     for (path, content) in files {
-        if path.try_exists()? || stages.iter().any(|(p, _)| p == &path) {
-            return Err(format!("output exists or repeats: {}", path.display()).into());
+        let taken = || format!("output exists or repeats: {}", path.display());
+        if path.try_exists()? {
+            return Err(taken().into());
         }
+        // Staging first reports a missing directory by the name of the output.
+        // Returning drops every stage, which removes its temporary file.
         let stage = Staged::new(&path, &content)?;
-        stages.push((path, stage));
+        let named = entry(&path)?;
+        if stages.iter().any(|(other, _)| other == &named) {
+            return Err(taken().into());
+        }
+        stages.push((named, stage));
     }
     stop.check()?;
     for (_, stage) in stages {

@@ -40,7 +40,8 @@ pub use prepared::{
     Column, Flow, MapRefusal, Mapping, Mismatch, Notes, Overlap, Prepared, Presented, Read, Schema,
 };
 use purrdf_core::{FallibleDatasetView, RdfDataset};
-pub use report::{Carried, Count, Ledger, Operation, Refusal, Step};
+pub use report::{Carried, Count, Definitions, Ledger, Operation, Refusal, Step};
+use std::borrow::Cow;
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 pub use supplied::{QueryLimits, RecordTerms, RecordValues, Selected, Supplied, SuppliedBinding};
@@ -81,6 +82,61 @@ impl Product {
     pub fn document_reader(&self) -> Option<(&Alias, &Pin)> {
         let source = self.document_source.as_deref()?;
         Some((&source.alias, &source.pin))
+    }
+}
+
+/// The delivered outputs of a conversion, with the endpoints and preset that
+/// produced them. [`Engine::recover_delivered`] checks each output by replay.
+#[derive(Clone, Copy, Debug)]
+pub struct Delivered<'a> {
+    /// The source endpoint, with its layers.
+    pub source: &'a Endpoint,
+    /// The target endpoint, with its layers.
+    pub target: &'a Endpoint,
+    /// The preset of the conversion.
+    pub preset: Preset,
+    /// The primary bytes of the target.
+    pub primary: &'a [u8],
+    /// The archive witness of the source.
+    pub witness: &'a [u8],
+    /// The exact bytes of the ledger report.
+    pub report: &'a [u8],
+}
+
+/// What a recovery restored.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Restored {
+    /// The original file, which the witness carries as its first asset.
+    Source,
+    /// The document inside the source layers. The encoded file is not restored.
+    Content,
+    /// The logical unit that the witness archives. The original text or
+    /// archive is not restored.
+    Unit,
+}
+
+/// A recovered unit with the reader that its replay names and the claims
+/// that the replay could not check.
+#[derive(Debug)]
+pub struct Recovered {
+    /// The unit that the witness archives.
+    pub unit: Unit,
+    /// What the unit restores.
+    pub restored: Restored,
+    /// The media of the source format, without its layers.
+    pub media: String,
+    /// The reader and pin of the replayed product, when it names one.
+    pub reader: Option<(Alias, Pin)>,
+    /// Claims of the report that no delivered output binds. A recovery with
+    /// any claim here is not a full verification.
+    pub unchecked: Vec<&'static str>,
+}
+
+impl Recovered {
+    /// Whether the delivered outputs bind every claim of the report.
+    #[must_use]
+    pub fn verified(&self) -> bool {
+        self.unchecked.is_empty()
     }
 }
 
@@ -299,7 +355,7 @@ impl<'a> Engine<'a> {
         target: &Endpoint,
         preset: Preset,
     ) -> Result<Product> {
-        let mut step = Step::for_target(&target.format, preset)?;
+        let mut step = self.target_step(&target.format, preset)?;
         self.write_view(carrier, target, preset, &mut step)
             .map_err(|error| report::refused_by_writer(error, &step))
     }
@@ -335,10 +391,6 @@ impl<'a> Engine<'a> {
                     self.freeze(carrier)?;
                 }
                 let syntax = self.grammar(&syntax)?;
-                step.dataset = Some((
-                    Direction::Write,
-                    Arc::new(syntax.plan(Direction::Write)?.pin().clone()),
-                ));
                 let adapter = self.rdf.adapter(self.stop);
                 let selection = carrier.selection;
                 let native = match carrier.frozen() {
@@ -432,6 +484,9 @@ impl<'a> Engine<'a> {
         product.dependencies = carrier.dependencies.to_vec();
         product.selection = carrier.selection;
         product.document_source = carrier.frozen().and_then(Unit::document_source).cloned();
+        product.ledger.reader = product
+            .document_reader()
+            .map(|(alias, pin)| (alias.clone(), pin.clone()));
         Ok(product)
     }
 
@@ -524,6 +579,19 @@ impl<'a> Engine<'a> {
         ledger.begin_operation();
         self.preflight(&source.format, &target.format)?;
         let bytes = self.decode_layers(source, bytes, &mut ledger)?;
+        self.convert_content(ledger, source, bytes, target, preset)
+    }
+
+    /// Convert the decoded content of a source. `ledger` holds the earlier
+    /// steps and one step for each source layer.
+    fn convert_content(
+        &self,
+        mut ledger: Ledger,
+        source: &Endpoint,
+        bytes: Cow<'_, [u8]>,
+        target: &Endpoint,
+        preset: Preset,
+    ) -> Result<Product> {
         if matches!(source.format, Format::Octets(_)) && matches!(target.format, Format::Octets(_))
         {
             let bytes = bytes.into_owned();
@@ -542,6 +610,9 @@ impl<'a> Engine<'a> {
             let admission = ledger.steps.clone();
             let mut step = Step::new(source.format.name(), target.format.name(), preset);
             step.operation = Operation::Exact;
+            step.definitions = self.definitions(&source.format, Direction::Read)?;
+            step.definitions
+                .extend(self.definitions(&target.format, Direction::Write)?);
             step.exact();
             ledger.check(&step)?;
             step.seal(&bytes, witness.as_deref());
@@ -565,27 +636,40 @@ impl<'a> Engine<'a> {
             return self.transfer(ledger, &bytes, &source.format, target, preset);
         }
         let unit = self.read(source.format.clone(), &bytes)?;
-        let name = source.format.name();
-        match source.format {
+        let carried = unit.assets().iter().any(|asset| *asset.source == *bytes);
+        self.admission(&mut ledger, &source.format, bytes, carried)?;
+        self.export_admitted(ledger, &unit, target, preset)
+    }
+
+    /// Record that `format` read `source` as a unit, which `carried` it or not.
+    fn admission<'b>(
+        &self,
+        ledger: &mut Ledger,
+        format: &Format,
+        source: impl Into<Cow<'b, [u8]>>,
+        carried: bool,
+    ) -> Result<()> {
+        let name = format.name();
+        let bytes = source.into();
+        match format {
             // The dataset that RDF text or an archive yields is not compared
             // with the input, so the step states no observation.
-            Format::Rdf(ref alias) => {
-                ledger.unobserved(name, "unit", &bytes);
-                let pin = self.grammar(alias)?.plan(Direction::Read)?.pin();
-                ledger
-                    .steps
-                    .last_mut()
-                    .ok_or(isotrip_format::Code::Evidence)?
-                    .dataset = Some((Direction::Read, Arc::new(pin.clone())));
-            }
-            Format::Itp => ledger.unobserved(name, "unit", &bytes),
+            Format::Rdf(_) | Format::Itp => ledger.unobserved(name, "unit", &bytes),
             // A document is exact when the unit carries it as an asset.
-            _ => {
-                let carried = unit.assets().iter().any(|asset| *asset.source == *bytes);
-                ledger.exact(name, "unit", &bytes, carried)?;
-            }
+            _ => ledger.exact(name, "unit", &bytes, carried)?,
         }
-        let mut result = self.export(&unit, target, preset).map_err(|error| {
+        ledger.define(self.definitions(format, Direction::Read)?)
+    }
+
+    /// Export an admitted unit and continue the ledger of its admission.
+    fn export_admitted(
+        &self,
+        mut ledger: Ledger,
+        unit: &Unit,
+        target: &Endpoint,
+        preset: Preset,
+    ) -> Result<Product> {
+        let mut result = self.export(unit, target, preset).map_err(|error| {
             match error.downcast::<Refusal>() {
                 Ok(refusal) => (*refusal).after(&ledger).into(),
                 Err(error) => error,
@@ -593,6 +677,8 @@ impl<'a> Engine<'a> {
         })?;
         result.admission = ledger.steps.clone();
         ledger.steps.append(&mut result.ledger.steps);
+        // The reader belongs to the product, and the admission ledger holds none.
+        ledger.reader = result.ledger.reader.take();
         result.ledger = ledger;
         Ok(result)
     }
@@ -616,6 +702,96 @@ impl<'a> Engine<'a> {
         })
     }
 
+    /// Recover what a conversion's delivered evidence restores. The conversion
+    /// is replayed from the witness under this engine's registrations, and the
+    /// delivered primary, witness and report must equal the replay. The caller
+    /// compares the reader with [`Recovered::reader`].
+    ///
+    /// The digests that the report claims enter the replay only for an
+    /// admission that the witness cannot repeat: the removal of source layers,
+    /// and the reading of RDF text or of an archive.
+    /// [`Recovered::unchecked`] names each such claim.
+    /// # Errors
+    /// Return `E_EVIDENCE` for a witness without the source document, a report
+    /// without its step digests, and any difference between the delivered
+    /// primary, witness or report and the replay. The replay's own refusals and
+    /// cancellation are returned unchanged.
+    pub fn recover_delivered(&self, evidence: &Delivered<'_>) -> Result<Recovered> {
+        use isotrip_format::Code::Evidence;
+        self.stop.check()?;
+        let source = &evidence.source.format;
+        self.preflight(source, &evidence.target.format)?;
+        let unit = self.witness_unit(evidence.witness)?;
+        let layers = evidence.source.layers.len();
+        let mut claims = report::step_digests(evidence.report);
+        let mut unchecked = Vec::new();
+        let mut ledger = Ledger::default();
+        for layer in evidence.source.layers.iter().rev() {
+            let content = self.whole_extent()?;
+            let primary = claims.next().ok_or(Evidence)?;
+            ledger.unobserved(&layer.name, &content.name, &[]);
+            ledger.claim(primary)?;
+            ledger.define(self.definitions(&Format::Octets(layer.clone()), Direction::Read)?)?;
+        }
+        if layers > 0 {
+            unchecked.push("the removal of the source encodings");
+        }
+        // An archive can carry raw bytes under the media of a dataset source,
+        // and they are not its document.
+        let original = unit
+            .assets()
+            .first()
+            .filter(|asset| source.has_documents() && asset.media == source.media());
+        let (restored, expected) = if let Some(original) = original {
+            ledger.continues(&original.source)?;
+            let bytes = Cow::Borrowed(original.source.as_slice());
+            let restored = if layers == 0 {
+                Restored::Source
+            } else {
+                Restored::Content
+            };
+            let product = self.convert_content(
+                ledger,
+                &Endpoint::from(source.clone()),
+                bytes,
+                evidence.target,
+                evidence.preset,
+            )?;
+            (restored, product)
+        } else {
+            let primary = claims.next().ok_or(Evidence)?;
+            // The last layer yields the bytes that the reader admits.
+            if ledger
+                .steps
+                .last()
+                .is_some_and(|step| step.primary != primary)
+            {
+                return Err(Evidence.into());
+            }
+            self.admission(&mut ledger, source, Vec::new(), false)?;
+            ledger.claim(primary)?;
+            unchecked.push("the reading of the source text or archive as the unit");
+            let product = self.export_admitted(ledger, &unit, evidence.target, evidence.preset)?;
+            (Restored::Unit, product)
+        };
+        if expected.primary != evidence.primary
+            || expected.witness.as_deref() != Some(evidence.witness)
+            || expected.ledger.report_bytes()? != evidence.report
+        {
+            return Err(Evidence.into());
+        }
+        let reader = expected
+            .document_reader()
+            .map(|(alias, pin)| (alias.clone(), pin.clone()));
+        Ok(Recovered {
+            unit,
+            restored,
+            media: source.media().to_owned(),
+            reader,
+            unchecked,
+        })
+    }
+
     /// Reopen a mapped export using its original fields and resolution.
     /// The replay requests inference again where the original export did.
     /// # Errors
@@ -634,6 +810,12 @@ impl<'a> Engine<'a> {
         })
     }
 
+    /// Read the archive of a recovery witness.
+    fn witness_unit(&self, witness: &[u8]) -> Result<Unit> {
+        let unit = self.read(Format::Itp, witness)?;
+        Ok(unit)
+    }
+
     fn recover_with(
         &self,
         product: &Product,
@@ -643,7 +825,7 @@ impl<'a> Engine<'a> {
             .witness
             .as_deref()
             .ok_or("missing recovery archive")?;
-        let mut unit = self.read(Format::Itp, witness)?;
+        let mut unit = self.witness_unit(witness)?;
         if let Some(source) = &product.document_source {
             let endpoint = self
                 .endpoint(&source.alias.name)
@@ -659,19 +841,7 @@ impl<'a> Engine<'a> {
             unit = unit.with_document_source(Arc::clone(source))?;
         }
         for step in &product.admission {
-            if let Some((direction, pin)) = &step.dataset {
-                let endpoint = match direction {
-                    Direction::Read => &step.from,
-                    Direction::Write => &step.to,
-                    Direction::Edit => return Err(isotrip_format::Code::Bind.into()),
-                };
-                let Format::Rdf(alias) = self.endpoint(endpoint)?.format else {
-                    return Err(isotrip_format::Code::Bind.into());
-                };
-                if self.grammar(&alias)?.plan(*direction)?.pin() != pin.as_ref() {
-                    return Err(isotrip_format::Code::Bind.into());
-                }
-            }
+            self.same_definitions(step)?;
         }
         let expected = replay(&unit)?;
         if expected.primary != product.primary

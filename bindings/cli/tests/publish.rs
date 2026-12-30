@@ -10,7 +10,7 @@ mod publish;
 mod support;
 
 use publish::Staged;
-use std::{fs, io, path::Path, process::Command, sync::Barrier, thread};
+use std::{fmt::Write as _, fs, io, path::Path, process::Command, sync::Barrier, thread};
 use support::Scratch;
 
 /// Run `isotrip convert csv json` in `directory` and report success.
@@ -37,6 +37,8 @@ fn an_existing_target_is_never_replaced() -> io::Result<()> {
     assert!(!run.status.success());
     // Several outputs: nothing is written when one of them exists.
     assert!(!convert(&scratch.path, "taken", "ledger.json")?);
+    // Two spellings of one output are one repeated path, so nothing is written.
+    assert!(!convert(&scratch.path, "out.json", "./out.json")?);
 
     assert_eq!(fs::read(scratch.path.join("taken"))?, b"kept");
     assert_eq!(scratch.names()?, ["command.json", "in.csv", "taken"]);
@@ -72,6 +74,89 @@ fn a_failure_after_staging_leaves_no_temporary_file() -> io::Result<()> {
     assert!(!convert(&scratch.path, "missing/out.json", "ledger.json")?);
 
     assert_eq!(scratch.names()?, ["in.csv"]);
+    Ok(())
+}
+
+/// Each preset decides which files one lossy conversion publishes. A refusal
+/// keeps its evidence in the ledger and publishes no product.
+#[test]
+fn each_preset_publishes_its_own_files() -> io::Result<()> {
+    let scratch = Scratch::new("presets")?;
+    fs::write(scratch.path.join("in.csv"), "a,b\n1,2\n")?;
+    for (preset, converted, files) in [
+        ("useful", true, &["ledger.json", "out"][..]),
+        ("sidecar", true, &["ledger.json", "out", "out.itp"]),
+        ("strict", false, &["ledger.json"]),
+        ("archive", true, &["ledger.json", "out", "out.itp"]),
+    ] {
+        let run = Command::new(env!("CARGO_BIN_EXE_isotrip"))
+            .args(["convert", "csv", &format!("json+{preset}")])
+            .args(["in.csv", "out", "ledger.json"])
+            .current_dir(&scratch.path)
+            .output()?;
+        assert_eq!(run.status.success(), converted, "{preset}: {run:?}");
+        let ledger = fs::read_to_string(scratch.path.join("ledger.json"))?;
+        assert!(
+            ledger.contains("source-cover-omitted"),
+            "{preset}: {ledger}"
+        );
+        let mut names = scratch.names()?;
+        names.retain(|name| name != "in.csv");
+        assert_eq!(names, files, "{preset}");
+        for name in names {
+            fs::remove_file(scratch.path.join(name))?;
+        }
+    }
+    Ok(())
+}
+
+/// A graph of blank nodes that every permutation of its rows and columns maps
+/// to itself: the cells of a square board, joined along each row and column.
+fn board(side: usize) -> String {
+    let cells = side * side;
+    let mut lines = String::new();
+    for from in 0..cells {
+        for to in 0..cells {
+            if (from / side == to / side) != (from % side == to % side) {
+                // A string takes every write.
+                let _ = writeln!(lines, "_:b{from} <http://e/p> _:b{to} .");
+            }
+        }
+    }
+    lines
+}
+
+/// The writer of a witness reopens its complete bytes and compares the two
+/// datasets. The labels of this graph exhaust the work that the comparison may
+/// spend, so the conversion fails after its primary and its witness exist.
+#[test]
+fn a_failed_verification_withholds_every_file_and_keeps_the_destination() -> io::Result<()> {
+    let scratch = Scratch::new("verification")?;
+    fs::write(scratch.path.join("in.nq"), board(8))?;
+    fs::write(scratch.path.join("taken"), "kept")?;
+    let run = |to: &str, output: &str, ledger: &str| {
+        Command::new(env!("CARGO_BIN_EXE_isotrip"))
+            .args(["convert", "nq", to, "in.nq", output, ledger])
+            .current_dir(&scratch.path)
+            .output()
+    };
+
+    // Without a witness the same input converts.
+    let plain = run("csv", "plain.csv", "plain.json")?;
+    assert!(plain.status.success(), "{plain:?}");
+
+    let refused = run("csv+archive", "taken", "ledger.json")?;
+    let message = String::from_utf8_lossy(&refused.stderr);
+    assert_eq!(refused.status.code(), Some(1), "{message}");
+    // The offset is the length of the witness that the comparison refused.
+    assert!(message.contains("E_LIMIT at byte "), "{message}");
+    assert_eq!(refused.stdout, b"");
+
+    assert_eq!(fs::read(scratch.path.join("taken"))?, b"kept");
+    assert_eq!(
+        scratch.names()?,
+        ["in.nq", "plain.csv", "plain.json", "taken"]
+    );
     Ok(())
 }
 

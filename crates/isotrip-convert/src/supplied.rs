@@ -12,7 +12,7 @@ use super::prepared::{
     Binding, Body, Bound, Column, Flow, MapRefusal, Notes, Overlap, Parts, Prepared, Schema, Select,
 };
 use super::records::Charges;
-use super::{Carrier, Endpoint, Engine, Preset, Result, Step, Unit, View, report};
+use super::{Carrier, Endpoint, Engine, Preset, Result, Unit, View, report};
 use isotrip_model::Limits;
 use purrdf_core::{FallibleDatasetView, RdfLiteral, SparqlResult, TermValue};
 use purrdf_sparql_algebra::{
@@ -280,7 +280,7 @@ impl Engine<'_> {
         let matched = self.final_match(select, data, plan.limits.items, &mut answers)?;
         let target = &plan.bound.target;
         let typed = target.format.codec().is_some();
-        let mut step = Step::for_target(&target.format, preset)?;
+        let mut step = self.target_step(&target.format, preset)?;
         step.permit(if typed {
             report::TYPED_FILE
         } else {

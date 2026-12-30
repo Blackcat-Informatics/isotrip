@@ -129,6 +129,10 @@ pub(super) const E_LOSS: &str = "E_LOSS";
 /// The `E_EVIDENCE` diagnostic code: a claim that the evidence contradicts.
 pub(super) const E_EVIDENCE: &str = "E_EVIDENCE";
 
+/// The pins of the definitions that select a reader or a writer, each with
+/// the direction it serves.
+pub type Definitions = Vec<(super::Direction, Arc<super::Pin>)>;
+
 /// One transition. The index of a step in its ledger identifies its original
 /// location.
 ///
@@ -156,8 +160,9 @@ pub struct Step {
     /// Target interpretation.
     pub to: String,
     local: Option<Arc<isotrip_ledger::LossProfile>>,
-    /// Exact reader or writer definition for a native dataset step.
-    pub dataset: Option<(super::Direction, Arc<super::Pin>)>,
+    /// The exact definitions that select the readers and writers of the step,
+    /// in the order they apply.
+    pub definitions: Definitions,
     /// Explicit permission policy. Each realized entry names it.
     pub preset: Preset,
     /// What this step delivers.
@@ -187,7 +192,7 @@ impl Step {
             from: from.into(),
             to: to.into(),
             local: None,
-            dataset: None,
+            definitions: Vec::new(),
             preset,
             operation: Operation::Projection,
             contract: LossLedger::new(),
@@ -668,6 +673,9 @@ pub struct Ledger {
     /// Each operation delivers its own product and witness, and a ledger
     /// that continues earlier products holds their steps before its own.
     pub(super) boundaries: Vec<usize>,
+    /// The exact reader of the source document, when the source has one. A
+    /// later process recovers the source with this reader only.
+    pub(super) reader: Option<(isotrip_format::Alias, isotrip_format::Pin)>,
 }
 
 impl Ledger {
@@ -689,6 +697,8 @@ impl Ledger {
     /// Begin a new operation at the next step. An empty ledger has none to
     /// separate from.
     pub(super) fn begin_operation(&mut self) {
+        // The reader belongs to one product.
+        self.reader = None;
         if !self.steps.is_empty() {
             self.boundaries.push(self.steps.len());
         }
@@ -735,6 +745,29 @@ impl Ledger {
         step.operation = Operation::Exact;
         step.seal(data, None);
         self.steps.push(step);
+    }
+
+    /// Seal the last step with the digest that a delivered report claims for
+    /// data that is not at hand.
+    /// # Errors
+    /// Refuse text that is not a lowercase hexadecimal SHA-256.
+    pub(super) fn claim(&mut self, primary: &str) -> Result<()> {
+        let step = self
+            .steps
+            .last_mut()
+            .filter(|_| digest_text(primary))
+            .ok_or(isotrip_format::Code::Evidence)?;
+        primary.clone_into(&mut step.primary);
+        Ok(())
+    }
+
+    /// Name the definitions that selected the last step.
+    pub(super) fn define(&mut self, definitions: Definitions) -> Result<()> {
+        self.steps
+            .last_mut()
+            .ok_or(isotrip_format::Code::Evidence)?
+            .definitions = definitions;
+        Ok(())
     }
 
     /// Require that `bytes` is the product whose digest the last step records.
@@ -941,8 +974,52 @@ fn carried_json(ledger: &Ledger, i: usize) -> Result<String> {
     Ok(carried)
 }
 
+impl Ledger {
+    /// The exact report bytes that [`Ledger::json`] renders.
+    pub(crate) fn report_bytes(&self) -> Result<Vec<u8>> {
+        render(self, None).map(String::into_bytes)
+    }
+}
+
+/// The definitions of a step, each as its direction and its canonical pin.
+fn pins_text(step: &Step) -> Result<String> {
+    let mut out = String::from("[");
+    for (i, (direction, pin)) in step.definitions.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        let direction = match direction {
+            super::Direction::Read => "read",
+            super::Direction::Write => "write",
+            super::Direction::Edit => "edit",
+        };
+        write!(
+            out,
+            r#"{{"direction":"{direction}","pin":"{}"}}"#,
+            Hex(&isotrip_format::canonical(pin.as_ref())?)
+        )?;
+    }
+    out.push(']');
+    Ok(out)
+}
+
+/// The `primary` of each step that a rendered report states, in order. A quote
+/// inside a string is escaped, so the marker occurs only as a member name.
+pub(super) fn step_digests(report: &[u8]) -> impl Iterator<Item = &str> {
+    std::str::from_utf8(report)
+        .unwrap_or_default()
+        .split(r#""primary":""#)
+        .skip(1)
+        .map_while(|rest| rest.split('"').next())
+}
+
+/// Whether `text` spells a SHA-256 in lowercase hexadecimal.
+fn digest_text(text: &str) -> bool {
+    text.len() == 64 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
 fn render(ledger: &Ledger, refusal: Option<&Refusal>) -> Result<String> {
-    let mut out = String::from(r#"{"version":2,"status":"#);
+    let mut out = String::from(r#"{"version":3,"status":"#);
     match refusal {
         None => out.push_str(r#""committed""#),
         Some(refusal) => write!(
@@ -973,6 +1050,7 @@ fn render(ledger: &Ledger, refusal: Option<&Refusal>) -> Result<String> {
             .as_ref()
             .map_or_else(|| "null".into(), |v| format!(r#""{v}""#));
         let carried = carried_json(ledger, i)?;
+        let pins = pins_text(s)?;
         let contract = s.contract.render_json_in(profile);
         let projected = ledger_json(profile, s.projected.as_ref());
         let realized = ledger_json(profile, s.realized.as_ref());
@@ -986,7 +1064,7 @@ fn render(ledger: &Ledger, refusal: Option<&Refusal>) -> Result<String> {
         out.reserve(contract.len() + projected.len() + realized.len() + returned.len() + 360);
         write!(
             out,
-            r#"{{"from":"{}","to":"{}","preset":"{:?}","operation":"{}","primary":"{}","witness":{witness},"contract":{contract},"projected":{projected},"realized":{realized},"returned":{returned},"carried":[{carried}]}}"#,
+            r#"{{"from":"{}","to":"{}","preset":"{:?}","operation":"{}","primary":"{}","witness":{witness},"pins":{pins},"contract":{contract},"projected":{projected},"realized":{realized},"returned":{returned},"carried":[{carried}]}}"#,
             s.from,
             s.to,
             s.preset,
@@ -994,7 +1072,17 @@ fn render(ledger: &Ledger, refusal: Option<&Refusal>) -> Result<String> {
             s.primary
         )?;
     }
-    out.push_str(r#"],"counts":["#);
+    out.push_str(r#"],"reader":"#);
+    match &ledger.reader {
+        None => out.push_str("null"),
+        Some((alias, pin)) => write!(
+            out,
+            r#"{{"carrier":{},"pin":"{}"}}"#,
+            quote(&alias.name)?,
+            Hex(&isotrip_format::canonical(pin)?),
+        )?,
+    }
+    out.push_str(r#","counts":["#);
     for (n, row) in ledger.counts().into_iter().enumerate() {
         if n > 0 {
             out.push(',');

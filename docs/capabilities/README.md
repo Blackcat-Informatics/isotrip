@@ -28,6 +28,54 @@ ledger uses the shared Rust occurrence registry and follows the
 operation contract below for requests with explicit comparison and
 verification controls.
 
+### Recover a transcode
+
+A `transcode` reply that holds a `witness` also holds `report`, the exact
+ledger bytes in lowercase hexadecimal. `isotrip convert` writes the same
+three products as files: the target, the witness beside it with the suffix
+`.itp`, and the JSON ledger. Either set is enough for a later invocation.
+Send `recover_transcode` with the `from` and `to` of the conversion and its
+`primary`, `witness` and `report`. The report holds the reader of a document
+source, so `documentReader` is an optional cross-check.
+
+The receiver replays the conversion from the witness under its own
+registrations. The primary, the witness and the report must equal the replay,
+so a changed product, step, encoding order or definition is refused. The
+reply states what it `restored`:
+
+| `restored` | Sources | Member | `verification` |
+| --- | --- | --- | --- |
+| `source` | a document or a typed file | `source`, the original file bytes, with `media` | `complete` |
+| `content` | a document or a typed file inside encodings | `content`, the decoded document, with `media` | `withheld` |
+| `unit` | RDF text or an `itp` archive | `unit`, an archive of the logical unit | `withheld` |
+
+A `withheld` reply names in `unchecked` each claim of the report that no
+product binds. The witness holds neither the encoded file nor the text or
+archive that was read as a unit, so the replay takes the digests that the
+report states for those steps on trust. The recovered content or unit itself
+is checked.
+
+A step that removes an encoding records the digest of the decoded content, and
+the report holds no digest of the encoded file. A holder of the original
+removes the encodings one at a time, the outermost first, and compares each
+result with the `primary` of its step. For RDF text or an archive without an
+encoding, the holder compares the SHA-256 of the file with the `primary` of the
+first step.
+
+A refused recovery is an error with no product: `E_EVIDENCE` for a difference
+in the primary, the witness, the report or the reader, and the code of the
+failed read when the witness does not parse as an archive (`E_ROUTE` for an
+empty or truncated witness, `E_LIMIT` for trailing bytes). A recovery takes
+no prior data, so a request that names `priors` is refused with `E_EVIDENCE`.
+The reply claims no edit law.
+
+The request declares no bindings, so a transcode that used `roots` does not
+replay. Supply the `authority` of the transcode when it selected other
+definitions than the installed ones. In Rust, `Engine::recover_delivered` in
+[`isotrip-convert`](../../crates/isotrip-convert/src/lib.rs) checks the same
+outputs, and `Recovered::verified` states whether the products bind every
+claim.
+
 ## Edit a document
 
 Send one `edit` request to the [host command](../../bindings/README.md).
@@ -255,16 +303,31 @@ archive.
 
 ### Report forms
 
-`Ledger::json` writes version 2 of the JSON report. It has `version`,
+`Ledger::json` writes version 3 of the JSON report. It has `version`,
 `status` (`committed` or `refused`), `steps` and `counts`, and a refused
 report adds `refusal` with `code`, `loss`, `step`, `occurrence` and
-`reason`. Each step has `from`, `to`, `preset`, `operation`, `primary`,
-`witness`, the four records and `carried`, which lists the earlier losses standing at the
-step by `origin`, `code` and `count`, with `archive` when an archive of an
-earlier operation recovers them. A record that was never written is
-`null`, and an unknown count has no `count` member. A `returned` record
-that holds the same entries as `realized`, as it does when no witness
-returns anything, is the string `"realized"`.
+`reason`. `reader` names the registration and the definition that read a
+document source, or is `null`. Each step has `from`, `to`, `preset`,
+`operation`, `primary`, `witness`, `pins`, the four records and `carried`,
+which lists the earlier losses standing at the step by `origin`, `code` and
+`count`, with `archive` when an archive of an earlier operation recovers
+them. A record that was never written is `null`, and an unknown count has no
+`count` member. A `returned` record that holds the same entries as
+`realized`, as it does when no witness returns anything, is the string
+`"realized"`.
+
+`pins` lists the definitions that select the readers and writers of the
+step. Each entry has a `direction`, `read` or `write`, and the canonical
+`pin` in lowercase hexadecimal, which holds the identifier, revision and
+digest of the definition. The list is empty for an archive and for a typed
+file that is read or written without a binding. The steps stand in execution
+order, so they state the route and the order of the encodings.
+
+The version changes when the bytes that a conversion writes for its report
+change. Recovery compares the report with a replay, so it accepts the version
+that this build writes and refuses any other with `E_EVIDENCE`. Recover an
+older report with the release that wrote it. Version 3 adds `pins` and
+`reader` to version 2.
 
 `operation` is `exact` for a byte-level step: an admission, an encoding layer
 or `bytes` to `bytes`. A step that delivers from a unit is `original` when it
@@ -321,7 +384,7 @@ code a distinction:
 | `distinctionContextual` | `rdf-language-omitted`, `rdf-direction-omitted` |
 | `distinctionStructural` | `rdf-empty-graph-omitted`, `rdf-triple-display`, `unmapped-assertion`, `record-identity-omitted`, `missing-field-empty`, `null-cell-empty`, `list-cell-joined` |
 
-A reader of version 2 takes `realized` as the observation of the target,
+A reader of version 3 takes `realized` as the observation of the target,
 `realized` and `returned` as `null` when they were not written, `returned`
 as the string `"realized"` when it holds the same entries, a projected
 entry as a count with no location, and `carried` as the earlier losses with
@@ -344,16 +407,32 @@ each record of each step, so its size follows the steps and the codes.
 
 | Typed N-Triples rows | Input | JSON report | RDF report | `transcode` reply |
 | --- | --- | --- | --- | --- |
-| 10,000 | 0.3 MB | 12.1 MB | 53.6 kB | 11.2 MB |
-| 35,000 | 1.1 MB | 42.4 MB | 53.6 kB | 39.5 MB |
-| 60,000 | 2.0 MB | 72.8 MB | 53.6 kB | `E_LIMIT` |
+| 1,000 | 35.8 kB | 1.2 MB | 53.6 kB | 1.1 MB |
+| 3,784 | 141.6 kB | 4.6 MB | 53.6 kB | 4.3 MB |
+| 3,785 | 141.6 kB | 4.6 MB | 53.6 kB | `E_LIMIT` |
+| 10,000 | 377.8 kB | 12.1 MB | 53.6 kB | `E_LIMIT` |
+| 60,000 | 2.4 MB | 72.8 MB | 53.6 kB | `E_LIMIT` |
 
-The `transcode` host operation returns the JSON report inside a reply of
-at most 64 MiB, which holds the report of about 59,000 typed rows, and
-answers `E_LIMIT` when the reply does not fit. A refusal whose evidence does
-not fit replies with its diagnostic and a `null` ledger. `Ledger::counts`,
-`Ledger::standing` and `Ledger::trig` read the same ledger without that
-bound, and the CLI writes either report form to a file without it.
+Each row is `<urn:sN> <urn:p> "N"^^<urn:t> .`, converted from `nt` to `json`
+under the `useful` preset. Three separate bounds apply:
+
+- **The report** has no bound of its own. `isotrip convert` writes either
+  report form in full.
+- **The `transcode` reply** holds the JSON report as a value. The portable
+  command limits admit 250,000 values in it, and each row adds 66, so the
+  largest report of this shape has 3,784 rows. A longer one is `E_LIMIT`. The
+  whole reply stays within 64 MiB. A reply with a witness repeats the report
+  in hexadecimal: 3,784 rows to `json+archive` give 14.3 MB.
+- **The input and the target** of `isotrip convert` are each at most 1 MiB by
+  default, whatever the size of the report. `--limit Input=COUNT` and
+  `--limit Product=COUNT` raise them. The conversion reads its target back, so
+  `Input` must also admit the target. The 60,000 rows were converted with
+  `--limit Input=10000000 --limit Product=1000000000`.
+
+A refusal whose evidence does not fit replies with its diagnostic and a
+`null` ledger. `Ledger::counts`, `Ledger::standing` and `Ledger::trig` read
+the same ledger without that bound, and the CLI writes either report form to
+a file without it.
 
 ## Field mappings
 

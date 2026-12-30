@@ -5,6 +5,7 @@ use super::{Alias, Direction, Engine, Ledger, Result, check_size};
 use isotrip_octets::{read_octets, write_octets};
 
 use std::borrow::Cow;
+use std::sync::Arc;
 
 /// The interpretation of the innermost byte stream.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -61,6 +62,20 @@ impl Format {
             | Self::Tree(codec)
             | Self::Typed(codec) => &codec.name,
         }
+    }
+    /// Whether this format reads documents under a media type of its own. A
+    /// dataset source does not.
+    pub(super) fn has_documents(&self) -> bool {
+        matches!(
+            self,
+            Self::Documents(_)
+                | Self::Outline(_)
+                | Self::Parts(_)
+                | Self::Octets(_)
+                | Self::Matrix(_)
+                | Self::Tree(_)
+                | Self::Typed(_)
+        )
     }
     pub(super) fn media(&self) -> &str {
         match self {
@@ -210,6 +225,7 @@ impl Engine<'_> {
             // definition skips is not in the content, so the step states no
             // observation.
             ledger.unobserved(&layer.name, &content.name, &data);
+            ledger.define(vec![(Direction::Read, Arc::new(plan.pin().clone()))])?;
         }
         if let Format::Octets(codec) = &endpoint.format {
             self.admit_octets(codec, &data, Direction::Read)?;
@@ -237,6 +253,10 @@ impl Engine<'_> {
             let encoded = write_octets(writer, &data, limits, self.stop)?.into_owned();
             let reproduced = *read_octets(reader, &encoded, limits, self.stop)? == *data;
             ledger.exact(&content.name, &layer.name, &encoded, reproduced)?;
+            ledger.define(vec![
+                (Direction::Write, Arc::new(writer.pin().clone())),
+                (Direction::Read, Arc::new(reader.pin().clone())),
+            ])?;
             data = encoded;
         }
         Ok(data)

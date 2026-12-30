@@ -8,7 +8,7 @@ use super::prepared::{
     Prepared, Presented, Read, Schema, Source,
 };
 use super::records::{Assertions, Charges, mapped_text};
-use super::{Carrier, Engine, Preset, Product, Result, Step, Unit, View, correspond, report};
+use super::{Carrier, Engine, Preset, Product, Result, Unit, View, correspond, report};
 use super::{Field, fields::MOST};
 use isotrip_model::Limits;
 use purrdf_core::{FallibleDatasetView, RdfDataset, TermRef};
@@ -267,7 +267,7 @@ impl Engine<'_> {
         let data = super::carrier::selected(unit, carrier.selection);
         let target = &plan.bound.target;
         let typed = target.format.codec().is_some();
-        let mut step = Step::for_target(&target.format, preset)?;
+        let mut step = self.target_step(&target.format, preset)?;
         step.permit(if typed {
             report::TYPED_FILE
         } else {

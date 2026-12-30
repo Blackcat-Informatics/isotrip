@@ -9,8 +9,9 @@
 
 use super::records::Charges;
 use super::{
-    Asset, Cancellation, Column as Declared, Engine, Error, Format, Ledger, LineReader, Operation,
-    Preset, Product, Read, Refusal, Result, Step, Unit, plan::Named, report, units_equal,
+    Asset, Cancellation, Column as Declared, Definitions, Engine, Error, Format, Ledger,
+    LineReader, Operation, Preset, Product, Read, Refusal, Result, Step, Unit, plan::Named, report,
+    units_equal,
 };
 use isotrip_format::{Amounts, Cell, Code, Column, Interpretation, Kind, Plan, Row, Table};
 pub use isotrip_profile::{Alias, Direction, Pin, Profile, Quantity};
@@ -724,6 +725,66 @@ impl Engine<'_> {
         })
     }
 
+    /// The pins of the definitions that select what this engine does with
+    /// `format` in one direction. An archive has no definition, and a typed
+    /// file that is read without a binding has none either.
+    pub(super) fn definitions(&self, format: &Format, direction: Direction) -> Result<Definitions> {
+        let plan = match format {
+            Format::Typed(codec) => {
+                let pins = self.binding(codec).map_or_default(closure_pins);
+                return Ok(pins
+                    .into_iter()
+                    .map(|pin| (direction, Arc::new(pin)))
+                    .collect());
+            }
+            Format::Rdf(alias) => self.grammar(alias)?.plan(direction)?,
+            Format::Matrix(alias) => self.matrix(alias)?.plan(direction)?,
+            Format::Tree(alias) => self.tree(alias)?.plan(direction)?,
+            Format::Octets(codec) => self.octets_plan(codec, direction)?,
+            // No definition selects the archive.
+            _ => match self.source_plan(format, direction)? {
+                Some((_, plan)) => plan,
+                None => return Ok(Vec::new()),
+            },
+        };
+        Ok(vec![(direction, Arc::new(plan.pin().clone()))])
+    }
+
+    /// Require that this engine still selects each definition that `step` names.
+    pub(super) fn same_definitions(&self, step: &Step) -> Result<()> {
+        // A step that writes first reads its own product back, so both of its
+        // definitions are those of the target.
+        let reads_back = matches!(step.definitions.first(), Some((Direction::Write, _)));
+        for direction in [Direction::Read, Direction::Write] {
+            let named = step.definitions.iter().filter(|(way, _)| *way == direction);
+            if named.clone().next().is_none() {
+                continue;
+            }
+            let name = if reads_back || direction == Direction::Write {
+                &step.to
+            } else {
+                &step.from
+            };
+            let endpoint = self.endpoint(name)?;
+            let current = match endpoint.layers.last() {
+                Some(layer) => self.definitions(&Format::Octets(layer.clone()), direction)?,
+                None => self.definitions(&endpoint.format, direction)?,
+            };
+            if !named.eq(current.iter()) {
+                return Err(Code::Bind.into());
+            }
+        }
+        Ok(())
+    }
+
+    /// Begin the step that writes `target` from a unit, under the definitions
+    /// that select its writer.
+    pub(super) fn target_step(&self, target: &Format, preset: Preset) -> Result<Step> {
+        let mut step = Step::for_target(target, preset)?;
+        step.definitions = self.definitions(target, Direction::Write)?;
+        Ok(step)
+    }
+
     pub(super) fn parts(&self, alias: &Alias) -> Result<&isotrip_parts::Binding> {
         self.physical
             .part_trees()
@@ -1196,7 +1257,8 @@ impl<'a> Engine<'a> {
         let typed = self.decode(source, bytes)?;
         // The admitted unit carries the input bytes as its source asset.
         ledger.exact(source.name(), "unit", bytes, true)?;
-        let mut step = Step::for_target(&target.format, preset)?;
+        ledger.define(self.definitions(source, Direction::Read)?)?;
+        let mut step = self.target_step(&target.format, preset)?;
         let explicit = typed.dataset.as_deref();
         let primary = self.typed_step(&typed, explicit, UNIT_ASSETS, &target.format, &mut step)?;
         let archive = || self.archive(&self.typed_unit(source, bytes, typed)?);

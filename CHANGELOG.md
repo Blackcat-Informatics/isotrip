@@ -5,6 +5,20 @@
 
 ## Packages 0.2.0
 
+- `Engine::recover_delivered` and the command `recover_transcode` recover
+  a [transcode](docs/capabilities/README.md#recover-a-transcode) from its
+  delivered outputs, or from the files that `isotrip convert` writes. A
+  document or a typed file returns its original bytes, a document inside
+  encodings returns its decoded content, and RDF text or an archive returns
+  its unit. The reply names each claim that the outputs do not bind. A
+  `transcode` reply with a witness gains `report`. The `isotrip convert`
+  command refuses two spellings of one output path, where it could publish a
+  ledger and no product.
+
+- The JSON ledger has version 3. Each step lists its definitions in `pins`,
+  and `reader` names the reader of a document source. `Step::definitions`
+  replaces `Step::dataset`.
+
 - The Rust workspaces use PurRDF 5.1.5. Markdown reference lookup uses
   `thin-rust-fixed-hash`.
 
