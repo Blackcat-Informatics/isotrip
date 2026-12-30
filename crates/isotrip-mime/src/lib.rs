@@ -27,8 +27,8 @@ mod ownership_tests;
 pub use decode::{decode_document, decode_with};
 pub use error::MimeError;
 pub use isotrip_parts::{
-    Header, MediaType, Part, Problem, ProblemKind, Structure, StructureKind, TransferEncoding,
-    TransferFailure,
+    Base64Refusal, Header, MediaType, Part, Problem, ProblemKind, Structure, StructureKind,
+    TransferEncoding, TransferFailure,
 };
 pub use model::{DecodedAttachment, Document, SourceDocument};
 pub use parse::{analyze, analyze_with};

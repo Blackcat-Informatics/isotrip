@@ -19,5 +19,6 @@ workspace = true
 isotrip-core.workspace = true
 purrdf-xsd.workspace = true
 purrdf-lex.workspace = true
+thin-rust-base64.workspace = true
 thin-rust-hex.workspace = true
 thin-rust-sha2.workspace = true

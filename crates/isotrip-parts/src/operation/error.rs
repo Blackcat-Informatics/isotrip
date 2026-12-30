@@ -1,6 +1,32 @@
 // SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
+use purrdf_hash::error::{ErrorValue, ErrorVisitor, StructuredError};
+use thin_rust_base64::Base64Error;
+
+/// The base64 reader's refusal of a body. Its offset counts the alphabet and
+/// padding bytes of the body, without the bytes that the transfer rule ignores.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Base64Refusal(pub Base64Error);
+
+impl StructuredError for Base64Refusal {
+    fn visit<'error>(&'error self, visitor: &mut dyn ErrorVisitor<'error>) {
+        visitor.variant(match self.0 {
+            Base64Error::MisplacedPadding { .. } => "base64-misplaced-padding",
+            Base64Error::NonzeroUnusedBits { .. } => "base64-nonzero-unused-bits",
+            Base64Error::TrailingData { .. } => "base64-trailing-data",
+            Base64Error::IncompleteGroup { .. } => "base64-incomplete-group",
+            Base64Error::LengthOverflow => "base64-length-overflow",
+            // The body holds no other byte and the output fits every piece.
+            _ => "base64-refusal",
+        });
+        visitor.value(
+            Some("offset"),
+            ErrorValue::ByteCount(self.0.offset() as u128),
+        );
+    }
+}
+
 /// The exact transfer rule and the decoder's native evidence.
 #[derive(Debug)]
 #[non_exhaustive]
@@ -16,7 +42,7 @@ pub enum TransferFailure {
     /// The physical line exceeds the transfer syntax limit.
     LongLine(usize),
     /// A base64 group or its padding is invalid.
-    Base64(purrdf_xsd::binary::BinaryReadError),
+    Base64(Base64Refusal),
     /// Unsupported token in its original case, or the entire unfolded field
     /// value when the declaration is malformed.
     Unknown(Vec<u8>),
@@ -67,7 +93,7 @@ impl std::fmt::Display for TransferFailure {
 }
 purrdf_hash::error_sources!(TransferFailure, patterns Self::Utf8(cause)=>cause, Self::Hex(cause)=>cause, Self::Storage(cause)=>cause,);
 
-impl purrdf_hash::error::StructuredError for TransferFailure {
+impl StructuredError for TransferFailure {
     purrdf_hash::error_visit! {
         Null=>"mime-transfer-nul"{},
         HighByte(byte)=>"mime-transfer-high-byte"{"byte"=>Unsigned(u128::from(*byte))},

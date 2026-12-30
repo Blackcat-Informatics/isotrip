@@ -9,8 +9,8 @@ use isotrip_format::{
 };
 pub use operation::transfer::DecodeError;
 pub use operation::{
-    Document, Header, MediaType, Part, Problem, ProblemKind, Structure, StructureKind,
-    TransferEncoding, TransferFailure,
+    Base64Refusal, Document, Header, MediaType, Part, Problem, ProblemKind, Structure,
+    StructureKind, TransferEncoding, TransferFailure,
 };
 use std::{
     ops::Range,

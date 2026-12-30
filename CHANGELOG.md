@@ -5,6 +5,13 @@
 
 ## Packages 0.2.0
 
+- GPD octets and the base64 transfer of MIME parts use `thin-rust-base64`.
+  They accept the same text and give the same bytes. In a MIME refusal the
+  cause of `mime-transfer-base64` now names the broken rule, such as
+  `base64-misplaced-padding`, and an `offset`. It replaces
+  `binary-invalid-lexical`. `TransferFailure::Base64` holds the new
+  `Base64Refusal`.
+
 - `Engine::recover_delivered` and the command `recover_transcode` recover
   a [transcode](docs/capabilities/README.md#recover-a-transcode) from its
   delivered outputs, or from the files that `isotrip convert` writes. A

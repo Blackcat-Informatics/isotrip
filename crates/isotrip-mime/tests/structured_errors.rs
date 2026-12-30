@@ -41,7 +41,7 @@ fn attachment_refusal_keeps_part_and_absolute_offset() {
     assert_eq!(captured.code, "mime-transfer");
     assert_eq!(
         captured.child("cause").child("cause").code,
-        "binary-invalid-lexical"
+        "base64-misplaced-padding"
     );
     assert!(matches!(captured.field("part"), ErrorValue::Unsigned(0)));
     assert!(matches!(captured.field("at"), ErrorValue::ByteCount(37)));

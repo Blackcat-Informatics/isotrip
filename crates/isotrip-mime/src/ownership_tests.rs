@@ -465,7 +465,7 @@ fn refusals_report_their_codes_and_fields() {
     assert!(
         refuse(b"Content-Transfer-Encoding: base64\r\n\r\nY===").starts_with(
             "mime-transfer part=u0 at=b37 reason=t\"malformed base64 groups or padding\" \
-             cause=(mime-transfer-base64 cause=(binary-invalid-lexical "
+             cause=(mime-transfer-base64 cause=(base64-misplaced-padding offset=b1))"
         )
     );
     assert!(

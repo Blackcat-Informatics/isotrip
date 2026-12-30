@@ -152,7 +152,7 @@ dependencies = [
  "isotrip-format",
  "purrdf-hash",
  "purrdf-lex",
- "purrdf-xsd",
+ "thin-rust-base64",
 ]
 
 [[package]]
@@ -604,6 +604,15 @@ name = "thin-rust-alloc-probe"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2f994078037fe4a3f7f6efb44988bfb635a5898df50f54e8f614be1a57210a56"
+
+[[package]]
+name = "thin-rust-base64"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0fe7a5565e62450356e7edee683a36e5722ce9bbdc5f6fb6f449dbbbaa5b39c8"
+dependencies = [
+ "thin-rust-error",
+]
 
 [[package]]
 name = "thin-rust-blake3"

@@ -161,6 +161,7 @@ dependencies = [
  "isotrip-core",
  "purrdf-lex",
  "purrdf-xsd",
+ "thin-rust-base64",
  "thin-rust-hex",
  "thin-rust-sha2",
 ]
@@ -278,7 +279,7 @@ dependencies = [
  "isotrip-format",
  "purrdf-hash",
  "purrdf-lex",
- "purrdf-xsd",
+ "thin-rust-base64",
 ]
 
 [[package]]
@@ -777,6 +778,15 @@ name = "target-lexicon"
 version = "0.13.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "adb6935a6f5c20170eeceb1a3835a49e12e19d792f6dd344ccc76a985ca5a6ca"
+
+[[package]]
+name = "thin-rust-base64"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0fe7a5565e62450356e7edee683a36e5722ce9bbdc5f6fb6f449dbbbaa5b39c8"
+dependencies = [
+ "thin-rust-error",
+]
 
 [[package]]
 name = "thin-rust-blake3"

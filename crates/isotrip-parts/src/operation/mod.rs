@@ -7,7 +7,7 @@ mod model;
 mod parse;
 pub(super) mod transfer;
 
-pub use error::TransferFailure;
+pub use error::{Base64Refusal, TransferFailure};
 pub use model::*;
 pub(super) use parse::scan;
 use std::ops::Range;
