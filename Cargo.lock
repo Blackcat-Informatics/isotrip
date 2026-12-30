@@ -169,6 +169,8 @@ name = "isotrip-ledger"
 version = "0.2.0"
 dependencies = [
  "isotrip-format",
+ "isotrip-tree",
+ "isotrip-value",
  "purrdf-core",
  "purrdf-events",
  "purrdf-hash",

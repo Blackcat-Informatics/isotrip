@@ -6,8 +6,9 @@
 ## Automatic
 
 `LossProfile::builtin` borrows the shared registry. Runtime `record` appends
-in occurrence order. `render_json_in` sorts references to the entries for
-deterministic output.
+in occurrence order. `document_in` sorts references to the entries for
+deterministic output. The document borrows each name and note and clones each
+site, subject and detail list.
 
 ## Opt-in
 

@@ -11,6 +11,22 @@
   `rewrite` accepts both names. Every earlier definition keeps its bytes and
   its pin. The catalog root changes.
 
+- `isotrip-ledger` states its documents as typed values, and the installed
+  definitions write them. `loss_matrix` and `rdf_gts_loss_matrix` replace
+  `loss_matrix_json` and `rdf_gts_loss_matrix_json`, and
+  `LossLedger::document` and `document_in` replace `render_json` and
+  `render_json_in`. The bytes stay the same. The variants of `LossTerm`,
+  `LossGraphName`, `LossSubject` and `LossValue` that held one unnamed value
+  now name it, as in `LossTerm::Iri { value }`.
+
+- The enum adapter of `isotrip-value` writes and reads an enum with an
+  internal tag (`#[model(tag = "kind")]`) as a record whose first field is the
+  tag. A reader refuses the tag in a later place. Adjacent and untagged enums
+  stay refused.
+
+- `isotrip_tree::events::installed` opens a registered event definition by its
+  identity.
+
 - `isotrip_value::json::Layout` selects compact or broken lines for a JSON
   writer. Compact stays the default. Without a requested shape the JSON
   reader reports the member names of an object as fields, as it opens the

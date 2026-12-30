@@ -268,8 +268,9 @@ ceiling. The document cover depth applies only to the cover.
 
 The traversal offers `RepeatedKey` through `RepeatedKeys`. The typed
 object mapping requires unique text keys. Its exclusions cover byte
-strings, temporal values, other tag representations, non-text keys,
-non-finite numbers and present nulls. The matrix mapping requires
+strings, temporal values, enum tags that are neither external nor
+internal, non-text keys, non-finite numbers and present nulls. An
+internal tag is the first member of its object. The matrix mapping requires
 rectangular rows of text. Neither mapping requires an RDF projection.
 
 The [edit direction](../../docs/capabilities/README.md#edit-a-document)

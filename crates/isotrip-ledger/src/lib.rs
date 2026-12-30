@@ -6,16 +6,16 @@
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 
-use purrdf_iri::json_escape::{JsonEscapes, push_body};
-
 mod completeness;
 pub mod conversion;
+mod documents;
 #[cfg(test)]
 mod matrix_tests;
 mod occurrence;
 mod profile;
 mod typed;
 pub use completeness::LossCompletenessError;
+pub use documents::{ContractLoss, LedgerDocument, LossMatrix, ObservedLoss};
 pub use occurrence::{
     LossDetail, LossGraphName, LossPathStep, LossPointerError, LossSite, LossSubject, LossTerm,
     LossValue,
@@ -198,7 +198,7 @@ impl LossLedger {
     ///
     /// Unlike [`Self::contract`], duplicates are expected (the same code can
     /// fire many times over one input) and are never rejected; ordering for
-    /// [`Self::render_json`] is computed at render time, not at insertion.
+    /// [`Self::document`] is computed when it is built, not at insertion.
     pub fn record(&mut self, entry: LossEntry) {
         self.entries.push(entry);
     }
@@ -236,7 +236,7 @@ impl LossLedger {
     ///
     /// For a [`Self::contract`] ledger this is sorted by `code` (the
     /// construction-time order). For a [`Self::record`]-built ledger this is
-    /// insertion order; use [`Self::render_json`] for the canonical
+    /// insertion order; use [`Self::document`] for the canonical
     /// `(from, to, code, site, subject, detail)` sort.
     #[must_use]
     pub fn entries(&self) -> &[LossEntry] {
@@ -249,42 +249,22 @@ impl LossLedger {
         self.entries.is_empty()
     }
 
-    /// Render the ledger as deterministic, versioned JSON: a top-level object
-    /// `{ "schema_version": 2, "losses": [ ... ] }`, entries sorted by
-    /// `(from, to, code, site, subject, detail)`, 2-space indented, with a
-    /// trailing newline. Each entry carries typed `site`, `subject` and
-    /// `detail` members.
-    ///
-    /// This is the stable public runtime-ledger schema downstream consumers
-    /// (e.g. a `--loss-ledger` CLI flag) pin against; `schema_version` bumps
-    /// only on a breaking shape change. The static contract renders
-    /// ([`rdf_gts_loss_matrix_json`], [`loss_matrix_json`]) keep the bare
-    /// JSON-array shape instead (no `schema_version`), so the committed
-    /// `generated/*.json` matrix artifacts stay unchanged.
+    /// The versioned document of this ledger, with the built-in profile to
+    /// judge each entry's intent.
     #[must_use]
-    pub fn render_json(&self) -> String {
-        self.render_json_in(&LossProfile::builtin())
+    pub fn document(&self) -> LedgerDocument<'_> {
+        self.document_in(&LossProfile::builtin())
     }
 
-    /// Render using the caller's explicit profile to judge each entry's intent.
-    /// Ordering and schema are identical to [`Self::render_json`]; occurrence
-    /// notes and locations are retained independently of code descriptions.
+    /// The versioned document of this ledger: its entries sorted by
+    /// `(from, to, code, site, subject, detail)`, each with its typed `site`,
+    /// `subject` and `detail`. The caller's profile judges each entry's
+    /// intent. [`LedgerDocument::DEFINITION`] names the definition that owns
+    /// the bytes. [`LedgerDocument::SCHEMA_VERSION`] rises only with a
+    /// breaking change of the shape.
     #[must_use]
-    pub fn render_json_in(&self, profile: &LossProfile) -> String {
-        let mut sorted: Vec<_> = self.entries.iter().collect();
-        sorted.sort_by(|a, b| {
-            a.from
-                .cmp(&b.from)
-                .then_with(|| a.to.cmp(&b.to))
-                .then_with(|| a.code.cmp(&b.code))
-                .then_with(|| {
-                    a.site
-                        .cmp(&b.site)
-                        .then_with(|| a.subject.cmp(&b.subject))
-                        .then_with(|| a.detail.cmp(&b.detail))
-                })
-        });
-        render_in(sorted.into_iter(), true, profile)
+    pub fn document_in(&self, profile: &LossProfile) -> LedgerDocument<'_> {
+        LedgerDocument::of(&self.entries, profile)
     }
 }
 
@@ -888,14 +868,14 @@ fn canonical_schema_import_codec(source: &str) -> &'static str {
 /// [`gts_to_rdf_loss_ledger`]); for the full enumerable registry of every
 /// registered `(from, to)` pair (RDF↔GTS directions plus every syntax/
 /// projection transcode pair and the shapes projection), see
-/// [`loss_matrix_json`].
+/// [`loss_matrix`].
 #[must_use]
-pub fn rdf_gts_loss_matrix_json() -> String {
+pub fn rdf_gts_loss_matrix() -> LossMatrix<'static> {
     let mut entries: Vec<LossEntry> = Vec::new();
     entries.extend_from_slice(rdf_to_gts_loss_ledger().entries());
     entries.extend_from_slice(gts_to_rdf_loss_ledger().entries());
     let ledger = LossLedger::contract(entries);
-    render(ledger.entries())
+    LossMatrix::of(ledger.entries, &LossProfile::builtin())
 }
 
 /// Syntax codecs: serialization formats that carry RDF triples/quads faithfully
@@ -1177,7 +1157,7 @@ pub fn pair_loss_ledger(from: &str, to: &str) -> LossLedger {
 ///
 /// This is one of the sources [`registry_entries`] folds in — together with the
 /// RDF↔GTS direction ledgers — to build the enumerable registry that
-/// [`loss_matrix_json`] renders and [`registry`] indexes. Order is unspecified;
+/// [`loss_matrix`] renders and [`registry`] indexes. Order is unspecified;
 /// callers sort as needed.
 fn transcode_and_shapes_entries() -> Vec<LossEntry> {
     let all_targets: Vec<&str> = SYNTAX_CODECS
@@ -2303,7 +2283,7 @@ fn schema_shacl_entries(source: &'static str) -> Vec<LossEntry> {
 /// the registered profile of the runtime [`LOSS_EMPTY_NAMED_GRAPH_DROPPED`] code
 /// ([`empty_named_graph_entries`]), and the standalone JSON Schema emitter profiles.
 ///
-/// [`loss_matrix_json`] renders these rows (with their `note` text intact) and
+/// [`loss_matrix`] renders these rows (with their `note` text intact) and
 /// [`LossProfile::builtin`] indexes their pair-scoped code descriptions — both
 /// derive from this ONE function, so the rendered matrix and the
 /// `registered_pairs()`/`profile_for()` contract can never drift apart. Order
@@ -2368,12 +2348,12 @@ fn registry_entries() -> Vec<LossEntry> {
 ///
 /// The acceptance criterion this enumerator satisfies: the set of
 /// `(from, to)` pairs this renders is exactly `registered_pairs()` (see the
-/// `loss_matrix_json_pairs_match_registered_pairs` test). The rendered output
+/// `loss_matrix_pairs_match_registered_pairs` test). The rendered output
 /// is committed at `generated/transcode-loss-matrix.json`. For the narrower
 /// RDF↔GTS-only view committed at `generated/rdf-loss-matrix.json`, see
-/// [`rdf_gts_loss_matrix_json`].
+/// [`rdf_gts_loss_matrix`].
 #[must_use]
-pub fn loss_matrix_json() -> String {
+pub fn loss_matrix() -> LossMatrix<'static> {
     let mut entries = registry_entries();
 
     // Sort by (from, to, code) for full determinism.
@@ -2384,7 +2364,7 @@ pub fn loss_matrix_json() -> String {
             .then_with(|| a.code.cmp(&b.code))
     });
 
-    render(&entries)
+    LossMatrix::of(entries, &LossProfile::builtin())
 }
 
 /// Every `(from, to)` pair with a registered loss profile: the RDF↔GTS
@@ -2554,48 +2534,10 @@ pub fn assert_ledger_sound(ledger: &LossLedger, from: &str, to: &str) {
     }
 }
 
-/// Render a sorted static contract as an unversioned array.
-fn render(entries: &[LossEntry]) -> String {
-    render_in(entries.iter(), false, &LossProfile::builtin())
-}
-
-// Runtime reports wrap the array in a versioned object and retain every occurrence.
-fn render_in<'a>(
-    entries: impl ExactSizeIterator<Item = &'a LossEntry>,
-    versioned: bool,
-    profile: &LossProfile,
-) -> String {
-    let count = entries.len();
-    let mut out = String::new();
-    if versioned {
-        out.push_str("{\n  \"schema_version\": 2,\n  \"losses\": ");
-    }
-    out.push_str("[\n");
-    for (i, entry) in entries.enumerate() {
-        let intentional = profile
-            .description(&entry.from, &entry.to, &entry.code)
-            .is_some();
-        occurrence::JsonWriter::new(&mut out).entry(entry, intentional, versioned);
-        if i + 1 < count {
-            out.push(',');
-        }
-        out.push('\n');
-    }
-    out.push_str(if versioned { "  ]\n}\n" } else { "]\n" });
-    out
-}
-
-/// Escape a string per the JSON string grammar (RFC 8259) into `out`: the
-/// workspace's one JSON escape law, [`purrdf_iri::json_escape`], in its
-/// [`JsonEscapes::ShortForms`] spelling (`\b` and `\f` short, as this ledger
-/// always has).
-fn escape_json_into(out: &mut String, value: &str) {
-    push_body(out, value, JsonEscapes::ShortForms);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::matrix_tests::{ledger_json, matrix_json};
 
     /// The intentional loss codes this ledger is required to enumerate.
     /// `direction-dropped` was retired once `Term.direction` round-tripped
@@ -2621,9 +2563,12 @@ mod tests {
 
     #[test]
     fn render_is_deterministic() {
-        assert_eq!(rdf_gts_loss_matrix_json(), rdf_gts_loss_matrix_json());
+        assert_eq!(
+            matrix_json(&rdf_gts_loss_matrix()),
+            matrix_json(&rdf_gts_loss_matrix())
+        );
         let ledger = rdf_to_gts_loss_ledger();
-        assert_eq!(ledger.render_json(), ledger.render_json());
+        assert_eq!(ledger_json(&ledger), ledger_json(&ledger));
     }
 
     #[test]
@@ -2663,7 +2608,7 @@ mod tests {
         }
         // And the rendered JSON must reflect the derivation: every entry in
         // the combined RDF<->GTS matrix renders `"intentional": true`.
-        let json = rdf_gts_loss_matrix_json();
+        let json = matrix_json(&rdf_gts_loss_matrix());
         assert_eq!(
             json.matches("\"intentional\": true").count(),
             EXPECTED_CODES.len(),
@@ -2679,10 +2624,10 @@ mod tests {
     /// The falsifiable-teeth half of the derivation: an entry whose code is
     /// deliberately OUTSIDE its own `(from, to)` profile must render
     /// `"intentional": false`. Driving this through the real production
-    /// `render`/`rdf_gts_loss_matrix_json` path would require inventing a
+    /// [`rdf_gts_loss_matrix`] path would require inventing a
     /// bogus static contract entry (there is no natural out-of-profile
     /// contract entry — that is the point of the registry), so this exercises
-    /// the render helper directly with a synthetic runtime entry instead,
+    /// the document directly with a synthetic runtime entry instead,
     /// mirroring `check_ledger_sound_flags_out_of_profile_code` below.
     #[test]
     fn render_computes_intentional_false_for_out_of_profile_code() {
@@ -2695,7 +2640,7 @@ mod tests {
             subject: LossSubject::Absent,
             detail: Vec::new(),
         };
-        let json = render(&[entry]);
+        let json = matrix_json(&LossMatrix::of(vec![entry], &LossProfile::builtin()));
         assert!(
             json.contains("\"intentional\": false"),
             "an out-of-profile code must render intentional: false: {json}"
@@ -2725,7 +2670,7 @@ mod tests {
 
     #[test]
     fn json_is_structurally_valid() {
-        let json = rdf_gts_loss_matrix_json();
+        let json = matrix_json(&rdf_gts_loss_matrix());
         // Deterministic shape: a JSON array with a trailing newline.
         assert!(json.starts_with("[\n"));
         assert!(json.ends_with("]\n"));
@@ -2750,25 +2695,24 @@ mod tests {
         }
     }
 
-    #[test]
-    fn json_escapes_control_characters() {
-        let mut s = String::new();
-        escape_json_into(&mut s, "a\"b\\c\nd\te\u{01}");
-        assert_eq!(s, "a\\\"b\\\\c\\nd\\te\\u0001");
-    }
-
     /// The ledger's spelling, pinned: `\b` and `\f` short, DEL and the C1
     /// controls raw, non-ASCII and `/` as themselves.
     #[test]
     fn json_escape_spelling_is_pinned() {
-        let mut s = String::new();
-        escape_json_into(&mut s, "\u{8}\u{c}\u{1f}\u{7f}\u{85}/caf\u{e9}\u{2028}");
-        assert_eq!(s, "\\b\\f\\u001f\u{7f}\u{85}/caf\u{e9}\u{2028}");
+        let mut matrix = rdf_gts_loss_matrix();
+        matrix.losses.truncate(1);
+        matrix.losses[0].note =
+            Cow::Borrowed("a\"b\\c\n\t\u{8}\u{c}\u{1f}\u{7f}\u{85}/caf\u{e9}\u{2028}");
+        let json = matrix_json(&matrix);
+        assert!(
+            json.contains("\"a\\\"b\\\\c\\n\\t\\b\\f\\u001f\u{7f}\u{85}/caf\u{e9}\u{2028}\""),
+            "{json}"
+        );
     }
 
     #[test]
-    fn loss_matrix_json_deterministic() {
-        assert_eq!(loss_matrix_json(), loss_matrix_json());
+    fn loss_matrix_is_deterministic() {
+        assert_eq!(matrix_json(&loss_matrix()), matrix_json(&loss_matrix()));
     }
 
     /// The registry matrix is backed by the same enumerable registry as
@@ -2777,7 +2721,7 @@ mod tests {
     /// syntax/projection codec pairs.
     #[test]
     fn transcode_matrix_includes_shacl_json_schema_pair() {
-        let json = loss_matrix_json();
+        let json = matrix_json(&loss_matrix());
         assert!(
             json.contains("\"from\": \"shacl\""),
             "transcode-loss-matrix.json must include the shacl->json-schema pair"
@@ -2793,7 +2737,7 @@ mod tests {
 
     #[test]
     fn transcode_matrix_includes_json_schema_pydantic_pair() {
-        let json = loss_matrix_json();
+        let json = matrix_json(&loss_matrix());
         assert!(json.contains("\"from\": \"json-schema\""));
         assert!(json.contains("\"to\": \"pydantic-v2\""));
         for (code, _) in JSON_SCHEMA_PYDANTIC_PROFILE {
@@ -2806,7 +2750,7 @@ mod tests {
 
     #[test]
     fn transcode_matrix_includes_json_schema_linkml_pair() {
-        let json = loss_matrix_json();
+        let json = matrix_json(&loss_matrix());
         assert!(json.contains("\"from\": \"json-schema\""));
         assert!(json.contains("\"to\": \"linkml-1.11\""));
         for (code, _) in JSON_SCHEMA_LINKML_PROFILE {
@@ -2819,7 +2763,7 @@ mod tests {
 
     #[test]
     fn transcode_matrix_includes_json_schema_typescript_pair() {
-        let json = loss_matrix_json();
+        let json = matrix_json(&loss_matrix());
         assert!(json.contains("\"from\": \"json-schema\""));
         assert!(json.contains("\"to\": \"typescript-7.0\""));
         for (code, _) in JSON_SCHEMA_TYPESCRIPT_PROFILE {
@@ -2832,7 +2776,7 @@ mod tests {
 
     #[test]
     fn transcode_matrix_includes_json_schema_graphql_pair() {
-        let json = loss_matrix_json();
+        let json = matrix_json(&loss_matrix());
         assert!(json.contains("\"from\": \"json-schema\""));
         assert!(json.contains("\"to\": \"graphql-september-2025\""));
         for (code, _) in JSON_SCHEMA_GRAPHQL_PROFILE {
@@ -2845,7 +2789,7 @@ mod tests {
 
     #[test]
     fn transcode_matrix_includes_every_schema_shacl_pair() {
-        let json = loss_matrix_json();
+        let json = matrix_json(&loss_matrix());
         for source in SCHEMA_IMPORT_CODECS {
             assert!(
                 json.contains(&format!("\"from\": \"{source}\"")),
@@ -2912,7 +2856,7 @@ mod tests {
 
     #[test]
     fn transcode_matrix_includes_graph_and_tabular_projection_pairs() {
-        let json = loss_matrix_json();
+        let json = matrix_json(&loss_matrix());
         for (from, to, profile) in [
             ("rdf-1.2-dataset", "lpg", RDF_LPG_PROFILE),
             ("lpg", "rdf-1.2-dataset", LPG_RDF_PROFILE),
@@ -2963,7 +2907,7 @@ mod tests {
 
     #[test]
     fn transcode_matrix_includes_every_research_object_direction() {
-        let json = loss_matrix_json();
+        let json = matrix_json(&loss_matrix());
         for profile in RESEARCH_OBJECT_CODECS {
             assert!(json.contains(&format!(
                 "\"from\": \"rdf-1.2-dataset\",\n    \"to\": \"{profile}\""
@@ -3035,17 +2979,20 @@ mod tests {
     }
 
     #[test]
-    fn rdf_gts_loss_matrix_json_is_deterministic_across_calls() {
-        assert_eq!(rdf_gts_loss_matrix_json(), rdf_gts_loss_matrix_json());
+    fn rdf_gts_loss_matrix_is_deterministic_across_calls() {
+        assert_eq!(
+            matrix_json(&rdf_gts_loss_matrix()),
+            matrix_json(&rdf_gts_loss_matrix())
+        );
     }
 
     /// The enumerator's completeness: the set of `(from, to)` pairs
-    /// [`loss_matrix_json`] renders must equal `registered_pairs()` exactly —
-    /// this is the executable proof that `loss_matrix_json()` enumerates
+    /// [`loss_matrix`] renders must equal `registered_pairs()` exactly —
+    /// this is the executable proof that `matrix_json(&loss_matrix())` enumerates
     /// precisely the registered pairs, no more and no fewer.
     #[test]
-    fn loss_matrix_json_pairs_match_registered_pairs() {
-        let json = loss_matrix_json();
+    fn loss_matrix_pairs_match_registered_pairs() {
+        let json = matrix_json(&loss_matrix());
         let mut rendered_pairs: BTreeSet<(String, String)> = BTreeSet::new();
         let mut lines = json.lines();
         while let Some(line) = lines.next() {
@@ -3077,7 +3024,7 @@ mod tests {
 
         assert_eq!(
             rendered_pairs, expected_pairs,
-            "loss_matrix_json() must enumerate exactly registered_pairs()"
+            "matrix_json(&loss_matrix()) must enumerate exactly registered_pairs()"
         );
     }
 
@@ -3094,20 +3041,22 @@ mod tests {
             site: LossSite::Stage {
                 name: "shapes:compile".to_owned(),
             },
-            subject: LossSubject::Term(LossTerm::Literal {
-                lexical: "cat".to_owned(),
-                datatype: "http://www.w3.org/1999/02/22-rdf-syntax-ns#langString".to_owned(),
-                language: Some("en".to_owned()),
-                direction: None,
-            }),
+            subject: LossSubject::Term {
+                term: LossTerm::Literal {
+                    lexical: "cat".to_owned(),
+                    datatype: "http://www.w3.org/1999/02/22-rdf-syntax-ns#langString".to_owned(),
+                    language: Some("en".to_owned()),
+                    direction: None,
+                },
+            },
             detail: vec![LossDetail::count("rows", 3)],
         });
         assert!(!ledger.is_empty());
 
-        let rendered = ledger.render_json();
+        let rendered = ledger_json(&ledger);
         assert_eq!(
             rendered,
-            ledger.render_json(),
+            ledger_json(&ledger),
             "render must be deterministic"
         );
         assert!(rendered.contains("\"schema_version\": 2"), "{rendered}");
@@ -3151,12 +3100,14 @@ mod tests {
                 line: Some(3),
                 column: None,
             },
-            LossSubject::Term(LossTerm::Literal {
-                lexical: "c\"a\u{1}t".to_owned(),
-                datatype: "http://example.org/dt".to_owned(),
-                language: Some("en".to_owned()),
-                direction: Some(purrdf_events::TextDirection::Rtl),
-            }),
+            LossSubject::Term {
+                term: LossTerm::Literal {
+                    lexical: "c\"a\u{1}t".to_owned(),
+                    datatype: "http://example.org/dt".to_owned(),
+                    language: Some("en".to_owned()),
+                    direction: Some(purrdf_events::TextDirection::Rtl),
+                },
+            },
             vec![LossDetail::count("rows", 3)],
         ));
         ledger.record(entry(
@@ -3179,12 +3130,18 @@ mod tests {
             LossSite::Stage {
                 name: "s".to_owned(),
             },
-            LossSubject::Pointer(vec!["$defs".to_owned(), "a/b".to_owned()]),
+            LossSubject::Pointer {
+                tokens: vec!["$defs".to_owned(), "a/b".to_owned()],
+            },
             vec![LossDetail::term(
                 "t",
                 LossTerm::Triple {
-                    subject: Box::new(LossTerm::Iri("s".to_owned())),
-                    predicate: Box::new(LossTerm::Iri("p".to_owned())),
+                    subject: Box::new(LossTerm::Iri {
+                        value: "s".to_owned(),
+                    }),
+                    predicate: Box::new(LossTerm::Iri {
+                        value: "p".to_owned(),
+                    }),
                     object: Box::new(LossTerm::Blank {
                         label: "b".to_owned(),
                         scope: Some("0".to_owned()),
@@ -3204,13 +3161,15 @@ mod tests {
         ledger.record(entry(
             "d",
             LossSite::Unspecified,
-            LossSubject::Graph(LossGraphName::Blank {
-                label: "g".to_owned(),
-                scope: None,
-            }),
+            LossSubject::Graph {
+                graph: LossGraphName::Blank {
+                    label: "g".to_owned(),
+                    scope: None,
+                },
+            },
             vec![
                 LossDetail::graph("g", LossGraphName::Default),
-                LossDetail::term("i", LossTerm::Indexed(7)),
+                LossDetail::term("i", LossTerm::Indexed { index: 7 }),
             ],
         ));
         ledger.record(entry(
@@ -3225,15 +3184,17 @@ mod tests {
         ledger.record(entry(
             "f",
             LossSite::Unspecified,
-            LossSubject::Path(vec![
-                LossPathStep::Element {
-                    name: "resource".to_owned(),
-                    position: 1,
-                },
-                LossPathStep::Attribute {
-                    name: "lang".to_owned(),
-                },
-            ]),
+            LossSubject::Path {
+                steps: vec![
+                    LossPathStep::Element {
+                        name: "resource".to_owned(),
+                        position: 1,
+                    },
+                    LossPathStep::Attribute {
+                        name: "lang".to_owned(),
+                    },
+                ],
+            },
             Vec::new(),
         ));
         let expected = concat!(
@@ -3264,7 +3225,7 @@ mod tests {
             "      \"detail\": []\n    }\n",
             "  ]\n}\n",
         );
-        assert_eq!(ledger.render_json(), expected);
+        assert_eq!(ledger_json(&ledger), expected);
     }
 
     /// RDF 1.2 base direction is part of a literal's identity: two literals
@@ -3295,11 +3256,13 @@ mod tests {
         }
         assert_eq!(
             LossSubject::parse_pointer("/$defs/a~1b").unwrap(),
-            LossSubject::Pointer(vec!["$defs".to_owned(), "a/b".to_owned()])
+            LossSubject::Pointer {
+                tokens: vec!["$defs".to_owned(), "a/b".to_owned()]
+            }
         );
         assert_eq!(
             LossSubject::parse_pointer("").unwrap(),
-            LossSubject::Pointer(Vec::new())
+            LossSubject::Pointer { tokens: Vec::new() }
         );
     }
 
@@ -3316,7 +3279,7 @@ mod tests {
             subject: LossSubject::Absent,
             detail: Vec::new(),
         });
-        let rendered = ledger.render_json();
+        let rendered = ledger_json(&ledger);
         assert!(
             rendered.contains("\"site\": {\"kind\": \"unspecified\"}"),
             "{rendered}"
@@ -3605,12 +3568,14 @@ mod tests {
             fn end_record(&mut self) {}
         }
 
-        let subject = LossSubject::Term(LossTerm::Literal {
-            lexical: "a".to_owned(),
-            datatype: "urn:d".to_owned(),
-            language: Some("en".to_owned()),
-            direction: None,
-        });
+        let subject = LossSubject::Term {
+            term: LossTerm::Literal {
+                lexical: "a".to_owned(),
+                datatype: "urn:d".to_owned(),
+                language: Some("en".to_owned()),
+                direction: None,
+            },
+        };
         let mut shape = Shape(String::new());
         subject.visit(&mut shape);
         assert_eq!(

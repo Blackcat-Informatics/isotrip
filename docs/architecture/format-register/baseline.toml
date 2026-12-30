@@ -289,23 +289,23 @@ count = 1
 
 [[row]]
 id = 'direction:isotrip-ledger:gts-loss-matrix-json-write'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-ledger/src/lib.rs'
-anchor = 'pub fn rdf_gts_loss_matrix_json('
+anchor = 'pub fn rdf_gts_loss_matrix('
 count = 1
 
 [[row]]
 id = 'direction:isotrip-ledger:loss-ledger-json-write'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-ledger/src/lib.rs'
-anchor = 'pub fn render_json_in('
+anchor = 'pub fn document_in('
 count = 1
 
 [[row]]
 id = 'direction:isotrip-ledger:loss-matrix-json-write'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-ledger/src/lib.rs'
-anchor = 'pub fn loss_matrix_json('
+anchor = 'pub fn loss_matrix('
 count = 1
 
 [[row]]
@@ -2483,8 +2483,8 @@ bypass = 0
 
 [[name]]
 id = 'name:crates/isotrip-convert/src/report.rs:json'
-count = 12
-bypass = 12
+count = 10
+bypass = 10
 
 [[name]]
 id = 'name:crates/isotrip-convert/src/report.rs:trig'
@@ -2568,8 +2568,8 @@ bypass = 2
 
 [[name]]
 id = 'name:crates/isotrip-ledger/src/lib.rs:json'
-count = 145
-bypass = 145
+count = 135
+bypass = 135
 
 [[name]]
 id = 'name:crates/isotrip-ledger/src/lib.rs:jsonld'
@@ -2633,12 +2633,12 @@ bypass = 3
 
 [[name]]
 id = 'name:crates/isotrip-ledger/src/occurrence.rs:gts'
-count = 7
-bypass = 7
+count = 5
+bypass = 5
 
 [[name]]
 id = 'name:crates/isotrip-ledger/src/occurrence.rs:json'
-count = 7
+count = 4
 bypass = 3
 
 [[name]]

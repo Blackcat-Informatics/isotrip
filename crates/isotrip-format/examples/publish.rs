@@ -295,6 +295,19 @@ fn event_mappings(path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// The ledger of losses with no white space between its tokens.
+fn loss_records(path: &Path) -> Result<()> {
+    let name = "loss-ledger";
+    let mut spec = definition(&Alias::lookup(name)?).ok_or(Code::Capability)?;
+    spec.id = format!("urn:example:{name}");
+    let Storage::Events(binding) = &mut spec.storage else {
+        return Err(Code::Schema.into());
+    };
+    binding.rules = isotrip_format::EventRules::Members(isotrip_format::MemberLayout::Compact);
+    store(path, name, &spec)?;
+    Ok(())
+}
+
 fn configured_trees(path: &Path) -> Result<()> {
     for (name, feature) in [("toml", Feature::TemporalValue), ("yaml", Feature::Alias)] {
         let mut spec = definition(&Alias::lookup(name)?).ok_or(Code::Capability)?;
@@ -333,6 +346,7 @@ fn documents(path: &Path) -> Result<()> {
     configured_trees(path)?;
     datasets(path)?;
     event_mappings(path)?;
+    loss_records(path)?;
     let mut request = isotrip_format::ContractSpec::rows();
     request.fields.input = "sourceDigest".into();
     request.omit_empty_waivers = true;

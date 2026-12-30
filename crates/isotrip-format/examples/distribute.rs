@@ -666,6 +666,18 @@ fn datasets() -> impl Iterator<Item = (&'static str, Option<&'static str>, &'sta
     })
 }
 
+/// A definition of loss records with an extent for one row of each loss of a
+/// large source.
+fn loss_records(name: &str, levels: u8) -> FormatSpec {
+    let mut spec = events(name, broken_lines(levels));
+    if let Storage::Events(binding) = &mut spec.storage {
+        binding.bytes = 1 << 30;
+        binding.events = 1 << 27;
+        binding.model_bytes = 1 << 30;
+    }
+    spec
+}
+
 /// The published account of loss: the registered pairs and one conversion.
 fn losses() -> [(&'static str, Option<&'static str>, &'static str, FormatSpec); 2] {
     [
@@ -673,13 +685,13 @@ fn losses() -> [(&'static str, Option<&'static str>, &'static str, FormatSpec); 
             "loss-matrix",
             None,
             "application/vnd.isotrip.loss-matrix+json",
-            events("loss-matrix", broken_lines(2)),
+            loss_records("loss-matrix", 2),
         ),
         (
             "loss-ledger",
             None,
             "application/vnd.isotrip.loss-ledger+json",
-            events("loss-ledger", broken_lines(3)),
+            loss_records("loss-ledger", 3),
         ),
     ]
 }

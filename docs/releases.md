@@ -356,13 +356,15 @@ and one dependency graph holds one 5.x release of a crate. A release of
 isotrip therefore needs every PurRDF release that it requires to be
 published first.
 
-`isotrip-ledger` keeps its own loss registry, which holds the loss rows of
-the `unit` source and the `itp` codec. Publish a release in which
-`isotrip-ledger` re-exports the loss registry of `purrdf-core` only after a
-published release of `purrdf-core` registers those rows. That isotrip
-release requires the PurRDF release that holds the rows. Raise the PurRDF
-requirements of the workspace to it, and build and test isotrip against it
-before the release.
+`isotrip-ledger` owns the loss registry, with the loss rows of the `unit`
+source and the `itp` codec. The registry needs no loss row of
+`purrdf-core`, so a change of the registry waits for no PurRDF release. The
+installed definition of the
+[loss matrix](../spec/formats/README.md#single-root-event-mappings) writes
+the published rows, and a test compares them with the
+[saved bytes](../crates/isotrip-ledger/tests/loss-matrix.json). When a
+release removes a pair, change the saved bytes in the same pull request and
+name each removed row.
 
 The [identity comparison](../conformance/README.md#compare-document-identities)
 runs the same inputs through isotrip crates and through PurRDF 5.1.5 crates

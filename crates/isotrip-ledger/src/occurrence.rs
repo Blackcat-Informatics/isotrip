@@ -14,10 +14,12 @@
 use std::borrow::Cow;
 use std::fmt::Write as _;
 
+use isotrip_value::{Decode, Model, ModelError, ModelPath, ValueReader};
 use thin_rust_error::{ErrorValue, ErrorVisitor, StructuredError};
 
 /// Where a loss occurred.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Default, Model)]
+#[model(tag = "kind", rename_all = "kebab-case")]
 #[non_exhaustive]
 pub enum LossSite {
     /// The producer names no position.
@@ -53,13 +55,17 @@ pub enum LossSite {
 }
 
 /// The name of a graph in a dataset.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Model)]
+#[model(tag = "kind", rename_all = "kebab-case")]
 #[non_exhaustive]
 pub enum LossGraphName {
     /// The default graph.
     Default,
     /// A graph named by an IRI.
-    Iri(String),
+    Iri {
+        /// The IRI.
+        value: String,
+    },
     /// A graph named by a blank node: its label and, when the producer scopes
     /// labels, its scope.
     Blank {
@@ -71,11 +77,15 @@ pub enum LossGraphName {
 }
 
 /// An RDF term, kept with every part that identifies it.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Model)]
+#[model(tag = "kind", rename_all = "kebab-case")]
 #[non_exhaustive]
 pub enum LossTerm {
     /// An IRI.
-    Iri(String),
+    Iri {
+        /// The IRI.
+        value: String,
+    },
     /// A blank node: its label and, when the producer scopes labels, its scope.
     Blank {
         /// The blank-node label.
@@ -93,6 +103,7 @@ pub enum LossTerm {
         /// The language tag.
         language: Option<String>,
         /// The base direction of a directional language-tagged literal.
+        #[model(with = direction)]
         direction: Option<purrdf_events::TextDirection>,
     },
     /// A triple term.
@@ -105,45 +116,65 @@ pub enum LossTerm {
         object: Box<Self>,
     },
     /// A term known only by its index in the producer's term table.
-    Indexed(u64),
+    Indexed {
+        /// The index.
+        index: u64,
+    },
 }
 
 /// What a loss concerns.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Default, Model)]
+#[model(tag = "kind", rename_all = "kebab-case")]
 #[non_exhaustive]
 pub enum LossSubject {
     /// The loss concerns no particular subject.
     #[default]
     Absent,
     /// An RDF term.
-    Term(LossTerm),
+    Term {
+        /// The term.
+        term: LossTerm,
+    },
     /// A source row, by its kind and the SHA-256 digest of its canonical JSON
     /// form.
     Row {
         /// The row kind, such as `quad`, `reifier` or `annotation`.
+        #[model(rename = "row_kind")]
         kind: String,
         /// The SHA-256 digest of the row's canonical JSON form.
+        #[model(with = digest)]
         digest: [u8; 32],
     },
     /// A record a document names by an identifier of its own (an LPG node or
     /// edge id, a research-object entity id), by its kind and that identifier.
     Resource {
         /// The record kind, such as `node`, `edge` or `statement`.
+        #[model(rename = "resource_kind")]
         kind: String,
         /// The identifier the document assigns.
         identifier: String,
     },
     /// A graph.
-    Graph(LossGraphName),
+    Graph {
+        /// The graph name.
+        graph: LossGraphName,
+    },
     /// A JSON Pointer, as its unescaped reference tokens in order. Built from
     /// text only through [`LossSubject::parse_pointer`].
-    Pointer(Vec<String>),
+    Pointer {
+        /// The reference tokens.
+        tokens: Vec<String>,
+    },
     /// A node of an XML document, as its path of steps from the root element.
-    Path(Vec<LossPathStep>),
+    Path {
+        /// The steps.
+        steps: Vec<LossPathStep>,
+    },
 }
 
 /// One step of a [`LossSubject::Path`].
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Model)]
+#[model(tag = "kind", rename_all = "kebab-case")]
 #[non_exhaustive]
 pub enum LossPathStep {
     /// An element, by its local name and its 1-based position among its
@@ -193,26 +224,145 @@ impl StructuredError for LossPointerError {
 }
 
 /// The value of one [`LossDetail`].
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Model)]
+#[model(tag = "kind", rename_all = "kebab-case")]
 #[non_exhaustive]
 pub enum LossValue {
     /// A count.
-    Count(u64),
+    Count {
+        /// The count.
+        count: u64,
+    },
     /// An identifier, such as a segment head id.
-    Identifier(String),
+    Identifier {
+        /// The identifier.
+        identifier: String,
+    },
     /// A term.
-    Term(LossTerm),
+    Term {
+        /// The term.
+        term: LossTerm,
+    },
     /// A graph name.
-    Graph(LossGraphName),
+    Graph {
+        /// The graph name.
+        graph: LossGraphName,
+    },
 }
 
 /// One named, typed fact about a loss occurrence.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Model)]
+#[model(from = DetailRecord, into = DetailRecord)]
 pub struct LossDetail {
     /// The stable name of the fact, kebab-case.
     pub name: Cow<'static, str>,
     /// The fact.
     pub value: LossValue,
+}
+
+/// The record of a [`LossDetail`], with the tag that every ledger member has.
+#[derive(Model)]
+#[model(tag = "kind", rename_all = "kebab-case")]
+enum DetailRecord {
+    Detail {
+        #[model(decode_with = owned_name)]
+        name: Cow<'static, str>,
+        value: LossValue,
+    },
+}
+
+impl From<DetailRecord> for LossDetail {
+    fn from(record: DetailRecord) -> Self {
+        let DetailRecord::Detail { name, value } = record;
+        Self { name, value }
+    }
+}
+
+impl From<&LossDetail> for DetailRecord {
+    fn from(detail: &LossDetail) -> Self {
+        Self::Detail {
+            name: detail.name.clone(),
+            value: detail.value.clone(),
+        }
+    }
+}
+
+/// Read a stable name, which the detail owns.
+fn owned_name(
+    path: &ModelPath<'_>,
+    reader: &mut dyn ValueReader<'_>,
+) -> Result<Cow<'static, str>, ModelError> {
+    String::decode(path, reader).map(Cow::Owned)
+}
+
+/// The digest of a row as lowercase hexadecimal text.
+mod digest {
+    use isotrip_value::{
+        Decode, Description, Encode, ModelError, ModelPath, Shape, ValueReader, ValueWriter,
+    };
+
+    pub(super) fn describe() -> Description {
+        Description {
+            name: None,
+            shape: Shape::Text,
+        }
+    }
+
+    pub(super) fn encode(
+        digest: &[u8; 32],
+        path: &ModelPath<'_>,
+        writer: &mut dyn ValueWriter,
+    ) -> Result<(), ModelError> {
+        thin_rust_hex::Lower(digest)
+            .to_string()
+            .encode(path, writer)
+    }
+
+    pub(super) fn decode(
+        path: &ModelPath<'_>,
+        reader: &mut dyn ValueReader<'_>,
+    ) -> Result<[u8; 32], ModelError> {
+        let text = String::decode(path, reader)?;
+        thin_rust_hex::decode_32_canonical(&text)
+            .ok_or_else(|| ModelError::mismatch(path, "64 lowercase hexadecimal digits"))
+    }
+}
+
+/// A base direction as its RDF 1.2 token.
+mod direction {
+    use isotrip_value::{
+        Decode, Describe, Description, Encode, ModelError, ModelPath, ValueReader, ValueWriter,
+    };
+    use purrdf_events::TextDirection;
+
+    pub(super) fn describe() -> Description {
+        <Option<String>>::describe()
+    }
+
+    #[expect(
+        clippy::ref_option,
+        clippy::trivially_copy_pass_by_ref,
+        reason = "the derive passes a `with` field by reference"
+    )]
+    pub(super) fn encode(
+        direction: &Option<TextDirection>,
+        path: &ModelPath<'_>,
+        writer: &mut dyn ValueWriter,
+    ) -> Result<(), ModelError> {
+        direction.map(TextDirection::as_str).encode(path, writer)
+    }
+
+    pub(super) fn decode(
+        path: &ModelPath<'_>,
+        reader: &mut dyn ValueReader<'_>,
+    ) -> Result<Option<TextDirection>, ModelError> {
+        <Option<String>>::decode(path, reader)?
+            .map(|token| {
+                TextDirection::from_str_token(&token)
+                    .ok_or_else(|| ModelError::mismatch(path, "ltr or rtl"))
+            })
+            .transpose()
+    }
 }
 
 impl LossDetail {
@@ -221,7 +371,7 @@ impl LossDetail {
     pub const fn count(name: &'static str, count: u64) -> Self {
         Self {
             name: Cow::Borrowed(name),
-            value: LossValue::Count(count),
+            value: LossValue::Count { count },
         }
     }
 
@@ -230,7 +380,9 @@ impl LossDetail {
     pub fn identifier(name: &'static str, identifier: impl Into<String>) -> Self {
         Self {
             name: Cow::Borrowed(name),
-            value: LossValue::Identifier(identifier.into()),
+            value: LossValue::Identifier {
+                identifier: identifier.into(),
+            },
         }
     }
 
@@ -239,7 +391,7 @@ impl LossDetail {
     pub const fn term(name: &'static str, term: LossTerm) -> Self {
         Self {
             name: Cow::Borrowed(name),
-            value: LossValue::Term(term),
+            value: LossValue::Term { term },
         }
     }
 
@@ -248,7 +400,7 @@ impl LossDetail {
     pub const fn graph(name: &'static str, graph: LossGraphName) -> Self {
         Self {
             name: Cow::Borrowed(name),
-            value: LossValue::Graph(graph),
+            value: LossValue::Graph { graph },
         }
     }
 }
@@ -276,16 +428,16 @@ impl LossSubject {
     pub fn text(&self) -> Option<String> {
         match self {
             Self::Absent => None,
-            Self::Term(term) => Some(term.to_string()),
+            Self::Term { term } => Some(term.to_string()),
             Self::Row { kind, digest } => Some(format!("{kind} {}", thin_rust_hex::Lower(digest))),
             Self::Resource { kind, identifier } => Some(format!("{kind} {identifier}")),
-            Self::Graph(graph) => Some(graph.to_string()),
-            Self::Path(steps) => {
+            Self::Graph { graph } => Some(graph.to_string()),
+            Self::Path { steps } => {
                 let mut out = String::new();
                 present_path(steps, &mut out);
                 Some(out)
             }
-            Self::Pointer(tokens) => {
+            Self::Pointer { tokens } => {
                 let mut out = String::from("#");
                 for token in tokens {
                     purrdf_lex::json_pointer::push_token(&mut out, token);
@@ -306,7 +458,9 @@ impl LossSubject {
     /// or `1`.
     pub fn parse_pointer(pointer: &str) -> Result<Self, LossPointerError> {
         purrdf_lex::json_pointer::tokens(pointer)
-            .map(|tokens| Self::Pointer(tokens.into_iter().map(Cow::into_owned).collect()))
+            .map(|tokens| Self::Pointer {
+                tokens: tokens.into_iter().map(Cow::into_owned).collect(),
+            })
             .ok_or_else(|| LossPointerError {
                 text: pointer.to_owned(),
             })
@@ -356,7 +510,7 @@ impl StructuredError for LossSite {
 impl StructuredError for LossGraphName {
     thin_rust_error::error_visit! {
         Default => "loss-graph-default" {},
-        Iri(iri) => "loss-graph-iri" { "iri" => Identifier(iri) },
+        Iri { value } => "loss-graph-iri" { "iri" => Identifier(value) },
         Blank { label, scope } => "loss-graph-blank" {
             "label" => Text(label),
             "scope" => Value(scope.as_deref().map_or(ErrorValue::Absent, ErrorValue::Text)),
@@ -366,7 +520,7 @@ impl StructuredError for LossGraphName {
 
 impl StructuredError for LossTerm {
     thin_rust_error::error_visit! {
-        Iri(iri) => "loss-term-iri" { "iri" => Identifier(iri) },
+        Iri { value } => "loss-term-iri" { "iri" => Identifier(value) },
         Blank { label, scope } => "loss-term-blank" {
             "label" => Text(label),
             "scope" => Value(scope.as_deref().map_or(ErrorValue::Absent, ErrorValue::Text)),
@@ -382,7 +536,7 @@ impl StructuredError for LossTerm {
             "predicate" => Record(&**predicate),
             "object" => Record(&**object),
         },
-        Indexed(index) => "loss-term-indexed" { "index" => Unsigned(u128::from(*index)) },
+        Indexed { index } => "loss-term-indexed" { "index" => Unsigned(u128::from(*index)) },
     }
 }
 
@@ -390,7 +544,7 @@ impl StructuredError for LossSubject {
     fn visit<'error>(&'error self, visitor: &mut dyn ErrorVisitor<'error>) {
         match self {
             Self::Absent => visitor.variant("loss-subject-absent"),
-            Self::Term(term) => {
+            Self::Term { term } => {
                 visitor.variant("loss-subject-term");
                 visitor.value(Some("term"), ErrorValue::Record(term));
             }
@@ -404,7 +558,7 @@ impl StructuredError for LossSubject {
                 visitor.value(Some("kind"), ErrorValue::Code(kind));
                 visitor.value(Some("identifier"), ErrorValue::Text(identifier));
             }
-            Self::Path(steps) => {
+            Self::Path { steps } => {
                 visitor.variant("loss-subject-path");
                 visitor.begin_list(Some("steps"), steps.len());
                 for step in steps {
@@ -412,11 +566,11 @@ impl StructuredError for LossSubject {
                 }
                 visitor.end_list();
             }
-            Self::Graph(graph) => {
+            Self::Graph { graph } => {
                 visitor.variant("loss-subject-graph");
                 visitor.value(Some("graph"), ErrorValue::Record(graph));
             }
-            Self::Pointer(tokens) => {
+            Self::Pointer { tokens } => {
                 visitor.variant("loss-subject-pointer");
                 visitor.begin_list(Some("tokens"), tokens.len());
                 for token in tokens {
@@ -440,10 +594,10 @@ impl StructuredError for LossPathStep {
 
 impl StructuredError for LossValue {
     thin_rust_error::error_visit! {
-        Count(count) => "loss-value-count" { "count" => Unsigned(u128::from(*count)) },
-        Identifier(identifier) => "loss-value-identifier" { "identifier" => Text(identifier) },
-        Term(term) => "loss-value-term" { "term" => Record(term) },
-        Graph(graph) => "loss-value-graph" { "graph" => Record(graph) },
+        Count { count } => "loss-value-count" { "count" => Unsigned(u128::from(*count)) },
+        Identifier { identifier } => "loss-value-identifier" { "identifier" => Text(identifier) },
+        Term { term } => "loss-value-term" { "term" => Record(term) },
+        Graph { graph } => "loss-value-graph" { "graph" => Record(graph) },
     }
 }
 
@@ -464,7 +618,7 @@ impl LossGraphName {
     fn present(&self, out: &mut String) {
         match self {
             Self::Default => out.push_str("the default graph"),
-            Self::Iri(iri) => {
+            Self::Iri { value: iri } => {
                 let _ = write!(out, "<{iri}>");
             }
             Self::Blank {
@@ -483,7 +637,7 @@ impl LossGraphName {
 impl LossTerm {
     fn present(&self, out: &mut String) {
         let _ = match self {
-            Self::Iri(iri) => write!(out, "<{iri}>"),
+            Self::Iri { value: iri } => write!(out, "<{iri}>"),
             Self::Blank {
                 label,
                 scope: Some(scope),
@@ -525,7 +679,7 @@ impl LossTerm {
                 out.push_str(" >>");
                 Ok(())
             }
-            Self::Indexed(index) => write!(out, "term {index}"),
+            Self::Indexed { index } => write!(out, "term {index}"),
         };
     }
 }
@@ -575,7 +729,7 @@ impl LossSubject {
     pub(super) fn present(&self, out: &mut String) {
         match self {
             Self::Absent => {}
-            Self::Term(term) => {
+            Self::Term { term } => {
                 out.push_str("concerning ");
                 term.present(out);
             }
@@ -589,15 +743,15 @@ impl LossSubject {
             Self::Resource { kind, identifier } => {
                 let _ = write!(out, "concerning {kind} {identifier}");
             }
-            Self::Path(steps) => {
+            Self::Path { steps } => {
                 out.push_str("concerning ");
                 present_path(steps, out);
             }
-            Self::Graph(graph) => {
+            Self::Graph { graph } => {
                 out.push_str("concerning graph ");
                 graph.present(out);
             }
-            Self::Pointer(tokens) => {
+            Self::Pointer { tokens } => {
                 out.push_str("concerning ");
                 if tokens.is_empty() {
                     out.push_str("the document root");
@@ -614,320 +768,12 @@ impl LossDetail {
     pub(super) fn present(&self, out: &mut String) {
         let _ = write!(out, "{}: ", self.name);
         match &self.value {
-            LossValue::Count(count) => {
+            LossValue::Count { count } => {
                 let _ = write!(out, "{count}");
             }
-            LossValue::Identifier(identifier) => out.push_str(identifier),
-            LossValue::Term(term) => term.present(out),
-            LossValue::Graph(graph) => graph.present(out),
+            LossValue::Identifier { identifier } => out.push_str(identifier),
+            LossValue::Term { term } => term.present(out),
+            LossValue::Graph { graph } => graph.present(out),
         }
-    }
-}
-
-// ---------------------------------------------------------------------------
-// JSON
-// ---------------------------------------------------------------------------
-
-/// A minimal writer for the ledger's typed members. Every object carries a
-/// `kind` member naming its variant, so a reader dispatches on one string.
-pub(super) struct JsonWriter<'out> {
-    out: &'out mut String,
-}
-
-impl<'out> JsonWriter<'out> {
-    pub(super) const fn new(out: &'out mut String) -> Self {
-        Self { out }
-    }
-
-    pub(super) fn entry(&mut self, entry: &super::LossEntry, intentional: bool, versioned: bool) {
-        let indent = if versioned { "      " } else { "    " };
-        self.out
-            .push_str(if versioned { "    {\n" } else { "  {\n" });
-        self.member_line(indent, "code", |w| w.string(&entry.code), false);
-        self.member_line(indent, "from", |w| w.string(&entry.from), false);
-        self.member_line(indent, "to", |w| w.string(&entry.to), false);
-        self.member_line(
-            indent,
-            "intentional",
-            |w| {
-                w.out.push_str(if intentional { "true" } else { "false" });
-            },
-            false,
-        );
-        self.member_line(indent, "note", |w| w.string(&entry.note), !versioned);
-        if versioned {
-            self.member_line(indent, "site", |w| w.site(&entry.site), false);
-            self.member_line(indent, "subject", |w| w.subject(&entry.subject), false);
-            self.member_line(indent, "detail", |w| w.details(&entry.detail), true);
-        }
-        self.out.push_str(if versioned { "    }" } else { "  }" });
-    }
-
-    fn member_line(&mut self, indent: &str, name: &str, body: impl FnOnce(&mut Self), last: bool) {
-        self.out.push_str(indent);
-        self.out.push('"');
-        self.out.push_str(name);
-        self.out.push_str("\": ");
-        body(self);
-        if !last {
-            self.out.push(',');
-        }
-        self.out.push('\n');
-    }
-
-    fn string(&mut self, value: &str) {
-        self.out.push('"');
-        super::escape_json_into(self.out, value);
-        self.out.push('"');
-    }
-
-    fn optional_string(&mut self, value: Option<&str>) {
-        match value {
-            Some(value) => self.string(value),
-            None => self.out.push_str("null"),
-        }
-    }
-
-    fn optional_number<T: std::fmt::Display>(&mut self, value: Option<T>) {
-        match value {
-            Some(value) => {
-                let _ = write!(self.out, "{value}");
-            }
-            None => self.out.push_str("null"),
-        }
-    }
-
-    /// Open an object with its `kind`; later members go through [`Self::member`].
-    fn open(&mut self, kind: &str) {
-        self.out.push_str("{\"kind\": ");
-        self.string(kind);
-    }
-
-    fn member(&mut self, name: &str) {
-        self.out.push_str(", ");
-        self.string(name);
-        self.out.push_str(": ");
-    }
-
-    fn close(&mut self) {
-        self.out.push('}');
-    }
-
-    fn site(&mut self, site: &LossSite) {
-        match site {
-            LossSite::Unspecified => self.open("unspecified"),
-            LossSite::Document { path, line, column } => {
-                self.open("document");
-                self.member("path");
-                self.optional_string(path.as_deref());
-                self.member("line");
-                self.optional_number(*line);
-                self.member("column");
-                self.optional_number(*column);
-            }
-            LossSite::Gts {
-                segment,
-                frame,
-                term,
-                quad,
-                reifier,
-            } => {
-                self.open("gts");
-                self.member("segment");
-                self.optional_number(*segment);
-                self.member("frame");
-                self.optional_number(*frame);
-                self.member("term");
-                self.optional_number(*term);
-                self.member("quad");
-                self.optional_number(*quad);
-                self.member("reifier");
-                self.optional_number(*reifier);
-            }
-            LossSite::Stage { name } => {
-                self.open("stage");
-                self.member("name");
-                self.string(name);
-            }
-        }
-        self.close();
-    }
-
-    fn graph(&mut self, graph: &LossGraphName) {
-        match graph {
-            LossGraphName::Default => self.open("default"),
-            LossGraphName::Iri(iri) => {
-                self.open("iri");
-                self.member("value");
-                self.string(iri);
-            }
-            LossGraphName::Blank { label, scope } => {
-                self.open("blank");
-                self.member("label");
-                self.string(label);
-                self.member("scope");
-                self.optional_string(scope.as_deref());
-            }
-        }
-        self.close();
-    }
-
-    fn term(&mut self, term: &LossTerm) {
-        match term {
-            LossTerm::Iri(iri) => {
-                self.open("iri");
-                self.member("value");
-                self.string(iri);
-            }
-            LossTerm::Blank { label, scope } => {
-                self.open("blank");
-                self.member("label");
-                self.string(label);
-                self.member("scope");
-                self.optional_string(scope.as_deref());
-            }
-            LossTerm::Literal {
-                lexical,
-                datatype,
-                language,
-                direction,
-            } => {
-                self.open("literal");
-                self.member("lexical");
-                self.string(lexical);
-                self.member("datatype");
-                self.string(datatype);
-                self.member("language");
-                self.optional_string(language.as_deref());
-                self.member("direction");
-                self.optional_string(direction.map(purrdf_events::TextDirection::as_str));
-            }
-            LossTerm::Triple {
-                subject,
-                predicate,
-                object,
-            } => {
-                self.open("triple");
-                self.member("subject");
-                self.term(subject);
-                self.member("predicate");
-                self.term(predicate);
-                self.member("object");
-                self.term(object);
-            }
-            LossTerm::Indexed(index) => {
-                self.open("indexed");
-                self.member("index");
-                let _ = write!(self.out, "{index}");
-            }
-        }
-        self.close();
-    }
-
-    fn subject(&mut self, subject: &LossSubject) {
-        match subject {
-            LossSubject::Absent => self.open("absent"),
-            LossSubject::Term(term) => {
-                self.open("term");
-                self.member("term");
-                self.term(term);
-            }
-            LossSubject::Row { kind, digest } => {
-                self.open("row");
-                self.member("row_kind");
-                self.string(kind);
-                self.member("digest");
-                let _ = write!(self.out, "\"{}\"", thin_rust_hex::Lower(digest));
-            }
-            LossSubject::Resource { kind, identifier } => {
-                self.open("resource");
-                self.member("resource_kind");
-                self.string(kind);
-                self.member("identifier");
-                self.string(identifier);
-            }
-            LossSubject::Path(steps) => {
-                self.open("path");
-                self.member("steps");
-                self.out.push('[');
-                for (position, step) in steps.iter().enumerate() {
-                    if position > 0 {
-                        self.out.push_str(", ");
-                    }
-                    match step {
-                        LossPathStep::Element { name, position } => {
-                            self.open("element");
-                            self.member("name");
-                            self.string(name);
-                            self.member("position");
-                            let _ = write!(self.out, "{position}");
-                        }
-                        LossPathStep::Attribute { name } => {
-                            self.open("attribute");
-                            self.member("name");
-                            self.string(name);
-                        }
-                    }
-                    self.close();
-                }
-                self.out.push(']');
-            }
-            LossSubject::Graph(graph) => {
-                self.open("graph");
-                self.member("graph");
-                self.graph(graph);
-            }
-            LossSubject::Pointer(tokens) => {
-                self.open("pointer");
-                self.member("tokens");
-                self.out.push('[');
-                for (position, token) in tokens.iter().enumerate() {
-                    if position > 0 {
-                        self.out.push_str(", ");
-                    }
-                    self.string(token);
-                }
-                self.out.push(']');
-            }
-        }
-        self.close();
-    }
-
-    fn details(&mut self, details: &[LossDetail]) {
-        self.out.push('[');
-        for (position, detail) in details.iter().enumerate() {
-            if position > 0 {
-                self.out.push_str(", ");
-            }
-            self.open("detail");
-            self.member("name");
-            self.string(&detail.name);
-            self.member("value");
-            match &detail.value {
-                LossValue::Count(count) => {
-                    self.open("count");
-                    self.member("count");
-                    let _ = write!(self.out, "{count}");
-                }
-                LossValue::Identifier(identifier) => {
-                    self.open("identifier");
-                    self.member("identifier");
-                    self.string(identifier);
-                }
-                LossValue::Term(term) => {
-                    self.open("term");
-                    self.member("term");
-                    self.term(term);
-                }
-                LossValue::Graph(graph) => {
-                    self.open("graph");
-                    self.member("graph");
-                    self.graph(graph);
-                }
-            }
-            self.close();
-            self.close();
-        }
-        self.out.push(']');
     }
 }

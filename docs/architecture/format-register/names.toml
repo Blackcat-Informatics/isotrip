@@ -109,8 +109,8 @@ note = 'The name occurs in the namespace of the XML Schema datatypes, which sele
 [[name]]
 path = 'crates/isotrip-convert/src/report.rs'
 token = 'json'
-count = 12
-bypass = 12
+count = 10
+bypass = 10
 
 [[name]]
 path = 'crates/isotrip-convert/src/report.rs'
@@ -211,8 +211,8 @@ bypass = 2
 [[name]]
 path = 'crates/isotrip-ledger/src/lib.rs'
 token = 'json'
-count = 145
-bypass = 145
+count = 135
+bypass = 135
 
 [[name]]
 path = 'crates/isotrip-ledger/src/lib.rs'
@@ -289,13 +289,13 @@ bypass = 3
 [[name]]
 path = 'crates/isotrip-ledger/src/occurrence.rs'
 token = 'gts'
-count = 7
-bypass = 7
+count = 5
+bypass = 5
 
 [[name]]
 path = 'crates/isotrip-ledger/src/occurrence.rs'
 token = 'json'
-count = 7
+count = 4
 bypass = 3
 note = 'The writer renders the fixed JSON encoding of the ledger, and the other occurrences address sites with the JSON Pointer syntax.'
 

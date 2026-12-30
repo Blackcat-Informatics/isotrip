@@ -525,41 +525,44 @@ note = 'The selected traversal retains ordered occurrences under the declared ex
 [[direction]]
 id = 'direction:isotrip-ledger:gts-loss-matrix-json-write'
 path = 'crates/isotrip-ledger/src/lib.rs'
-anchor = 'pub fn rdf_gts_loss_matrix_json('
+anchor = 'pub fn rdf_gts_loss_matrix('
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:events:member-layout'
 format = 'RDF and GTS loss matrix JSON'
 edition = ''
 direction = 'write'
 model = 'typed records'
 own = 'format'
-note = 'The fixed RDF and GTS loss contracts are written as a JSON array, without any GTS reader or writer.'
+note = 'The fixed RDF and GTS loss contracts are typed rows. The installed definition of the loss matrix writes them.'
 
 [[direction]]
 id = 'direction:isotrip-ledger:loss-ledger-json-write'
 path = 'crates/isotrip-ledger/src/lib.rs'
-anchor = 'pub fn render_json_in('
+anchor = 'pub fn document_in('
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:events:member-layout'
 format = 'loss ledger JSON'
 edition = ''
 direction = 'write'
 model = 'typed records'
 own = 'format'
-note = 'Loss entries are sorted and written in a JSON shape with a schema version.'
+note = 'Loss entries are sorted into a typed document with a schema version. The installed definition of the loss ledger writes it.'
 
 [[direction]]
 id = 'direction:isotrip-ledger:loss-matrix-json-write'
 path = 'crates/isotrip-ledger/src/lib.rs'
-anchor = 'pub fn loss_matrix_json('
+anchor = 'pub fn loss_matrix('
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:events:member-layout'
 format = 'loss matrix JSON'
 edition = ''
 direction = 'write'
 model = 'typed records'
 own = 'format'
-note = 'The built-in registry of loss pairs is written as a JSON array.'
+note = 'The built-in registry of loss pairs is typed rows. The installed definition of the loss matrix writes them.'
 
 [[direction]]
 id = 'direction:isotrip-markdown:markdown-author'

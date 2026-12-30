@@ -602,7 +602,7 @@ pub enum Feature {
     NonTextKey,
     /// An explicitly present option whose value also spells absence.
     PresentNull,
-    /// A variant with a representation other than an external tag.
+    /// A variant with a tag that is neither external nor internal.
     OtherTag,
     /// A number outside the finite range.
     NonFiniteNumber,

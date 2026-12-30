@@ -4,12 +4,31 @@
 //! The rendered loss matrix is a published contract. Its bytes stay fixed
 //! whichever crate holds the registry.
 
-use crate::loss_matrix_json;
+use crate::{LedgerDocument, LossLedger, LossMatrix, loss_matrix};
+use isotrip_format::Cancellation;
+use isotrip_value::Encode;
+
+/// The bytes that the installed definition `id` gives `document`.
+fn written(id: &str, document: &impl Encode) -> String {
+    let binding = isotrip_tree::events::installed(id).expect("an installed definition");
+    let bytes = binding
+        .encode(document, &Cancellation::default())
+        .expect("a document within the definition");
+    String::from_utf8(bytes).expect("UTF-8")
+}
+
+pub(crate) fn matrix_json(matrix: &LossMatrix<'_>) -> String {
+    written(LossMatrix::DEFINITION, matrix)
+}
+
+pub(crate) fn ledger_json(ledger: &LossLedger) -> String {
+    written(LedgerDocument::DEFINITION, &ledger.document())
+}
 
 #[test]
 fn the_registered_matrix_renders_the_saved_bytes() {
     let saved = include_str!("../tests/loss-matrix.json");
-    let rendered = loss_matrix_json();
+    let rendered = matrix_json(&loss_matrix());
     for (index, (now, then)) in rendered.lines().zip(saved.lines()).enumerate() {
         assert_eq!(
             now,

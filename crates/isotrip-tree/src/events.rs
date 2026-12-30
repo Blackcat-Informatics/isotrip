@@ -21,6 +21,30 @@ use std::sync::Arc;
 /// A single-root structural traversal and the receiver's effective limits.
 pub type Binding = Registration<Limits>;
 
+/// The registered definition with the identity `id`, with the full extent that
+/// it declares.
+/// # Errors
+/// Refuse an identity that the embedded catalog does not register and a
+/// definition of another model.
+pub fn installed(id: &str) -> Result<Binding, Code> {
+    let (alias, spec) = isotrip_format::catalog()
+        .carriers()
+        .find(|(_, spec)| spec.id == id)
+        .ok_or(Code::Bind)?;
+    let mut limits = Amounts::PORTABLE;
+    for quantity in [
+        Quantity::Input,
+        Quantity::Product,
+        Quantity::Depth,
+        Quantity::Values,
+        Quantity::Scratch,
+        Quantity::Work,
+    ] {
+        limits.set(quantity, usize::MAX);
+    }
+    Binding::compile(&super::registry(), alias.clone(), Arc::clone(spec), limits)
+}
+
 fn failure(plan: &Plan, error: ModelError) -> Error {
     if matches!(
         error.kind(),

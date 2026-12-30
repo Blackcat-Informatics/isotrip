@@ -77,7 +77,7 @@ pub fn record_profile(codec: &Alias) -> Result<LossProfile, crate::LossProfileEr
 ///
 /// Predict, check and render every ledger that can hold a typed file step in
 /// this profile, through the `_in` forms such as
-/// [`LossLedger::render_json_in`](crate::LossLedger::render_json_in) and
+/// [`LossLedger::document_in`](crate::LossLedger::document_in) and
 /// [`check_ledger_sound_in`](crate::check_ledger_sound_in).
 ///
 /// # Panics
@@ -154,8 +154,9 @@ mod tests {
             Ok(())
         );
         assert!(check_ledger_sound(&ledger, "unit", "parquet").is_err());
-        let rendered = ledger.render_json_in(isotrip_profile());
-        assert!(rendered.contains(r#""code": "decimal-spelling-normalized""#));
-        assert!(rendered.contains(r#""identifier": "2""#));
+        let document = ledger.document_in(isotrip_profile());
+        assert_eq!(document.losses[0].code, "decimal-spelling-normalized");
+        assert!(document.losses[0].intentional);
+        assert!(!ledger.document().losses[0].intentional);
     }
 }

@@ -3,12 +3,16 @@
 
 use super::{Preset, Result};
 use isotrip_ledger::{
-    LossDetail, LossEntry, LossGraphName, LossLedger, LossSite, LossSubject, LossValue,
-    isotrip_profile,
+    LedgerDocument, LossDetail, LossEntry, LossGraphName, LossLedger, LossSite, LossSubject,
+    LossValue, isotrip_profile,
 };
+use isotrip_tree::events;
 use isotrip_wire::Hex;
 use std::collections::BTreeMap;
-use std::{fmt::Write as _, sync::Arc};
+use std::{
+    fmt::Write as _,
+    sync::{Arc, LazyLock},
+};
 use thin_rust_sha2::Sha256;
 
 pub(super) use isotrip_ledger::conversion::{
@@ -96,7 +100,7 @@ pub(super) fn omitted(count: usize) -> impl Iterator<Item = Occurrence> {
 /// The number that an entry states, when it states one.
 fn counted(entry: &LossEntry) -> Option<u64> {
     entry.detail.iter().find_map(|detail| match detail.value {
-        LossValue::Count(count) if detail.name == COUNT => Some(count),
+        LossValue::Count { count } if detail.name == COUNT => Some(count),
         _ => None,
     })
 }
@@ -270,7 +274,7 @@ impl Step {
         let mut entries = projected.entries().to_vec();
         if let Some(entry) = entries.iter_mut().find(|entry| entry.code == code) {
             if let Some(detail) = entry.detail.iter_mut().find(|detail| detail.name == COUNT)
-                && let LossValue::Count(known) = &mut detail.value
+                && let LossValue::Count { count: known } = &mut detail.value
             {
                 *known = known.saturating_add(count);
             }
@@ -943,10 +947,25 @@ fn quote(text: &str) -> Result<String> {
     Ok(String::from_utf8(out)?)
 }
 
-fn ledger_json(profile: &isotrip_ledger::LossProfile, ledger: Option<&Arc<LossLedger>>) -> String {
+/// The bytes that the installed definition of a loss ledger gives `ledger`.
+fn ledger_text(profile: &isotrip_ledger::LossProfile, ledger: &LossLedger) -> Result<String> {
+    static DOCUMENT: LazyLock<std::result::Result<events::Binding, isotrip_format::Code>> =
+        LazyLock::new(|| events::installed(LedgerDocument::DEFINITION));
+    let document = DOCUMENT.as_ref().map_err(|code| *code)?;
+    let bytes = document.encode(
+        &ledger.document_in(profile),
+        &isotrip_format::Cancellation::default(),
+    )?;
+    Ok(String::from_utf8(bytes)?)
+}
+
+fn ledger_json(
+    profile: &isotrip_ledger::LossProfile,
+    ledger: Option<&Arc<LossLedger>>,
+) -> Result<String> {
     ledger.map_or_else(
-        || "null".to_owned(),
-        |ledger| ledger.render_json_in(profile),
+        || Ok("null".to_owned()),
+        |ledger| ledger_text(profile, ledger),
     )
 }
 
@@ -1051,15 +1070,15 @@ fn render(ledger: &Ledger, refusal: Option<&Refusal>) -> Result<String> {
             .map_or_else(|| "null".into(), |v| format!(r#""{v}""#));
         let carried = carried_json(ledger, i)?;
         let pins = pins_text(s)?;
-        let contract = s.contract.render_json_in(profile);
-        let projected = ledger_json(profile, s.projected.as_ref());
-        let realized = ledger_json(profile, s.realized.as_ref());
+        let contract = ledger_text(profile, &s.contract)?;
+        let projected = ledger_json(profile, s.projected.as_ref())?;
+        let realized = ledger_json(profile, s.realized.as_ref())?;
         // A record with the same entries as `realized` names it instead, so
         // that no occurrence is written twice.
         let returned = if s.returned.is_some() && s.returned == s.realized {
             r#""realized""#.to_owned()
         } else {
-            ledger_json(profile, s.returned.as_ref())
+            ledger_json(profile, s.returned.as_ref())?
         };
         out.reserve(contract.len() + projected.len() + realized.len() + returned.len() + 360);
         write!(

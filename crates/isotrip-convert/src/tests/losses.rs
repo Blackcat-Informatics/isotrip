@@ -381,14 +381,18 @@ fn losses_are_partitioned_by_cause_once_per_occurrence() -> Result<()> {
             .iter()
             .filter(|entry| entry.code == code)
             .filter(|entry| {
-                entry
-                    .detail
-                    .iter()
-                    .any(|detail| detail.value == LossValue::Graph(graph.clone()))
+                entry.detail.iter().any(|detail| {
+                    detail.value
+                        == LossValue::Graph {
+                            graph: graph.clone(),
+                        }
+                })
             })
             .count()
     };
-    let excluded = LossGraphName::Iri("urn:excluded".to_owned());
+    let excluded = LossGraphName::Iri {
+        value: "urn:excluded".to_owned(),
+    };
     assert_eq!(in_graph(report::UNMAPPED.0, &excluded), 3);
     assert_eq!(in_graph(report::UNMAPPED.0, &LossGraphName::Default), 1);
     assert_eq!(in_graph(report::DIRECTION.0, &LossGraphName::Default), 1);

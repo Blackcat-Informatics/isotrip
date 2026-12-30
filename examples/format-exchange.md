@@ -231,10 +231,12 @@ definition and its pin through `authority.store` and select the pin in
 | --- | --- | --- |
 | `xml` | [Ordered content](../crates/isotrip/tests/event-elements.xml) | `xml` maps the root to `note` in `urn:example:notes`. The rewrite keeps the text on either side of the child. `xml-narrow` excludes those runs. |
 | `cbor` | [Typed keys](../crates/isotrip/tests/event-items.cbor) | `cbor` orders the map by encoded key and preserves the byte string. `cbor-narrow` excludes that value. |
+| `loss-ledger` | [Ledger of losses](../crates/isotrip/tests/loss-ledger.json) | `loss-ledger` removes the white space between tokens. A rewrite without it restores the source. |
 
 The narrow definitions return `E_EXCLUDED` with their identifier in
 `record`. Withdrawing `OrderedText` or `BinaryScalar` from the corresponding
-wide definition returns `E_CAPABILITY`.
+wide definition returns `E_CAPABILITY`, as does withdrawing `NamedMembers`
+from either ledger definition.
 
 ## Supply a layer or lines
 

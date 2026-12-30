@@ -23,7 +23,8 @@
 //! keys and byte strings. Enums use the external representation of
 //! [`ExternalEnumWriter`]: a unit variant is its name as a string, and any
 //! other variant is a one-entry mapping from the variant name to the payload.
-//! Internal, adjacent and untagged enum representations are refused.
+//! An internal tag is the first member of the variant's mapping. Adjacent and
+//! untagged enum representations are refused.
 //! A read returns no partial document vector. A write retains the confirmed
 //! sink prefix and reports its progress on failure.
 

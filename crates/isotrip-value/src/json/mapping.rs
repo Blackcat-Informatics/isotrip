@@ -39,7 +39,7 @@ impl ObjectMapping {
             Representation::NonTextKey => "text JSON map key",
             Representation::Bytes => "JSON value other than bytes",
             Representation::Temporal => "explicit JSON representation for temporal values",
-            Representation::OtherTag => "external enum representation",
+            Representation::OtherTag => "enum with an external or internal tag",
             Representation::PresentNull => "non-null present JSON option",
             Representation::CollectionKey
             | Representation::WideInteger

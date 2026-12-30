@@ -15,7 +15,9 @@
 //! the external representation of [`ExternalEnumWriter`]: a unit variant is
 //! its name as a string, and any other variant is an object with one member,
 //! the variant name, whose value is the payload (`{"Name":[1,2]}`). A unit
-//! variant is also a text map key.
+//! variant is also a text map key. An enum with an internal tag is an object
+//! whose first member is the tag (`{"kind":"Name","length":2}`), and a reader
+//! refuses the tag in any later place.
 
 use crate::{ObjectMapping, Representation};
 use std::borrow::Cow;
@@ -379,7 +381,10 @@ impl<'de> ValueReader<'de> for Reader<'de> {
             Some(Shape::Temporal(_)) => {
                 return Err(mapping.mismatch(path, Representation::Temporal));
             }
-            Some(Shape::TaggedEnum { tag, .. }) if tag != EnumTag::External => {
+            Some(Shape::TaggedEnum {
+                tag: EnumTag::Adjacent { .. } | EnumTag::Untagged,
+                ..
+            }) => {
                 return Err(mapping.mismatch(path, Representation::OtherTag));
             }
             _ => (),
@@ -599,10 +604,16 @@ purrdf_hash::debug_non_exhaustive!(['out, S: ?Sized] Writer<'out, S> { events })
 
 impl<S: Sink + ?Sized> ValueWriter for Writer<'_, S> {
     fn write(&mut self, path: &ModelPath<'_>, event: Event<'_>) -> Result<(), ModelError> {
-        let other_tag = matches!(&event, Event::Begin {
-            kind: Compound::TaggedVariant { tag, .. },
-            ..
-        } if *tag != EnumTag::External);
+        let other_tag = matches!(
+            &event,
+            Event::Begin {
+                kind: Compound::TaggedVariant {
+                    tag: EnumTag::Adjacent { .. } | EnumTag::Untagged,
+                    ..
+                },
+                ..
+            }
+        );
         self.events.write(path, event).map_err(|error| {
             if other_tag {
                 self.events

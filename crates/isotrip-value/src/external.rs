@@ -1,15 +1,20 @@
 // SPDX-FileCopyrightText: 2026 Blackcat Informatics Inc. <paudley@blackcatinformatics.ca>
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
-//! The external enum representation for self-describing codecs.
+//! The external and internal enum representations for self-describing codecs.
 //!
 //! A unit variant is its name as text. Every other variant is a map with one
 //! text key, the variant name, whose value is the payload: the value itself
 //! for a newtype variant, a tuple for a tuple variant and a record for a
 //! record variant. A codec that carries text, text-keyed maps, tuples and
 //! records gets derived enums by wrapping its reader and writer in
-//! [`ExternalEnumReader`] and [`ExternalEnumWriter`]. Other wire tag choices
-//! (internal, adjacent and untagged) are refused at the variant.
+//! [`ExternalEnumReader`] and [`ExternalEnumWriter`].
+//!
+//! An enum that declares an internal tag is a record whose first field is the
+//! tag, with the variant name as text, followed by the fields of the variant.
+//! A reader refuses a record in which another field comes first, so it holds
+//! no part of the record back. The adjacent and untagged choices are refused
+//! at the variant.
 //!
 //! The adapters keep one frame for each open compound. That storage is
 //! admitted through the wrapped codec's own document account, given by
@@ -19,7 +24,7 @@
 
 use std::borrow::Cow;
 
-use purrdf_lex::allocation::{Admission, Memory};
+use purrdf_lex::allocation::{Admission, Memory, StorageError};
 
 use crate::{
     Compound, EnumTag, Event, ModelError, ModelPath, ReadHint, Scalar, Shape, ValueReader,
@@ -137,7 +142,8 @@ enum WriteFrame {
     Variant { container: bool },
 }
 
-/// Write [`Compound::Variant`] events in the external enum representation.
+/// Write [`Compound::Variant`] events in the external enum representation, and
+/// [`Compound::TaggedVariant`] events in the external or internal one.
 ///
 /// All other events pass to the inner writer unchanged. After a refused event
 /// from the adapter or the inner writer, the writer refuses more events and
@@ -167,16 +173,48 @@ impl<W> ExternalEnumWriter<W> {
     }
 }
 
-fn external_tag(path: &ModelPath<'_>, tag: EnumTag) -> Result<(), ModelError> {
-    if tag == EnumTag::External {
-        Ok(())
-    } else {
-        Err(ModelError::mismatch(path, "external enum representation")
-            .unsupported(crate::Representation::OtherTag))
-    }
-}
-
 impl<W: ValueWriter + DocumentStorage> ExternalEnumWriter<W> {
+    fn internal(
+        &mut self,
+        path: &ModelPath<'_>,
+        tag: &'static str,
+        name: &str,
+        shape: VariantShape,
+        members: Option<usize>,
+    ) -> Result<(), ModelError> {
+        match shape {
+            VariantShape::Unit if members.is_some_and(|count| count != 0) => {
+                return Err(ModelError::mismatch(path, "unit variant without members"));
+            }
+            VariantShape::Unit | VariantShape::Record => {}
+            VariantShape::Newtype | VariantShape::Tuple => {
+                return Err(ModelError::mismatch(
+                    path,
+                    "unit or record variant with an internal tag",
+                ));
+            }
+        }
+        let members = match members {
+            Some(count) => Some(
+                count
+                    .checked_add(1)
+                    .ok_or_else(|| ModelError::storage(path, StorageError::SizeOverflow))?,
+            ),
+            None => None,
+        };
+        push_frame(path, &mut self.inner, &mut self.frames, WriteFrame::Plain)?;
+        self.inner.write(
+            path,
+            Event::Begin {
+                kind: Compound::Record,
+                members,
+            },
+        )?;
+        self.inner.write(path, Event::Field(Cow::Borrowed(tag)))?;
+        self.inner
+            .write(path, Event::Scalar(Scalar::Text(Cow::Borrowed(name))))
+    }
+
     fn variant(
         &mut self,
         path: &ModelPath<'_>,
@@ -232,10 +270,15 @@ impl<W: ValueWriter + DocumentStorage> ExternalEnumWriter<W> {
                         name, shape, tag, ..
                     },
                 members,
-            } => {
-                external_tag(path, tag)?;
-                self.variant(path, &name, shape, members)
-            }
+            } => match tag {
+                EnumTag::External => self.variant(path, &name, shape, members),
+                EnumTag::Internal { tag } => self.internal(path, tag, &name, shape, members),
+                EnumTag::Adjacent { .. } | EnumTag::Untagged => Err(ModelError::mismatch(
+                    path,
+                    "enum with an external or internal tag",
+                )
+                .unsupported(crate::Representation::OtherTag)),
+            },
             Event::Begin { kind, members } => {
                 push_frame(path, &mut self.inner, &mut self.frames, WriteFrame::Plain)?;
                 self.inner.write(path, Event::Begin { kind, members })
@@ -294,13 +337,15 @@ enum ReadFrame {
     Variant { container: bool },
 }
 
-/// Read the external enum representation as [`Compound::Variant`] events.
+/// Read the external enum representation as [`Compound::Variant`] events, and
+/// the internal one as [`Compound::TaggedVariant`] events.
 ///
 /// The reader selects the variant from the name on the wire, including a read
 /// alias, and reports the payload shape the enum description gives it. An
 /// unknown name, a unit variant written as a map, a payload variant written
 /// as text and a map with more than one member are refused with the model
-/// path of the variant. All other events pass from the inner reader unchanged.
+/// path of the variant. So is a record of an internally tagged enum whose first
+/// field is not the tag. All other events pass from the inner reader unchanged.
 #[derive(Debug)]
 pub struct ExternalEnumReader<R> {
     inner: R,
@@ -461,6 +506,59 @@ impl<'de, R: ValueReader<'de> + DocumentStorage> ExternalEnumReader<R> {
         })
     }
 
+    fn internal(
+        &mut self,
+        path: &ModelPath<'_>,
+        event: &Event<'de>,
+        tag: &'static str,
+        variants: &'static [VariantDescription],
+        aliases: &'static [VariantAlias],
+    ) -> Result<Event<'de>, ModelError> {
+        let Event::Begin {
+            kind: Compound::Record | Compound::Map,
+            members,
+        } = event
+        else {
+            return Err(ModelError::mismatch(path, "record with an enum tag"));
+        };
+        let tag_path = path.key(tag);
+        match self.inner.read(path, ReadHint::Field)? {
+            Some(Event::Field(field)) if field == tag => {}
+            _ => {
+                return Err(ModelError::mismatch(
+                    &tag_path,
+                    "enum tag as the first field",
+                ));
+            }
+        }
+        let Some(Event::Scalar(Scalar::Text(name))) =
+            self.inner.read(&tag_path, ReadHint::Value(Shape::Text))?
+        else {
+            return Err(ModelError::mismatch(&tag_path, "variant name"));
+        };
+        let payload = find_variant(&name, variants, aliases)
+            .ok_or_else(|| ModelError::mismatch(&path.key(&name), "known enum variant"))?;
+        let (shape, _) = payload_shape(payload);
+        let members = match members {
+            Some(count) => Some(
+                count
+                    .checked_sub(1)
+                    .ok_or_else(|| ModelError::mismatch(path, "record with an enum tag"))?,
+            ),
+            None => None,
+        };
+        push_frame(path, &mut self.inner, &mut self.frames, ReadFrame::Plain)?;
+        Ok(Event::Begin {
+            kind: Compound::TaggedVariant {
+                name,
+                ordinal: None,
+                shape,
+                tag: EnumTag::Internal { tag },
+            },
+            members,
+        })
+    }
+
     fn end(&mut self, path: &ModelPath<'_>) -> Result<Event<'de>, ModelError> {
         if matches!(
             self.frames.pop(),
@@ -496,6 +594,16 @@ impl<'de, R: ValueReader<'de> + DocumentStorage> ValueReader<'de> for ExternalEn
         if let Some((variants, aliases)) = hint.shape().and_then(external_variants) {
             return self.variant(path, event, variants, aliases).map(Some);
         }
+        if let Some(Shape::TaggedEnum {
+            variants,
+            aliases,
+            tag: EnumTag::Internal { tag },
+        }) = hint.shape()
+        {
+            return self
+                .internal(path, &event, tag, variants, aliases)
+                .map(Some);
+        }
         if matches!(event, Event::Begin { .. }) {
             push_frame(path, &mut self.inner, &mut self.frames, ReadFrame::Plain)?;
         }
@@ -505,7 +613,7 @@ impl<'de, R: ValueReader<'de> + DocumentStorage> ValueReader<'de> for ExternalEn
 
 #[test]
 fn resumed_account_retains_live_grants_after_unwind() {
-    use purrdf_lex::allocation::{Ceiling, StorageError};
+    use purrdf_lex::allocation::Ceiling;
     use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
     let mut account = DocumentAccount::new(Ceiling(8));

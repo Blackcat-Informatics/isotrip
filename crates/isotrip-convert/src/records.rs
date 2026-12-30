@@ -70,7 +70,9 @@ impl<'a> DisplayTerms<'a> {
 fn graph_name(data: &RdfDataset, graph: Option<TermId>) -> Option<LossGraphName> {
     match graph.map(|g| data.resolve(g)) {
         None => Some(LossGraphName::Default),
-        Some(TermRef::Iri(iri)) => Some(LossGraphName::Iri(iri.to_owned())),
+        Some(TermRef::Iri(iri)) => Some(LossGraphName::Iri {
+            value: iri.to_owned(),
+        }),
         Some(_) => None,
     }
 }

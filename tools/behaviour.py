@@ -37,10 +37,13 @@ ASSIGNMENTS = "case:documents:assignment-admission"
 STREAM = "case:documents:stream-admission"
 ELEMENTS = "case:events:element-admission"
 ITEMS = "case:events:item-admission"
+LOSSES = "case:events:member-layout"
+# The registered matrix of losses, in the layout of its definition.
+LOSS_MATRIX = "crates/isotrip-ledger/tests/loss-matrix.json"
 DATASETS = "case:datasets:direction-admission"
 CONTRACT = "case:exchange:contract-admission"
 PROTOCOL = "case:exchange:protocol-admission"
-REQUIRED = (PROTOCOL, CONTRACT, DATASETS, ELEMENTS, ITEMS, ASSIGNMENTS, STREAM, OUTLINE, PAGE_VERSIONS, TABLES, CLIMATE, MEMBERS, LINES, EDIT, TREE, MATRIX, PARTS)
+REQUIRED = (PROTOCOL, CONTRACT, DATASETS, ELEMENTS, ITEMS, LOSSES, ASSIGNMENTS, STREAM, OUTLINE, PAGE_VERSIONS, TABLES, CLIMATE, MEMBERS, LINES, EDIT, TREE, MATRIX, PARTS)
 JOINED = b"first member\nsecond member\n"
 PRODUCT = {"primary": b"AB\n\n~~\n".hex()}
 EXCLUDED = {
@@ -620,6 +623,33 @@ def observe_events(root, binary, source, work, name, traversal, extension, produ
         expect(info["definitions"][name], {"directions": [] if withdrawn else ["read", "write"]})
 
 
+def observe_losses(root, binary, source, matrix, work):
+    """Change the declared white space of one ledger and keep its records."""
+    name, traversal = "loss-ledger", "NamedMembers"
+    pin = artifact(root, name, "pin")
+    supplied = {"storage": {name: pin}, "store": {pin: artifact(root, name, "cbor")}}
+
+    def run(carrier, data, **authority):
+        return invoke(binary, work, dict(
+            op="rewrite", carrier=carrier, source=data.hex(), authority=authority))
+
+    def fresh(product):
+        return {"status": "rewritten", "primary": product.hex()}
+
+    compact = json.dumps(json.loads(source), ensure_ascii=False, separators=(",", ":")).encode()
+    expect(run(name, source), fresh(source))
+    expect(run(name, source, **supplied), fresh(compact))
+    expect(run(name, compact), fresh(source))
+    expect(run("loss-matrix", matrix), fresh(matrix))
+    for carrier, data in ((name, source), ("loss-matrix", matrix)):
+        expect(run(carrier, data, without=[traversal]), WITHDRAWN)
+        expect(run(carrier, data, limits={"Product": str(len(data) - 1)}), OVER_CEILING)
+        for withdrawn in ([], [traversal]):
+            info = invoke(binary, work, {"op": "format", "action": "discover", "without": withdrawn})
+            expect(info["definitions"][carrier],
+                   {"directions": [] if withdrawn else ["read", "write"]})
+
+
 def check(root: Path, binary: Path) -> list[str]:
     """Require the registered behaviour on the public command."""
     try:
@@ -653,6 +683,8 @@ def check(root: Path, binary: Path) -> list[str]:
             observe_events(root, binary, fixtures[ELEMENTS].read_bytes(), Path(work),
                            "xml", "NamedElements", "OrderedText",
                            b'<e:note xmlns:e="urn:example:notes" id="x">before<item>1</item>after</e:note>')
+            observe_losses(root, binary, fixtures[LOSSES].read_bytes(),
+                           (root / LOSS_MATRIX).read_bytes(), Path(work))
             observe_documents(root, binary, fixtures[ASSIGNMENTS].read_bytes(), Path(work),
                               "toml", "TableAssignments", "TemporalAssignment", "InsertAssignment")
             observe_documents(root, binary, fixtures[STREAM].read_bytes(), Path(work),
