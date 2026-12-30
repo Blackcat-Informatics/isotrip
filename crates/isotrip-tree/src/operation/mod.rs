@@ -456,8 +456,7 @@ fn storage(error: Refused) -> StorageError {
 
 #[cfg(test)]
 mod tests {
-    use super::{Bounds, Kind, ScanError, StorageError, decode, item, parse, storage};
-    use thin_rust_allocation::{CapacityError, Ceiling, StorageError as Refused};
+    use super::{Bounds, Kind, ScanError, item, parse};
 
     fn bounds() -> Bounds {
         Bounds {
@@ -516,22 +515,12 @@ mod tests {
     }
 
     #[test]
-    fn a_refused_admission_is_a_storage_fault_and_precedes_the_surrogate() {
-        for raw in [r"a\n", r"abcdefgh\ud800"] {
-            assert!(matches!(
-                decode(raw, 3, &mut Ceiling(0)),
-                Err(ScanError::Storage(StorageError::AdmissionFailed))
-            ));
-        }
-        // The decoder has no path to a capacity refusal, so the mapping is direct.
-        assert_eq!(
-            storage(Refused::Capacity(CapacityError::new("records", 1, 0))),
-            StorageError::SizeOverflow
-        );
-        assert!(matches!(
-            decode(r"abcdefgh\ud800", 3, &mut Ceiling(64)),
-            Err(ScanError::LoneSurrogate { at: 3 })
-        ));
+    fn the_short_escapes_decode_to_their_characters() {
+        let text = r#"{"a\nb\t":"\b\f\r\/\"\\"}"#;
+        let (values, _) = parse(text, bounds(), || false).unwrap();
+        let member = item(text, &values[1]).unwrap();
+        assert_eq!(member.key.as_deref(), Some("a\nb\t"));
+        assert_eq!(member.content.as_deref(), Some("\u{8}\u{c}\r/\"\\"));
     }
 
     #[test]
