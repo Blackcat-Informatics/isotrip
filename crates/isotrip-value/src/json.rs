@@ -37,11 +37,30 @@ use crate::{
 pub struct Json {
     limits: lex::Limits,
     mapping: ObjectMapping,
+    layout: Layout,
+}
+
+/// Line layout of the JSON that a writer emits.
+///
+/// Compact output has no white space between tokens. Pretty output starts each
+/// array element and each object member on its own line, indented by `indent`
+/// spaces per nesting level, writes a space after each member name, and ends the
+/// document with a newline. An empty array or object stays `[]` or `{}`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Layout {
+    /// No white space between tokens. The default.
+    #[default]
+    Compact,
+    /// One element or member per line, indented by `indent` spaces per level.
+    Pretty {
+        /// Spaces per nesting level.
+        indent: u8,
+    },
 }
 
 impl Json {
     /// Create a codec with the given limits. Object member names must always
-    /// be unique after escape decoding.
+    /// be unique after escape decoding. The writer emits compact JSON.
     #[must_use]
     pub const fn new(limits: lex::Limits) -> Self {
         Self {
@@ -49,7 +68,15 @@ impl Json {
             mapping: ObjectMapping {
                 excluded: [false; Representation::NullValue as usize + 1],
             },
+            layout: Layout::Compact,
         }
+    }
+
+    /// Return this codec with the layout that its writers emit. Readers accept
+    /// either layout and are unaffected.
+    #[must_use]
+    pub const fn with_layout(self, layout: Layout) -> Self {
+        Self { layout, ..self }
     }
 }
 
@@ -87,6 +114,7 @@ impl Codec for Json {
         Ok(Writer {
             events: ExternalEnumWriter::new(Compact {
                 mapping: self.mapping,
+                layout: self.layout,
                 sink,
                 frames: Vec::new(),
                 started: false,
@@ -94,6 +122,14 @@ impl Codec for Json {
                 account: DocumentAccount::new(Resident),
             }),
         })
+    }
+}
+
+/// Bytes that a line break before a member at `depth` occupies in `layout`.
+const fn break_width(layout: Layout, depth: usize) -> usize {
+    match layout {
+        Layout::Compact => 0,
+        Layout::Pretty { indent } => 1 + indent as usize * depth,
     }
 }
 
@@ -539,6 +575,7 @@ impl<S: Sink + ?Sized> ValueWriter for Writer<'_, S> {
 
 struct Compact<'out, S: ?Sized> {
     mapping: ObjectMapping,
+    layout: Layout,
     sink: &'out mut S,
     frames: Vec<Frame>,
     started: bool,
@@ -569,6 +606,22 @@ impl<S: Sink + ?Sized> Compact<'_, S> {
             .write_all_bytes(bytes)
             .map_err(|error| ModelError::sink(path, error))?;
         self.emitted = end;
+        Ok(())
+    }
+
+    /// Start a line at `depth` nesting levels when the layout is pretty.
+    fn break_line(&mut self, path: &ModelPath<'_>, depth: usize) -> Result<(), ModelError> {
+        const SPACES: &[u8] = &[b' '; 64];
+        let Layout::Pretty { indent } = self.layout else {
+            return Ok(());
+        };
+        self.bytes(path, b"\n")?;
+        let mut remaining = usize::from(indent) * depth;
+        while remaining > 0 {
+            let part = remaining.min(SPACES.len());
+            self.bytes(path, &SPACES[..part])?;
+            remaining -= part;
+        }
         Ok(())
     }
 
@@ -621,6 +674,7 @@ impl<S: Sink + ?Sized> Compact<'_, S> {
             }
         };
         frame.count += 1;
+        let element = frame.kind == Kind::Array;
         if null
             && self
                 .frames
@@ -633,6 +687,9 @@ impl<S: Sink + ?Sized> Compact<'_, S> {
         }
         if comma {
             self.bytes(path, b",")?;
+        }
+        if element {
+            self.break_line(path, self.frames.len())?;
         }
         Ok(())
     }
@@ -659,7 +716,7 @@ impl<S: Sink + ?Sized> Compact<'_, S> {
         let comma = frame.count != 0;
         let at = self
             .emitted
-            .checked_add(usize::from(comma))
+            .checked_add(usize::from(comma) + break_width(self.layout, index + 1))
             .ok_or_else(|| ModelError::storage(path, StorageError::SizeOverflow))?;
         let storage = frame.names.table_storage_bytes();
         let mut resident = Resident;
@@ -673,8 +730,13 @@ impl<S: Sink + ?Sized> Compact<'_, S> {
         if comma {
             self.bytes(path, b",")?;
         }
+        self.break_line(path, index + 1)?;
         self.string(path, text)?;
-        self.bytes(path, b":")
+        self.bytes(path, b":")?;
+        if matches!(self.layout, Layout::Pretty { .. }) {
+            self.bytes(path, b" ")?;
+        }
+        Ok(())
     }
 
     fn scalar(&mut self, path: &ModelPath<'_>, scalar: Scalar<'_>) -> Result<(), ModelError> {
@@ -780,46 +842,51 @@ impl<S: Sink + ?Sized> Compact<'_, S> {
                 self.open_frame(path, kind, members)?;
                 self.bytes(path, opening)
             }
-            Event::End => {
-                let frame = self
-                    .frames
-                    .pop()
-                    .ok_or_else(|| ModelError::mismatch(path, "open compound"))?;
-                let expected = match frame.kind {
-                    Kind::Some | Kind::Newtype | Kind::KeyNewtype(_) => Some(1),
-                    _ => frame.expected,
-                };
-                if let Some(declared) = expected
-                    && declared != frame.count
+            Event::End => self.end(path),
+        }
+    }
+
+    fn end(&mut self, path: &ModelPath<'_>) -> Result<(), ModelError> {
+        let frame = self
+            .frames
+            .pop()
+            .ok_or_else(|| ModelError::mismatch(path, "open compound"))?;
+        let expected = match frame.kind {
+            Kind::Some | Kind::Newtype | Kind::KeyNewtype(_) => Some(1),
+            _ => frame.expected,
+        };
+        if let Some(declared) = expected
+            && declared != frame.count
+        {
+            return Err(ModelError::detailed(
+                path,
+                "complete compound",
+                crate::Detail::Count {
+                    declared,
+                    actual: frame.count,
+                },
+            ));
+        }
+        if frame.pending_value {
+            return Err(ModelError::mismatch(path, "complete compound"));
+        }
+        if frame.count > 0 && matches!(frame.kind, Kind::Array | Kind::Record | Kind::Map) {
+            self.break_line(path, self.frames.len())?;
+        }
+        match frame.kind {
+            Kind::Array => self.bytes(path, b"]"),
+            Kind::Record | Kind::Map => self.bytes(path, b"}"),
+            Kind::Some | Kind::Newtype => Ok(()),
+            Kind::KeyNewtype(_) => {
+                if let Some(Frame {
+                    kind: Kind::KeyNewtype(_),
+                    count,
+                    ..
+                }) = self.frames.last_mut()
                 {
-                    return Err(ModelError::detailed(
-                        path,
-                        "complete compound",
-                        crate::Detail::Count {
-                            declared,
-                            actual: frame.count,
-                        },
-                    ));
+                    *count = 1;
                 }
-                if frame.pending_value {
-                    return Err(ModelError::mismatch(path, "complete compound"));
-                }
-                match frame.kind {
-                    Kind::Array => self.bytes(path, b"]"),
-                    Kind::Record | Kind::Map => self.bytes(path, b"}"),
-                    Kind::Some | Kind::Newtype => Ok(()),
-                    Kind::KeyNewtype(_) => {
-                        if let Some(Frame {
-                            kind: Kind::KeyNewtype(_),
-                            count,
-                            ..
-                        }) = self.frames.last_mut()
-                        {
-                            *count = 1;
-                        }
-                        Ok(())
-                    }
-                }
+                Ok(())
             }
         }
     }
@@ -851,6 +918,9 @@ impl<S: Sink + ?Sized> ValueWriter for Compact<'_, S> {
 
     fn finish(&mut self, path: &ModelPath<'_>) -> Result<(), ModelError> {
         if self.started && self.frames.is_empty() {
+            if matches!(self.layout, Layout::Pretty { .. }) {
+                self.bytes(path, b"\n")?;
+            }
             Ok(())
         } else {
             Err(ModelError::mismatch(path, "complete JSON value"))

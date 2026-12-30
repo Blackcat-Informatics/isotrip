@@ -1385,10 +1385,8 @@ crates/isotrip-value/src/json.rs	isotrip_value::json::Compact::document_memory	b
 crates/isotrip-value/src/json.rs	isotrip_value::json::Compact::document_memory	body/f72c63dd4568f75d7db4664bb9fedcf4a19b4514bd92e4bf19feb410f3ef37d2	purrdf_model::cbor::Items::document_memory
 crates/isotrip-value/src/json.rs	isotrip_value::json::Compact::document_memory	body/f72c63dd4568f75d7db4664bb9fedcf4a19b4514bd92e4bf19feb410f3ef37d2	purrdf_model::json::Compact::document_memory
 crates/isotrip-value/src/json.rs	isotrip_value::json::Compact::document_memory	body/f72c63dd4568f75d7db4664bb9fedcf4a19b4514bd92e4bf19feb410f3ef37d2	purrdf_model::json::Lexed::document_memory
-crates/isotrip-value/src/json.rs	isotrip_value::json::Compact::finish	body/05253bc13b8e31786d7ee71a5a0d1e52c9fcb9acbb7bb3f0a3548b9f7eae882c	purrdf_model::json::Compact::finish
 crates/isotrip-value/src/json.rs	isotrip_value::json::Compact::integer	body/f495a1a95daa240e6c55c52b16ec6d2fd8046d17bfb1f43e377b58d2ea92b8c4	purrdf_model::json::Compact::integer
 crates/isotrip-value/src/json.rs	isotrip_value::json::Compact::key	body/ac75763fcab6f49e7e743c0d7f7445b260b4feb96fe42e44d14bf2aa3fc75fc7	purrdf_model::json::Compact::key
-crates/isotrip-value/src/json.rs	isotrip_value::json::Compact::key_at	body/b47b78b5ddee4e66ca4a7c619bde814abdefe9eda980c0457a533e11b156f7d9	purrdf_model::json::Compact::key_at
 crates/isotrip-value/src/json.rs	isotrip_value::json::Compact::open_frame	body/b7b701f49cff157b93d1467ebf448c9a225be75b24189a8e7c1941ab0e7a955d	purrdf_model::json::Compact::open_frame
 crates/isotrip-value/src/json.rs	isotrip_value::json::Compact::string	body/a4c2a34662942dbe457e02fb657eef131f0851897d9e8d04976cb0c1e1b24b53	purrdf_model::json::Compact::string
 crates/isotrip-value/src/json.rs	isotrip_value::json::Compact::write	body/dcd7ef6dbb585d220f6496880c75cca006e1bbd8c24f41cfc21853a39762764a	purrdf_model::json::Compact::write
