@@ -72,6 +72,7 @@ fn run(cmd: &Value, status: &str) -> Value {
             tables: &isotrip_columnar::Operations,
             registry: &isotrip_columnar::registry()
                 .join(isotrip_rdf::registry())
+                .and_then(|r| r.join(isotrip_tree::registry()))
                 .and_then(|r| r.join(super::registry()))
                 .expect("disjoint operations"),
             limits: isotrip_format::Amounts::PORTABLE,
@@ -87,6 +88,7 @@ fn run(cmd: &Value, status: &str) -> Value {
 fn discovery_and_execution_obey_the_same_receiver_ceilings() {
     let registry = isotrip_columnar::registry()
         .join(isotrip_rdf::registry())
+        .and_then(|r| r.join(isotrip_tree::registry()))
         .and_then(|r| r.join(super::registry()))
         .expect("operations");
     let mut host = Receiver {
@@ -351,6 +353,7 @@ fn source_free_recovery_requires_the_same_authorized_physical_pins() {
     use isotrip_format::{Alias, Directions, definition};
     let registry = isotrip_columnar::registry()
         .join(isotrip_rdf::registry())
+        .and_then(|r| r.join(isotrip_tree::registry()))
         .and_then(|r| r.join(super::registry()))
         .expect("disjoint operations");
     let mut spec =

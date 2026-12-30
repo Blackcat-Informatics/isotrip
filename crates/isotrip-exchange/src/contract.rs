@@ -5,18 +5,21 @@
 
 use super::Receiver;
 use super::document::{Fields, items, string, strings, tuple, variant};
+use super::records::{Entry, Forecast, Gaps, Realized, Records};
 use super::{
     Amounts, Cancellation, Digest, Error, Pin, Profile, Projection, Result, Value, decode, digest,
     ensure, hex,
 };
 use isotrip_format::{Binding, ContractSpec, Directions, ProjectionSpec, Quantity};
 use isotrip_profile::Store;
-use purrdf_lex::json::{self, Object};
-use purrdf_lex::json_escape::{JsonEscapes, push_string};
+use purrdf_lex::json::Object;
+use std::borrow::Cow;
 use std::collections::BTreeSet;
-use std::fmt::Write as _;
 
 pub(super) use isotrip_format::Method;
+
+/// The language that both ledgers state.
+const LEDGER: &str = "isotrip-ledger-1";
 
 pub(super) struct Authority {
     pub(super) methods: Vec<Method>,
@@ -115,6 +118,7 @@ struct Contract {
 
 pub(super) struct Mapping<'a> {
     pub(super) intermediate: Option<isotrip_rdf::Binding>,
+    pub(super) records: Records,
     pub(super) host: &'a Receiver<'a>,
     selection: Option<&'a ProjectionSpec>,
     pub(super) source_plan: Option<Directions>,
@@ -326,6 +330,7 @@ impl Authority {
         let (source_plan, target_plan) = plans(host, &from, to.as_ref(), selection)?;
         Ok(Mapping {
             intermediate,
+            records: host.records()?,
             host,
             selection,
             source_plan,
@@ -340,22 +345,6 @@ impl Authority {
             input: hex::decode_32_canonical(&req.input).ok_or(Error::Bind)?,
         })
     }
-}
-
-/// The JSON array of `rows`, each as a decimal string.
-fn gaps(rows: impl IntoIterator<Item = usize>, limit: usize) -> Result<String> {
-    let mut out = String::from("[");
-    for row in rows {
-        if out.len() > 1 {
-            out.push(',');
-        }
-        let _ = write!(out, "\"{row}\"");
-        if out.len() >= limit {
-            return Err(Error::Limit);
-        }
-    }
-    out.push(']');
-    Ok(out)
 }
 
 fn compatible(from: &Profile, to: &Profile) -> bool {
@@ -397,46 +386,31 @@ impl Mapping<'_> {
         }
     }
 
-    /// Append the JSON array of the ledger entries of `view` to `out`.
-    fn entries(&self, view: &Projection, verified: bool, out: &mut String) -> Result<()> {
+    /// The ledger entries of `view`. `all` holds the ordinal of each row that
+    /// a flat projection leaves without a dropped field.
+    fn entries<'a>(
+        &'a self,
+        view: &Projection,
+        verified: bool,
+        all: &'a [usize],
+    ) -> Result<Vec<Entry<'a>>> {
         let flat = self.to.is_none();
-        let rows = view.rows().len();
-        let limit = self.host.limits[Quantity::Product];
-        let all = gaps(if flat { 0..rows } else { 0..0 }, limit)?;
-        let recovered = if self.method().is_some() {
-            "[]"
-        } else {
-            "null"
-        };
         let certainty = self.certainty(verified);
-        out.push('[');
-        let start = out.len();
         // An entry is unknown without a gap list, or when the target profile
         // is incompatible.
-        let entry = |out: &mut String, kind: &str, key: &str, listed: Option<&str>| -> Result<()> {
-            if listed.is_some_and(|list| list.len() > limit.saturating_sub(out.len())) {
-                return Err(Error::Limit);
-            }
-            if out.len() > start {
-                out.push(',');
-            }
-            out.push('[');
-            if flat {
-                push_string(out, key, JsonEscapes::ShortForms);
+        let entry = |kind: &str, key: &'a str, listed: Option<Cow<'a, [usize]>>| {
+            let name = if flat {
+                Cow::Borrowed(key)
             } else {
-                push_string(out, &format!("{kind}:{key}"), JsonEscapes::ShortForms);
-            }
-            match listed.filter(|_| flat || self.forward_ok) {
-                Some(listed) => {
-                    let _ = write!(out, ",\"0\",\"{certainty}\",{listed},{recovered}]");
-                }
-                None => out.push_str(",\"0\",\"unknown\",null,null]"),
-            }
-            if out.len() > limit {
-                return Err(Error::Limit);
-            }
-            Ok(())
+                format!("{kind}:{key}").into()
+            };
+            let listed = listed.filter(|_| flat || self.forward_ok).map(Gaps);
+            let known = listed.is_some();
+            let recovered = (known && self.method().is_some()).then(|| Gaps(Cow::default()));
+            let certainty = if known { certainty } else { "unknown" };
+            Entry(name, "0".into(), certainty.into(), listed, recovered)
         };
+        let mut entries = Vec::new();
         for f in self.from.fields() {
             let none = !flat
                 || self
@@ -444,12 +418,8 @@ impl Mapping<'_> {
                     .fields
                     .iter()
                     .any(|selected| selected.column.name == f.name);
-            entry(
-                out,
-                "field",
-                &f.name,
-                Some(if none { "[]" } else { all.as_str() }),
-            )?;
+            let listed = if none { &[] } else { all };
+            entries.push(entry("field", &f.name, Some(listed.into())));
         }
         for iri in &self.facts {
             if verified
@@ -459,110 +429,105 @@ impl Mapping<'_> {
                     .iter()
                     .filter(|f| &*f.predicate == iri)
                     .map(|f| f.row)
-                    .eq(0..rows)
+                    .eq(0..view.rows().len())
             {
                 return Err(Error::Evidence);
             }
-            entry(out, "fact", iri, Some(&all))?;
+            entries.push(entry("fact", iri, Some(all.into())));
         }
         if let Some(iri) = &self.rule {
-            if flat && !verified {
-                entry(out, "rule", iri, None)?;
-            } else {
+            let assessed = (!flat || verified).then(|| {
                 let assessed = view.assessments().iter().filter(|_| flat);
-                entry(
-                    out,
-                    "rule",
-                    iri,
-                    Some(&gaps(assessed.map(|a| a.target), limit)?),
-                )?;
-            }
+                assessed.map(|a| a.target).collect::<Vec<_>>().into()
+            });
+            entries.push(entry("rule", iri, assessed));
         }
-        out.push(']');
-        Ok(())
+        Ok(entries)
     }
 
-    /// The compact JSON of `document`, members in name order, with the ledger
-    /// entries of `view` as its `entries` member.
-    fn ledger(&self, mut document: Object, view: &Projection, verified: bool) -> Result<String> {
-        if let Some(pin) = self.host.registry.row_contract()?.explicit_pin()? {
-            identify(&mut document, "contractDefinition", pin);
-        }
-        document.sort_keys();
-        let mut out = String::from("{");
-        for (name, value) in document.iter() {
-            if out.len() > 1 {
-                out.push(',');
-            }
-            push_string(&mut out, name, JsonEscapes::ShortForms);
-            out.push(':');
-            if name == "entries" {
-                self.entries(view, verified, &mut out)?;
-            } else {
-                json::write_into(&mut out, value, json::Format::COMPACT);
-            }
-        }
-        out.push('}');
-        if out.len() > self.host.limits[Quantity::Product] {
-            return Err(Error::Limit);
-        }
-        Ok(out)
+    /// The rows that a flat projection leaves without a dropped field.
+    fn dropped(&self, view: &Projection) -> Vec<usize> {
+        let rows = if self.to.is_none() {
+            view.rows().len()
+        } else {
+            0
+        };
+        (0..rows).collect()
     }
 
-    /// The forecast ledger of `view`, as compact JSON with sorted members.
-    pub(super) fn projection(&self, view: &Projection) -> Result<String> {
+    /// The pin of a request definition that the receiver supplied.
+    fn definition(&self) -> Result<Option<[String; 3]>> {
+        let pin = self.host.registry.row_contract()?.explicit_pin()?;
+        Ok(pin.map(|pin| {
+            [
+                pin.id.clone(),
+                pin.revision.clone(),
+                hex::encode(&pin.digest),
+            ]
+        }))
+    }
+
+    /// The forecast ledger of `view`.
+    pub(super) fn projection(&self, view: &Projection, stop: &Cancellation) -> Result<Vec<u8>> {
         let method = self.method();
-        let document = Object::new()
-            .with("language", "isotrip-ledger-1")
-            .with("stage", "stageProjected")
-            .with("request", self.request.as_str())
-            .with(
-                "coverage",
-                if self.to.is_none() {
-                    "shape"
-                } else {
-                    "instance"
-                },
-            )
-            .with("method", method.map(Method::name))
-            .with("witness", method.and_then(|m| self.witness(m)))
-            .with("entries", Value::Null);
-        self.ledger(document, view, false)
+        let all = self.dropped(view);
+        let ledger = Forecast {
+            contract_definition: self.definition()?,
+            coverage: if self.to.is_none() {
+                "shape"
+            } else {
+                "instance"
+            }
+            .into(),
+            entries: self.entries(view, false, &all)?,
+            language: LEDGER.into(),
+            method: method.map(|m| m.name().into()),
+            request: self.request.as_str().into(),
+            stage: "stageProjected".into(),
+            witness: method.and_then(|m| self.witness(m)).map(Cow::Borrowed),
+        };
+        Ok(self.records.projection.encode(&ledger, stop)?)
     }
 
-    /// The realized ledger of `view`, as compact JSON with sorted members, for
-    /// the forecast whose hex SHA-256 is `projection` and the delivered files
-    /// with SHA-256 `primary` and `witness`.
+    /// The realized ledger of `view` for the forecast whose hex SHA-256 is
+    /// `projection` and the delivered files with SHA-256 `primary` and
+    /// `witness`.
     pub(super) fn realization(
         &self,
         view: &Projection,
         projection: &str,
         primary: Option<&Digest>,
         witness: Option<&Digest>,
-    ) -> Result<String> {
+        stop: &Cancellation,
+    ) -> Result<Vec<u8>> {
         let method = self.method();
         let committed = method.is_some();
         let format = method.and_then(|m| self.witness(m));
         ensure(committed == primary.is_some() && format.is_some() == witness.is_some())?;
-        let coverage = if committed || self.to.is_some() {
-            "instance"
-        } else {
-            "shape"
+        let all = self.dropped(view);
+        let ledger = Realized {
+            contract_definition: self.definition()?,
+            coverage: if committed || self.to.is_some() {
+                "instance"
+            } else {
+                "shape"
+            }
+            .into(),
+            entries: self.entries(view, committed, &all)?,
+            error: (!committed).then_some("E_LOSS".into()),
+            language: LEDGER.into(),
+            method: method.map(|m| m.name().into()),
+            primary: primary.map(|sealed| hex::encode(sealed)),
+            projection: projection.into(),
+            report: None,
+            request: self.request.as_str().into(),
+            stage: "stageRealized".into(),
+            status: if committed { "committed" } else { "refused" }.into(),
+            witness: format
+                .zip(witness)
+                .map(|(format, sealed)| [format.to_owned(), hex::encode(sealed)]),
         };
-        let document = Object::new()
-            .with("language", "isotrip-ledger-1")
-            .with("stage", "stageRealized")
-            .with("request", self.request.as_str())
-            .with("projection", projection)
-            .with("coverage", coverage)
-            .with("status", if committed { "committed" } else { "refused" })
-            .with("error", (!committed).then_some("E_LOSS"))
-            .with("report", Value::Null)
-            .with("method", method.map(Method::name))
-            .with("primary", primary.map(|sealed| hex::encode(sealed)))
-            .with("witness", pair(format, witness))
-            .with("entries", Value::Null);
-        self.ledger(document, view, committed)
+        Ok(self.records.realization.encode(&ledger, stop)?)
     }
 
     pub(super) fn documents(
@@ -573,8 +538,8 @@ impl Mapping<'_> {
         stop: &Cancellation,
     ) -> Result<(Vec<u8>, Vec<u8>)> {
         let documents = self.host.documents;
-        let forecast = documents.evidence(self.projection(view)?, stop)?;
-        let realization = self.realization(view, &digest(&forecast), primary, witness)?;
+        let forecast = documents.evidence(self.projection(view, stop)?, stop)?;
+        let realization = self.realization(view, &digest(&forecast), primary, witness, stop)?;
         Ok((forecast, documents.evidence(realization, stop)?))
     }
 }

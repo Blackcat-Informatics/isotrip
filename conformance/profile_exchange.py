@@ -1570,6 +1570,40 @@ def supplied_catalog(send, files, pages, rows):
     print("Runtime catalog, discovery, ordinary conversion and quoted climate inverse verified")
 
 
+def document_layouts(send, files, rows):
+    """Change the declared white space of each exchange document and keep its values."""
+    contract = json.loads((LEDGERS / "climate.request.json").read_bytes())
+    contract["input"] = digest(rows)
+    cmd = command(contract, rows, [PARQUET[-1]])
+    plain, primary, returned = check_exchange(send, cmd)
+    names = [f"exchange-{name}" for name in ("projection", "realization", "rows", "residual")]
+    pins = {name: (files / f"{name}.pin").read_bytes().hex() for name in names}
+    store = {pin: (files / f"{name}.cbor").read_bytes().hex() for name, pin in pins.items()}
+    supplied = dict(cmd, authority={"storage": pins, "store": store})
+    spaced, carried, recovered = check_exchange(send, supplied)
+    equal(carried, primary)
+    bound = {"projection", "witness"}
+    for key, before, after in [
+        (key, bytes.fromhex(plain[key]), bytes.fromhex(spaced[key]))
+        for key in ("projection", "realization", "witness")
+    ] + [("source", returned, recovered)]:
+        if before.count(b"\n") or not after.count(b"\n"):
+            raise ValueError(f"the declared layout must reach the {key}")
+        before, after = json.loads(before), json.loads(after)
+        if key == "realization":
+            # These two members commit to the bytes of the other documents.
+            before, after = ({k: v for k, v in ledger.items() if k not in bound}
+                             for ledger in (before, after))
+        equal(after, before)
+    # The ledgers hold under either layout. The witness is bound by its bytes.
+    send(replay(cmd, spaced, "verify"), "verified")
+    denied = dict(cmd, authority={"without": ["NamedMembers"]})
+    equal(send(denied, "error")["error"]["code"], "E_CAPABILITY")
+    found = send({"op": "discover", "authority": denied["authority"]}, None)
+    equal(found["profile"]["directions"], {})
+    print("Declared layouts of the exchange documents verified")
+
+
 def qualify(executable, directory, files, registered):
     def send(request, status):
         src, dst = directory / "command.json", directory / "reply.json"
@@ -1593,6 +1627,7 @@ def qualify(executable, directory, files, registered):
     flatten(send, rows)
     supplied_contract(send, files, rows)
     supplied_protocol(send, files, rows)
+    document_layouts(send, files, rows)
     fixture = registered[0] if registered else ROOT / "crates/isotrip/tests/list-v2.parquet"
     supplied_catalog(send, files, fixture.read_bytes(), rows)
 

@@ -115,14 +115,14 @@ bypass = 2
 [[name]]
 path = 'crates/isotrip-exchange/src/climate.rs'
 token = 'json'
-count = 7
-bypass = 7
+count = 1
+bypass = 1
 
 [[name]]
 path = 'crates/isotrip-exchange/src/contract.rs'
 token = 'json'
-count = 10
-bypass = 10
+count = 3
+bypass = 3
 
 [[name]]
 path = 'crates/isotrip-exchange/src/document.rs'
@@ -141,12 +141,6 @@ path = 'crates/isotrip-exchange/src/lib.rs'
 token = 'json'
 count = 7
 bypass = 7
-
-[[name]]
-path = 'crates/isotrip-exchange/src/logical.rs'
-token = 'json'
-count = 5
-bypass = 5
 
 [[name]]
 path = 'crates/isotrip-gpd/src/atom.rs'

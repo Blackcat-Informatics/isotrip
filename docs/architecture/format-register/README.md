@@ -13,21 +13,21 @@ apart from the row of a place that the register missed.
 
 | Kind | Bypass rows | Annotation rows | Definition rows |
 | --- | ---: | ---: | ---: |
-| direction | 52 | 0 | 83 |
+| direction | 47 | 0 | 88 |
 | limit | 26 | 49 | 0 |
 | route | 23 | 0 | 1 |
 | selector | 86 | 13 | 9 |
-| total | 187 | 62 | 93 |
+| total | 182 | 62 | 98 |
 
-The figure of the register is 187 bypass rows. Name rows are counted
+The figure of the register is 182 bypass rows. Name rows are counted
 apart. Each states how often one source file names one format:
 
 | Name rows | Count |
 | --- | ---: |
-| rows that hold a bypass | 88 |
+| rows that hold a bypass | 87 |
 | rows that hold none | 7 |
-| occurrences | 630 |
-| occurrences that are bypasses | 613 |
+| occurrences | 612 |
+| occurrences that are bypasses | 595 |
 
 ## What the guard does not find
 
@@ -159,17 +159,17 @@ octets and has no row.
 | `direction:isotrip-convert:json-records-read` | `JSON` | not stated | `read` | typed records | `crates/isotrip-tree/src/records.rs` |  | `definition` |
 | `direction:isotrip-convert:json-records-write` | `JSON` | not stated | `write` | typed records | `crates/isotrip-tree/src/records.rs` |  | `definition` |
 | `direction:isotrip-convert:parquet-cover` | `Parquet` | `2.10.0` | `cover` | source-bearing unit | `crates/isotrip-convert/src/columnar.rs` |  | `definition` |
-| `direction:isotrip-exchange:climate-context-read` | `climate-context-1` | `1` | `read` | typed records | `crates/isotrip-exchange/src/climate.rs` | `format` | `bypass` |
-| `direction:isotrip-exchange:climate-context-write` | `climate-context-1` | `1` | `write` | typed records | `crates/isotrip-exchange/src/climate.rs` | `format` | `bypass` |
+| `direction:isotrip-exchange:climate-context-read` | `climate-context-1` | `1` | `read` | typed records | `crates/isotrip-exchange/src/climate.rs` | `format` | `definition` |
+| `direction:isotrip-exchange:climate-context-write` | `climate-context-1` | `1` | `write` | typed records | `crates/isotrip-exchange/src/climate.rs` | `format` | `definition` |
 | `direction:isotrip-exchange:climate-flat-read` | `climate flat CSV` | `climate-flat-1` | `read` | matrix | `crates/isotrip-exchange/src/climate.rs` |  | `definition` |
 | `direction:isotrip-exchange:climate-flat-write` | `climate flat CSV` | `climate-flat-1` | `write` | matrix | `crates/isotrip-exchange/src/climate.rs` |  | `definition` |
 | `direction:isotrip-exchange:contract-read` | `isotrip-ledger-1 contract` | `1` | `read` | typed records | `crates/isotrip-exchange/src/contract.rs` | `format` | `definition` |
 | `direction:isotrip-exchange:exchange-command-read` | `profile exchange command` | not stated | `read` | typed records | `crates/isotrip-exchange/src/lib.rs` | `format` | `definition` |
 | `direction:isotrip-exchange:exchange-reply-write` | `profile exchange reply` | not stated | `write` | typed records | `crates/isotrip-exchange/src/lib.rs` | `format` | `definition` |
 | `direction:isotrip-exchange:json-document-read` | `JSON` | `RFC 8259` | `read` | ordered tree | `crates/isotrip-exchange/src/document.rs` |  | `bypass` |
-| `direction:isotrip-exchange:logical-rows-write` | `logical JSON rows` | `1` | `write` | typed records | `crates/isotrip-exchange/src/logical.rs` | `format` | `bypass` |
-| `direction:isotrip-exchange:projection-write` | `isotrip-ledger-1 projection` | `1` | `write` | typed records | `crates/isotrip-exchange/src/contract.rs` | `format` | `bypass` |
-| `direction:isotrip-exchange:realization-write` | `isotrip-ledger-1 realization` | `1` | `write` | typed records | `crates/isotrip-exchange/src/contract.rs` | `format` | `bypass` |
+| `direction:isotrip-exchange:logical-rows-write` | `logical JSON rows` | `1` | `write` | typed records | `crates/isotrip-exchange/src/logical.rs` | `format` | `definition` |
+| `direction:isotrip-exchange:projection-write` | `isotrip-ledger-1 projection` | `1` | `write` | typed records | `crates/isotrip-exchange/src/contract.rs` | `format` | `definition` |
+| `direction:isotrip-exchange:realization-write` | `isotrip-ledger-1 realization` | `1` | `write` | typed records | `crates/isotrip-exchange/src/contract.rs` | `format` | `definition` |
 | `direction:isotrip-gpd:gpd-binding-read` | `gpd-2007-v1 binding` | `gpd-2007-v1` | `read` | typed records | `crates/isotrip-gpd/src/binding.rs` | `format` | `bypass` |
 | `direction:isotrip-gpd:gpd-binding-write` | `gpd-2007-v1 binding` | `gpd-2007-v1` | `write` | typed records | `crates/isotrip-gpd/src/binding.rs` | `format` | `bypass` |
 | `direction:isotrip-gpd:gpd-csv-read` | `CSV` | `gpd-2007-v1` | `read` | typed values | `crates/isotrip-gpd/src/value.rs` |  | `bypass` |

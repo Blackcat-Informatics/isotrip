@@ -10,6 +10,7 @@ pub mod document;
 mod exchange;
 mod logical;
 mod operation;
+mod records;
 #[cfg(test)]
 mod tests;
 
@@ -247,7 +248,7 @@ impl From<isotrip_profile::Error> for Error {
     }
 }
 
-type Result<T> = std::result::Result<T, Error>;
+type Result<T, E = Error> = std::result::Result<T, E>;
 
 impl Error {
     fn physical(plans: &Directions, code: Code) -> Self {
@@ -341,14 +342,6 @@ fn canonical(mut value: Value, limit: usize) -> Result<String> {
     Ok(text)
 }
 
-/// The bytes of `text`, refused with [`Error::Limit`] past `limit`.
-fn bounded(text: String, limit: usize) -> Result<Vec<u8>> {
-    if text.len() > limit {
-        return Err(Error::Limit);
-    }
-    Ok(text.into_bytes())
-}
-
 /// The compact length of `value` when it is a string, `null` or a non-empty
 /// object of such members with nothing to escape, as every reply is; less
 /// than the length of any other value.
@@ -409,12 +402,18 @@ impl DocumentLimits {
         }
     }
 
-    fn evidence(&self, text: String, stop: &Cancellation) -> Result<Vec<u8>> {
-        if text.len() > self.bytes {
+    fn evidence(&self, bytes: Vec<u8>, stop: &Cancellation) -> Result<Vec<u8>> {
+        self.admit(&bytes, stop)?;
+        Ok(bytes)
+    }
+
+    /// Hold a document to the ceilings before it is delivered or decoded.
+    fn admit(&self, bytes: &[u8], stop: &Cancellation) -> Result<()> {
+        if bytes.len() > self.bytes {
             return Err(Error::Limit);
         }
-        document::check(&text, self.reading(), stop)?;
-        Ok(text.into_bytes())
+        let text = str::from_utf8(bytes).map_err(|_utf8| Error::Schema)?;
+        Ok(document::check(text, self.reading(), stop)?)
     }
 }
 
@@ -455,8 +454,9 @@ fn discovery(host: &Receiver<'_>) -> Value {
         .and_then(|syntax| Ok(syntax.restrict(rdf)?));
     let protocol = host.registry.exchange_protocol();
     let contract = host.registry.row_contract();
+    let records = host.records();
     for (import, _) in host.registry.imports() {
-        let (Ok(plan), Ok(_)) = (contract, protocol) else {
+        let (Ok(plan), Ok(_), Ok(_)) = (contract, protocol, &records) else {
             break;
         };
         let mut methods = import

@@ -15,6 +15,15 @@
   conversion. It is compact throughout, so the ledgers inside it lose their
   line breaks and spaces. The members, their order and version 3 stay.
 
+- Definitions own the bytes of the exchange documents. The catalog registers
+  `exchange-projection`, `exchange-realization`, `exchange-rows` and
+  `exchange-residual`, and a receiver can supply another layout for each.
+  The bytes under the installed definitions stay the same. An exchange now
+  requires the `NamedMembers` operation: a program that builds its own
+  `isotrip_exchange::Receiver` joins `isotrip_tree::registry()`. Without the
+  operation, discovery lists no exchange and a command is refused with
+  `E_CAPABILITY`.
+
 - `isotrip-ledger` states its documents as typed values, and the installed
   definitions write them. `loss_matrix` and `rdf_gts_loss_matrix` replace
   `loss_matrix_json` and `rdf_gts_loss_matrix_json`, and

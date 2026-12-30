@@ -128,14 +128,14 @@ count = 1
 
 [[row]]
 id = 'direction:isotrip-exchange:climate-context-read'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-exchange/src/climate.rs'
-anchor = 'fn context(value: Value) -> Option<(String, Residual)>'
+anchor = 'let Residual(format, items) = map.records.residual.decode(witness, stop)?;'
 count = 1
 
 [[row]]
 id = 'direction:isotrip-exchange:climate-context-write'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-exchange/src/climate.rs'
 anchor = 'pub(super) fn residual('
 count = 1
@@ -184,21 +184,21 @@ count = 1
 
 [[row]]
 id = 'direction:isotrip-exchange:logical-rows-write'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-exchange/src/logical.rs'
 anchor = 'pub(super) fn rows('
 count = 1
 
 [[row]]
 id = 'direction:isotrip-exchange:projection-write'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-exchange/src/contract.rs'
-anchor = 'pub(super) fn projection(&self, view: &Projection)'
+anchor = 'pub(super) fn projection(&self, view: &Projection, stop: &Cancellation)'
 count = 1
 
 [[row]]
 id = 'direction:isotrip-exchange:realization-write'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-exchange/src/contract.rs'
 anchor = 'pub(super) fn realization('
 count = 1
@@ -2488,13 +2488,13 @@ bypass = 2
 
 [[name]]
 id = 'name:crates/isotrip-exchange/src/climate.rs:json'
-count = 7
-bypass = 7
+count = 1
+bypass = 1
 
 [[name]]
 id = 'name:crates/isotrip-exchange/src/contract.rs:json'
-count = 10
-bypass = 10
+count = 3
+bypass = 3
 
 [[name]]
 id = 'name:crates/isotrip-exchange/src/document.rs:json'
@@ -2510,11 +2510,6 @@ bypass = 2
 id = 'name:crates/isotrip-exchange/src/lib.rs:json'
 count = 7
 bypass = 7
-
-[[name]]
-id = 'name:crates/isotrip-exchange/src/logical.rs:json'
-count = 5
-bypass = 5
 
 [[name]]
 id = 'name:crates/isotrip-gpd/src/atom.rs:json'

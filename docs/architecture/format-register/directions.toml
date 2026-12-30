@@ -229,28 +229,30 @@ note = 'The selected record writer produces the companion asset of an admitted p
 [[direction]]
 id = 'direction:isotrip-exchange:climate-context-read'
 path = 'crates/isotrip-exchange/src/climate.rs'
-anchor = 'fn context(value: Value) -> Option<(String, Residual)>'
+anchor = 'let Residual(format, items) = map.records.residual.decode(witness, stop)?;'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:exchange:contract-admission'
 format = 'climate-context-1'
 edition = '1'
 direction = 'read'
 model = 'typed records'
 own = 'format'
-note = 'The residual witness is read as a name with ordinals and remaining cells.'
+note = 'The residual witness is a typed record. The definition that the receiver selects reads it.'
 
 [[direction]]
 id = 'direction:isotrip-exchange:climate-context-write'
 path = 'crates/isotrip-exchange/src/climate.rs'
 anchor = 'pub(super) fn residual('
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:exchange:contract-admission'
 format = 'climate-context-1'
 edition = '1'
 direction = 'write'
 model = 'typed records'
 own = 'format'
-note = 'The residual witness spells source ordinals and the cells outside the selection in a fixed JSON grammar.'
+note = 'The residual witness is a typed record. The definition that the receiver selects writes it.'
 
 [[direction]]
 id = 'direction:isotrip-exchange:climate-flat-read'
@@ -337,39 +339,42 @@ id = 'direction:isotrip-exchange:logical-rows-write'
 path = 'crates/isotrip-exchange/src/logical.rs'
 anchor = 'pub(super) fn rows('
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:exchange:contract-admission'
 format = 'logical JSON rows'
 edition = '1'
 direction = 'write'
 model = 'typed records'
 own = 'format'
-note = 'The exchange writes the rows of a projection as a JSON array of row arrays.'
+note = 'The rows of a projection are typed values. The definition that the receiver selects writes them.'
 
 [[direction]]
 id = 'direction:isotrip-exchange:projection-write'
 path = 'crates/isotrip-exchange/src/contract.rs'
-anchor = 'pub(super) fn projection(&self, view: &Projection)'
+anchor = 'pub(super) fn projection(&self, view: &Projection, stop: &Cancellation)'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:exchange:contract-admission'
 format = 'isotrip-ledger-1 projection'
 edition = '1'
 direction = 'write'
 model = 'typed records'
 own = 'format'
-note = 'The exchange writes its own forecast ledger as compact JSON with fixed members.'
+note = 'The forecast ledger is a typed record. The definition that the receiver selects writes it.'
 
 [[direction]]
 id = 'direction:isotrip-exchange:realization-write'
 path = 'crates/isotrip-exchange/src/contract.rs'
 anchor = 'pub(super) fn realization('
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:exchange:contract-admission'
 format = 'isotrip-ledger-1 realization'
 edition = '1'
 direction = 'write'
 model = 'typed records'
 own = 'format'
-note = 'The exchange writes its own realized ledger as compact JSON with fixed members.'
+note = 'The realized ledger is a typed record. The definition that the receiver selects writes it.'
 
 [[direction]]
 id = 'direction:isotrip-gpd:gpd-binding-read'

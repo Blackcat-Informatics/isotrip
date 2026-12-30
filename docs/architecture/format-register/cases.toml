@@ -103,7 +103,7 @@ note = 'Exchange a directional literal inside a triple term. Narrow each endpoin
 id = 'case:exchange:contract-admission'
 state = 'met'
 fixture = 'profiles/climate/rows.json'
-note = 'Rename the source commitment and residual method, omit an empty waiver list and withdraw residual recovery on identical request bytes. Check independent host permissions and reject replay under another pin.'
+note = 'Rename the source commitment and residual method, omit an empty waiver list and withdraw residual recovery on identical request bytes. Check independent host permissions and reject replay under another pin. Change the declared white space of each exchange document, keep its values and withdraw the traversal.'
 
 [[case]]
 id = 'case:exchange:protocol-admission'

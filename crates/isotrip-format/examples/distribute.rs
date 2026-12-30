@@ -707,6 +707,33 @@ fn losses() -> [(&'static str, Option<&'static str>, &'static str, FormatSpec); 
     ]
 }
 
+/// The published documents of a table exchange.
+fn exchange() -> [(&'static str, Option<&'static str>, &'static str, FormatSpec); 4] {
+    [
+        (
+            "exchange-projection",
+            "application/vnd.isotrip.exchange-projection+json",
+        ),
+        (
+            "exchange-realization",
+            "application/vnd.isotrip.exchange-realization+json",
+        ),
+        (
+            "exchange-rows",
+            "application/vnd.isotrip.exchange-rows+json",
+        ),
+        (
+            "exchange-residual",
+            "application/vnd.isotrip.exchange-residual+json",
+        ),
+    ]
+    .map(|(name, media)| (name, None, media, loss_records(name, 0)))
+}
+
+#[expect(
+    clippy::too_many_lines,
+    reason = "The catalog lists each carrier once, in publication order."
+)]
 fn publication() -> Result<Vec<u8>> {
     let mut store = Store::new();
     let mut carriers = Vec::new();
@@ -750,6 +777,7 @@ fn publication() -> Result<Vec<u8>> {
     ]
     .into_iter()
     .chain(losses())
+    .chain(exchange())
     .chain(datasets())
     {
         carriers.push(Registration {

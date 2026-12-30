@@ -137,6 +137,8 @@ dependencies = [
  "isotrip-model",
  "isotrip-profile",
  "isotrip-rdf",
+ "isotrip-tree",
+ "isotrip-value",
  "purrdf-lex",
  "purrdf-xsd",
  "thin-rust-hex",

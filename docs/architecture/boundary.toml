@@ -71,4 +71,4 @@ binding = ['src/lib.rs', 'src/binding.rs', 'src/admit.rs', 'src/names.rs', 'src/
 [[package]]
 path = 'crates/isotrip-exchange'
 operation = ['src/operation.rs']
-binding = ['src/lib.rs', 'src/document.rs', 'src/contract.rs', 'src/logical.rs', 'src/exchange.rs', 'src/climate.rs']
+binding = ['src/lib.rs', 'src/document.rs', 'src/contract.rs', 'src/logical.rs', 'src/exchange.rs', 'src/climate.rs', 'src/records.rs']
