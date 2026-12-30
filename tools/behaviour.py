@@ -641,7 +641,11 @@ def observe_losses(root, binary, source, matrix, work):
     expect(run(name, source, **supplied), fresh(compact))
     expect(run(name, compact), fresh(source))
     expect(run("loss-matrix", matrix), fresh(matrix))
-    for carrier, data in ((name, source), ("loss-matrix", matrix)):
+    reply = invoke(binary, work, {
+        "op": "transcode", "from": "csv", "to": "json", "source": b"name\nvalue\n".hex()})
+    report = json.dumps(reply["ledger"], ensure_ascii=False, separators=(",", ":")).encode()
+    expect(run("conversion-report", report), fresh(report))
+    for carrier, data in ((name, source), ("loss-matrix", matrix), ("conversion-report", report)):
         expect(run(carrier, data, without=[traversal]), WITHDRAWN)
         expect(run(carrier, data, limits={"Product": str(len(data) - 1)}), OVER_CEILING)
         for withdrawn in ([], [traversal]):

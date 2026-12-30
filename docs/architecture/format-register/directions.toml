@@ -125,13 +125,14 @@ id = 'direction:isotrip-convert:conversion-report-json-write'
 path = 'crates/isotrip-convert/src/report.rs'
 anchor = 'fn render(ledger: &Ledger'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:events:member-layout'
 format = 'conversion report JSON'
-edition = '2'
+edition = '3'
 direction = 'write'
 model = 'typed records'
 own = 'format'
-note = 'The conversion ledger and a refusal are rendered as JSON with fixed members.'
+note = 'The conversion ledger and a refusal are typed records. The installed definition of the report writes them.'
 
 [[direction]]
 id = 'direction:isotrip-convert:conversion-report-trig-write'

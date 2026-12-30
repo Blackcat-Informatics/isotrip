@@ -109,8 +109,8 @@ note = 'The name occurs in the namespace of the XML Schema datatypes, which sele
 [[name]]
 path = 'crates/isotrip-convert/src/report.rs'
 token = 'json'
-count = 10
-bypass = 10
+count = 2
+bypass = 2
 
 [[name]]
 path = 'crates/isotrip-convert/src/report.rs'

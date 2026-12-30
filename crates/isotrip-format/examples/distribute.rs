@@ -669,7 +669,12 @@ fn datasets() -> impl Iterator<Item = (&'static str, Option<&'static str>, &'sta
 /// A definition of loss records with an extent for one row of each loss of a
 /// large source.
 fn loss_records(name: &str, levels: u8) -> FormatSpec {
-    let mut spec = events(name, broken_lines(levels));
+    let rules = if levels == 0 {
+        isotrip_format::EventRules::Members(isotrip_format::MemberLayout::Compact)
+    } else {
+        broken_lines(levels)
+    };
+    let mut spec = events(name, rules);
     if let Storage::Events(binding) = &mut spec.storage {
         binding.bytes = 1 << 30;
         binding.events = 1 << 27;
@@ -679,8 +684,14 @@ fn loss_records(name: &str, levels: u8) -> FormatSpec {
 }
 
 /// The published account of loss: the registered pairs and one conversion.
-fn losses() -> [(&'static str, Option<&'static str>, &'static str, FormatSpec); 2] {
+fn losses() -> [(&'static str, Option<&'static str>, &'static str, FormatSpec); 3] {
     [
+        (
+            "conversion-report",
+            None,
+            "application/vnd.isotrip.conversion-report+json",
+            loss_records("conversion-report", 0),
+        ),
         (
             "loss-matrix",
             None,

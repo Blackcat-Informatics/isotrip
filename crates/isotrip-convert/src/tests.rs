@@ -130,7 +130,7 @@ fn losses_survive_stack_and_recovery() -> Result<()> {
         );
     }
     assert_eq!(result.ledger.steps.len(), 4);
-    assert!(result.ledger.json()?.contains("\"intentional\": true"));
+    assert!(result.ledger.json()?.contains(r#""intentional":true"#));
     assert!(engine.convert(&from, bytes, &to, Preset::Strict).is_err());
     let restored = engine.recover(&result, &to)?;
     assert_eq!(restored.explicit().named_graphs().count(), 2);

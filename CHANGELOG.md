@@ -11,6 +11,10 @@
   `rewrite` accepts both names. Every earlier definition keeps its bytes and
   its pin. The catalog root changes.
 
+- The installed `conversion-report` definition writes the JSON report of a
+  conversion. It is compact throughout, so the ledgers inside it lose their
+  line breaks and spaces. The members, their order and version 3 stay.
+
 - `isotrip-ledger` states its documents as typed values, and the installed
   definitions write them. `loss_matrix` and `rdf_gts_loss_matrix` replace
   `loss_matrix_json` and `rdf_gts_loss_matrix_json`, and

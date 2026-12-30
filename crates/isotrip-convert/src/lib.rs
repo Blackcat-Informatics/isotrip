@@ -14,6 +14,7 @@ mod prepared;
 mod rdf_report;
 mod records;
 mod report;
+mod report_document;
 mod supplied;
 
 pub use carrier::Carrier;

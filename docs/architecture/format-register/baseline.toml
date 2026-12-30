@@ -72,7 +72,7 @@ count = 1
 
 [[row]]
 id = 'direction:isotrip-convert:conversion-report-json-write'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-convert/src/report.rs'
 anchor = 'fn render(ledger: &Ledger'
 count = 1
@@ -2483,8 +2483,8 @@ bypass = 0
 
 [[name]]
 id = 'name:crates/isotrip-convert/src/report.rs:json'
-count = 10
-bypass = 10
+count = 2
+bypass = 2
 
 [[name]]
 id = 'name:crates/isotrip-convert/src/report.rs:trig'

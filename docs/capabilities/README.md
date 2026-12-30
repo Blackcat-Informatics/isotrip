@@ -303,7 +303,8 @@ archive.
 
 ### Report forms
 
-`Ledger::json` writes version 3 of the JSON report. It has `version`,
+`Ledger::json` writes version 3 of the JSON report as compact JSON, through
+the installed `conversion-report` definition. It has `version`,
 `status` (`committed` or `refused`), `steps` and `counts`, and a refused
 report adds `refusal` with `code`, `loss`, `step`, `occurrence` and
 `reason`. `reader` names the registration and the definition that read a

@@ -1,18 +1,19 @@
 // SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
+use super::report_document::{
+    self, CarriedRecord, CountRecord, PinRecord, ReaderRecord, RefusalRecord, Report, Returned,
+    StepRecord,
+};
 use super::{Preset, Result};
 use isotrip_ledger::{
-    LedgerDocument, LossDetail, LossEntry, LossGraphName, LossLedger, LossSite, LossSubject,
-    LossValue, isotrip_profile,
+    LossDetail, LossEntry, LossGraphName, LossLedger, LossSite, LossSubject, LossValue,
+    isotrip_profile,
 };
 use isotrip_tree::events;
 use isotrip_wire::Hex;
 use std::collections::BTreeMap;
-use std::{
-    fmt::Write as _,
-    sync::{Arc, LazyLock},
-};
+use std::sync::{Arc, LazyLock};
 use thin_rust_sha2::Sha256;
 
 pub(super) use isotrip_ledger::conversion::{
@@ -941,85 +942,11 @@ impl Ledger {
     }
 }
 
-fn quote(text: &str) -> Result<String> {
-    let mut out = Vec::new();
-    isotrip_value::encode(&isotrip_value::json::Json::default(), &text, &mut out)?;
-    Ok(String::from_utf8(out)?)
-}
-
-/// The bytes that the installed definition of a loss ledger gives `ledger`.
-fn ledger_text(profile: &isotrip_ledger::LossProfile, ledger: &LossLedger) -> Result<String> {
-    static DOCUMENT: LazyLock<std::result::Result<events::Binding, isotrip_format::Code>> =
-        LazyLock::new(|| events::installed(LedgerDocument::DEFINITION));
-    let document = DOCUMENT.as_ref().map_err(|code| *code)?;
-    let bytes = document.encode(
-        &ledger.document_in(profile),
-        &isotrip_format::Cancellation::default(),
-    )?;
-    Ok(String::from_utf8(bytes)?)
-}
-
-fn ledger_json(
-    profile: &isotrip_ledger::LossProfile,
-    ledger: Option<&Arc<LossLedger>>,
-) -> Result<String> {
-    ledger.map_or_else(
-        || Ok("null".to_owned()),
-        |ledger| ledger_text(profile, ledger),
-    )
-}
-
-/// The members of the `carried` array of step `i`.
-fn carried_json(ledger: &Ledger, i: usize) -> Result<String> {
-    let mut carried = String::new();
-    for (n, group) in ledger.carried(i).into_iter().enumerate() {
-        if n > 0 {
-            carried.push(',');
-        }
-        write!(
-            carried,
-            r#"{{"origin":{},"code":{}"#,
-            group.origin,
-            quote(group.code)?
-        )?;
-        if let Some(count) = group.count {
-            write!(carried, r#","count":{count}"#)?;
-        }
-        if let Some(archive) = group.archive {
-            write!(carried, r#","archive":"{archive}""#)?;
-        }
-        carried.push('}');
-    }
-    Ok(carried)
-}
-
 impl Ledger {
     /// The exact report bytes that [`Ledger::json`] renders.
     pub(crate) fn report_bytes(&self) -> Result<Vec<u8>> {
         render(self, None).map(String::into_bytes)
     }
-}
-
-/// The definitions of a step, each as its direction and its canonical pin.
-fn pins_text(step: &Step) -> Result<String> {
-    let mut out = String::from("[");
-    for (i, (direction, pin)) in step.definitions.iter().enumerate() {
-        if i > 0 {
-            out.push(',');
-        }
-        let direction = match direction {
-            super::Direction::Read => "read",
-            super::Direction::Write => "write",
-            super::Direction::Edit => "edit",
-        };
-        write!(
-            out,
-            r#"{{"direction":"{direction}","pin":"{}"}}"#,
-            Hex(&isotrip_format::canonical(pin.as_ref())?)
-        )?;
-    }
-    out.push(']');
-    Ok(out)
 }
 
 /// The `primary` of each step that a rendered report states, in order. A quote
@@ -1037,90 +964,125 @@ fn digest_text(text: &str) -> bool {
     text.len() == 64 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
+/// The records of the definitions that select a step, each with its direction
+/// and canonical pin.
+fn pin_records(step: &Step) -> Result<Vec<PinRecord>> {
+    step.definitions
+        .iter()
+        .map(|(direction, pin)| {
+            let direction = match direction {
+                super::Direction::Read => "read",
+                super::Direction::Write => "write",
+                super::Direction::Edit => "edit",
+            };
+            Ok(PinRecord {
+                direction: direction.to_owned(),
+                pin: Hex(&isotrip_format::canonical(pin.as_ref())?).to_string(),
+            })
+        })
+        .collect()
+}
+
+fn step_record<'a>(
+    ledger: &'a Ledger,
+    i: usize,
+    step: &'a Step,
+    checked: bool,
+) -> Result<StepRecord<'a>> {
+    let profile = step.profile();
+    // Refusal evidence may hold the very loss that the registry lacks.
+    if checked {
+        for observed in [&step.realized, &step.returned].into_iter().flatten() {
+            isotrip_ledger::check_ledger_sound_in(profile, observed, &step.from, &step.to)
+                .map_err(isotrip_ledger::LossSoundnessError::into_owned)?;
+        }
+    }
+    let document = |record: Option<&'a Arc<LossLedger>>| record.map(|r| r.document_in(profile));
+    let returned = if step.returned.is_some() && step.returned == step.realized {
+        Returned::Realized
+    } else {
+        Returned::Record(document(step.returned.as_ref()))
+    };
+    let carried = ledger
+        .carried(i)
+        .into_iter()
+        .map(|group| {
+            Ok(CarriedRecord {
+                origin: u64::try_from(group.origin)?,
+                code: group.code.to_owned(),
+                count: group.count,
+                archive: group.archive.map(str::to_owned),
+            })
+        })
+        .collect::<Result<_>>()?;
+    Ok(StepRecord {
+        from: step.from.clone(),
+        to: step.to.clone(),
+        preset: format!("{:?}", step.preset),
+        operation: step.operation.name().to_owned(),
+        primary: step.primary.clone(),
+        witness: step.witness.clone(),
+        pins: pin_records(step)?,
+        contract: step.contract.document_in(profile),
+        projected: document(step.projected.as_ref()),
+        realized: document(step.realized.as_ref()),
+        returned,
+        carried,
+    })
+}
+
+/// The bytes that the installed definition of a report gives `ledger`.
 fn render(ledger: &Ledger, refusal: Option<&Refusal>) -> Result<String> {
-    let mut out = String::from(r#"{"version":3,"status":"#);
-    match refusal {
-        None => out.push_str(r#""committed""#),
-        Some(refusal) => write!(
-            out,
-            r#""refused","refusal":{{"code":"{}","loss":{},"step":{},"occurrence":{},"reason":{}}}"#,
-            refusal.code,
-            quote(&refusal.loss)?,
-            refusal.step,
-            quote(&refusal.occurrence)?,
-            quote(&refusal.reason)?,
-        )?,
-    }
-    out.push_str(r#","steps":["#);
-    for (i, s) in ledger.steps.iter().enumerate() {
-        let profile = s.profile();
-        // Refusal evidence may hold the very loss that the registry lacks.
-        if refusal.is_none() {
-            for observed in [&s.realized, &s.returned].into_iter().flatten() {
-                isotrip_ledger::check_ledger_sound_in(profile, observed, &s.from, &s.to)
-                    .map_err(isotrip_ledger::LossSoundnessError::into_owned)?;
-            }
-        }
-        if i > 0 {
-            out.push(',');
-        }
-        let witness = s
-            .witness
-            .as_ref()
-            .map_or_else(|| "null".into(), |v| format!(r#""{v}""#));
-        let carried = carried_json(ledger, i)?;
-        let pins = pins_text(s)?;
-        let contract = ledger_text(profile, &s.contract)?;
-        let projected = ledger_json(profile, s.projected.as_ref())?;
-        let realized = ledger_json(profile, s.realized.as_ref())?;
-        // A record with the same entries as `realized` names it instead, so
-        // that no occurrence is written twice.
-        let returned = if s.returned.is_some() && s.returned == s.realized {
-            r#""realized""#.to_owned()
+    static DOCUMENT: LazyLock<std::result::Result<events::Binding, isotrip_format::Code>> =
+        LazyLock::new(|| events::installed(report_document::DEFINITION));
+    let steps = ledger
+        .steps
+        .iter()
+        .enumerate()
+        .map(|(i, step)| step_record(ledger, i, step, refusal.is_none()))
+        .collect::<Result<_>>()?;
+    let reader = match &ledger.reader {
+        None => None,
+        Some((alias, pin)) => Some(ReaderRecord {
+            carrier: alias.name.clone(),
+            pin: Hex(&isotrip_format::canonical(pin)?).to_string(),
+        }),
+    };
+    let report = Report {
+        version: report_document::VERSION,
+        status: if refusal.is_none() {
+            "committed"
         } else {
-            ledger_json(profile, s.returned.as_ref())?
-        };
-        out.reserve(contract.len() + projected.len() + realized.len() + returned.len() + 360);
-        write!(
-            out,
-            r#"{{"from":"{}","to":"{}","preset":"{:?}","operation":"{}","primary":"{}","witness":{witness},"pins":{pins},"contract":{contract},"projected":{projected},"realized":{realized},"returned":{returned},"carried":[{carried}]}}"#,
-            s.from,
-            s.to,
-            s.preset,
-            s.operation.name(),
-            s.primary
-        )?;
-    }
-    out.push_str(r#"],"reader":"#);
-    match &ledger.reader {
-        None => out.push_str("null"),
-        Some((alias, pin)) => write!(
-            out,
-            r#"{{"carrier":{},"pin":"{}"}}"#,
-            quote(&alias.name)?,
-            Hex(&isotrip_format::canonical(pin)?),
-        )?,
-    }
-    out.push_str(r#","counts":["#);
-    for (n, row) in ledger.counts().into_iter().enumerate() {
-        if n > 0 {
-            out.push(',');
+            "refused"
         }
-        write!(
-            out,
-            r#"{{"from":{},"to":{},"code":{},"note":{}"#,
-            quote(&row.from)?,
-            quote(&row.to)?,
-            quote(&row.code)?,
-            quote(&row.note)?
-        )?;
-        if let Some(count) = row.count {
-            write!(out, r#","count":{count}"#)?;
-        }
-        out.push('}');
-    }
-    out.push_str("]}");
-    Ok(out)
+        .to_owned(),
+        refusal: match refusal {
+            None => None,
+            Some(refusal) => Some(RefusalRecord {
+                code: refusal.code.to_owned(),
+                loss: refusal.loss.clone(),
+                step: u64::try_from(refusal.step)?,
+                occurrence: refusal.occurrence.clone(),
+                reason: refusal.reason.clone(),
+            }),
+        },
+        steps,
+        reader,
+        counts: ledger
+            .counts()
+            .into_iter()
+            .map(|row| CountRecord {
+                from: row.from,
+                to: row.to,
+                code: row.code,
+                note: row.note,
+                count: row.count,
+            })
+            .collect(),
+    };
+    let document = DOCUMENT.as_ref().map_err(|code| *code)?;
+    let bytes = document.encode(&report, &isotrip_format::Cancellation::default())?;
+    Ok(String::from_utf8(bytes)?)
 }
 
 impl Ledger {
