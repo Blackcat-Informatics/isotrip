@@ -5,8 +5,8 @@
 
 use super::{Domain, Engine, Error, Integer, Json, Rational, Result, Value, value::Form};
 use purrdf_lex::json::Number;
-use purrdf_xsd::{canonical_base64, parse_base64};
 use std::{borrow::Cow, fmt::Write as _};
+use thin_rust_base64::{Whitespace, decode_to_slice, decoded_len, encode_to_slice, encoded_len};
 
 fn digits(text: &str) -> bool {
     use purrdf_lex::scan::ByteClass;
@@ -214,10 +214,18 @@ impl Engine<'_, '_> {
             }
             Domain::Utc if utc(text) => Value::Utc(text.to_owned()),
             Domain::Octets => {
-                let bytes = parse_base64(text).map_err(|_base64| Error::Type("invalid Base64"))?;
-                if canonical_base64(&bytes) != text {
-                    return Err(Error::Type("noncanonical Base64"));
-                }
+                // The strict reader admits one spelling of each byte string.
+                let text = text.as_bytes();
+                let mut bytes = vec![0; text.len() / 4 * 3];
+                let n =
+                    decode_to_slice(text, Whitespace::Refuse, &mut bytes).map_err(|_base64| {
+                        Error::Type(if decoded_len(text, Whitespace::Skip).is_ok() {
+                            "noncanonical Base64"
+                        } else {
+                            "invalid Base64"
+                        })
+                    })?;
+                bytes.truncate(n);
                 Value::Octets(bytes)
             }
             _ => return Err(Error::Type("invalid atomic value")),
@@ -242,13 +250,12 @@ impl Engine<'_, '_> {
                 text.clone()
             }
             (Domain::Octets, Value::Octets(bytes)) => {
-                let width = bytes
-                    .len()
-                    .div_ceil(3)
-                    .checked_mul(4)
-                    .ok_or(Error::Limit("Base64 width"))?;
+                let width = encoded_len(bytes.len()).ok_or(Error::Limit("Base64 width"))?;
                 self.budget.charge(0, width)?;
-                canonical_base64(bytes)
+                let mut text = vec![0; width];
+                encode_to_slice(bytes, &mut text)
+                    .map_err(|_base64| Error::Limit("Base64 width"))?;
+                String::from_utf8(text).map_err(|_utf8| Error::Type("invalid Base64"))?
             }
             (Domain::Rational, Value::Number(q)) => {
                 let top = self.check_integer(q.numerator())?;

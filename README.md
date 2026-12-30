@@ -315,7 +315,9 @@ for the domains and fields of the pins and for the eight-byte length in
 use the same framing library for their identities. The SHA-2 digests that isotrip
 computes itself come from `thin-rust-sha2`, and the hexadecimal text that
 it renders and reads itself comes from `thin-rust-hex`. The gzip layer of
-a conversion endpoint, in `isotrip-octets`, comes from `thin-rust-deflate`. The content digest
+a conversion endpoint, in `isotrip-octets`, comes from `thin-rust-deflate`.
+The strict base64 of GPD octets and of MIME transfer bodies and encoded
+words comes from `thin-rust-base64`. The content digest
 of the RDF model is `purrdf_core::ContentDigest`, and PurRDF computes it
 and its hexadecimal text. One decode in `isotrip-mime` uses
 `purrdf_hash::hex`, because `TransferFailure` holds its error as a cause.

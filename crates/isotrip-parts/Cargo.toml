@@ -19,4 +19,4 @@ workspace = true
 isotrip-format.workspace = true
 purrdf-hash.workspace = true
 purrdf-lex.workspace = true
-purrdf-xsd.workspace = true
+thin-rust-base64.workspace = true

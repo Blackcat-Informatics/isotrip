@@ -207,3 +207,32 @@ fn empty_csv_still_requires_a_full_atomic_schema() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn octets_admit_one_spelling_of_each_byte_string() -> Result<()> {
+    let stop = Cancellation::default();
+    let mut budget = LIMITS.start(&stop);
+    let mut engine = Engine::new(&mut budget, Bounds::default());
+    let schema = r#"["octets"]"#;
+    for text in ["", "/w==", "//8=", "////", "AAECAwQF"] {
+        let native = format!("\"{text}\"");
+        let typed = engine.from_json(schema, native.as_bytes())?;
+        assert_eq!(engine.representative(&typed)?, native);
+    }
+    for (text, reason) in [
+        ("/w= =", "noncanonical Base64"),
+        (" ////", "noncanonical Base64"),
+        ("/x==", "invalid Base64"),
+        ("/w", "invalid Base64"),
+        ("/w==////", "invalid Base64"),
+        ("/w!=", "invalid Base64"),
+        ("/w !", "invalid Base64"),
+    ] {
+        let refused = engine.from_json(schema, format!("\"{text}\"").as_bytes());
+        assert!(
+            matches!(&refused, Err(Error::Type(found)) if *found == reason),
+            "{text}: {refused:?}"
+        );
+    }
+    Ok(())
+}

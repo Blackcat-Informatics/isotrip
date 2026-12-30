@@ -4,8 +4,9 @@
 //! Exact RFC2045 transfer decoding; malformed input never yields partial bytes.
 
 use purrdf_lex::allocation::{Memory, Resident};
+use thin_rust_base64::{Base64Decoder, Base64Error, Whitespace, decoded_len};
 
-use super::{TransferEncoding, TransferFailure};
+use super::{TransferEncoding, TransferFailure, error::Base64Refusal};
 
 #[derive(Debug)]
 /// A transfer fault borrowing its original declaration.
@@ -98,17 +99,9 @@ pub(crate) fn visit<'a>(
             Ok(())
         }
         TransferEncoding::Base64 => {
-            // RFC2045 §6.8 ignores bytes outside the alphabet; '=' remains so
-            // the one native decoder can refuse malformed groups and padding.
-            purrdf_xsd::binary::visit_base64(
-                source.iter().copied().filter(|byte| {
-                    byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/' | b'=')
-                }),
-                emit,
-            )
-            .map_err(|cause| DecodeError::Syntax {
+            visit_base64(source, emit).map_err(|cause| DecodeError::Syntax {
                 at: 0,
-                cause: TransferFailure::Base64(cause),
+                cause: TransferFailure::Base64(Base64Refusal(cause)),
             })
         }
         TransferEncoding::QuotedPrintable => visit_quoted_printable(source, false, emit),
@@ -118,6 +111,34 @@ pub(crate) fn visit<'a>(
             cause: TransferFailure::Ambiguous,
         }),
     }
+}
+
+/// Decode the runs of alphabet bytes. RFC2045 §6.8 ignores every byte between
+/// them; `=` belongs to a run, so the reader can refuse misplaced padding.
+fn visit_base64(source: &[u8], mut emit: impl FnMut(&[u8])) -> Result<(), Base64Error> {
+    const GROUPS: usize = 256;
+    let mut output = [0; GROUPS * 3];
+    let mut reader = Base64Decoder::new(Whitespace::Refuse);
+    for run in
+        source.split(|byte| !(byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/' | b'=')))
+    {
+        for piece in run.chunks(GROUPS * 4) {
+            match reader.feed(piece, &mut output) {
+                Ok(n) => emit(&output[..n]),
+                Err(refusal) => {
+                    // A refused piece writes nothing. Replay it one byte at a
+                    // time from the same state, so the groups completed before
+                    // the fault are emitted as the byte-wise reader emitted them.
+                    for byte in piece {
+                        let n = reader.feed(core::slice::from_ref(byte), &mut output)?;
+                        emit(&output[..n]);
+                    }
+                    return Err(refusal);
+                }
+            }
+        }
+    }
+    reader.finish()
 }
 
 fn visit_quoted_printable(
@@ -364,7 +385,7 @@ fn encoded_word_valid(word: &[u8], phrase: bool, comment: bool) -> bool {
         return false;
     }
     match encoding.to_ascii_lowercase() {
-        b'b' => purrdf_xsd::binary::visit_base64(encoded.iter().copied(), |_| {}).is_ok(),
+        b'b' => decoded_len(encoded, Whitespace::Refuse).is_ok(),
         b'q' => {
             (!phrase
                 || encoded.iter().all(|byte| {
@@ -378,5 +399,22 @@ fn encoded_word_valid(word: &[u8], phrase: bool, comment: bool) -> bool {
                 && visit_quoted_printable(encoded, true, |_| {}).is_ok()
         }
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A refused body still reports the groups it completed before the fault,
+    /// so a caller's decoded-bytes ceiling counts them as before.
+    #[test]
+    fn a_refusal_emits_the_groups_completed_before_it() {
+        let mut body = b"AAAA".repeat(255);
+        body.extend_from_slice(b"A===");
+        let mut emitted = 0;
+        let refusal = visit_base64(&body, |bytes| emitted += bytes.len());
+        assert!(refusal.is_err());
+        assert_eq!(emitted, 765);
     }
 }

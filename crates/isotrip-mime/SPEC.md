@@ -56,7 +56,7 @@ Decoded attachment identity is the shared content digest of exact transfer-
 decoded body octets. Message identity, filenames and surrounding headers do not
 enter that digest. Unknown/conflicting or broken transfer encodings refuse
 decoding; no partial attachment is returned. Base64 ignores nonalphabet octets
-under RFC2045, then uses the shared strict native base64 value decoder.
+under RFC2045, then reads the rest strictly with `thin-rust-base64`.
 Quoted-printable removes soft CRLF, decodes hex octets and removes transport
 trailing horizontal whitespace; it preserves hard CRLF. No charset conversion
 is performed. The 7bit and 8bit declarations require line-oriented bodies:
