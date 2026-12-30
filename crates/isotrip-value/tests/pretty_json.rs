@@ -1,61 +1,86 @@
 // SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
-//! The layout that a JSON writer emits: compact by default, and pretty when
-//! the codec declares it.
+//! The layout of written JSON: compact by default, and broken into lines down
+//! to a declared level.
 use isotrip_value::json::{Json, Layout};
-use isotrip_value::{Model, encode};
+use isotrip_value::{Model, ModelError, encode};
+
+#[derive(Model)]
+struct Site {
+    line: u32,
+    path: Option<String>,
+}
 
 #[derive(Model)]
 struct Row {
     code: String,
-    intentional: bool,
-    note: Option<String>,
+    sites: Option<Vec<Site>>,
 }
 
-fn rows() -> Vec<Row> {
-    vec![
-        Row {
-            code: "a".to_owned(),
-            intentional: true,
-            note: None,
-        },
-        Row {
-            code: "b".to_owned(),
-            intentional: false,
-            note: Some("x".to_owned()),
-        },
-    ]
+#[derive(Model)]
+struct Report {
+    rows: Vec<Row>,
+    rest: Vec<Row>,
 }
 
-fn written(codec: &Json) -> String {
+fn written(layout: Layout) -> Result<String, ModelError> {
+    let site = |line, path: Option<&str>| Site {
+        line,
+        path: path.map(str::to_owned),
+    };
+    let report = Report {
+        rows: vec![
+            Row {
+                code: "a".to_owned(),
+                sites: Some(vec![site(1, None), site(2, Some("x"))]),
+            },
+            Row {
+                code: "b".to_owned(),
+                sites: Some(Vec::new()),
+            },
+        ],
+        rest: Vec::new(),
+    };
     let mut out = Vec::new();
-    encode(codec, &rows(), &mut out).expect("the rows encode");
-    String::from_utf8(out).expect("JSON is UTF-8")
+    encode(&Json::default().with_layout(layout), &report, &mut out)?;
+    Ok(String::from_utf8_lossy(&out).into_owned())
 }
 
 #[test]
-fn a_pretty_layout_breaks_each_element_and_member_and_compact_stays_the_default() {
-    let pretty = Json::default().with_layout(Layout::Pretty { indent: 2 });
+fn lines_break_down_to_the_declared_level_and_compact_is_the_default() -> Result<(), ModelError> {
     assert_eq!(
-        written(&pretty),
-        concat!(
-            "[\n",
-            "  {\n",
-            "    \"code\": \"a\",\n",
-            "    \"intentional\": true,\n",
-            "    \"note\": null\n",
-            "  },\n",
-            "  {\n",
-            "    \"code\": \"b\",\n",
-            "    \"intentional\": false,\n",
-            "    \"note\": \"x\"\n",
-            "  }\n",
-            "]\n",
-        )
+        written(Layout::Pretty {
+            indent: 2,
+            levels: 3
+        })?,
+        r#"{
+  "rows": [
+    {
+      "code": "a",
+      "sites": [{"line": 1, "path": null}, {"line": 2, "path": "x"}]
+    },
+    {
+      "code": "b",
+      "sites": []
+    }
+  ],
+  "rest": [
+  ]
+}
+"#
+    );
+    // The option around `sites` adds no level to its elements.
+    assert!(
+        written(Layout::Pretty {
+            indent: 1,
+            levels: 5
+        })?
+        .contains("\n   \"sites\": [\n    {\n     \"line\": 1,")
     );
     assert_eq!(
-        written(&Json::default()),
-        r#"[{"code":"a","intentional":true,"note":null},{"code":"b","intentional":false,"note":"x"}]"#
+        written(Layout::default())?,
+        r#"{"rows":[{"code":"a","sites":[{"line":1,"path":null},{"line":2,"path":"x"}]},{"code":"b","sites":[]}],"rest":[]}"#
     );
+    Ok(())
 }

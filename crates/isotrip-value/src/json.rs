@@ -41,21 +41,65 @@ pub struct Json {
 }
 
 /// Line layout of the JSON that a writer emits.
-///
-/// Compact output has no white space between tokens. Pretty output starts each
-/// array element and each object member on its own line, indented by `indent`
-/// spaces per nesting level, writes a space after each member name, and ends the
-/// document with a newline. An empty array or object stays `[]` or `{}`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Layout {
     /// No white space between tokens. The default.
     #[default]
     Compact,
-    /// One element or member per line, indented by `indent` spaces per level.
+    /// White space for a reader, and a newline after the document.
+    ///
+    /// An array or object at most `levels` deep, where the root is at level
+    /// one, starts each element or member on its own line and closes on its
+    /// own line, also when it is empty. A deeper one stays on one line with a
+    /// space after each comma. A space follows each colon. Options and
+    /// newtypes add no level.
     Pretty {
-        /// Spaces per nesting level.
+        /// Spaces for each level.
         indent: u8,
+        /// Levels that are broken into lines.
+        levels: u8,
     },
+}
+
+/// White space in front of an element, a member or a closing bracket.
+#[derive(Clone, Copy)]
+enum Gap {
+    None,
+    Space,
+    Line(usize),
+}
+
+impl Gap {
+    const fn len(self) -> usize {
+        match self {
+            Self::None => 0,
+            Self::Space => 1,
+            Self::Line(spaces) => 1 + spaces,
+        }
+    }
+}
+
+impl Layout {
+    /// The gap before a member of the container at `depth`.
+    fn before_member(self, depth: usize, comma: bool) -> Gap {
+        match self {
+            Self::Pretty { indent, levels } if depth <= usize::from(levels) => {
+                Gap::Line(usize::from(indent) * depth)
+            }
+            Self::Pretty { .. } if comma => Gap::Space,
+            _ => Gap::None,
+        }
+    }
+
+    /// The gap before the closing bracket of the container at `depth`.
+    fn before_close(self, depth: usize) -> Gap {
+        match self {
+            Self::Pretty { indent, levels } if depth <= usize::from(levels) => {
+                Gap::Line(usize::from(indent) * depth.saturating_sub(1))
+            }
+            _ => Gap::None,
+        }
+    }
 }
 
 impl Json {
@@ -122,14 +166,6 @@ impl Codec for Json {
                 account: DocumentAccount::new(Resident),
             }),
         })
-    }
-}
-
-/// Bytes that a line break before a member at `depth` occupies in `layout`.
-const fn break_width(layout: Layout, depth: usize) -> usize {
-    match layout {
-        Layout::Compact => 0,
-        Layout::Pretty { indent } => 1 + indent as usize * depth,
     }
 }
 
@@ -534,15 +570,24 @@ enum Kind {
     KeyNewtype(usize),
 }
 
+impl Kind {
+    /// Whether brackets enclose the compound.
+    fn is_container(self) -> bool {
+        matches!(self, Self::Array | Self::Record | Self::Map)
+    }
+}
+
 struct Frame {
     kind: Kind,
+    /// Arrays and objects that are open here, this one included.
+    depth: usize,
     count: usize,
     expected: Option<usize>,
     pending_value: bool,
     names: lex::MemberNames<'static, 4>,
 }
 
-/// Streaming writer for compact JSON. After a failed event, the writer
+/// Streaming JSON writer in the layout of its codec. After a failed event, the writer
 /// refuses more events and cannot report complete output.
 pub struct Writer<'out, S: ?Sized> {
     events: ExternalEnumWriter<Compact<'out, S>>,
@@ -609,14 +654,14 @@ impl<S: Sink + ?Sized> Compact<'_, S> {
         Ok(())
     }
 
-    /// Start a line at `depth` nesting levels when the layout is pretty.
-    fn break_line(&mut self, path: &ModelPath<'_>, depth: usize) -> Result<(), ModelError> {
+    fn gap(&mut self, path: &ModelPath<'_>, gap: Gap) -> Result<(), ModelError> {
         const SPACES: &[u8] = &[b' '; 64];
-        let Layout::Pretty { indent } = self.layout else {
-            return Ok(());
+        let mut remaining = match gap {
+            Gap::None => return Ok(()),
+            Gap::Space => return self.bytes(path, b" "),
+            Gap::Line(spaces) => spaces,
         };
         self.bytes(path, b"\n")?;
-        let mut remaining = usize::from(indent) * depth;
         while remaining > 0 {
             let part = remaining.min(SPACES.len());
             self.bytes(path, &SPACES[..part])?;
@@ -674,7 +719,10 @@ impl<S: Sink + ?Sized> Compact<'_, S> {
             }
         };
         frame.count += 1;
-        let element = frame.kind == Kind::Array;
+        let gap = match frame.kind {
+            Kind::Array => self.layout.before_member(frame.depth, comma),
+            _ => Gap::None,
+        };
         if null
             && self
                 .frames
@@ -688,10 +736,7 @@ impl<S: Sink + ?Sized> Compact<'_, S> {
         if comma {
             self.bytes(path, b",")?;
         }
-        if element {
-            self.break_line(path, self.frames.len())?;
-        }
-        Ok(())
+        self.gap(path, gap)
     }
 
     fn key(&mut self, path: &ModelPath<'_>, text: &str, kind: Kind) -> Result<(), ModelError> {
@@ -714,9 +759,10 @@ impl<S: Sink + ?Sized> Compact<'_, S> {
             return Err(ModelError::mismatch(path, "JSON object member"));
         }
         let comma = frame.count != 0;
+        let gap = self.layout.before_member(frame.depth, comma);
         let at = self
             .emitted
-            .checked_add(usize::from(comma) + break_width(self.layout, index + 1))
+            .checked_add(usize::from(comma) + gap.len())
             .ok_or_else(|| ModelError::storage(path, StorageError::SizeOverflow))?;
         let storage = frame.names.table_storage_bytes();
         let mut resident = Resident;
@@ -730,7 +776,7 @@ impl<S: Sink + ?Sized> Compact<'_, S> {
         if comma {
             self.bytes(path, b",")?;
         }
-        self.break_line(path, index + 1)?;
+        self.gap(path, gap)?;
         self.string(path, text)?;
         self.bytes(path, b":")?;
         if matches!(self.layout, Layout::Pretty { .. }) {
@@ -870,8 +916,8 @@ impl<S: Sink + ?Sized> Compact<'_, S> {
         if frame.pending_value {
             return Err(ModelError::mismatch(path, "complete compound"));
         }
-        if frame.count > 0 && matches!(frame.kind, Kind::Array | Kind::Record | Kind::Map) {
-            self.break_line(path, self.frames.len())?;
+        if frame.kind.is_container() {
+            self.gap(path, self.layout.before_close(frame.depth))?;
         }
         match frame.kind {
             Kind::Array => self.bytes(path, b"]"),
@@ -897,11 +943,14 @@ impl<S: Sink + ?Sized> Compact<'_, S> {
         kind: Kind,
         expected: Option<usize>,
     ) -> Result<(), ModelError> {
+        let depth =
+            self.frames.last().map_or(0, |frame| frame.depth) + usize::from(kind.is_container());
         push_resident(
             path,
             &mut self.frames,
             Frame {
                 kind,
+                depth,
                 expected,
                 count: 0,
                 pending_value: false,
