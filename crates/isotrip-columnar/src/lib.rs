@@ -521,7 +521,10 @@ fn decode(
     for (i, row) in rows.iter().enumerate() {
         meter.stop.check()?;
         for (j, (cell, field)) in row.iter().zip(schema).enumerate() {
-            if let Err(error) = domain(cell, &field.kind, meter) {
+            // Only these kinds declare a range or a set of labels.
+            if matches!(field.kind, Kind::Scaled { .. } | Kind::Enum(_))
+                && let Err(error) = domain(cell, &field.kind, meter)
+            {
                 meter.at.row = Some(i);
                 meter.at.field = Some(j);
                 return Err(error);

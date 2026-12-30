@@ -379,6 +379,7 @@ trait Cells {
 impl Cells for Epoch {
     type Cell = Cell;
 
+    #[inline]
     fn cell(&self, value: Value<'_, usize>) -> op::Result<Cell> {
         Ok(match value {
             Value::Null => Cell::Null,

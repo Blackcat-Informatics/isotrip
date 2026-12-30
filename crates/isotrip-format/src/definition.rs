@@ -329,6 +329,10 @@ pub enum Scalar {
 }
 
 impl Scalar {
+    const fn bit(self) -> u8 {
+        1 << self as u8
+    }
+
     /// Operation required for each occurrence of this type.
     #[must_use]
     pub const fn operation(self) -> Algorithm {
@@ -1419,6 +1423,12 @@ impl Registry {
                     .then_some((feature, op.algorithm))
             })
             .collect();
+        let scalars = spec
+            .storage
+            .rows()
+            .into_iter()
+            .flat_map(|binding| &binding.types)
+            .fold(0, |set, scalar| set | scalar.bit());
         let plan = Plan {
             library: self.library.clone(),
             extensions,
@@ -1426,6 +1436,7 @@ impl Registry {
             pin,
             direction,
             terminal,
+            scalars,
         };
         let mut names = BTreeSet::new();
         for column in plan.columns() {
@@ -1548,6 +1559,8 @@ pub struct Plan {
     pin: Pin,
     direction: super::Direction,
     terminal: Algorithm,
+    /// The declared `types`, one bit for each.
+    scalars: u8,
 }
 
 impl Plan {
@@ -1677,7 +1690,8 @@ impl Plan {
     /// Refuse a scalar excluded by the definition, and a plan of a model other
     /// than the rows model.
     pub fn require_scalar(&self, scalar: Scalar) -> Result<(), Code> {
-        if self.binding()?.types.contains(&scalar) {
+        self.binding()?;
+        if self.scalars & scalar.bit() != 0 {
             Ok(())
         } else {
             Err(Code::Excluded)
