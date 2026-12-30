@@ -13,21 +13,21 @@ apart from the row of a place that the register missed.
 
 | Kind | Bypass rows | Annotation rows | Definition rows |
 | --- | ---: | ---: | ---: |
-| direction | 47 | 0 | 88 |
+| direction | 44 | 0 | 91 |
 | limit | 26 | 49 | 0 |
 | route | 23 | 0 | 1 |
 | selector | 86 | 13 | 9 |
-| total | 182 | 62 | 98 |
+| total | 179 | 62 | 101 |
 
-The figure of the register is 182 bypass rows. Name rows are counted
+The figure of the register is 179 bypass rows. Name rows are counted
 apart. Each states how often one source file names one format:
 
 | Name rows | Count |
 | --- | ---: |
 | rows that hold a bypass | 87 |
 | rows that hold none | 7 |
-| occurrences | 612 |
-| occurrences that are bypasses | 595 |
+| occurrences | 611 |
+| occurrences that are bypasses | 594 |
 
 ## What the guard does not find
 
@@ -263,7 +263,7 @@ octets and has no row.
 | `direction:isotrip:command-error-reply-write` | `host reply JSON` | not stated | `write` | typed records | `crates/isotrip/src/command.rs` | `format` | `bypass` |
 | `direction:isotrip:command-read` | `host command JSON` | not stated | `read` | typed records | `crates/isotrip/src/command.rs` | `format` | `bypass` |
 | `direction:isotrip:command-reply-write` | `host reply JSON` | not stated | `write` | typed records | `crates/isotrip/src/command.rs` | `format` | `bypass` |
-| `direction:isotrip:contract-write` | `isotrip-ledger-1 contract` | `1` | `write` | typed records | `crates/isotrip/src/ledger.rs` | `format` | `bypass` |
+| `direction:isotrip:contract-write` | `isotrip-ledger-1 contract` | `1` | `write` | typed records | `crates/isotrip/src/ledger.rs` | `format` | `definition` |
 | `direction:isotrip:control-read` | `control request JSON` | `0.3` | `read` | typed records | `crates/isotrip/src/control.rs` | `format` | `bypass` |
 | `direction:isotrip:csv-matrix-read` | `CSV` | `0.3` | `read` | matrix | `crates/isotrip/src/delimited.rs` |  | `definition` |
 | `direction:isotrip:csv-matrix-write` | `CSV` | `0.3` | `write` | matrix | `crates/isotrip/src/delimited.rs` |  | `definition` |
@@ -273,7 +273,7 @@ octets and has no row.
 | `direction:isotrip:inspection-reply-write` | `inspection reply JSON` | not stated | `write` | typed records | `crates/isotrip/src/operations.rs` | `format` | `bypass` |
 | `direction:isotrip:json-matrix-read` | `JSON matrix` | `0.3` | `read` | matrix | `crates/isotrip/src/delimited.rs` | `format` | `definition` |
 | `direction:isotrip:json-matrix-write` | `JSON matrix` | `0.3` | `write` | matrix | `crates/isotrip/src/delimited.rs` | `format` | `definition` |
-| `direction:isotrip:projection-write` | `isotrip-ledger-1 projection` | `1` | `write` | typed records | `crates/isotrip/src/ledger.rs` | `format` | `bypass` |
-| `direction:isotrip:realization-write` | `isotrip-ledger-1 realization` | `1` | `write` | typed records | `crates/isotrip/src/ledger.rs` | `format` | `bypass` |
+| `direction:isotrip:projection-write` | `isotrip-ledger-1 projection` | `1` | `write` | typed records | `crates/isotrip/src/ledger.rs` | `format` | `definition` |
+| `direction:isotrip:realization-write` | `isotrip-ledger-1 realization` | `1` | `write` | typed records | `crates/isotrip/src/ledger.rs` | `format` | `definition` |
 | `direction:isotrip:report-read` | `report JSON` | `0.3` | `read` | typed records | `crates/isotrip/src/transfer.rs` | `format` | `bypass` |
 | `direction:isotrip:report-write` | `report JSON` | `0.3` | `write` | typed records | `crates/isotrip/src/control.rs` | `format` | `bypass` |

@@ -870,6 +870,8 @@ fn run(command: &[u8], stop: &Cancellation, limits: &super::CommandLimits<'_>) -
     let waivers = waivers.iter().map(String::as_str).collect::<Vec<_>>();
     let mut context = limits.context(stop, &store, &methods, &waivers);
     let command = Command::read(doc).ok_or(Code::Route)?;
+    let ledgers = local.ledgers();
+    context.ledgers = ledgers.as_ref().map_err(|code| *code);
     let datasets;
     if !command.transcodes() {
         datasets = local.datasets()?;

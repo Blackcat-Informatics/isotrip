@@ -65,6 +65,11 @@ impl Local {
         }
     }
 
+    /// The ledger definitions that the receiver selected.
+    pub(crate) fn ledgers(&self) -> Result<crate::LedgerDefinitions, Code> {
+        crate::LedgerDefinitions::compile(&self.registry, &self.storage)
+    }
+
     /// The definition that the receiver selected for a registration.
     fn selected(&self, alias: &Alias, spec: &Arc<FormatSpec>) -> Arc<FormatSpec> {
         self.storage

@@ -15,6 +15,12 @@
   conversion. It is compact throughout, so the ledgers inside it lose their
   line breaks and spaces. The members, their order and version 3 stay.
 
+- Definitions own the bytes of the contract, projection and realization of a
+  host transfer. The catalog registers `host-contract`, `host-projection` and
+  `host-realization`, and the bytes under them stay the same. A transfer now
+  requires the `NamedMembers` operation. `isotrip::Context` has a new public
+  field `ledgers` for the selected `LedgerDefinitions`.
+
 - Definitions own the bytes of the exchange documents. The catalog registers
   `exchange-projection`, `exchange-realization`, `exchange-rows` and
   `exchange-residual`, and a receiver can supply another layout for each.

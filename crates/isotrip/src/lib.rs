@@ -23,7 +23,9 @@ mod control;
 mod format_tests;
 pub use chain::{Chain, Step};
 mod delimited;
+mod evidence;
 mod ledger;
+pub use evidence::LedgerDefinitions;
 mod operations;
 mod routes;
 mod transfer;
@@ -192,6 +194,8 @@ pub struct Context<'a> {
     pub file: FileLimits<'a>,
     /// Selected batch traversals, or the reason they are unavailable.
     pub batches: std::result::Result<&'a isotrip_columnar::Matrices, isotrip_format::Code>,
+    /// Selected ledger definitions, or the reason they are unavailable.
+    pub ledgers: std::result::Result<&'a LedgerDefinitions, isotrip_format::Code>,
     /// Authorized native dataset readers and writers.
     pub datasets: &'a [isotrip_rdf::Binding],
     /// Native parser, dataset and output ceilings.
@@ -346,21 +350,6 @@ impl Sink<'_, '_> {
     /// Append `value` in the given layout, members as built.
     fn value(&mut self, value: &Value, format: json::Format<'_>) -> Written {
         json::write_into_bounded_with_memory(self.out, value, format, self.limit, self.memory)
-    }
-
-    /// Append the decimal spelling of `n` as a JSON string.
-    fn ordinal(&mut self, n: usize) -> Written {
-        const DIGITS: [&str; 10] = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
-        let mut place = 1;
-        while n / place >= 10 {
-            place *= 10;
-        }
-        self.piece("\"")?;
-        while place > 0 {
-            self.piece(DIGITS[n / place % 10])?;
-            place /= 10;
-        }
-        self.piece("\"")
     }
 
     /// Append `[`, each item written by `each` and separated by commas, then `]`.

@@ -484,8 +484,8 @@ bypass = 1
 [[name]]
 path = 'crates/isotrip/src/ledger.rs'
 token = 'json'
-count = 2
-bypass = 2
+count = 1
+bypass = 1
 
 [[name]]
 path = 'crates/isotrip/src/lib.rs'

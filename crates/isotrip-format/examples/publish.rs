@@ -296,7 +296,7 @@ fn event_mappings(path: &Path) -> Result<()> {
 }
 
 /// The ledger of losses with no white space between its tokens, and the
-/// documents of an exchange with a line for each member and entry.
+/// documents of an exchange and a transfer with a line for each member and entry.
 fn member_layouts(path: &Path) -> Result<()> {
     use isotrip_format::MemberLayout::{Compact, Lines};
     let lines = Lines {
@@ -309,6 +309,9 @@ fn member_layouts(path: &Path) -> Result<()> {
         ("exchange-realization", lines),
         ("exchange-rows", lines),
         ("exchange-residual", lines),
+        ("host-contract", lines),
+        ("host-projection", lines),
+        ("host-realization", lines),
     ] {
         let mut spec = definition(&Alias::lookup(name)?).ok_or(Code::Capability)?;
         spec.id = format!("urn:example:{name}");

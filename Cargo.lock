@@ -41,6 +41,7 @@ dependencies = [
  "isotrip-profile",
  "isotrip-rdf",
  "isotrip-tree",
+ "isotrip-value",
  "isotrip-wire",
  "purrdf-core",
  "purrdf-lex",

@@ -856,7 +856,7 @@ count = 1
 
 [[row]]
 id = 'direction:isotrip:contract-write'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip/src/ledger.rs'
 anchor = 'pub(super) fn forecast('
 count = 1
@@ -926,14 +926,14 @@ count = 1
 
 [[row]]
 id = 'direction:isotrip:projection-write'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip/src/ledger.rs'
 anchor = 'pub(super) fn projection('
 count = 1
 
 [[row]]
 id = 'direction:isotrip:realization-write'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip/src/ledger.rs'
 anchor = 'pub(super) fn realize('
 count = 1
@@ -2793,8 +2793,8 @@ bypass = 1
 
 [[name]]
 id = 'name:crates/isotrip/src/ledger.rs:json'
-count = 2
-bypass = 2
+count = 1
+bypass = 1
 
 [[name]]
 id = 'name:crates/isotrip/src/lib.rs:json'

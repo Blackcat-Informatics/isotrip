@@ -293,7 +293,10 @@ impl Context<'_> {
         if success.is_some()
             && let Some(context) = self.dataset_context(c)?
         {
-            report.push("datasetDefinitions", context);
+            report.push(
+                "datasetDefinitions",
+                Value::array(context.into_iter().map(Value::array)),
+            );
         }
         Ok(report)
     }

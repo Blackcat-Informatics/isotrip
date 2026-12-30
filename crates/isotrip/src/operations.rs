@@ -91,6 +91,7 @@ impl<'a> CommandLimits<'a> {
             file,
             datasets: isotrip_rdf::installed(),
             batches: Ok(isotrip_columnar::Matrices::installed()),
+            ledgers: Ok(super::LedgerDefinitions::installed()),
             rdf: self.rdf,
             store,
             methods,

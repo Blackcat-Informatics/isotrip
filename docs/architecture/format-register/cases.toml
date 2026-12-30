@@ -97,7 +97,7 @@ note = 'A supplied definition removes the white space of a loss ledger, and the 
 id = 'case:datasets:direction-admission'
 state = 'met'
 fixture = 'vectors/rdf/1.0.0/source.nt'
-note = 'Exchange a directional literal inside a triple term. Narrow each endpoint independently and withdraw the grammar operation. Exchange a conversion report through another grammar and get its bytes back.'
+note = 'Exchange a directional literal inside a triple term. Narrow each endpoint independently and withdraw the grammar operation. Exchange a conversion report through another grammar and get its bytes back. Change the declared white space of the three ledgers of a transfer, keep their values and withdraw the traversal.'
 
 [[case]]
 id = 'case:exchange:contract-admission'

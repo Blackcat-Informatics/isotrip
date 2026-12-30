@@ -707,6 +707,25 @@ fn losses() -> [(&'static str, Option<&'static str>, &'static str, FormatSpec); 
     ]
 }
 
+/// The published ledgers of a host transfer.
+fn host_ledgers() -> [(&'static str, Option<&'static str>, &'static str, FormatSpec); 3] {
+    [
+        (
+            "host-contract",
+            "application/vnd.isotrip.host-contract+json",
+        ),
+        (
+            "host-projection",
+            "application/vnd.isotrip.host-projection+json",
+        ),
+        (
+            "host-realization",
+            "application/vnd.isotrip.host-realization+json",
+        ),
+    ]
+    .map(|(name, media)| (name, None, media, loss_records(name, 0)))
+}
+
 /// The published documents of a table exchange.
 fn exchange() -> [(&'static str, Option<&'static str>, &'static str, FormatSpec); 4] {
     [
@@ -778,6 +797,7 @@ fn publication() -> Result<Vec<u8>> {
     .into_iter()
     .chain(losses())
     .chain(exchange())
+    .chain(host_ledgers())
     .chain(datasets())
     {
         carriers.push(Registration {

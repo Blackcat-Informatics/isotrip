@@ -221,6 +221,37 @@ def transfer(data, route, start, end, **extra):
                 control=json.dumps(control).encode().hex())
 
 
+def observe_ledgers(root, binary, request, work):
+    """Change the declared white space of the three ledgers of a transfer."""
+    names = [f"host-{name}" for name in ("contract", "projection", "realization")]
+    pins = {name: artifact(root, name, "pin") for name in names}
+    supplied = dict(storage=pins,
+                    store={pins[name]: artifact(root, name, "cbor") for name in names})
+
+    def run(command, **authority):
+        return invoke(binary, work, dict(command, authority=authority))
+
+    plain, spaced = run(request), run(request, **supplied)
+    expect(spaced, {"status": "committed", "primary": plain["primary"]})
+    # Each of these members commits to the bytes of an earlier ledger.
+    bound = {"request", "projection"}
+    for key in ("contract", "projection", "realization"):
+        before, after = bytes.fromhex(plain[key]), bytes.fromhex(spaced[key])
+        if before.count(b"\n") or not after.count(b"\n"):
+            raise ValueError(f"the declared layout must reach the {key}")
+        before, after = ({k: v for k, v in json.loads(data).items() if k not in bound}
+                         for data in (before, after))
+        expect(after, before)
+    proof = {k: spaced[k] for k in ("report", "primary", "witness", "contract",
+                                    "projection", "realization")}
+    verify = dict(op="verify", control=request["control"], methods=request["methods"],
+                  waivers=[], source=request["source"], **proof)
+    expect(run(verify, **supplied), {"status": "verified"})
+    denied = run(request, without=["NamedMembers"])
+    expect(denied, {"status": "error"})
+    expect(denied["error"], {"code": "E_CAPABILITY"})
+
+
 def observe_datasets(root, binary, source, work):
     """Read and reopen a directional literal inside a triple term."""
     def run(name, command, **authority):
@@ -275,6 +306,8 @@ def observe_datasets(root, binary, source, work):
         raise ValueError("the other grammar must spell the report another way")
     back = transfer(bytes.fromhex(lines["primary"]), route, "nquads12", "trig12", **options)
     expect(run("trig12", back), {"status": "committed", "primary": written.hex()})
+    observe_ledgers(root, binary, transfer(source, route, "trig12", "nquads12", scope="explicit",
+                                          requested="dataset", recover="dataset"), work)
     discovery = invoke(binary, work, {"op": "discover", "authority": {"without": ["DatasetText"]}})
     if any(r[0] == route for r in discovery["routes"]):
         raise ValueError("dataset routes require the document traversal")

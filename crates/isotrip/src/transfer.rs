@@ -211,6 +211,7 @@ impl Context<'_> {
             && matches!(c.route.as_str(), "itp-extract-1" | "itp-lift-1");
         let definition = self.matrix_commitment(c)?;
         let datasets = self.dataset_context(c)?;
+        let datasets = datasets.map(|pins| Value::array(pins.into_iter().map(Value::array)));
         if doc.get("datasetDefinitions") != datasets.as_ref()
             || doc.get("matrixDefinition") != definition.as_deref().map(Value::from).as_ref()
         {
