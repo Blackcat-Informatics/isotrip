@@ -71,7 +71,7 @@ the nodes and buffers of the batch do not hold. A hostile stream therefore
 reserves no row that its own bytes do not back, and malformed metadata is
 refused with a kind and an offset. On the three profile files that the cost
 program reads, each with one batch of four or five columns, `Batch::admit`
-takes 555 to 720 instructions.
+takes about 500 to 820 instructions.
 
 `Matrices::read` builds its strings straight from the stream, and
 `Matrices::write` compares the reopened stream with its input cell by cell
@@ -105,17 +105,17 @@ The three profile reads stay above the outside codec. Three parts of this
 reader do work that the reader on the outside codec does not do or does in
 less, by samples of the retired instructions:
 
-- The admission of the batch takes the 555 to 720 instructions above.
+- The admission of the batch takes the 500 to 820 instructions above.
 - The format definition is data. The reader finds its compiled plan, admits
   each declared column, compares each field with the plan and checks each
   decimal and label against its declaration. The reader on the outside codec
   compares the type, unit, zone and layout with fixed values. This part takes
-  about 800 to 1,100 instructions, all of them counted.
+  about 800 to 1,100 instructions.
 - `read` and `decode`, which carry the plan and the budget, take about 760 to
   1,480 instructions together, against 100 to 180 for `read` on the outside
   codec.
 
-Fewer calls to the allocator and less work for each row return most of this.
+Fewer calls to the allocator return about half of this or more.
 The parts are gross and approximate: one sampled run can move a small part by
 a tenth or more, so they do not add up to the differences in the table.
 
@@ -125,7 +125,7 @@ saves. `Batch::column` checks again the place of each buffer that
 about 110 to 175 instructions less, and the matrix lines take about 15 more
 for each cell read and 5 more for each cell written. The children of a list
 field are resolved twice, and resolving them once makes each profile line
-about 160 to 250 instructions longer.
+about 175 to 245 instructions longer.
 
 The Parquet reader retires fewer instructions on every measured input, and
 allocates no more. It can still take longer when a program makes many

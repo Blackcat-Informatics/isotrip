@@ -331,8 +331,12 @@ pub enum Scalar {
 impl Scalar {
     /// The place of this type in a set of declared types.
     const fn bit(self) -> u8 {
-        const { assert!((Self::TextList as u32) < u8::BITS, "a set holds each type") };
-        1 << self as u8
+        match self {
+            Self::Text => 1,
+            Self::Decimal => 1 << 1,
+            Self::Milliseconds => 1 << 2,
+            Self::TextList => 1 << 3,
+        }
     }
 
     /// Operation required for each occurrence of this type.
