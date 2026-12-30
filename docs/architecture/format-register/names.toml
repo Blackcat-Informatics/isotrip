@@ -95,12 +95,6 @@ bypass = 1
 
 [[name]]
 path = 'crates/isotrip-convert/src/rdf_report.rs'
-token = 'trig'
-count = 1
-bypass = 1
-
-[[name]]
-path = 'crates/isotrip-convert/src/rdf_report.rs'
 token = 'xml'
 count = 1
 bypass = 0
@@ -115,8 +109,8 @@ bypass = 2
 [[name]]
 path = 'crates/isotrip-convert/src/report.rs'
 token = 'trig'
-count = 4
-bypass = 4
+count = 2
+bypass = 2
 
 [[name]]
 path = 'crates/isotrip-exchange/src/climate.rs'

@@ -13,21 +13,21 @@ apart from the row of a place that the register missed.
 
 | Kind | Bypass rows | Annotation rows | Definition rows |
 | --- | ---: | ---: | ---: |
-| direction | 53 | 0 | 82 |
+| direction | 52 | 0 | 83 |
 | limit | 26 | 49 | 0 |
 | route | 23 | 0 | 1 |
 | selector | 86 | 13 | 9 |
-| total | 188 | 62 | 92 |
+| total | 187 | 62 | 93 |
 
-The figure of the register is 188 bypass rows. Name rows are counted
+The figure of the register is 187 bypass rows. Name rows are counted
 apart. Each states how often one source file names one format:
 
 | Name rows | Count |
 | --- | ---: |
-| rows that hold a bypass | 89 |
+| rows that hold a bypass | 88 |
 | rows that hold none | 7 |
-| occurrences | 633 |
-| occurrences that are bypasses | 616 |
+| occurrences | 630 |
+| occurrences that are bypasses | 613 |
 
 ## What the guard does not find
 
@@ -152,7 +152,7 @@ octets and has no row.
 | `direction:isotrip-columnar:parquet-write` | `Parquet` | `2.10.0` | `write` | typed records | `crates/isotrip-columnar/src/operation/parquet/writer.rs` |  | `definition` |
 | `direction:isotrip-convert:arrow-cover` | `Arrow IPC` | `V5` | `cover` | source-bearing unit | `crates/isotrip-convert/src/columnar.rs` |  | `definition` |
 | `direction:isotrip-convert:conversion-report-json-write` | `conversion report JSON` | `3` | `write` | typed records | `crates/isotrip-convert/src/report.rs` | `format` | `definition` |
-| `direction:isotrip-convert:conversion-report-trig-write` | `conversion report TriG` | not stated | `write` | graph | `crates/isotrip-convert/src/rdf_report.rs` | `format` | `bypass` |
+| `direction:isotrip-convert:conversion-report-trig-write` | `conversion report TriG` | not stated | `write` | graph | `crates/isotrip-convert/src/rdf_report.rs` | `format` | `definition` |
 | `direction:isotrip-convert:csv-cover` | `CSV` | not stated | `cover` | source-bearing unit | `crates/isotrip-convert/src/lib.rs` |  | `definition` |
 | `direction:isotrip-convert:csv-records-read` | `CSV` | not stated | `read` | typed records | `crates/isotrip-convert/src/records.rs` |  | `definition` |
 | `direction:isotrip-convert:csv-records-write` | `CSV` | `RFC 4180` | `write` | typed records | `crates/isotrip-convert/src/records.rs` |  | `definition` |

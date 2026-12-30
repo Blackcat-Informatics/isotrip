@@ -586,7 +586,7 @@ impl Refusal {
     /// # Errors
     /// Reject a report that the RDF writer cannot verify.
     pub fn trig(&self) -> Result<String> {
-        crate::rdf_report::trig(&self.evidence, Some(self))
+        crate::rdf_report::dataset(&self.evidence, Some(self))
     }
 }
 
@@ -1092,6 +1092,6 @@ impl Ledger {
     /// # Errors
     /// Reject a report that the RDF writer cannot verify.
     pub fn trig(&self) -> Result<String> {
-        crate::rdf_report::trig(self, None)
+        crate::rdf_report::dataset(self, None)
     }
 }

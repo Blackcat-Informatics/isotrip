@@ -379,12 +379,13 @@ fn identity(ledger: &Ledger, refusal: Option<&Refusal>) -> Result<String> {
     Ok(report::digest(text.as_bytes()))
 }
 
-/// Serialize the ledger, and the refusal when there is one, as `TriG` in the
-/// named graph `urn:isotrip:ledger`, with one aggregated entry for each code
-/// of each record of each step. The report and its nodes are named by the
+/// Serialize the ledger, and the refusal when there is one, through the
+/// installed definition of the exchange dataset. The named graph
+/// `urn:isotrip:ledger` holds one aggregated entry for each code of each
+/// record of each step. The report and its nodes are named by the
 /// identity of the report. A refused report delivers nothing and names the
 /// refused step as its subject.
-pub(super) fn trig(ledger: &Ledger, refusal: Option<&Refusal>) -> Result<String> {
+pub(super) fn dataset(ledger: &Ledger, refusal: Option<&Refusal>) -> Result<String> {
     let mut builder = RdfDatasetBuilder::new();
     let graph = builder.intern_iri(GRAPH)?;
     let base = format!("{REPORT}:{}", identity(ledger, refusal)?);

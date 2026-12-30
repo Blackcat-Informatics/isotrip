@@ -79,9 +79,9 @@ count = 1
 
 [[row]]
 id = 'direction:isotrip-convert:conversion-report-trig-write'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-convert/src/rdf_report.rs'
-anchor = 'pub(super) fn trig('
+anchor = 'pub(super) fn dataset('
 count = 1
 
 [[row]]
@@ -2472,11 +2472,6 @@ count = 1
 bypass = 1
 
 [[name]]
-id = 'name:crates/isotrip-convert/src/rdf_report.rs:trig'
-count = 1
-bypass = 1
-
-[[name]]
 id = 'name:crates/isotrip-convert/src/rdf_report.rs:xml'
 count = 1
 bypass = 0
@@ -2488,8 +2483,8 @@ bypass = 2
 
 [[name]]
 id = 'name:crates/isotrip-convert/src/report.rs:trig'
-count = 4
-bypass = 4
+count = 2
+bypass = 2
 
 [[name]]
 id = 'name:crates/isotrip-exchange/src/climate.rs:json'

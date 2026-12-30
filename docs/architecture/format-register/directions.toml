@@ -137,15 +137,16 @@ note = 'The conversion ledger and a refusal are typed records. The installed def
 [[direction]]
 id = 'direction:isotrip-convert:conversion-report-trig-write'
 path = 'crates/isotrip-convert/src/rdf_report.rs'
-anchor = 'pub(super) fn trig('
+anchor = 'pub(super) fn dataset('
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:datasets:direction-admission'
 format = 'conversion report TriG'
 edition = ''
 direction = 'write'
 model = 'graph'
 own = 'format'
-note = 'The ledger is written as TriG with a fixed vocabulary and a fixed distinction for each code.'
+note = 'The ledger is stated as a dataset, and the installed exchange definition writes it. The distinctions, the witness format and the limits have their own rows.'
 
 [[direction]]
 id = 'direction:isotrip-convert:csv-cover'

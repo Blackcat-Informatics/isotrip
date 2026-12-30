@@ -263,6 +263,18 @@ def observe_datasets(root, binary, source, work):
         ledgers = {k: product[k] for k in ("contract", "projection", "realization")}
         expect(run(name, dict(recover, op="verify", source=plain["source"], **ledgers)),
                {"status": "error"})
+    original, report = work / "report.csv", work / "report.trig"
+    original.write_bytes(b"name\nvalue\n")
+    subprocess.run([binary, "convert", "csv", "json", original, work / "report.json", report],
+                   timeout=120, check=True, capture_output=True)
+    written = report.read_bytes()
+    options = dict(scope="explicit", requested="dataset", recover="dataset")
+    lines = run("trig12", transfer(written, route, "trig12", "nquads12", **options))
+    expect(lines, {"status": "committed"})
+    if lines["primary"] == written.hex():
+        raise ValueError("the other grammar must spell the report another way")
+    back = transfer(bytes.fromhex(lines["primary"]), route, "nquads12", "trig12", **options)
+    expect(run("trig12", back), {"status": "committed", "primary": written.hex()})
     discovery = invoke(binary, work, {"op": "discover", "authority": {"without": ["DatasetText"]}})
     if any(r[0] == route for r in discovery["routes"]):
         raise ValueError("dataset routes require the document traversal")

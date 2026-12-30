@@ -22,7 +22,7 @@ REGISTER = "docs/architecture/format-register"
 # The generated document of the register.
 DOCUMENT = "docs/architecture/format-register/README.md"
 # The SHA-256 of `baseline.toml`.
-BASELINE_SHA256 = "0d45afe2b2e527a53e22cea3f689082805d829206c97aca3f1e254b57c2fc42a"
+BASELINE_SHA256 = "1e97453a5fbc6040c81278848747aca874b082ff04ebc0d97120590154c5cf60"
 
 # The files of anchored rows: the file name and the name of its table.
 ROW_FILES = {
