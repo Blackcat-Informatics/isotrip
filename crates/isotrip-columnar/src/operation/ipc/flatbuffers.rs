@@ -75,6 +75,7 @@ impl std::error::Error for Refusal {}
 
 type Result<T> = std::result::Result<T, Refusal>;
 
+#[cold]
 fn refuse<T>(kind: Fault, at: usize) -> Result<T> {
     Err(Refusal { kind, at })
 }

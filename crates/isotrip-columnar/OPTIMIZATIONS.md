@@ -69,9 +69,9 @@ reserves a row. Each table and its vtable lie inside the message, each
 field lies inside its table, and `Batch::admit` refuses a row count that
 the nodes and buffers of the batch do not hold. A hostile stream therefore
 reserves no row that its own bytes do not back, and malformed metadata is
-refused with a kind and an offset. A batch of one column costs about 300
-more instructions to read: 15.5 % on batches of one row, 0.19 % on batches
-of 200 rows and 0.02 % on batches of 2,000 rows.
+refused with a kind and an offset. On the three profile files that the cost
+program reads, each with one batch of four or five columns, `Batch::admit`
+takes about 500 to 820 instructions.
 
 `Matrices::read` builds its strings straight from the stream, and
 `Matrices::write` compares the reopened stream with its input cell by cell
@@ -88,20 +88,44 @@ crate on each side: the readers and writers differ as well as the codecs.
 
 | Line | Outside codec | This crate | Difference |
 | --- | ---: | ---: | ---: |
-| `nulls arrow read` | 1,185,956 | 1,188,303 | 2,347, 0.20 % |
-| `required arrow read` | 446,499 | 447,635 | 1,136, 0.25 % |
-| `bounds arrow read` | 243,647 | 245,528 | 1,881, 0.77 % |
-| `nulls arrow write` | 1,212,078 | 1,213,977 | 1,899, 0.16 % |
-| `required arrow write` | 466,308 | 464,037 | -2,271, -0.49 % |
-| `bounds arrow write` | 263,352 | 262,213 | -1,139, -0.43 % |
-| `matrix-4096x4 arrow read` | 12,701,660 | 11,290,392 | -1,411,268, -11.1 % |
-| `matrix-4096x4 arrow write` | 13,840,509 | 6,032,923 | -7,807,586, -56.4 % |
+| `nulls arrow read` | 1,185,838 | 1,186,852 | 1,014, 0.09 % |
+| `required arrow read` | 446,469 | 446,966 | 497, 0.11 % |
+| `bounds arrow read` | 243,791 | 244,827 | 1,036, 0.42 % |
+| `nulls arrow write` | 1,211,962 | 1,211,363 | -599, -0.05 % |
+| `required arrow write` | 466,157 | 463,321 | -2,836, -0.61 % |
+| `bounds arrow write` | 262,775 | 261,427 | -1,348, -0.51 % |
+| `matrix-4096x4 arrow read` | 12,701,681 | 11,228,615 | -1,473,066, -11.6 % |
+| `matrix-4096x4 arrow write` | 13,840,533 | 6,032,557 | -7,807,976, -56.4 % |
 
 The matrix lines gain from the cells and the reopened copy that they do not
-build. The four lines above the outside codec pay for the verification of
-each batch. How much of their difference that is, and what causes the rest,
-is not measured. A profile line also includes the source digest, the profile
-checks and the projection.
+build. A profile line also includes the source digest, the profile checks
+and the projection.
+
+The three profile reads stay above the outside codec. Three parts of this
+reader do work that the reader on the outside codec does not do or does in
+less, by samples of the retired instructions:
+
+- The admission of the batch takes the 500 to 820 instructions above.
+- The format definition is data. The reader finds its compiled plan, admits
+  each declared column, compares each field with the plan and checks each
+  decimal and label against its declaration. The reader on the outside codec
+  compares the type, unit, zone and layout with fixed values. This part takes
+  about 800 to 1,100 instructions.
+- `read` and `decode`, which carry the plan and the budget, take about 760 to
+  1,480 instructions together, against 100 to 180 for `read` on the outside
+  codec.
+
+Fewer calls to the allocator return about half of this or more.
+The parts are gross and approximate: one sampled run can move a small part by
+a tenth or more, so they do not add up to the differences in the table.
+
+Two repetitions in the source stay because their removal costs more than it
+saves. `Batch::column` checks again the place of each buffer that
+`Batch::admit` has checked. Without the second check each profile line takes
+about 110 to 175 instructions less, and the matrix lines take about 15 more
+for each cell read and 5 more for each cell written. The children of a list
+field are resolved twice, and resolving them once makes each profile line
+about 175 to 245 instructions longer.
 
 The Parquet reader retires fewer instructions on every measured input, and
 allocates no more. It can still take longer when a program makes many
