@@ -1051,8 +1051,8 @@ fn a_document_definition_admits_or_excludes_wide_integers() -> Outcome<()> {
 mod events {
     use super::{ItemCodec, Loose, Model, ModelErrorKind, Outcome, encode};
     use isotrip_format::{
-        Alias, Amounts, Cancellation, Code, EventRules, Feature, FormatSpec, Presence, Quantity,
-        Storage, definition,
+        Alias, Amounts, Cancellation, Code, EventRules, Feature, FormatSpec, MemberLayout,
+        Presence, Quantity, Storage, definition,
     };
     use isotrip_tree::events::Binding;
 
@@ -1124,6 +1124,57 @@ mod events {
                 .code(),
             Code::Cancel
         );
+        Ok(())
+    }
+
+    #[test]
+    fn named_members_take_their_layout_and_exclusions_from_the_definition() -> Outcome<()> {
+        #[derive(Model, Debug, PartialEq)]
+        struct Row {
+            code: String,
+            at: Option<u32>,
+        }
+        let stop = Cancellation::default();
+        let alias = Alias::lookup("loss-matrix")?;
+        let mut spec = definition(&alias).ok_or("missing member definition")?;
+        let rows = vec![Row {
+            code: "a".into(),
+            at: None,
+        }];
+        let compact = br#"[{"code":"a","at":null}]"#;
+        let lines = b"[\n  {\n    \"code\": \"a\",\n    \"at\": null\n  }\n]\n";
+        let binding = compile(alias.clone(), spec.clone())?;
+        assert_eq!(binding.encode(&rows, &stop)?, lines);
+        assert_eq!(binding.rewrite(compact, &stop)?, lines);
+        assert_eq!(binding.decode::<Vec<Row>>(lines, &stop)?, rows);
+        let deep = "[".repeat(200) + &"]".repeat(200);
+        for (error, code) in [
+            (
+                binding.encode(&isotrip_value::Bytes(vec![1]), &stop),
+                Code::Excluded,
+            ),
+            (binding.rewrite(br#"{"a":1,"a":2}"#, &stop), Code::Type),
+            (binding.rewrite(deep.as_bytes(), &stop), Code::Limit),
+        ] {
+            assert_eq!(error.expect_err("a refused value").code(), code);
+        }
+        spec.revision = "2".into();
+        let layout = |spec: &mut FormatSpec, layout| {
+            let Storage::Events(binding) = &mut spec.storage else {
+                return Err("expected event mapping");
+            };
+            binding.rules = EventRules::Members(layout);
+            Ok(())
+        };
+        layout(&mut spec, MemberLayout::Compact)?;
+        let binding = compile(alias.clone(), spec.clone())?;
+        assert_eq!(binding.rewrite(lines, &stop)?, compact);
+        let none = MemberLayout::Lines {
+            indent: 2,
+            levels: 0,
+        };
+        layout(&mut spec, none)?;
+        assert!(matches!(compile(alias, spec), Err(Code::Schema)));
         Ok(())
     }
 

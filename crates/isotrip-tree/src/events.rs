@@ -10,11 +10,11 @@ use isotrip_events::{
 };
 use isotrip_format::{
     Alias, Amounts, Cancellation, Code, Direction, EventBinding, EventRules, Feature, FormatSpec,
-    Plan, Presence, Quantity, Registry, Storage,
+    MemberLayout, Plan, Presence, Quantity, Registry, Storage,
 };
 use isotrip_value::{
-    Codec, Decode, Encode, Event, ModelError, ModelErrorKind, ModelPath, ReadHint, Scalar,
-    ValueReader, ValueWriter,
+    Codec, Decode, Encode, Event, ModelError, ModelErrorKind, ModelPath, ObjectMapping, ReadHint,
+    Scalar, ValueReader, ValueWriter,
 };
 use std::sync::Arc;
 
@@ -26,6 +26,7 @@ fn failure(plan: &Plan, error: ModelError) -> Error {
         error.kind(),
         ModelErrorKind::Storage(_) | ModelErrorKind::InputLimit { .. }
     ) || error.is_depth_limit()
+        || error.is_reader_limit()
     {
         return Code::Limit.into();
     }
@@ -210,6 +211,33 @@ impl Binding {
         ItemCodec::new(self.extent.max_depth, self.extent.max_model_bytes, presence)
     }
 
+    fn mapping(&self) -> Result<(ObjectMapping, usize, u64), Code> {
+        let plan = self.plan(Direction::Read)?;
+        let mut mapping = ObjectMapping::default();
+        for (kind, feature) in super::typed::REPRESENTATIONS {
+            if plan.feature(feature) == Err(Code::Excluded) {
+                mapping.exclude(kind);
+            }
+        }
+        let values = u64::try_from(self.limits()[Quantity::Values]).unwrap_or(u64::MAX);
+        Ok((mapping, self.extent.max_depth, values))
+    }
+
+    fn write_members<T: Encode + ?Sized>(
+        &self,
+        layout: MemberLayout,
+        source: &Source<'_, T>,
+        stop: &Cancellation,
+    ) -> Result<Vec<u8>, Error> {
+        let (mapping, depth, values) = self.mapping()?;
+        match layout {
+            MemberLayout::Compact => self.write_with(&mapping.codec(depth, values), source, stop),
+            MemberLayout::Lines { indent, levels } => {
+                self.write_with(&mapping.lines(depth, values, indent, levels), source, stop)
+            }
+        }
+    }
+
     /// Decode a complete application value. Input-backed fields borrow only the source.
     /// # Errors
     /// Refuse malformed, excluded or trailing input, missing operations, cancellation and exhausted limits.
@@ -221,6 +249,10 @@ impl Binding {
         match &self.rules()?.rules {
             EventRules::Items(presence) => self.decode_with(&self.items(*presence), bytes, stop),
             EventRules::Elements(layout) => self.decode_with(&self.elements(layout)?, bytes, stop),
+            EventRules::Members(_) => {
+                let (mapping, depth, values) = self.mapping()?;
+                self.decode_with(&mapping.codec(depth, values), bytes, stop)
+            }
         }
     }
 
@@ -263,6 +295,7 @@ impl Binding {
             EventRules::Elements(layout) => {
                 self.write_with(&self.elements(layout)?, &Source::Value(value), stop)
             }
+            EventRules::Members(layout) => self.write_members(*layout, &Source::Value(value), stop),
         }
     }
 
@@ -276,6 +309,9 @@ impl Binding {
             }
             EventRules::Elements(layout) => {
                 self.write_with(&self.elements(layout)?, &Source::<()>::Encoded(bytes), stop)
+            }
+            EventRules::Members(layout) => {
+                self.write_members(*layout, &Source::<()>::Encoded(bytes), stop)
             }
         }
     }

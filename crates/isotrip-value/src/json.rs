@@ -436,12 +436,13 @@ impl<'de> Lexed<'de> {
                 &mut Memory::resume(&mut Resident, name_storage),
             )
             .map_err(|cause| malformed(&key_path, "unique JSON object member", cause))?;
-        Ok(if matches!(hint, ReadHint::Field | ReadHint::PassOver) {
-            Event::Field(text)
-        } else if matches!(
-            hint,
-            ReadHint::Any
-                | ReadHint::Value(
+        // Without a requested shape an object opens as a record, so its names are fields.
+        Ok(
+            if matches!(hint, ReadHint::Field | ReadHint::PassOver | ReadHint::Any) {
+                Event::Field(text)
+            } else if matches!(
+                hint,
+                ReadHint::Value(
                     Shape::Text
                         | Shape::Enum(_)
                         | Shape::TaggedEnum {
@@ -449,12 +450,13 @@ impl<'de> Lexed<'de> {
                             ..
                         }
                 )
-        ) {
-            // A unit variant key is its name; the enum adapter reads it.
-            Event::Scalar(Scalar::Text(text))
-        } else {
-            return Err(self.mapping.mismatch(&key_path, Representation::NonTextKey));
-        })
+            ) {
+                // A unit variant key is its name; the enum adapter reads it.
+                Event::Scalar(Scalar::Text(text))
+            } else {
+                return Err(self.mapping.mismatch(&key_path, Representation::NonTextKey));
+            },
+        )
     }
 }
 

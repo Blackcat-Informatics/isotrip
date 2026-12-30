@@ -510,6 +510,14 @@ fn events(name: &str, rules: isotrip_format::EventRules) -> FormatSpec {
                 Feature::TemporalValue,
             ],
         ),
+        isotrip_format::EventRules::Members(_) => (
+            A::NamedMembers,
+            [
+                Feature::ByteString,
+                Feature::TemporalValue,
+                Feature::OtherTag,
+            ],
+        ),
         isotrip_format::EventRules::Elements(_) => (
             A::NamedElements,
             [
@@ -538,6 +546,11 @@ fn events(name: &str, rules: isotrip_format::EventRules) -> FormatSpec {
             rules,
         }),
     }
+}
+
+/// Named members with two spaces for each of the `levels` that break.
+fn broken_lines(levels: u8) -> isotrip_format::EventRules {
+    isotrip_format::EventRules::Members(isotrip_format::MemberLayout::Lines { indent: 2, levels })
 }
 
 fn elements() -> FormatSpec {
@@ -653,6 +666,24 @@ fn datasets() -> impl Iterator<Item = (&'static str, Option<&'static str>, &'sta
     })
 }
 
+/// The published account of loss: the registered pairs and one conversion.
+fn losses() -> [(&'static str, Option<&'static str>, &'static str, FormatSpec); 2] {
+    [
+        (
+            "loss-matrix",
+            None,
+            "application/vnd.isotrip.loss-matrix+json",
+            events("loss-matrix", broken_lines(2)),
+        ),
+        (
+            "loss-ledger",
+            None,
+            "application/vnd.isotrip.loss-ledger+json",
+            events("loss-ledger", broken_lines(3)),
+        ),
+    ]
+}
+
 fn publication() -> Result<Vec<u8>> {
     let mut store = Store::new();
     let mut carriers = Vec::new();
@@ -695,6 +726,7 @@ fn publication() -> Result<Vec<u8>> {
         ),
     ]
     .into_iter()
+    .chain(losses())
     .chain(datasets())
     {
         carriers.push(Registration {
@@ -721,7 +753,7 @@ fn publication() -> Result<Vec<u8>> {
             projection(&mut store)?,
         ],
     };
-    let (root, data) = artifact("https://isotrip.dev/catalog/tables", "7", &catalog)?;
+    let (root, data) = artifact("https://isotrip.dev/catalog/tables", "8", &catalog)?;
     store.insert(root.clone(), data);
     let distribution = Distribution {
         root,

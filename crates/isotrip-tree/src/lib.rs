@@ -33,6 +33,7 @@ pub fn registry() -> Registry {
         Algorithm::BinaryScalar,
         Algorithm::NamedElements,
         Algorithm::OrderedText,
+        Algorithm::NamedMembers,
         Algorithm::TableAssignments,
         Algorithm::TemporalAssignment,
         Algorithm::WideAssignment,

@@ -181,6 +181,8 @@ pub enum Algorithm {
     ClosedRecord,
     /// Write a closed record under the reply byte ceiling.
     WriteRecord,
+    /// Traverse records as objects with unique text member names.
+    NamedMembers,
 }
 
 /// Versioned operation interface. Bounds refer to the caller's account.
@@ -248,9 +250,11 @@ impl Algorithm {
             | Self::GraphName
             | Self::RetainSource
             | Self::DocumentBase => (Bytes, Port::Dataset, Quantity::Quads),
-            Self::TypedItems | Self::BinaryScalar | Self::NamedElements | Self::OrderedText => {
-                (Bytes, Port::Events, Quantity::Values)
-            }
+            Self::TypedItems
+            | Self::BinaryScalar
+            | Self::NamedElements
+            | Self::OrderedText
+            | Self::NamedMembers => (Bytes, Port::Events, Quantity::Values),
             Self::TableAssignments
             | Self::TemporalAssignment
             | Self::WideAssignment

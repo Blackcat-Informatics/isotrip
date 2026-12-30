@@ -12,6 +12,21 @@ pub const EVENTS: &str = "https://isotrip.dev/model/structured-events/1";
 
 pub use isotrip_events::items::Presence;
 
+/// White space in a product with named members. It carries no value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Model)]
+pub enum MemberLayout {
+    /// No white space between tokens.
+    Compact,
+    /// One element or member on each line down to a declared level.
+    Lines {
+        /// Spaces for each level.
+        indent: u8,
+        /// Levels that break into lines, the root being level one. A deeper
+        /// array or object stays on one line.
+        levels: u8,
+    },
+}
+
 /// The grammar and application mapping of an event stream.
 #[derive(Debug, Clone, PartialEq, Eq, Model)]
 pub enum EventRules {
@@ -19,6 +34,8 @@ pub enum EventRules {
     Items(Presence),
     /// Expanded names, attributes and grouped or ordered content. Entry zero is the root.
     Elements(Vec<Element>),
+    /// Records as objects with named members, and the layout of the product.
+    Members(MemberLayout),
 }
 
 /// One read or write of a structured root. A fresh spelling preserves the mapped
@@ -60,10 +77,23 @@ impl EventBinding {
                     | Feature::ByteString
                     | Feature::TemporalValue
             ),
+            EventRules::Members(_) => matches!(
+                feature,
+                Feature::ByteString
+                    | Feature::TemporalValue
+                    | Feature::OtherTag
+                    | Feature::NonTextKey
+                    | Feature::NonFiniteNumber
+                    | Feature::PresentNull
+            ),
         };
         if [self.bytes, self.events, self.depth, self.model_bytes].contains(&0)
             || !self.exclusions.iter().all(allowed)
-            || matches!(&self.rules, EventRules::Elements(layout) if !elements::valid(layout))
+            || match &self.rules {
+                EventRules::Elements(layout) => !elements::valid(layout),
+                EventRules::Members(MemberLayout::Lines { levels, .. }) => *levels == 0,
+                EventRules::Items(_) | EventRules::Members(MemberLayout::Compact) => false,
+            }
         {
             return Err(Code::Schema);
         }
@@ -75,6 +105,7 @@ impl EventBinding {
             == [match self.rules {
                 EventRules::Items(_) => Algorithm::TypedItems,
                 EventRules::Elements(_) => Algorithm::NamedElements,
+                EventRules::Members(_) => Algorithm::NamedMembers,
             }]
     }
 }

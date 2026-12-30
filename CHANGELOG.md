@@ -5,6 +5,17 @@
 
 ## Packages 0.2.0
 
+- An event definition can declare records as objects with named members and
+  the [white space](spec/formats/README.md#single-root-event-mappings) of a
+  product. The catalog registers `loss-matrix` and `loss-ledger`, and
+  `rewrite` accepts both names. Every earlier definition keeps its bytes and
+  its pin. The catalog root changes.
+
+- `isotrip_value::json::Layout` selects compact or broken lines for a JSON
+  writer. Compact stays the default. Without a requested shape the JSON
+  reader reports the member names of an object as fields, as it opens the
+  object as a record.
+
 - `isotrip-tree` decodes the escapes of JSON member names and scalar text with
   `thin-rust-json`. It accepts and refuses the same text, with the same errors
   and byte positions.

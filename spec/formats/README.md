@@ -392,6 +392,7 @@ source spelling. This route offers no source cover, edit or byte recovery.
 | --- | --- | --- |
 | `NamedElements` | Entry zero is the root of the [layout](../../crates/isotrip-events/XML.md). Expanded names bind attributes and children to fields. Content holds scalar text, consecutive child groups or an ordered sequence of variants. | `OrderedText` admits nonempty character runs among children. |
 | `TypedItems` | Maps preserve typed keys. Text and bytes remain distinct. Integers include bignums in the model range. A writer orders keys by their encoded bytes and refuses duplicate encodings. | `BinaryScalar` admits byte strings as values or keys. |
+| `NamedMembers` | A record is an object with unique text member names in the order of the model. An absent option is null. An enum is its variant name, or an object with that one member. | None. |
 
 An element layout must resolve every child reference and distinguish every
 mapped field, expanded name and ordered variant in its scope. The emitted
@@ -400,6 +401,15 @@ absence to an empty array and presence to a one-member array.
 `Presence::Required` excludes optional projections. An untyped rewrite
 leaves ordinary arrays as arrays. The bootstrap in section 6 uses
 the fixed item mapping independently of the installed catalog.
+
+For named members the definition also declares the white space of a product.
+`Compact` writes none. `Lines` states the spaces for each level and the
+number of levels that break into lines, which is at least one. The root is
+at level one. An array or object at a broken level starts each element or
+member on its own line and closes on its own line, also when it is empty. A
+deeper one stays on one line with a space after each comma. A space follows
+each colon, and a newline ends the document. Options and newtypes add no
+level. A reader accepts any white space that the grammar permits.
 
 The receiver and the declaration cap input and product bytes, depth, event
 count and staging storage. Each scan charges source octets and events to
