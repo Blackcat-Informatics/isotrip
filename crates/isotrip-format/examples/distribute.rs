@@ -712,9 +712,9 @@ fn losses() -> [(&'static str, Option<&'static str>, &'static str, FormatSpec); 
     ]
 }
 
-/// The published evidence of a host: the ledgers and report of a transfer, the
-/// step digests of a composed path and the reply of an inspection.
-fn host_evidence() -> [(&'static str, Option<&'static str>, &'static str, FormatSpec); 6] {
+/// The published documents of a host: the ledgers and report of a transfer, the
+/// step digests of a composed path and the replies to commands.
+fn host_evidence() -> [(&'static str, Option<&'static str>, &'static str, FormatSpec); 7] {
     use isotrip_format::MemberLayout::{Compact, Indented};
     [
         (
@@ -745,6 +745,11 @@ fn host_evidence() -> [(&'static str, Option<&'static str>, &'static str, Format
         (
             "host-inspection",
             "application/vnd.isotrip.host-inspection+json",
+            Compact,
+        ),
+        (
+            "host-reply",
+            "application/vnd.isotrip.host-reply+json",
             Compact,
         ),
     ]

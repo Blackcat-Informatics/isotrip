@@ -5,6 +5,7 @@
 
 use super::evidence::{Document, Inspected, Inspection};
 use super::{Cancellation, Code, Context, Method, Observations, PriorStore, Result};
+use super::{Failure, Open};
 use crate::convert::Direction;
 use crate::routes::{ASSETS, FILES};
 use purrdf_lex::json::{Object, Value};
@@ -93,6 +94,7 @@ impl<'a> CommandLimits<'a> {
             datasets: isotrip_rdf::installed(),
             batches: Ok(isotrip_columnar::Matrices::installed()),
             evidence: Ok(super::EvidenceDefinitions::installed()),
+            replies: super::ReplyDefinition::installed(),
             rdf: self.rdf,
             store,
             methods,
@@ -221,7 +223,16 @@ impl<'a> Context<'a> {
             .with("dependencies", Value::array(["prior"]))
             .with("ledger", "isotrip-ledger-1")
             .with("limits", self.advertised_limits()?);
-        self.json(reply.into())
+        let mut reply = Value::from(reply);
+        reply.sort_keys();
+        let bytes = self
+            .replies
+            .write(&Open(&reply), self.limits.bytes, self.depth, self.stop)
+            .map_err(|error| Failure::from(&error));
+        self.check()?;
+        let bytes = bytes?;
+        self.validate_json(&bytes, Code::Evidence)?;
+        Ok(bytes)
     }
 
     /// Inspect the complete selected file without delivering any projection.

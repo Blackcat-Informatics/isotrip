@@ -101,6 +101,24 @@ fn source(bytes: &str, binding: &Binding) -> Result<Vec<u8>> {
     decode(bytes)
 }
 
+/// One node of a heading outline, with its members in name order.
+#[derive(isotrip_value::Model)]
+struct Node {
+    end: String,
+    kind: String,
+    parent: Option<String>,
+    start: String,
+}
+
+/// One heading of a block outline, with its members in name order.
+#[derive(isotrip_value::Model)]
+struct Section {
+    end: String,
+    level: String,
+    start: String,
+    text: String,
+}
+
 impl Context<'_> {
     pub(super) fn edit_outline(
         &self,
@@ -220,28 +238,18 @@ impl Context<'_> {
                     .headings(&TAGS, self.stop)?
                     .run(|profile| heading::analyze(text, profile))
                     .map_err(fail)?;
+                let nodes = doc.view().1.iter().map(|node| Node {
+                    end: node.span.end.to_string(),
+                    kind: node.kind.name().to_owned(),
+                    parent: node.parent.map(|i| i.to_string()),
+                    start: node.span.start.to_string(),
+                });
+                let nodes = nodes.collect::<Vec<_>>();
                 self.reply_within(
                     max,
                     &[
                         ("base", Field::Text(&revision(binding, &input)?)),
-                        (
-                            "nodes",
-                            Field::With(&|out| {
-                                out.list(doc.view().1, |out, node| {
-                                    out.object(&[
-                                        ("end", Field::Text(&node.span.end.to_string())),
-                                        ("kind", Field::Text(node.kind.name())),
-                                        (
-                                            "parent",
-                                            Field::from(
-                                                node.parent.map(|i| i.to_string()).as_deref(),
-                                            ),
-                                        ),
-                                        ("start", Field::Text(&node.span.start.to_string())),
-                                    ])
-                                })
-                            }),
-                        ),
+                        ("nodes", Field::Model(&nodes)),
                         ("status", Field::Text("outlined")),
                     ],
                 )
@@ -251,22 +259,17 @@ impl Context<'_> {
                 let scan = binding
                     .authoring(text, self.stop)
                     .map_err(|e| refused(binding, e))?;
+                let headings = scan.headings().iter().map(|h| Section {
+                    end: h.source.end.to_string(),
+                    level: h.level.to_string(),
+                    start: h.source.start.to_string(),
+                    text: h.text.to_string(),
+                });
+                let headings = headings.collect::<Vec<_>>();
                 self.reply_within(
                     max,
                     &[
-                        (
-                            "headings",
-                            Field::With(&|out| {
-                                out.list(scan.headings(), |out, h| {
-                                    out.object(&[
-                                        ("end", Field::Text(&h.source.end.to_string())),
-                                        ("level", Field::Text(&h.level.to_string())),
-                                        ("start", Field::Text(&h.source.start.to_string())),
-                                        ("text", Field::Text(&h.text)),
-                                    ])
-                                })
-                            }),
-                        ),
+                        ("headings", Field::Model(&headings)),
                         ("status", Field::Text("outlined")),
                     ],
                 )

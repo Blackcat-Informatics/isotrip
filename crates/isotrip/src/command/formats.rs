@@ -415,9 +415,7 @@ impl Context<'_> {
                     ("commitment", Field::Hex(&Sha256::digest(&result.report))),
                     (
                         "product",
-                        Field::With(&|sink| {
-                            sink.object(&[(output.part(), Field::Hex(&result.primary))])
-                        }),
+                        Field::Record(&[(output.part(), Field::Hex(&result.primary))]),
                     ),
                     ("report", Field::Hex(&result.report)),
                     ("status", Field::Text("committed")),

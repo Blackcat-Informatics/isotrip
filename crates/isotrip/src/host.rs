@@ -65,6 +65,11 @@ impl Local {
         }
     }
 
+    /// The reply definition that the receiver selected.
+    pub(crate) fn replies(&self) -> Result<crate::ReplyDefinition, Code> {
+        crate::ReplyDefinition::compile(&self.storage)
+    }
+
     /// The evidence definitions that the receiver selected.
     pub(crate) fn evidence(&self) -> Result<crate::EvidenceDefinitions, Code> {
         crate::EvidenceDefinitions::compile(&self.registry, &self.storage)

@@ -25,17 +25,17 @@ pub use chain::{Chain, Step};
 mod delimited;
 mod evidence;
 mod ledger;
-pub use evidence::EvidenceDefinitions;
+pub use evidence::{EvidenceDefinitions, ReplyDefinition};
 mod operations;
 mod routes;
 mod transfer;
 
 use control::{Control, ORDER, Observations};
 use isotrip_exchange::document::{self, Refusal};
+use isotrip_value::{Compound, Encode, Event, ModelError, ModelPath, Scalar, ValueWriter};
 use ledger::{Digests, Gap};
 use purrdf_lex::allocation::{Memory, Resident};
 use purrdf_lex::json::{self, Object, Value};
-use purrdf_lex::json_escape::JsonEscapes;
 use std::borrow::Cow;
 use thin_rust_hex as hex;
 
@@ -196,6 +196,8 @@ pub struct Context<'a> {
     pub batches: std::result::Result<&'a isotrip_columnar::Matrices, isotrip_format::Code>,
     /// Selected evidence definitions, or the reason they are unavailable.
     pub evidence: std::result::Result<&'a EvidenceDefinitions, isotrip_format::Code>,
+    /// The selected definition of command and discovery replies.
+    pub replies: &'a ReplyDefinition,
     /// Authorized native dataset readers and writers.
     pub datasets: &'a [isotrip_rdf::Binding],
     /// Native parser, dataset and output ceilings.
@@ -271,25 +273,18 @@ impl<'a> Recipe<'a> {
     }
 }
 
-type Written = std::result::Result<(), json::WriteError>;
-
-/// A bounded JSON destination. Each append is refused before the text would
-/// exceed `limit` bytes.
-struct Sink<'o, 'r> {
-    out: &'o mut String,
-    limit: u64,
-    memory: &'o mut Memory<'r, Resident>,
-}
-
-/// A member value that [`Sink::object`] writes in place.
+/// A member value of a reply.
 enum Field<'a> {
     Null,
     Text(&'a str),
     /// Bytes as a lowercase hexadecimal string.
     Hex(&'a [u8]),
-    /// Compact, members as built.
+    /// An open value, members as built.
     Value(&'a Value),
-    With(&'a dyn Fn(&mut Sink<'_, '_>) -> Written),
+    /// A nested object with its members in the given order.
+    Record(&'a [(&'a str, Field<'a>)]),
+    /// A typed value.
+    Model(&'a dyn Encode),
 }
 
 impl<'a> From<Option<&'a str>> for Field<'a> {
@@ -298,16 +293,88 @@ impl<'a> From<Option<&'a str>> for Field<'a> {
     }
 }
 
-impl Field<'_> {
-    /// Bytes to reserve for the value: a lower bound, exact without escapes
-    /// and nested documents.
-    fn reserve(&self) -> usize {
-        match self {
-            Self::Null => 4,
-            Self::Text(text) => text.len() + 2,
-            Self::Hex(bytes) => bytes.len().saturating_mul(2).saturating_add(2),
-            Self::Value(_) | Self::With(_) => 0,
+/// The members of a reply object, in the given order.
+struct Members<'a>(&'a [(&'a str, Field<'a>)]);
+
+type Encoded = std::result::Result<(), ModelError>;
+
+fn scalar(path: &ModelPath<'_>, writer: &mut dyn ValueWriter, value: Scalar<'_>) -> Encoded {
+    writer.write(path, Event::Scalar(value))
+}
+
+fn begin(
+    path: &ModelPath<'_>,
+    writer: &mut dyn ValueWriter,
+    kind: Compound<'static>,
+    members: usize,
+) -> Encoded {
+    writer.write(
+        path,
+        Event::Begin {
+            kind,
+            members: Some(members),
+        },
+    )
+}
+
+impl Encode for Members<'_> {
+    fn encode(&self, path: &ModelPath<'_>, writer: &mut dyn ValueWriter) -> Encoded {
+        begin(path, writer, Compound::Record, self.0.len())?;
+        for (index, (name, field)) in self.0.iter().enumerate() {
+            writer.write(path, Event::Field(Cow::Borrowed(name)))?;
+            field.encode(&path.index(index), writer)?;
         }
+        writer.write(path, Event::End)
+    }
+}
+
+impl Encode for Field<'_> {
+    fn encode(&self, path: &ModelPath<'_>, writer: &mut dyn ValueWriter) -> Encoded {
+        match self {
+            Self::Null => scalar(path, writer, Scalar::Unit),
+            Self::Text(text) => scalar(path, writer, Scalar::Text(Cow::Borrowed(text))),
+            Self::Hex(bytes) => scalar(path, writer, Scalar::Text(hex::encode(bytes).into())),
+            Self::Value(value) => Open(value).encode(path, writer),
+            Self::Record(members) => Members(members).encode(path, writer),
+            Self::Model(value) => value.encode(path, writer),
+        }
+    }
+}
+
+/// A value whose members the reply does not declare.
+struct Open<'a>(&'a Value);
+
+impl Encode for Open<'_> {
+    fn encode(&self, path: &ModelPath<'_>, writer: &mut dyn ValueWriter) -> Encoded {
+        let value = self.0;
+        if let Some(members) = value.as_object() {
+            begin(path, writer, Compound::Record, members.len())?;
+            for (index, (name, value)) in members.iter().enumerate() {
+                writer.write(path, Event::Field(Cow::Borrowed(name)))?;
+                Open(value).encode(&path.index(index), writer)?;
+            }
+        } else if let Some(items) = value.as_array() {
+            begin(path, writer, Compound::Sequence, items.len())?;
+            for (index, value) in items.iter().enumerate() {
+                Open(value).encode(&path.index(index), writer)?;
+            }
+        } else {
+            let value = if value.is_null() {
+                Scalar::Unit
+            } else if let Some(text) = value.as_str() {
+                Scalar::Text(Cow::Borrowed(text))
+            } else if let Some(flag) = value.as_bool() {
+                Scalar::Bool(flag)
+            } else if let Some(number) = value.as_u64() {
+                Scalar::Unsigned(number.into())
+            } else if let Some(number) = value.as_i64() {
+                Scalar::Signed(number.into())
+            } else {
+                return Err(ModelError::mismatch(path, "an integer"));
+            };
+            return scalar(path, writer, value);
+        }
+        writer.write(path, Event::End)
     }
 }
 
@@ -318,75 +385,6 @@ fn once<T>(slot: &mut Option<T>, make: impl FnOnce() -> Result<T>) -> Result<&T>
         None => make()?,
     };
     Ok(slot.insert(value))
-}
-
-impl Sink<'_, '_> {
-    /// Append JSON text as is.
-    fn piece(&mut self, text: &str) -> Written {
-        json::append_fragment(self.out, text, Some(self.limit), self.memory)
-    }
-
-    /// Append `text` as a JSON string with the writer's short escapes.
-    fn text(&mut self, text: &str) -> Written {
-        json::append_string(
-            self.out,
-            text,
-            JsonEscapes::ShortForms,
-            Some(self.limit),
-            self.memory,
-        )
-    }
-
-    /// Append `bytes` as a JSON string of lowercase hexadecimal digits.
-    fn hex(&mut self, bytes: &[u8]) -> Written {
-        self.piece("\"")?;
-        if self.out.len() as u64 + 2 * bytes.len() as u64 > self.limit {
-            return Err(json::WriteError::Bytes { limit: self.limit });
-        }
-        hex::encode_into(bytes, self.out);
-        self.piece("\"")
-    }
-
-    /// Append `value` in the given layout, members as built.
-    fn value(&mut self, value: &Value, format: json::Format<'_>) -> Written {
-        json::write_into_bounded_with_memory(self.out, value, format, self.limit, self.memory)
-    }
-
-    /// Append `[`, each item written by `each` and separated by commas, then `]`.
-    fn list<T>(
-        &mut self,
-        items: impl IntoIterator<Item = T>,
-        mut each: impl FnMut(&mut Self, T) -> Written,
-    ) -> Written {
-        self.piece("[")?;
-        for (i, item) in items.into_iter().enumerate() {
-            if i != 0 {
-                self.piece(",")?;
-            }
-            each(self, item)?;
-        }
-        self.piece("]")
-    }
-
-    /// Append a compact object with `members` in the given order.
-    fn object(&mut self, members: &[(&str, Field<'_>)]) -> Written {
-        self.piece("{")?;
-        for (i, (name, field)) in members.iter().enumerate() {
-            if i != 0 {
-                self.piece(",")?;
-            }
-            self.text(name)?;
-            self.piece(":")?;
-            match field {
-                Field::Null => self.piece("null"),
-                Field::Text(text) => self.text(text),
-                Field::Hex(bytes) => self.hex(bytes),
-                Field::Value(value) => self.value(value, json::Format::COMPACT),
-                Field::With(write) => write(self),
-            }?;
-        }
-        self.piece("}")
-    }
 }
 
 impl Context<'_> {
@@ -437,20 +435,24 @@ impl Context<'_> {
         Ok(decoded)
     }
 
-    /// Append the output of `write` under the byte limit, then check it reads back.
-    fn serialize(
-        &self,
-        pretty: bool,
-        write: impl FnOnce(&mut Sink<'_, '_>) -> Written,
-    ) -> Result<Vec<u8>> {
+    /// `value` in the given layout, members as built, under the byte limit of
+    /// a document. The text reads back.
+    fn written(&self, value: &Value, pretty: bool) -> Result<Vec<u8>> {
+        let format = if pretty {
+            json::Format::PRETTY
+        } else {
+            json::Format::COMPACT
+        };
         self.check()?;
         let mut out = String::new();
         let mut resident = Resident;
-        let written = write(&mut Sink {
-            out: &mut out,
-            limit: self.limits.bytes as u64,
-            memory: &mut Memory::new(&mut resident),
-        });
+        let written = json::write_into_bounded_with_memory(
+            &mut out,
+            value,
+            format,
+            self.limits.bytes as u64,
+            &mut Memory::new(&mut resident),
+        );
         self.check()?;
         written.map_err(|_refused| Code::Limit)?;
         if pretty {
@@ -463,17 +465,8 @@ impl Context<'_> {
         Ok(out.into_bytes())
     }
 
-    /// `value` in the given layout, members as built.
-    fn written(&self, value: &Value, pretty: bool) -> Result<Vec<u8>> {
-        let format = if pretty {
-            json::Format::PRETTY
-        } else {
-            json::Format::COMPACT
-        };
-        self.serialize(pretty, |sink| sink.value(value, format))
-    }
-
     /// Compact `value` with every object in name order.
+    #[cfg(test)]
     fn json(&self, mut value: Value) -> Result<Vec<u8>> {
         value.sort_keys();
         self.written(&value, false)

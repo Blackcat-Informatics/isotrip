@@ -835,9 +835,9 @@ count = 1
 
 [[row]]
 id = 'direction:isotrip:command-error-reply-write'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip/src/command.rs'
-anchor = 'fn compact(reply: Object) -> Vec<u8> {'
+anchor = 'fn refusal_reply('
 count = 1
 
 [[row]]
@@ -849,7 +849,7 @@ count = 1
 
 [[row]]
 id = 'direction:isotrip:command-reply-write'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip/src/command.rs'
 anchor = 'fn reply_within('
 count = 1
@@ -898,7 +898,7 @@ count = 1
 
 [[row]]
 id = 'direction:isotrip:discovery-reply-write'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip/src/operations.rs'
 anchor = 'pub fn discover(&self) -> Result<Vec<u8>> {'
 count = 1
@@ -2783,8 +2783,8 @@ bypass = 1
 
 [[name]]
 id = 'name:crates/isotrip/src/command.rs:json'
-count = 4
-bypass = 4
+count = 3
+bypass = 3
 
 [[name]]
 id = 'name:crates/isotrip/src/control.rs:json'
@@ -2798,8 +2798,8 @@ bypass = 1
 
 [[name]]
 id = 'name:crates/isotrip/src/lib.rs:json'
-count = 19
-bypass = 19
+count = 10
+bypass = 10
 
 [[name]]
 id = 'name:crates/isotrip/src/operations.rs:gpd'

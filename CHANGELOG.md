@@ -29,6 +29,12 @@
   report with a member of the wrong type is refused with `E_EVIDENCE`, also
   in `steps`, and a `null` optional member counts as absent.
 
+- The `host-reply` definition writes the replies of a command, and discovery.
+  The bytes under it stay the same. A command can select another layout for
+  its reply; an error reply keeps the installed one. A reply does not depend
+  on the operations that a command withdraws. `isotrip::Context` has a new
+  public field `replies` for the selected `ReplyDefinition`.
+
 - A definition of records with named members can declare the `Indented`
   layout, which breaks every level into lines and keeps an empty list on one.
 

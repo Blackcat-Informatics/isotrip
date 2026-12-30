@@ -1549,15 +1549,16 @@ note = 'The ledger digests of each step are typed text. The definition that the 
 [[direction]]
 id = 'direction:isotrip:command-error-reply-write'
 path = 'crates/isotrip/src/command.rs'
-anchor = 'fn compact(reply: Object) -> Vec<u8> {'
+anchor = 'fn refusal_reply('
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:datasets:direction-admission'
 format = 'host reply JSON'
 edition = ''
 direction = 'write'
 model = 'typed records'
 own = 'format'
-note = 'The error reply of the host interface is written as compact JSON outside the reply ceiling.'
+note = 'The installed reply definition writes the error reply outside the reply ceiling.'
 
 [[direction]]
 id = 'direction:isotrip:command-read'
@@ -1577,13 +1578,14 @@ id = 'direction:isotrip:command-reply-write'
 path = 'crates/isotrip/src/command.rs'
 anchor = 'fn reply_within('
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:datasets:direction-admission'
 format = 'host reply JSON'
 edition = ''
 direction = 'write'
 model = 'typed records'
 own = 'format'
-note = 'A reply is written as JSON under the reply ceiling with documents in hexadecimal.'
+note = 'The reply definition that the receiver selects writes the members with documents in hexadecimal, under the reply ceiling.'
 
 [[direction]]
 id = 'direction:isotrip:contract-write'
@@ -1671,13 +1673,14 @@ id = 'direction:isotrip:discovery-reply-write'
 path = 'crates/isotrip/src/operations.rs'
 anchor = 'pub fn discover(&self) -> Result<Vec<u8>> {'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:datasets:direction-admission'
 format = 'discovery reply JSON'
 edition = ''
 direction = 'write'
 model = 'typed records'
 own = 'format'
-note = 'The discovery reply is written as JSON with a fixed member set.'
+note = 'The reply definition that the receiver selects writes the discovery members.'
 
 [[direction]]
 id = 'direction:isotrip:inspection-reply-write'

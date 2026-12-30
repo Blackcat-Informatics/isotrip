@@ -224,7 +224,7 @@ def transfer(data, route, start, end, **extra):
 def observe_evidence(root, binary, request, work):
     """Change the declared white space of the evidence that a host writes."""
     ledgers = ("contract", "projection", "realization")
-    names = [f"host-{name}" for name in (*ledgers, "report", "steps", "inspection")]
+    names = [f"host-{name}" for name in (*ledgers, "report", "steps", "inspection", "reply")]
     pins = {name: artifact(root, name, "pin") for name in names}
     supplied = dict(storage=pins,
                     store={pins[name]: artifact(root, name, "cbor") for name in names})
@@ -301,6 +301,18 @@ def observe_evidence(root, binary, request, work):
         replies.append((reply, broken((work / "last.json").read_bytes())))
     if replies != [(replies[0][0], False), (replies[0][0], True)]:
         raise ValueError("the declared layout must reach the inspection and keep its values")
+
+    # The declared layout of a reply reaches command and discovery replies.
+    for command_, scope in ((request, {}), (dict(op="discover"), {})):
+        for layout in ({}, supplied):
+            reply = run(command_, **scope, **layout)
+            if broken((work / "last.json").read_bytes()) != bool(layout):
+                raise ValueError(f"the declared layout must reach the reply {reply!r}")
+    # An error reply keeps the installed layout, so the declared one does not reach it.
+    denied = run(request, without=["NamedMembers"], **supplied)
+    expect(denied, {"status": "error"})
+    if broken((work / "last.json").read_bytes()):
+        raise ValueError("an error reply must keep the installed layout")
 
 
 def observe_datasets(root, binary, source, work):

@@ -472,8 +472,8 @@ bypass = 1
 [[name]]
 path = 'crates/isotrip/src/command.rs'
 token = 'json'
-count = 4
-bypass = 4
+count = 3
+bypass = 3
 
 [[name]]
 path = 'crates/isotrip/src/control.rs'
@@ -490,8 +490,8 @@ bypass = 1
 [[name]]
 path = 'crates/isotrip/src/lib.rs'
 token = 'json'
-count = 19
-bypass = 19
+count = 10
+bypass = 10
 
 [[name]]
 path = 'crates/isotrip/src/operations.rs'

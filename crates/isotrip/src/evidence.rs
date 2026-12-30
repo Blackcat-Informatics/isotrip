@@ -6,7 +6,7 @@
 
 use super::control::Feature;
 use super::ledger::Column;
-use isotrip_format::{Alias, Amounts, Direction, FormatSpec, Plan, Registry};
+use isotrip_format::{Alias, Amounts, Direction, FormatSpec, Plan, Quantity, Registry};
 use isotrip_tree::events::Binding;
 use isotrip_value::{
     Compound, Decode, Describe, Description, Encode, Event, Model, ModelError, ModelPath, Shape,
@@ -83,6 +83,81 @@ impl EvidenceDefinitions {
                 .expect("INVARIANT: the embedded catalog registers the host evidence")
         });
         &INSTALLED
+    }
+}
+
+const REPLY: &str = "https://isotrip.dev/format/host-reply-1";
+
+/// The definition of the replies of a host to its commands.
+///
+/// A reply is the protocol of the host itself. Its operations are the installed
+/// ones, so a command that withdraws one still gets its reply. A receiver
+/// supplies another layout.
+#[derive(Debug, Clone)]
+pub struct ReplyDefinition {
+    registry: Registry,
+    alias: Alias,
+    spec: Arc<FormatSpec>,
+}
+
+impl ReplyDefinition {
+    /// Select the installed reply definition. A plan of `storage` replaces the
+    /// definition of its alias.
+    ///
+    /// # Errors
+    /// Refuses a replacement that cannot write a reply.
+    pub fn compile(storage: &[(Alias, Plan)]) -> std::result::Result<Self, isotrip_format::Code> {
+        let registry = crate::host::operations();
+        let (alias, spec) = registry
+            .carriers()
+            .find(|(_, spec)| spec.id == REPLY)
+            .ok_or(isotrip_format::Code::Bind)?;
+        let selected = storage.iter().find(|(key, _)| key == alias);
+        let spec = selected.map_or_else(|| Arc::clone(spec), |(_, plan)| plan.definition());
+        let alias = alias.clone();
+        Binding::compile(&registry, alias.clone(), Arc::clone(&spec), Amounts::MAX)?
+            .plan(Direction::Write)?;
+        Ok(Self {
+            registry,
+            alias,
+            spec,
+        })
+    }
+
+    /// The reply definition of the embedded catalog.
+    /// # Panics
+    /// Panics if the embedded catalog lacks the reply definition.
+    #[must_use]
+    pub fn installed() -> &'static Self {
+        #[expect(
+            clippy::expect_used,
+            reason = "The publication check requires the embedded reply definition."
+        )]
+        static INSTALLED: LazyLock<ReplyDefinition> = LazyLock::new(|| {
+            ReplyDefinition::compile(&[])
+                .expect("INVARIANT: the embedded catalog registers the host reply")
+        });
+        &INSTALLED
+    }
+
+    /// Write `value` in at most `bytes` bytes and `depth` open containers.
+    pub(super) fn write(
+        &self,
+        value: &impl Encode,
+        bytes: usize,
+        depth: usize,
+        stop: &isotrip_model::Cancellation,
+    ) -> std::result::Result<Vec<u8>, isotrip_tree::Error> {
+        let mut limits = Amounts::MAX;
+        limits.set(Quantity::Product, bytes);
+        limits.set(Quantity::Depth, depth);
+        let binding = Binding::compile(
+            &self.registry,
+            self.alias.clone(),
+            Arc::clone(&self.spec),
+            limits,
+        )?;
+        binding.encode(value, stop)
     }
 }
 
