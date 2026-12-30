@@ -31,18 +31,12 @@ pub fn installed(id: &str) -> Result<Binding, Code> {
         .carriers()
         .find(|(_, spec)| spec.id == id)
         .ok_or(Code::Bind)?;
-    let mut limits = Amounts::PORTABLE;
-    for quantity in [
-        Quantity::Input,
-        Quantity::Product,
-        Quantity::Depth,
-        Quantity::Values,
-        Quantity::Scratch,
-        Quantity::Work,
-    ] {
-        limits.set(quantity, usize::MAX);
-    }
-    Binding::compile(&super::registry(), alias.clone(), Arc::clone(spec), limits)
+    Binding::compile(
+        &super::registry(),
+        alias.clone(),
+        Arc::clone(spec),
+        Amounts::MAX,
+    )
 }
 
 fn failure(plan: &Plan, error: ModelError) -> Error {

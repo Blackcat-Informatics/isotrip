@@ -42,3 +42,11 @@ fn the_registered_matrix_renders_the_saved_bytes() {
         "the rendering and tests/loss-matrix.json differ in length or line endings"
     );
 }
+
+#[test]
+fn an_installed_definition_admits_its_declared_text() {
+    // More text than the portable account of a receiver holds.
+    let document = vec!["x".repeat(1 << 20), "y".to_owned()];
+    let rendered = written(LossMatrix::DEFINITION, &document);
+    assert!(rendered.len() > 1 << 20);
+}
