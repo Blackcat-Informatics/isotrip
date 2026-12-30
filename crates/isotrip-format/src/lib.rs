@@ -17,7 +17,7 @@ pub use dataset::{DATASET, DatasetBinding, DatasetUse, Graphs};
 mod documents;
 pub use documents::{DOCUMENTS, DocumentBinding, DocumentRules, StreamExtent};
 mod events;
-pub use events::{EVENTS, EventBinding, EventRules, MemberLayout, Presence};
+pub use events::{EVENTS, EventBinding, EventRules, MemberLayout, Presence, RecordFraming};
 mod evidence;
 mod host;
 mod limits;

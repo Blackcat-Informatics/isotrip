@@ -34,6 +34,7 @@ pub fn registry() -> Registry {
         Algorithm::NamedElements,
         Algorithm::OrderedText,
         Algorithm::NamedMembers,
+        Algorithm::FramedRecords,
         Algorithm::TableAssignments,
         Algorithm::TemporalAssignment,
         Algorithm::WideAssignment,

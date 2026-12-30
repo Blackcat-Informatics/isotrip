@@ -761,7 +761,7 @@ note = 'The asynchronous twin of the framed stream reader yields the frames of a
 [[selector]]
 id = 'selector:isotrip-value:stream-stage'
 path = 'crates/isotrip-value/src/stream.rs'
-anchor = 'pub fn stage('
+anchor = 'pub fn stage_bytes('
 count = 1
 state = 'annotation'
 kind = 'entry'

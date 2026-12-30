@@ -183,6 +183,8 @@ pub enum Algorithm {
     WriteRecord,
     /// Traverse records as objects with unique text member names.
     NamedMembers,
+    /// Cut a stream into records at declared boundaries.
+    FramedRecords,
 }
 
 /// Versioned operation interface. Bounds refer to the caller's account.
@@ -210,7 +212,9 @@ impl Algorithm {
     pub const fn contract(self) -> OperationContract {
         use Port::{Buffers, Bytes, Chunks, Lines, Messages, Pages, Rows, Values};
         let (input, output, bound) = match self {
-            Self::Prefix | Self::Suffix | Self::WholeExtent => (Bytes, Bytes, Quantity::Input),
+            Self::Prefix | Self::Suffix | Self::WholeExtent | Self::FramedRecords => {
+                (Bytes, Bytes, Quantity::Input)
+            }
             Self::CompactFooter => (Bytes, Chunks, Quantity::Fields),
             Self::UncompressedChunks => (Chunks, Pages, Quantity::Rows),
             Self::LevelsV1 | Self::LevelsV2 => (Pages, Values, Quantity::Cells),

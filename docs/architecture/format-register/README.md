@@ -13,13 +13,13 @@ apart from the row of a place that the register missed.
 
 | Kind | Bypass rows | Annotation rows | Definition rows |
 | --- | ---: | ---: | ---: |
-| direction | 37 | 0 | 98 |
+| direction | 34 | 0 | 101 |
 | limit | 26 | 49 | 0 |
 | route | 23 | 0 | 1 |
 | selector | 86 | 13 | 9 |
-| total | 172 | 62 | 108 |
+| total | 169 | 62 | 111 |
 
-The figure of the register is 172 bypass rows. Name rows are counted
+The figure of the register is 169 bypass rows. Name rows are counted
 apart. Each states how often one source file names one format:
 
 | Name rows | Count |
@@ -226,9 +226,9 @@ octets and has no row.
 | `direction:isotrip-toml:toml-read` | `TOML` | `1.1` | `read` | ordered tree | `crates/isotrip-toml/src/lib.rs` |  | `definition` |
 | `direction:isotrip-value:cbor-read` | `CBOR` | `RFC 8949` | `read` | typed values | `crates/isotrip-tree/src/events.rs` |  | `definition` |
 | `direction:isotrip-value:cbor-write` | `CBOR` | `RFC 8949` | `write` | typed values | `crates/isotrip-tree/src/events.rs` |  | `definition` |
-| `direction:isotrip-value:frame-read` | `framed model stream` | not stated | `read` | typed values | `crates/isotrip-value/src/stream.rs` | `format` | `bypass` |
-| `direction:isotrip-value:frame-read-async` | `framed model stream` | not stated | `read-async` | typed values | `crates/isotrip-value/src/stream.rs` | `format` | `bypass` |
-| `direction:isotrip-value:frame-write` | `framed model stream` | not stated | `write` | typed values | `crates/isotrip-value/src/stream.rs` | `format` | `bypass` |
+| `direction:isotrip-value:frame-read` | `framed model stream` | not stated | `read` | typed values | `crates/isotrip-tree/src/events.rs` | `format` | `definition` |
+| `direction:isotrip-value:frame-read-async` | `framed model stream` | not stated | `read-async` | typed values | `crates/isotrip-tree/src/events.rs` | `format` | `definition` |
+| `direction:isotrip-value:frame-write` | `framed model stream` | not stated | `write` | typed values | `crates/isotrip-tree/src/events.rs` | `format` | `definition` |
 | `direction:isotrip-value:json-typed-read` | `JSON` | `RFC 8259` | `read` | typed values | `crates/isotrip-value/src/json.rs` |  | `definition` |
 | `direction:isotrip-value:json-typed-write` | `JSON` | `RFC 8259` | `write` | typed values | `crates/isotrip-value/src/json.rs` |  | `definition` |
 | `direction:isotrip-value:layout-open` | `pinned fixed layout` | not stated | `open` | typed records | `crates/isotrip-value/src/layout/image.rs` | `format` | `bypass` |

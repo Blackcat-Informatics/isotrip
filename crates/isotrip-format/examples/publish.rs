@@ -266,6 +266,18 @@ fn datasets(path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// The stream of records on lines, framed by their length instead.
+fn record_stream(path: &Path) -> Result<()> {
+    let mut spec = definition(&Alias::lookup("record-lines")?).ok_or(Code::Capability)?;
+    spec.id = "urn:example:record-lines".into();
+    let Storage::Events(binding) = &mut spec.storage else {
+        return Err(Code::Schema.into());
+    };
+    binding.framing = Some(isotrip_format::RecordFraming::LengthPrefixed);
+    store(path, "record-lines", &spec)?;
+    Ok(())
+}
+
 fn event_mappings(path: &Path) -> Result<()> {
     use isotrip_events::elements::Element;
     for (name, feature) in [
@@ -366,6 +378,7 @@ fn documents(path: &Path) -> Result<()> {
     configured_trees(path)?;
     datasets(path)?;
     event_mappings(path)?;
+    record_stream(path)?;
     member_layouts(path)?;
     let mut request = isotrip_format::ContractSpec::rows();
     request.fields.input = "sourceDigest".into();

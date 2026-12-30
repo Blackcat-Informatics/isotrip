@@ -94,6 +94,12 @@ fixture = 'crates/isotrip/tests/loss-ledger.json'
 note = 'A supplied definition removes the white space of a loss ledger, and the installed one restores the exact source. Rewrite the registered loss matrix and the report of a conversion without a change. Withdraw the traversal and check the output limit.'
 
 [[case]]
+id = 'case:events:record-framing'
+state = 'met'
+fixture = 'crates/isotrip/tests/event-records.jsonl'
+note = 'Rewrite a stream of records on lines, also with other line ends. A supplied definition puts a length before each record. Refuse a truncated frame, withdraw the framing and check the output limit.'
+
+[[case]]
 id = 'case:datasets:direction-admission'
 state = 'met'
 fixture = 'vectors/rdf/1.0.0/source.nt'

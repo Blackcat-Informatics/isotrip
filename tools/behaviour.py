@@ -38,12 +38,13 @@ STREAM = "case:documents:stream-admission"
 ELEMENTS = "case:events:element-admission"
 ITEMS = "case:events:item-admission"
 LOSSES = "case:events:member-layout"
+RECORDS = "case:events:record-framing"
 # The registered matrix of losses, in the layout of its definition.
 LOSS_MATRIX = "crates/isotrip-ledger/tests/loss-matrix.json"
 DATASETS = "case:datasets:direction-admission"
 CONTRACT = "case:exchange:contract-admission"
 PROTOCOL = "case:exchange:protocol-admission"
-REQUIRED = (PROTOCOL, CONTRACT, DATASETS, ELEMENTS, ITEMS, LOSSES, ASSIGNMENTS, STREAM, OUTLINE, PAGE_VERSIONS, TABLES, CLIMATE, MEMBERS, LINES, EDIT, TREE, MATRIX, PARTS)
+REQUIRED = (PROTOCOL, CONTRACT, DATASETS, ELEMENTS, ITEMS, LOSSES, RECORDS, ASSIGNMENTS, STREAM, OUTLINE, PAGE_VERSIONS, TABLES, CLIMATE, MEMBERS, LINES, EDIT, TREE, MATRIX, PARTS)
 JOINED = b"first member\nsecond member\n"
 PRODUCT = {"primary": b"AB\n\n~~\n".hex()}
 EXCLUDED = {
@@ -762,6 +763,44 @@ def observe_losses(root, binary, source, matrix, work):
                    {"directions": [] if withdrawn else ["read", "write"]})
 
 
+def observe_records(root, binary, source, work):
+    """Change the boundaries of one stream and keep the operations of its records."""
+    name = "record-lines"
+    pin = artifact(root, name, "pin")
+    supplied = {"storage": {name: pin}, "store": {pin: artifact(root, name, "cbor")}}
+
+    def run(data, carrier=name, **authority):
+        return invoke(binary, work, dict(
+            op="rewrite", carrier=carrier, source=data.hex(), authority=authority))
+
+    def fresh(product):
+        return {"status": "rewritten", "primary": product.hex()}
+
+    records = [json.dumps(json.loads(line), separators=(",", ":")).encode()
+               for line in source.splitlines()]
+    lines = b"".join(record + b"\n" for record in records)
+    expect(run(source), fresh(lines))
+    expect(run(source.rstrip(b"\n").replace(b"\n", b"\r\n")), fresh(lines))
+
+    def framed(parts):
+        return b"".join(len(part).to_bytes(8, "little") + part for part in parts)
+
+    expect(run(framed(source.splitlines()), **supplied), fresh(framed(records)))
+    items = framed([bytes.fromhex("a1616101"), bytes.fromhex("82f5f6")])
+    expect(run(items, "record-frames"), fresh(items))
+    truncated = {"status": "error", "error": {"code": "E_TYPE", "record": None, "offset": None}}
+    expect(run(items[:-1], "record-frames"), truncated)
+    for carrier, data, traversal in (
+            (name, lines, "NamedMembers"), ("record-frames", items, "TypedItems")):
+        for missing in ("FramedRecords", traversal):
+            expect(run(data, carrier, without=[missing]), WITHDRAWN)
+        expect(run(data, carrier, limits={"Product": str(len(data) - 1)}), OVER_CEILING)
+        for withdrawn in ([], ["FramedRecords"]):
+            info = invoke(binary, work, {"op": "format", "action": "discover", "without": withdrawn})
+            expect(info["definitions"][carrier],
+                   {"directions": [] if withdrawn else ["read", "write"]})
+
+
 def check(root: Path, binary: Path) -> list[str]:
     """Require the registered behaviour on the public command."""
     try:
@@ -797,6 +836,7 @@ def check(root: Path, binary: Path) -> list[str]:
                            b'<e:note xmlns:e="urn:example:notes" id="x">before<item>1</item>after</e:note>')
             observe_losses(root, binary, fixtures[LOSSES].read_bytes(),
                            (root / LOSS_MATRIX).read_bytes(), Path(work))
+            observe_records(root, binary, fixtures[RECORDS].read_bytes(), Path(work))
             observe_documents(root, binary, fixtures[ASSIGNMENTS].read_bytes(), Path(work),
                               "toml", "TableAssignments", "TemporalAssignment", "InsertAssignment")
             observe_documents(root, binary, fixtures[STREAM].read_bytes(), Path(work),

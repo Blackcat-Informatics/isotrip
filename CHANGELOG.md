@@ -5,6 +5,15 @@
 
 ## Packages 0.2.0
 
+- An event definition can declare the framing of a stream of records, as
+  lines or after a length. The catalog registers `record-lines` and
+  `record-frames`, and `rewrite` accepts both names. In `isotrip-tree`,
+  `events::Binding::records` and `record_writer` read and write a stream.
+  `isotrip_value::stream` keeps the boundaries only: `Writer::stage_bytes`
+  replaces `Writer::stage`, and a caller of `Reader::read` or `read_async`
+  decodes the record that `next_bytes` or `next_bytes_async` returns. A
+  length over the ceiling is now an input limit error.
+
 - An event definition can declare records as objects with named members and
   the [white space](spec/formats/README.md#single-root-event-mappings) of a
   product. The catalog registers `loss-matrix` and `loss-ledger`, and

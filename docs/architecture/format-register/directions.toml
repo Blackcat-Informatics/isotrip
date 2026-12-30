@@ -1106,42 +1106,45 @@ note = 'The definition selects the item traversal, presence rules, features and 
 
 [[direction]]
 id = 'direction:isotrip-value:frame-read'
-path = 'crates/isotrip-value/src/stream.rs'
+path = 'crates/isotrip-tree/src/events.rs'
 anchor = "pub fn read<'a, T: Decode<'a>>("
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:events:record-framing'
 format = 'framed model stream'
 edition = ''
 direction = 'read'
 model = 'typed values'
 own = 'format'
-note = 'Records are cut by one of two fixed framings, lines or an eight-octet length, and decoded by the chosen codec.'
+note = 'The definition states the boundaries of the records, lines or an eight-octet length, and the mapping of each one.'
 
 [[direction]]
 id = 'direction:isotrip-value:frame-read-async'
-path = 'crates/isotrip-value/src/stream.rs'
+path = 'crates/isotrip-tree/src/events.rs'
 anchor = "pub async fn read_async<'a, T: Decode<'a>>("
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:events:record-framing'
 format = 'framed model stream'
 edition = ''
 direction = 'read-async'
 model = 'typed values'
 own = 'format'
-note = 'The asynchronous reader applies the same two fixed framings over caller callbacks.'
+note = 'The asynchronous reader applies the declared framing over caller callbacks.'
 
 [[direction]]
 id = 'direction:isotrip-value:frame-write'
-path = 'crates/isotrip-value/src/stream.rs'
+path = 'crates/isotrip-tree/src/events.rs'
 anchor = 'pub fn stage('
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:events:record-framing'
 format = 'framed model stream'
 edition = ''
 direction = 'write'
 model = 'typed values'
 own = 'format'
-note = 'One record is encoded and framed by one of two fixed framings before it drains.'
+note = 'One record is encoded and framed as the definition states before it drains.'
 
 [[direction]]
 id = 'direction:isotrip-value:json-typed-read'

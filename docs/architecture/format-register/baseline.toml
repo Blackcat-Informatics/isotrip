@@ -597,22 +597,22 @@ count = 1
 
 [[row]]
 id = 'direction:isotrip-value:frame-read'
-state = 'bypass'
-path = 'crates/isotrip-value/src/stream.rs'
+state = 'definition'
+path = 'crates/isotrip-tree/src/events.rs'
 anchor = "pub fn read<'a, T: Decode<'a>>("
 count = 1
 
 [[row]]
 id = 'direction:isotrip-value:frame-read-async'
-state = 'bypass'
-path = 'crates/isotrip-value/src/stream.rs'
+state = 'definition'
+path = 'crates/isotrip-tree/src/events.rs'
 anchor = "pub async fn read_async<'a, T: Decode<'a>>("
 count = 1
 
 [[row]]
 id = 'direction:isotrip-value:frame-write'
-state = 'bypass'
-path = 'crates/isotrip-value/src/stream.rs'
+state = 'definition'
+path = 'crates/isotrip-tree/src/events.rs'
 anchor = 'pub fn stage('
 count = 1
 
@@ -2230,7 +2230,7 @@ count = 1
 id = 'selector:isotrip-value:stream-stage'
 state = 'annotation'
 path = 'crates/isotrip-value/src/stream.rs'
-anchor = 'pub fn stage('
+anchor = 'pub fn stage_bytes('
 count = 1
 
 [[row]]

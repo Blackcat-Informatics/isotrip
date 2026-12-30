@@ -544,6 +544,7 @@ fn events(name: &str, rules: isotrip_format::EventRules) -> FormatSpec {
             write: vec![operation],
             exclusions: BTreeSet::from(exclusions),
             rules,
+            framing: None,
         }),
     }
 }
@@ -759,6 +760,36 @@ fn host_evidence() -> [(&'static str, Option<&'static str>, &'static str, Format
     })
 }
 
+/// The published streams of records: named members on lines, and typed items
+/// after their length.
+fn record_streams() -> [(&'static str, Option<&'static str>, &'static str, FormatSpec); 2] {
+    use isotrip_format::{EventRules, MemberLayout, Presence, RecordFraming};
+    [
+        (
+            "record-lines",
+            "application/vnd.isotrip.record-lines",
+            EventRules::Members(MemberLayout::Compact),
+            RecordFraming::Lines,
+        ),
+        (
+            "record-frames",
+            "application/vnd.isotrip.record-frames",
+            EventRules::Items(Presence::Array),
+            RecordFraming::LengthPrefixed,
+        ),
+    ]
+    .map(|(name, media, rules, framing)| {
+        let mut spec = events(name, rules);
+        if let Storage::Events(binding) = &mut spec.storage {
+            binding.framing = Some(framing);
+            for steps in [&mut binding.read, &mut binding.write] {
+                steps.insert(0, A::FramedRecords);
+            }
+        }
+        (name, None, media, spec)
+    })
+}
+
 /// The published documents of a table exchange.
 fn exchange() -> [(&'static str, Option<&'static str>, &'static str, FormatSpec); 4] {
     [
@@ -831,6 +862,7 @@ fn publication() -> Result<Vec<u8>> {
     .chain(losses())
     .chain(exchange())
     .chain(host_evidence())
+    .chain(record_streams())
     .chain(datasets())
     {
         carriers.push(Registration {

@@ -44,6 +44,16 @@ pub enum EventRules {
     Members(MemberLayout),
 }
 
+/// Boundaries between the consecutive records of a stream.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Model)]
+pub enum RecordFraming {
+    /// One record on each line. A reader accepts a carriage return before the
+    /// line feed and a last line without one.
+    Lines,
+    /// Eight octets with the little-endian length of the record that follows.
+    LengthPrefixed,
+}
+
 /// One read or write of a structured root. A fresh spelling preserves the mapped
 /// values. No source spelling or byte recovery is promised.
 #[derive(Debug, Clone, PartialEq, Eq, Model)]
@@ -64,6 +74,10 @@ pub struct EventBinding {
     pub write: Vec<Algorithm>,
     /// Unavailable physical or model representations.
     pub exclusions: BTreeSet<Feature>,
+    /// The boundaries of a stream of roots. Absent for a single root. The other
+    /// ceilings then apply to each record.
+    #[model(default, skip_if = Option::is_none)]
+    pub framing: Option<RecordFraming>,
 }
 
 impl EventBinding {
@@ -97,6 +111,12 @@ impl EventBinding {
             || !self.exclusions.iter().all(allowed)
             || match &self.rules {
                 EventRules::Elements(layout) => !elements::valid(layout),
+                // A record on one line has no line break of its own.
+                EventRules::Members(MemberLayout::Lines { .. } | MemberLayout::Indented { .. })
+                    if self.framing == Some(RecordFraming::Lines) =>
+                {
+                    true
+                }
                 EventRules::Members(MemberLayout::Lines { levels, .. }) => *levels == 0,
                 EventRules::Items(_)
                 | EventRules::Members(MemberLayout::Compact | MemberLayout::Indented { .. }) => {
@@ -110,11 +130,14 @@ impl EventBinding {
     }
 
     pub(crate) fn admits(&self, steps: &[Algorithm]) -> bool {
-        steps
-            == [match self.rules {
-                EventRules::Items(_) => Algorithm::TypedItems,
-                EventRules::Elements(_) => Algorithm::NamedElements,
-                EventRules::Members(_) => Algorithm::NamedMembers,
-            }]
+        let root = match self.rules {
+            EventRules::Items(_) => Algorithm::TypedItems,
+            EventRules::Elements(_) => Algorithm::NamedElements,
+            EventRules::Members(_) => Algorithm::NamedMembers,
+        };
+        match self.framing {
+            Some(_) => steps == [Algorithm::FramedRecords, root],
+            None => steps == [root],
+        }
     }
 }

@@ -414,6 +414,22 @@ level. `Indented` states the spaces for each level and breaks every level
 in the same way, but an empty array or object stays on one line. A reader
 accepts any white space that the grammar permits.
 
+A definition can also declare the `framing` of a stream of roots. Its steps
+then name `FramedRecords` before the traversal, and one alias describes the
+whole stream. Without a framing the source is one root.
+
+| Framing | Boundary |
+| --- | --- |
+| `Lines` | One record on each line. A writer ends each with a newline. A reader also accepts CRLF and a last line without an end. A layout that breaks lines is invalid here. |
+| `LengthPrefixed` | The length of the record in octets, in eight little-endian octets, then the record. |
+
+A program reads and writes such a stream one record at a time, with a
+blocking or an asynchronous transport. The ceilings below apply to each
+record. A rewrite holds the whole stream and applies the input and product
+ceilings to it as well. An empty stream has no record. The catalog registers
+`record-lines`, compact named members on lines, and `record-frames`, typed
+items after their length.
+
 The receiver and the declaration cap input and product bytes, depth, event
 count and staging storage. Each scan charges source octets and events to
 `Work`. The same ceiling bounds candidate comparisons during a layout
