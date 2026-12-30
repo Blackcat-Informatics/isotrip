@@ -54,7 +54,7 @@ pub fn encode(
     match value {
         Envelope::Compact(data) => {
             writer.put(&Mode::Compact.header())?;
-            if data.len() > 65536 {
+            if data.len() > crate::COMPACT_LIMIT {
                 return Err(Code::Limit.at(8));
             }
             writer.u(data.len() as u64)?;

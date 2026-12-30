@@ -12,9 +12,12 @@ pub(super) mod splice;
 pub use purrdf_lex::json::Value as Form;
 use std::{borrow::Cow, fmt::Write as _, ops::Range};
 
+use purrdf_lex::allocation::StorageError;
 use purrdf_lex::json::{self as lex, ErrorKind, Limits};
-use purrdf_lex::json_escape::{self, JsonEscapeErrorKind};
+use purrdf_lex::json_escape::JsonEscapeErrorKind;
 use purrdf_lex::json_pointer;
+use thin_rust_allocation::{Admission, Memory, Resident, StorageError as Refused};
+use thin_rust_json::{AccountedError, Kind as Fault, unescape_into_with_memory};
 
 /// A JSON value's syntactic kind. No numeric conversion changes its spelling.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -134,7 +137,7 @@ pub enum ScanError {
         at: usize,
     },
     /// The shared reader refused physical allocation or admission.
-    Storage(purrdf_lex::allocation::StorageError),
+    Storage(StorageError),
     /// Source bytes are not UTF-8.
     InvalidUtf8 {
         /// Prefix length before the first invalid sequence.
@@ -401,27 +404,60 @@ fn refusal(error: lex::Error, bounds: Bounds) -> ScanError {
     }
 }
 
-// The reader validated each escape's syntax. Member names additionally require
-// paired surrogate escapes for a representable RFC 6901 pointer; a value keeps
-// its text raw, and RFC 8259's grammar admits an unpaired surrogate there.
+// Every span comes from the occurrence reader, which refuses a malformed escape,
+// bad hex and a raw control character. The decoder's one remaining grammar
+// refusal is therefore an unpaired surrogate. Member names require paired
+// surrogate escapes for a representable RFC 6901 pointer; a value keeps its
+// text raw, and RFC 8259's grammar admits an unpaired surrogate there.
 fn unescape(raw: &str, at: usize) -> Result<Cow<'_, str>, ScanError> {
-    json_escape::unescape(raw).map_err(|error| match error.kind {
-        JsonEscapeErrorKind::Storage(error) => ScanError::Storage(error),
-        JsonEscapeErrorKind::UnpairedHigh | JsonEscapeErrorKind::UnpairedLow => {
-            ScanError::LoneSurrogate { at }
-        }
-        JsonEscapeErrorKind::Truncated
-        | JsonEscapeErrorKind::BadEscape
-        | JsonEscapeErrorKind::BadHex => ScanError::Syntax {
-            at,
-            expected: "a JSON escape",
-        },
+    decode(raw, at, &mut Resident)
+}
+
+fn decode<'a, A: Admission>(
+    raw: &'a str,
+    at: usize,
+    account: &mut A,
+) -> Result<Cow<'a, str>, ScanError> {
+    if !raw.contains('\\') {
+        return Ok(Cow::Borrowed(raw));
+    }
+    Memory::new(account).try_scope(|memory| {
+        // Decoded text is never longer than its body, so one reservation holds it.
+        let mut text = String::new();
+        memory
+            .reserve_string(&mut text, raw.len())
+            .map_err(|error| ScanError::Storage(storage(error)))?;
+        unescape_into_with_memory(raw, &mut text, memory).map_err(|error| match error {
+            AccountedError::Json(error) if error.kind == Fault::Syntax => {
+                ScanError::LoneSurrogate { at }
+            }
+            AccountedError::Storage { error, .. } => ScanError::Storage(storage(error)),
+            _ => ScanError::Syntax {
+                at,
+                expected: "a JSON escape",
+            },
+        })?;
+        Ok(Cow::Owned(text))
     })
+}
+
+/// The decoder's storage fault in the type that [`ScanError::Storage`] holds.
+/// Growth of one string names no logical space, so the decoder reports no
+/// capacity refusal; one has no counterpart here and reads as a size that
+/// cannot be represented.
+fn storage(error: Refused) -> StorageError {
+    match error {
+        Refused::Capacity(_) | Refused::SizeOverflow => StorageError::SizeOverflow,
+        Refused::AllocationFailed => StorageError::AllocationFailed,
+        Refused::AdmissionFailed => StorageError::AdmissionFailed,
+        Refused::FormattingFailed => StorageError::FormattingFailed,
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Bounds, Kind, ScanError, parse};
+    use super::{Bounds, Kind, ScanError, StorageError, decode, item, parse, storage};
+    use thin_rust_allocation::{CapacityError, Ceiling, StorageError as Refused};
 
     fn bounds() -> Bounds {
         Bounds {
@@ -437,9 +473,16 @@ mod tests {
             parse(r#"{"\ud800":1}"#, bounds(), || false),
             Err(ScanError::LoneSurrogate { at: 2 })
         ));
-        let (values, _) = parse(r#"{"😀":"\ud800"}"#, bounds(), || false).unwrap();
+        let text = r#"{"😀":"\ud800"}"#;
+        let (values, _) = parse(text, bounds(), || false).unwrap();
         assert_eq!(values[1].path, "/\u{1f600}");
         assert_eq!(values[1].kind(), Kind::String);
+        // The value is refused only where its text is asked for, at its body.
+        let at = values[1].span().start;
+        assert!(matches!(
+            item(text, &values[1]),
+            Err(ScanError::LoneSurrogate { at: found }) if found == at
+        ));
     }
 
     #[test]
@@ -470,5 +513,34 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    #[test]
+    fn a_refused_admission_is_a_storage_fault_and_precedes_the_surrogate() {
+        for raw in [r"a\n", r"abcdefgh\ud800"] {
+            assert!(matches!(
+                decode(raw, 3, &mut Ceiling(0)),
+                Err(ScanError::Storage(StorageError::AdmissionFailed))
+            ));
+        }
+        // The decoder has no path to a capacity refusal, so the mapping is direct.
+        assert_eq!(
+            storage(Refused::Capacity(CapacityError::new("records", 1, 0))),
+            StorageError::SizeOverflow
+        );
+        assert!(matches!(
+            decode(r"abcdefgh\ud800", 3, &mut Ceiling(64)),
+            Err(ScanError::LoneSurrogate { at: 3 })
+        ));
+    }
+
+    #[test]
+    fn an_unknown_escape_is_refused_at_its_backslash() {
+        for (text, at) in [(r#"{"\a":1}"#, 2), (r#"{"v":"ab\a"}"#, 8)] {
+            assert!(matches!(
+                parse(text, bounds(), || false),
+                Err(ScanError::Syntax { at: found, expected: "a JSON escape" }) if found == at
+            ));
+        }
     }
 }

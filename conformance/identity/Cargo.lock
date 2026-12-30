@@ -179,6 +179,8 @@ dependencies = [
  "purrdf-hash",
  "purrdf-lex",
  "purrdf-xsd",
+ "thin-rust-allocation",
+ "thin-rust-json",
 ]
 
 [[package]]
@@ -606,6 +608,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2f994078037fe4a3f7f6efb44988bfb635a5898df50f54e8f614be1a57210a56"
 
 [[package]]
+name = "thin-rust-allocation"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4933113a2f3b0c64f87a7847951bab37f31d3329fee5a6300239d3083be23f83"
+dependencies = [
+ "thin-rust-error",
+]
+
+[[package]]
 name = "thin-rust-base64"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -630,6 +641,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b0741b58b2f98169dd30003a6b5f5c6e492a202748ad90aee23138d4e865eddc"
 
 [[package]]
+name = "thin-rust-byte-search"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1eccc819a2797e5b965a1d73b9b106c5769ddd59d932f11c3bdd6be7013416c1"
+
+[[package]]
 name = "thin-rust-error"
 version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -652,11 +669,23 @@ checksum = "bcd461b5b6ee646e27c870321303e33890faf6446208ba4fec0143a9e78045c8"
 
 [[package]]
 name = "thin-rust-hex"
-version = "0.1.1"
+version = "0.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "702eb51b861f9609185337b44aa50b503c08fdfe300235a67bb33d156f6a1961"
+checksum = "c0095a2767cc2026406879d0b88a9a2e97bde6f1956491c0abaa99b8f30af755"
 dependencies = [
  "thin-rust-error",
+]
+
+[[package]]
+name = "thin-rust-json"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f50ec798666ece0c0ab88176896d7478b1fd1e2ffe6d5a8f9f85097ca207de3e"
+dependencies = [
+ "thin-rust-allocation",
+ "thin-rust-byte-search",
+ "thin-rust-error",
+ "thin-rust-hex",
 ]
 
 [[package]]

@@ -631,7 +631,7 @@ note = 'The asset record of the wire format has five fields.'
 [[limit]]
 id = 'limit:isotrip-wire:compact-frame'
 path = 'crates/isotrip-wire/src/frame.rs'
-anchor = 'if data.len() > 65536'
+anchor = 'if data.len() > super::COMPACT_LIMIT'
 count = 1
 state = 'annotation'
 class = 'invariant'
@@ -642,7 +642,7 @@ note = 'The wire format fixes the largest Compact payload.'
 [[limit]]
 id = 'limit:isotrip-wire:compact-frame-length'
 path = 'crates/isotrip-wire/src/frame.rs'
-anchor = 'inner.length(65536)'
+anchor = 'inner.length(super::COMPACT_LIMIT)'
 count = 1
 state = 'annotation'
 class = 'invariant'
@@ -653,7 +653,7 @@ note = 'The wire format fixes the largest Compact payload.'
 [[limit]]
 id = 'limit:isotrip-wire:compact-payload'
 path = 'crates/isotrip-wire/src/payload.rs'
-anchor = 'inner.length(65536)'
+anchor = 'inner.length(crate::COMPACT_LIMIT)'
 count = 1
 state = 'annotation'
 class = 'invariant'
@@ -675,7 +675,7 @@ note = 'The largest Compact file is 65,579 bytes and one more byte shows a surpl
 [[limit]]
 id = 'limit:isotrip-wire:compact-read'
 path = 'crates/isotrip-wire/src/read.rs'
-anchor = 'input.b(65536)'
+anchor = 'input.b(crate::COMPACT_LIMIT)'
 count = 1
 state = 'annotation'
 class = 'invariant'
@@ -686,7 +686,7 @@ note = 'The wire format fixes the largest Compact payload.'
 [[limit]]
 id = 'limit:isotrip-wire:compact-write'
 path = 'crates/isotrip-wire/src/write.rs'
-anchor = 'if data.len() > 65536'
+anchor = 'if data.len() > crate::COMPACT_LIMIT'
 count = 1
 state = 'annotation'
 class = 'invariant'
@@ -741,7 +741,7 @@ note = 'The reservation prices each caller ceiling in logical bytes before an op
 [[limit]]
 id = 'limit:isotrip-wire:rows-body'
 path = 'crates/isotrip-wire/src/rdf/mod.rs'
-anchor = 'data.len() > 65_536'
+anchor = 'data.len() > crate::COMPACT_LIMIT'
 count = 1
 state = 'annotation'
 class = 'invariant'
@@ -763,7 +763,7 @@ note = 'The Compact payload also carries one selector byte, so the fields stay o
 [[limit]]
 id = 'limit:isotrip-wire:rows-write'
 path = 'crates/isotrip-wire/src/rdf/write.rs'
-anchor = '.min(65_536)'
+anchor = '.min(crate::COMPACT_LIMIT)'
 count = 1
 state = 'annotation'
 class = 'invariant'
