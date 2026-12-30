@@ -369,12 +369,61 @@ impl op::Source for Vec<String> {
     }
 }
 
-struct Rows {
-    table: Table,
-    epoch: Epoch,
+/// How one stored value becomes one cell of a table.
+trait Cells {
+    type Cell;
+    fn cell(&self, value: Value<'_, usize>) -> op::Result<Self::Cell>;
+    fn element(&self, cell: &mut Self::Cell, text: Option<&str>) -> op::Result<()>;
 }
 
-impl op::Sink for Rows {
+impl Cells for Epoch {
+    type Cell = Cell;
+
+    fn cell(&self, value: Value<'_, usize>) -> op::Result<Cell> {
+        Ok(match value {
+            Value::Null => Cell::Null,
+            Value::Text(text) => Cell::Text(text.to_owned()),
+            Value::Scaled(v) => Cell::Scaled(v),
+            Value::Instant(ticks) => Cell::Utc(self.read(ticks).map_err(|_remainder| {
+                Fault::Unsupported(op::Feature::TimeResolution, "instant between milliseconds")
+            })?),
+            Value::List(capacity) => Cell::List(Vec::with_capacity(capacity)),
+        })
+    }
+
+    fn element(&self, cell: &mut Cell, text: Option<&str>) -> op::Result<()> {
+        let Cell::List(values) = cell else {
+            return Err(Fault::Invalid("orphan repeated element"));
+        };
+        values.push(text.map(str::to_owned));
+        Ok(())
+    }
+}
+
+/// The cells of a matrix, which holds text alone.
+struct Texts;
+
+impl Cells for Texts {
+    type Cell = String;
+
+    fn cell(&self, value: Value<'_, usize>) -> op::Result<String> {
+        match value {
+            Value::Text(text) => Ok(text.to_owned()),
+            _ => Err(Fault::Invalid("non-string matrix element")),
+        }
+    }
+
+    fn element(&self, _cell: &mut String, _text: Option<&str>) -> op::Result<()> {
+        Err(Fault::Invalid("orphan repeated element"))
+    }
+}
+
+struct Rows<C: Cells> {
+    table: Vec<Vec<C::Cell>>,
+    cells: C,
+}
+
+impl<C: Cells> op::Sink for Rows<C> {
     fn reserve_rows(&mut self, n: usize) {
         self.table.reserve(n);
     }
@@ -391,24 +440,15 @@ impl op::Sink for Rows {
         if row.len() != field {
             return Err(Fault::Invalid("column order"));
         }
-        row.push(match value {
-            Value::Null => Cell::Null,
-            Value::Text(text) => Cell::Text(text.to_owned()),
-            Value::Scaled(v) => Cell::Scaled(v),
-            Value::Instant(ticks) => Cell::Utc(self.epoch.read(ticks).map_err(|_remainder| {
-                Fault::Unsupported(op::Feature::TimeResolution, "instant between milliseconds")
-            })?),
-            Value::List(capacity) => Cell::List(Vec::with_capacity(capacity)),
-        });
+        row.push(self.cells.cell(value)?);
         Ok(())
     }
 
     fn element(&mut self, row: usize, field: usize, text: Option<&str>) -> op::Result<()> {
-        let Some(Cell::List(values)) = self.table[row].get_mut(field) else {
-            return Err(Fault::Invalid("orphan repeated element"));
-        };
-        values.push(text.map(str::to_owned));
-        Ok(())
+        let cell = self.table[row]
+            .get_mut(field)
+            .ok_or(Fault::Invalid("orphan repeated element"))?;
+        self.cells.element(cell, text)
     }
 }
 
@@ -434,10 +474,10 @@ fn compare(columns: Columns<'_>, field: &ipc::Field<'_, Kind>) -> op::Result<()>
 }
 
 impl<'a> Meter<'a> {
-    fn output(&self) -> Rows {
+    fn output(&self) -> Rows<Epoch> {
         Rows {
             table: Vec::new(),
-            epoch: self.binding.epoch,
+            cells: self.binding.epoch,
         }
     }
 
@@ -526,10 +566,48 @@ impl<'a> Meter<'a> {
 
     pub(super) fn read_arrays(
         &mut self,
-        mut bytes: &[u8],
+        bytes: &[u8],
         declared: Option<&[Field]>,
         matrix: bool,
     ) -> Result<(Vec<Field>, Table)> {
+        let mut rows = self.output();
+        let inferred = self.read_into(bytes, declared, matrix, &mut rows)?;
+        Ok((inferred, rows.table))
+    }
+
+    /// Read one matrix stream as text, without the cell table of [`Self::read_arrays`].
+    pub(super) fn read_text(&mut self, bytes: &[u8]) -> Result<Vec<Vec<String>>> {
+        let mut rows = Rows {
+            table: Vec::new(),
+            cells: Texts,
+        };
+        self.read_into(bytes, None, true, &mut rows)?;
+        Ok(rows.table)
+    }
+
+    /// Whether one matrix stream reads back as exactly `expected`, without
+    /// building the reopened rows.
+    pub(super) fn matches_text(&mut self, bytes: &[u8], expected: &[Vec<String>]) -> Result<bool> {
+        let mut matches = Matches {
+            expected,
+            width: expected.first().map_or(0, Vec::len),
+            start: 0,
+            end: 0,
+            row: 0,
+            field: 0,
+            ok: true,
+        };
+        self.read_into(bytes, None, true, &mut matches)?;
+        Ok(matches.ok && matches.complete() && matches.end == expected.len())
+    }
+
+    fn read_into<S: op::Sink>(
+        &mut self,
+        mut bytes: &[u8],
+        declared: Option<&[Field]>,
+        matrix: bool,
+        rows: &mut S,
+    ) -> Result<Vec<Field>> {
         let mut inferred = Vec::new();
         let mut names = std::collections::BTreeSet::new();
         let width = ipc::read(
@@ -573,18 +651,70 @@ impl<'a> Meter<'a> {
             }
             Columns::Profile(declared.unwrap_or(&inferred))
         };
-        let mut rows = self.output();
         let count = ipc::batches(
             bytes,
             &columns,
             self.binding.array_decimal.bytes(),
-            &mut rows,
+            rows,
             self,
         )
         .map_err(|e| self.refusal(e))?;
         if matrix && count == 0 && width != 0 {
             return Err(Error::Invalid("empty matrix schema"));
         }
-        Ok((inferred, rows.table))
+        Ok(inferred)
+    }
+}
+
+/// Compares a matrix stream with the strings it should hold, cell by cell,
+/// without retaining the stream's values. The batch reader gives the cells of
+/// one batch column by column, and `row` and `field` name the next one, so an
+/// omitted or repeated cell cannot pass.
+struct Matches<'a> {
+    expected: &'a [Vec<String>],
+    width: usize,
+    /// The rows of the current batch.
+    start: usize,
+    end: usize,
+    row: usize,
+    field: usize,
+    ok: bool,
+}
+
+impl Matches<'_> {
+    /// Whether every cell of the current batch arrived.
+    fn complete(&self) -> bool {
+        self.start == self.end || self.field == self.width
+    }
+}
+
+impl op::Sink for Matches<'_> {
+    fn reserve_rows(&mut self, _n: usize) {}
+
+    fn grow(&mut self, end: usize, width: usize) {
+        self.ok &= width == self.width && self.complete();
+        self.start = self.end;
+        self.end = end;
+        self.row = self.start;
+        self.field = 0;
+    }
+
+    fn push(&mut self, row: usize, field: usize, value: Value<'_, usize>) -> op::Result<()> {
+        if row != self.row || field != self.field {
+            return Err(Fault::Invalid("column order"));
+        }
+        self.row += 1;
+        if self.row == self.end {
+            self.row = self.start;
+            self.field += 1;
+        }
+        let expected = self.expected.get(row).and_then(|cells| cells.get(field));
+        self.ok &= matches!((value, expected), (Value::Text(text), Some(s)) if text == s);
+        Ok(())
+    }
+
+    fn element(&mut self, _row: usize, _field: usize, _text: Option<&str>) -> op::Result<()> {
+        self.ok = false;
+        Ok(())
     }
 }

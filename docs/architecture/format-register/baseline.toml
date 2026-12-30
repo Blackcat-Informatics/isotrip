@@ -11,7 +11,7 @@
 id = 'direction:isotrip-columnar:arrow-matrix-read'
 state = 'definition'
 path = 'crates/isotrip-columnar/src/lib.rs'
-anchor = '.read_arrays(bytes, None, true)?'
+anchor = 'meter.read_text(bytes)?'
 count = 1
 
 [[row]]

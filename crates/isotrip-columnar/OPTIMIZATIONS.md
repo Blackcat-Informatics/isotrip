@@ -28,10 +28,12 @@ leads the page body.
 ## Minimum memory
 
 Bound input, decoded bytes, rows, cells and scratch in `Amounts`. Allow for
-the whole table and the reopened rows on writes. Matrix encoding borrows
-strings from each row as it builds the column buffers. The Parquet footer
-reader borrows names and keys from the input. It charges list elements
-at a constant number of bytes per element type before reserving space.
+the whole table and the reopened rows on profile writes. Matrix encoding
+borrows strings from each row as it builds the column buffers, and its
+verification keeps no reopened row. The limits charge the verification for
+the rows and cells of the stream all the same. The Parquet footer reader
+borrows names and keys from the input. It charges list elements at a
+constant number of bytes per element type before reserving space.
 The footer can use one 8th of remaining scratch and a page header can use
 one 128th. When skipping a field, both readers keep the first 32 open
 containers on the stack. Additional containers use heap storage within
@@ -58,9 +60,9 @@ Inferred Parquet fields carry no independent semantic authority. A profile
 adds checks and a generated dataset. Both routes require supported physical
 variants, including uncompressed IPC or PLAIN Parquet pages.
 
-The figures below compare the crate's own metadata codecs with the same
-reader and writer on the outside codecs that they replace. They are
-measurements on a loaded host and state no limit.
+The figures below are measurements on a loaded host and state no limit.
+The outside codecs are the ones that the crate's own metadata codecs
+replace.
 
 The Arrow IPC reader verifies the metadata of every record batch before it
 reserves a row. Each table and its vtable lie inside the message, each
@@ -71,31 +73,35 @@ refused with a kind and an offset. A batch of one column costs about 300
 more instructions to read: 15.5 % on batches of one row, 0.19 % on batches
 of 200 rows and 0.02 % on batches of 2,000 rows.
 
-The loops that read and write one text value have the source that they had
-on the outside codec, and the compiler builds them with more saves of
-registers. The writer takes up to 3 more instructions for each text value,
-which is 1 % to 3 % of the write of a text column. A read of a matrix of 4,096
-rows and 4 columns of text takes about 4 more instructions for each value,
-0.54 %, and its write about 3 more, 0.32 %. This part of the cost buys
-nothing.
+`Matrices::read` builds its strings straight from the stream, and
+`Matrices::write` compares the reopened stream with its input cell by cell
+and keeps no copy. The comparison refuses a changed, omitted, repeated or
+additional cell. For 4,096 rows and 4 columns a write makes 33 allocations,
+and a read makes one for each value and one for each row, and 9 more.
 
 The cost program `crates/isotrip/examples/columnar_allocations.rs` has 24
-lines. No line allocates more. By retired instructions for one operation,
-with both programs run from one path, 19 lines are at or below the outside
-codecs and five are above them:
+lines. No line makes more allocations than on the outside codecs, and one
+requests more bytes: `table-4096 parquet write`, by 1.3 %, with a lower
+peak. The table gives retired instructions for one operation on the counted
+Arrow lines, with every program run from one path. It compares the whole
+crate on each side: the readers and writers differ as well as the codecs.
 
-| Line | More instructions | Reason |
-| --- | ---: | --- |
-| `nulls arrow read` | 366, 0.03 % | verification of each batch |
-| `required arrow read` | 277, 0.06 % | verification of each batch |
-| `bounds arrow read` | 606, 0.25 % | verification of each batch |
-| `matrix-4096x4 arrow read` | 67,814, 0.54 % | the loop over a text value |
-| `matrix-4096x4 arrow write` | 43,986, 0.32 % | the loop over a text value |
+| Line | Outside codec | This crate | Difference |
+| --- | ---: | ---: | ---: |
+| `nulls arrow read` | 1,185,956 | 1,188,303 | 2,347, 0.20 % |
+| `required arrow read` | 446,499 | 447,635 | 1,136, 0.25 % |
+| `bounds arrow read` | 243,647 | 245,528 | 1,881, 0.77 % |
+| `nulls arrow write` | 1,212,078 | 1,213,977 | 1,899, 0.16 % |
+| `required arrow write` | 466,308 | 464,037 | -2,271, -0.49 % |
+| `bounds arrow write` | 263,352 | 262,213 | -1,139, -0.43 % |
+| `matrix-4096x4 arrow read` | 12,701,660 | 11,290,392 | -1,411,268, -11.1 % |
+| `matrix-4096x4 arrow write` | 13,840,509 | 6,032,923 | -7,807,586, -56.4 % |
 
-A second count gives 290 for `required arrow read` and 968 for
-`bounds arrow read`. Between the two counts the figure of the outside
-codec moves by 352 instructions on `bounds arrow read`, and the figure of
-this crate by 10.
+The matrix lines gain from the cells and the reopened copy that they do not
+build. The four lines above the outside codec pay for the verification of
+each batch. How much of their difference that is, and what causes the rest,
+is not measured. A profile line also includes the source digest, the profile
+checks and the projection.
 
 The Parquet reader retires fewer instructions on every measured input, and
 allocates no more. It can still take longer when a program makes many

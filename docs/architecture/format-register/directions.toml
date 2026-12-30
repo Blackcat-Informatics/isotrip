@@ -6,7 +6,7 @@
 [[direction]]
 id = 'direction:isotrip-columnar:arrow-matrix-read'
 path = 'crates/isotrip-columnar/src/lib.rs'
-anchor = '.read_arrays(bytes, None, true)?'
+anchor = 'meter.read_text(bytes)?'
 count = 1
 state = 'definition'
 case = 'case:tree:document-admission'
