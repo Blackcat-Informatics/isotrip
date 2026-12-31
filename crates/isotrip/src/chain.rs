@@ -265,11 +265,12 @@ impl Context<'_> {
         }
         let (plan, mut digests) = self.forecast(&request, &recipe)?;
         let expected = self.step_digests(steps)?;
-        self.same_document(&expected, triples).map_err(broken)?;
+        self.same_document(Document::Steps, &expected, triples)
+            .map_err(broken)?;
         self.linked(&recipe, plan, &mut digests, artifacts)
             .map_err(broken)?;
         let report = self.composed_report(&request, &recipe, steps, &mut digests)?;
-        self.same_document(&report, artifacts.report)
+        self.same_document(Document::Report, &report, artifacts.report)
             .map_err(broken)?;
         let realization = self.realize(
             &recipe,
@@ -278,7 +279,7 @@ impl Context<'_> {
             &digests,
             Some(&self.hash(triples)?),
         )?;
-        self.same_document(&realization, artifacts.realization)
+        self.same_document(Document::Realization, &realization, artifacts.realization)
             .map_err(broken)?;
         self.check()
     }

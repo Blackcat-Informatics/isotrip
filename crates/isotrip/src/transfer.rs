@@ -197,7 +197,7 @@ impl Context<'_> {
     /// Read a report through its definition. Anything but a closed report
     /// record is `E_EVIDENCE`.
     fn report_record_of<'b>(&self, bytes: &'b [u8]) -> Result<Report<'b>> {
-        self.validate_json(bytes, Code::Evidence)?;
+        self.hold_document(bytes, Code::Evidence)?;
         self.evidence_of(Document::Report, bytes)
     }
 
@@ -317,16 +317,22 @@ impl Context<'_> {
         Ok(recovered.into_owned())
     }
 
-    /// Compare a document this operation wrote with a claimed one, member
+    /// Compare a `document` this operation wrote with a claimed one, member
     /// order and spacing aside.
-    pub(super) fn same_document(&self, expected: &[u8], claimed: &[u8]) -> Result<()> {
+    pub(super) fn same_document(
+        &self,
+        document: Document,
+        expected: &[u8],
+        claimed: &[u8],
+    ) -> Result<()> {
         self.check()?;
         // `expected` was read back under these limits when it was written.
         if expected == claimed {
             return Ok(());
         }
-        if self.parse(expected, Code::Evidence, Some)?
-            != self.parse(claimed, Code::Evidence, Some)?
+        let owner = self.evidence_binding(document)?;
+        if self.parse(&owner, expected, Code::Evidence, Some)?
+            != self.parse(&owner, claimed, Code::Evidence, Some)?
         {
             return Err(Code::Evidence.into());
         }
@@ -342,14 +348,14 @@ impl Context<'_> {
         digests: &mut Digests,
         artifacts: Artifacts<'_>,
     ) -> Result<()> {
-        self.same_document(&plan.contract, artifacts.contract)?;
+        self.same_document(Document::Contract, &plan.contract, artifacts.contract)?;
         let projection = if plan.contract == artifacts.contract {
             plan.projection
         } else {
             digests.contract = self.hash(artifacts.contract)?;
             self.projection(recipe, &digests.contract)?
         };
-        self.same_document(&projection, artifacts.projection)
+        self.same_document(Document::Projection, &projection, artifacts.projection)
     }
 
     /// Verify exact ledger links, permission, selection, actual products, inverse and classification
@@ -390,7 +396,7 @@ impl Context<'_> {
             _ => return Err(Code::Evidence.into()),
         }
         let expected = self.report(&request, &recipe.facts, &recipe.delivery(), &mut digests)?;
-        self.same_document(&expected, artifacts.report)?;
+        self.same_document(Document::Report, &expected, artifacts.report)?;
         let realization = self.realize(
             &recipe,
             artifacts.projection,
@@ -398,7 +404,7 @@ impl Context<'_> {
             &digests,
             None,
         )?;
-        self.same_document(&realization, artifacts.realization)?;
+        self.same_document(Document::Realization, &realization, artifacts.realization)?;
         if let Ok(delivery) = recipe.delivery() {
             self.compare(&request.control, source, &delivery)?;
         }

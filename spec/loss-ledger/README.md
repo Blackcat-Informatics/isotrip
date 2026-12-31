@@ -57,8 +57,9 @@ forward comparison. No ledger grants retrieval, execution or edit rights.
 The [request declaration](../../crates/isotrip-format/src/contract.rs)
 binds the twelve roles above to distinct member names. Each member is
 required. A declaration may allow an absent waiver list to mean an empty
-list. A present list must be empty because these directions require the
-entire interpreted view to return. The control is null.
+list. It also lists the losses that a request may waive. The installed
+declaration lists none. These directions return the entire interpreted view,
+so an admitted waiver changes no recovery. The control is null.
 
 The declaration assigns the language and stage discriminators, the scope
 label and the names for the physical and lexical exclusions in that order.
@@ -190,28 +191,30 @@ Profile N §N.1, select `document`, require `cells` (Datatype) and recover
 endings other than CRLF. See the
 [CSV execution](../../examples/csv.md).
 
-**Climate.** Use `climate-flat-1` from the pinned
-[climate Parquet profile closure](../../examples/ledgers/climate.request.json) logical
-`rows` to a headerless two-column UTF-8 CSV. Input evidence is the JSON
-row array under Profiles §§3–4. Exclude Physical layout and Lexical
-source spelling. This operation tests no physical codec. Emit unquoted
-`start` in canonical UTC seconds, comma, `temperature` as kelvin with
-three decimal places and LF per row. Empty input produces zero bytes.
-Compare ordered starts and exact coefficients independently of witnesses.
-Refuse any additional primary requirement, even with an archive.
+**Declared projection.** An import of the registered catalog can project the
+interpreted rows of one profile onto a delimited text. The import declares
+the selected fields with their predicates and value ranges, the unit, the
+layout of the text, the recovery methods in order of preference and the
+names of the residual and the archive. The
+[installed import](../../crates/isotrip-format/examples/distribute.rs) of the
+[climate profile closure](../../examples/ledgers/climate.request.json) is
+`climate-flat-1`. Input evidence is the JSON row array under Profiles
+§§3–4. Exclude Physical layout and Lexical source spelling. This operation
+tests no physical codec. Empty input produces zero bytes. Compare the
+selected values exactly and independently of witnesses. Refuse any
+additional primary requirement, even with an archive.
 
-Recover `climate-rows-1` by requiring equal ordered typed rows under the
+Recover the archive name by requiring equal ordered typed rows under the
 same pins, including keys, nulls and lists. Regenerate and compare the
-facts, premises and assessments. The residual `climate-context-1` is JSON
-`["climate-context-1",items]`. Require one `[ordinal,remainingCells]` per
-output row in order. Insert parsed start and coefficient in declaration
-positions. Check every resulting row and association. Time alone is not a
-key. This direction offers residual and archival return. An archive is
-the original evidence file in format `climate-rows-1`.
+facts, premises and assessments. The `exchange-residual` definition owns
+the bytes of the residual: its declared name, then one ordinal with the
+remaining cells for each output row in order. Insert the parsed fields in
+declaration positions. Check every resulting row and association. One
+field alone is not a key. An archive is the original evidence file.
 
 Account for fields in declaration order, distinct fact predicates in
 UTF-8 order and then the rule IRI. Use the source row ordinal as locator.
-Only the two forward fields survive independently. All other slots,
+Only the selected fields survive independently. All other slots,
 including nulls, and every subject-bound fact lose their association in
 the primary. Classify type as Semantic, unit as Dimensional, observed
 feature as Contextual, observation type as Epistemic, method as

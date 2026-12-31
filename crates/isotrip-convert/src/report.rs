@@ -1095,3 +1095,59 @@ impl Ledger {
         crate::rdf_report::dataset(self, None)
     }
 }
+
+/// A form of a report, which a registered definition names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReportForm {
+    /// Records with named members.
+    Records,
+    /// An RDF dataset with a named graph.
+    Dataset,
+}
+
+impl ReportForm {
+    /// The form that `name` states: a name of the registered dataset grammar, or
+    /// a name or the media type suffix of the registered report.
+    #[must_use]
+    pub fn named(name: &str) -> Option<Self> {
+        let dataset = isotrip_rdf::internal(isotrip_format::DatasetUse::Exchange);
+        if dataset.alias().recognizes(name) {
+            return Some(Self::Dataset);
+        }
+        isotrip_format::catalog()
+            .carriers()
+            .filter(|(_, spec)| spec.id == report_document::DEFINITION)
+            .any(|(alias, _)| {
+                let suffix = alias.media.rsplit_once('+').map(|(_, suffix)| suffix);
+                alias.recognizes(name) || suffix == Some(name)
+            })
+            .then_some(Self::Records)
+    }
+}
+
+fn formed(form: ReportForm, ledger: &Ledger, refusal: Option<&Refusal>) -> Result<String> {
+    match form {
+        ReportForm::Records => render(ledger, refusal),
+        ReportForm::Dataset => crate::rdf_report::dataset(ledger, refusal),
+    }
+}
+
+impl Ledger {
+    /// Render the report in `form`.
+    /// # Errors
+    /// Reject occurrences that cannot be rendered and a dataset that its writer
+    /// cannot verify.
+    pub fn report(&self, form: ReportForm) -> Result<String> {
+        formed(form, self, None)
+    }
+}
+
+impl Refusal {
+    /// Render the evidence and the refusal in `form`.
+    /// # Errors
+    /// Reject occurrences that cannot be rendered and a dataset that its writer
+    /// cannot verify.
+    pub fn report(&self, form: ReportForm) -> Result<String> {
+        formed(form, &self.evidence, Some(self))
+    }
+}

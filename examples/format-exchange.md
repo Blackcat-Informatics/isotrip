@@ -279,8 +279,8 @@ top-level `store`. Run `discover` with the same authority and read
 `profile.contractDefinition` and `profile.directions`.
 
 The publisher writes `request` and `request-narrow`. Both name the input
-digest `sourceDigest`, accept an omitted empty waiver list and spell the
-residual method `joinByRow`. The first admits that method. The second
+digest `sourceDigest`, accept an omitted empty waiver list, admit the
+waiver `Layout` and spell the residual method `joinByRow`. The first admits that method. The second
 excludes it. Grant `residual` in the command to allow the first request.
 Keep the declaration and pin for replay. Withdrawing `ClosedRecord`
 removes the interpreted directions.

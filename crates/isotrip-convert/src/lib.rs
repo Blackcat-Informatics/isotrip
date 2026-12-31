@@ -41,7 +41,7 @@ pub use prepared::{
     Column, Flow, MapRefusal, Mapping, Mismatch, Notes, Overlap, Prepared, Presented, Read, Schema,
 };
 use purrdf_core::{FallibleDatasetView, RdfDataset};
-pub use report::{Carried, Count, Definitions, Ledger, Operation, Refusal, Step};
+pub use report::{Carried, Count, Definitions, Ledger, Operation, Refusal, ReportForm, Step};
 use std::borrow::Cow;
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;

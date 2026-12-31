@@ -13,11 +13,12 @@ note = 'The command line exports one convert subcommand that takes format names.
 [[selector]]
 id = 'selector:isotrip-cli:ledger-extension'
 path = 'bindings/cli/src/main.rs'
-anchor = 'Some("json") => Ok(json()?.into_bytes()),'
+anchor = '.and_then(ReportForm::named)'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:events:member-layout'
 kind = 'entry'
-note = 'The command line selects the form of a ledger by the extension of its path.'
+note = 'The extension of a ledger path names the registered report or its registered dataset grammar.'
 
 [[selector]]
 id = 'selector:isotrip-cli:witness-suffix'
@@ -343,15 +344,6 @@ kind = 'dispatch'
 note = 'The writer permits the omission of assets for an RDF target alone.'
 
 [[selector]]
-id = 'selector:isotrip-exchange:bindings'
-path = 'crates/isotrip-exchange/src/lib.rs'
-anchor = 'pub fn bindings('
-count = 1
-state = 'bypass'
-kind = 'entry'
-note = 'The exchange exports the bindings of the climate mappings.'
-
-[[selector]]
 id = 'selector:isotrip-exchange:execute'
 path = 'crates/isotrip-exchange/src/lib.rs'
 anchor = 'pub fn execute('
@@ -364,11 +356,12 @@ note = 'Resolve the pinned protocol under the current receiver capabilities befo
 [[selector]]
 id = 'selector:isotrip-exchange:refuse-contract-loss'
 path = 'crates/isotrip-exchange/src/contract.rs'
-anchor = '|| !self.allow_loss.is_empty()'
+anchor = '.any(|loss| !rules.waivers.contains(loss))'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:exchange:contract-admission'
 kind = 'refusal'
-note = 'The contract reader refuses a contract that allows a loss.'
+note = 'The selected contract declares the losses that a request may waive.'
 
 [[selector]]
 id = 'selector:isotrip-gpd:refuse-binding-mapping'
@@ -842,11 +835,12 @@ note = 'Composition admits a fixed unit repack route alongside the selected matr
 [[selector]]
 id = 'selector:isotrip:command-profile'
 path = 'crates/isotrip/src/command.rs'
-anchor = 'if doc["op"] == "profile" {'
+anchor = 'if doc["op"] == local.registry.declared_protocol()?.operation {'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:exchange:protocol-admission'
 kind = 'entry'
-note = 'The command interface sends the profile operation to the exchange by name.'
+note = 'The selected protocol names the operation that reaches the exchange.'
 
 [[selector]]
 id = 'selector:isotrip:command-transcode'
@@ -914,11 +908,12 @@ note = 'The native route tests the target against the fixed list of wire modes.'
 [[selector]]
 id = 'selector:isotrip:refuse-control-revision'
 path = 'crates/isotrip/src/control.rs'
-anchor = 'if self.revision != "0.3" {'
+anchor = 'if owner.token != format!('
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:host:command-admission'
 kind = 'refusal'
-note = 'The control reader admits the revision 0.3 only.'
+note = 'The edition of the control definition states the admitted revision.'
 
 [[selector]]
 id = 'selector:isotrip:route-admission'

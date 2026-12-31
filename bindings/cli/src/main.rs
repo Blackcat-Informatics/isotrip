@@ -23,7 +23,7 @@ mod interrupt;
 mod publish;
 
 use isotrip::Cancellation;
-use isotrip::convert::{Error, Refusal};
+use isotrip::convert::{Error, Refusal, ReportForm};
 use isotrip::format::{Amounts, Quantity};
 use std::{
     env,
@@ -107,17 +107,12 @@ fn run() -> Result<(), Error> {
     Ok(())
 }
 
-/// Render the report that a ledger path names by its extension.
-fn rendered(
-    path: &Path,
-    json: impl FnOnce() -> Result<String, Error>,
-    trig: impl FnOnce() -> Result<String, Error>,
-) -> Result<Vec<u8>, Error> {
-    match path.extension().and_then(|ext| ext.to_str()) {
-        Some("json") => Ok(json()?.into_bytes()),
-        Some("trig") => Ok(trig()?.into_bytes()),
-        _ => Err("expected .json or .trig ledger".into()),
-    }
+/// The form of a report that the extension of a ledger path names.
+fn form(path: &Path) -> Result<ReportForm, Error> {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .and_then(ReportForm::named)
+        .ok_or_else(|| "the extension of the ledger names no registered report".into())
 }
 
 /// The directory entry that a path names, so that two spellings of one output
@@ -211,8 +206,9 @@ fn convert(args: &[std::ffi::OsString], stop: &Cancellation) -> Result<(), Error
             // receives its evidence before the failure is returned. When the
             // ledger cannot be written, the failure names both.
             if let (Some(path), Some(refusal)) = (ledger, error.downcast_ref::<Refusal>()) {
-                let written = rendered(path, || refusal.json(), || refusal.trig())
-                    .and_then(|report| publish_all(vec![(path.to_owned(), report)], stop));
+                let written = form(path)
+                    .and_then(|form| refusal.report(form))
+                    .and_then(|report| publish_all(vec![(path.to_owned(), report.into())], stop));
                 if let Err(unwritten) = written {
                     return Err(
                         format!("{refusal}; the ledger was not written: {unwritten}").into(),
@@ -224,8 +220,8 @@ fn convert(args: &[std::ffi::OsString], stop: &Cancellation) -> Result<(), Error
     };
     let mut files = Vec::new();
     if let Some(path) = ledger {
-        let report = rendered(path, || product.ledger.json(), || product.ledger.trig())?;
-        files.push((path.to_owned(), report));
+        let report = product.ledger.report(form(path)?)?;
+        files.push((path.to_owned(), report.into()));
     }
     if let Some(witness) = product.witness {
         let mut path = target.clone();

@@ -45,7 +45,8 @@ LOSS_MATRIX = "crates/isotrip-ledger/tests/loss-matrix.json"
 DATASETS = "case:datasets:direction-admission"
 CONTRACT = "case:exchange:contract-admission"
 PROTOCOL = "case:exchange:protocol-admission"
-REQUIRED = (PROTOCOL, CONTRACT, DATASETS, ELEMENTS, ITEMS, LOSSES, RECORDS, IMAGES, ASSIGNMENTS, STREAM, OUTLINE, PAGE_VERSIONS, TABLES, CLIMATE, MEMBERS, LINES, EDIT, TREE, MATRIX, PARTS)
+COMMANDS = "case:host:command-admission"
+REQUIRED = (COMMANDS, PROTOCOL, CONTRACT, DATASETS, ELEMENTS, ITEMS, LOSSES, RECORDS, IMAGES, ASSIGNMENTS, STREAM, OUTLINE, PAGE_VERSIONS, TABLES, CLIMATE, MEMBERS, LINES, EDIT, TREE, MATRIX, PARTS)
 JOINED = b"first member\nsecond member\n"
 PRODUCT = {"primary": b"AB\n\n~~\n".hex()}
 EXCLUDED = {
@@ -315,6 +316,46 @@ def observe_evidence(root, binary, request, work):
     expect(denied, {"status": "error"})
     if broken((work / "last.json").read_bytes()):
         raise ValueError("an error reply must keep the installed layout")
+
+
+def observe_commands(root, binary, source, work):
+    """Read commands and controls as closed records under their definitions."""
+    name = "host-control"
+    pin = artifact(root, name + "-flat", "pin")
+    flat = dict(storage={name: pin}, store={pin: artifact(root, name + "-flat", "cbor")})
+
+    def run(control=None, authority=None, **members):
+        extra = dict(dict(scope="explicit", requested="dataset", recover="dataset"), **(control or {}))
+        request = transfer(source, "rdf-dataset-1", "trig12", "nquads12", **extra)
+        return invoke(binary, work, dict(request, authority=authority or {}, **members))
+
+    def failure(code):
+        return {"status": "error", "error": {"code": code, "record": None, "offset": None}}
+
+    expect(run(), {"status": "committed"})
+    for control, code in (({"revision": "0.4"}, "E_VERSION"), ({"note": None}, "E_ROUTE")):
+        expect(run(control), failure(code))
+    # The definition with two levels admits a control without a nested parameter.
+    nested = {"parameters": {"base": ["urn:example:base"]}}
+    expect(run(authority=flat), {"status": "committed"})
+    expect(run(nested, authority=flat), OVER_CEILING)
+    if run(nested) == OVER_CEILING:
+        raise ValueError("the installed control definition admits a nested parameter")
+
+    # The members of a command stand in any order, and each operation closes its set.
+    expect(run(note=None), failure("E_ROUTE"))
+    path, reply = work / "command.json", work / "reply.json"
+    for text, status in ((b'{"authority":{"without":["NamedMembers"]},"op":"discover"}', None),
+                         (b'{"op":"discover","op":"discover"}', "error"),
+                         (b'{"op":"discover","n":1e400}', "error"), (b'["discover"]', "error")):
+        path.write_bytes(text)
+        subprocess.run([binary, path, reply], timeout=120, check=True)
+        answer = json.loads(reply.read_bytes())
+        reply.unlink()
+        if status:
+            expect(answer, failure("E_ROUTE"))
+        elif "routes" not in answer:
+            raise ValueError(f"a command withdrew its own reader {answer!r}")
 
 
 def observe_datasets(root, binary, source, work):
@@ -764,6 +805,24 @@ def observe_losses(root, binary, source, matrix, work):
                    {"directions": [] if withdrawn else ["read", "write"]})
 
 
+def observe_forms(binary, work):
+    """Write a report under each registered extension and refuse an unknown one."""
+    source = work / "form.csv"
+    source.write_bytes(b"name\nvalue\n")
+    for extension, start in (("json", b'{"version":'), ("trig", b""), ("form", None)):
+        product, ledger = work / f"form-{extension}.json", work / f"form.{extension}"
+        done = subprocess.run([binary, "convert", "csv", "json", source, product, ledger],
+                              timeout=120, capture_output=True, check=False)
+        if (done.returncode == 0) != (start is not None) or ledger.exists() != (start is not None):
+            raise ValueError(f"unexpected report under .{extension} {done.stderr!r}")
+        data = ledger.read_bytes() if start is not None else b""
+        if start is not None and (not data.startswith(start) or (extension == "trig")
+                                  != (b"ExchangeReport" in data)):
+            raise ValueError(f"the extension .{extension} did not name its form")
+        if start is None and product.exists():
+            raise ValueError("a refused ledger path delivered a product")
+
+
 def observe_records(root, binary, source, work):
     """Change the boundaries of one stream and keep the operations of its records."""
     name = "record-lines"
@@ -882,6 +941,7 @@ def check(root: Path, binary: Path) -> list[str]:
             if fixtures[EDIT] != fixtures[TREE]:
                 return ["the ordered tree cases require one shared source"]
             observe_datasets(root, binary, fixtures[DATASETS].read_bytes(), Path(work))
+            observe_commands(root, binary, fixtures[COMMANDS].read_bytes(), Path(work))
             observe_tree(root, binary, fixtures[TREE].read_bytes(), Path(work))
             observe_matrix(root, binary, fixtures[MATRIX].read_bytes(), pages, Path(work))
             observe_parts(root, binary, fixtures[PARTS].read_bytes(), Path(work))
@@ -893,6 +953,7 @@ def check(root: Path, binary: Path) -> list[str]:
                            b'<e:note xmlns:e="urn:example:notes" id="x">before<item>1</item>after</e:note>')
             observe_losses(root, binary, fixtures[LOSSES].read_bytes(),
                            (root / LOSS_MATRIX).read_bytes(), Path(work))
+            observe_forms(binary, Path(work))
             observe_records(root, binary, fixtures[RECORDS].read_bytes(), Path(work))
             observe_images(root, binary, fixtures[IMAGES].read_bytes(), Path(work))
             observe_documents(root, binary, fixtures[ASSIGNMENTS].read_bytes(), Path(work),

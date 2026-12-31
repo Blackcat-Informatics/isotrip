@@ -9,13 +9,13 @@ mod contract;
 pub mod document;
 mod exchange;
 mod logical;
-mod operation;
 mod records;
 #[cfg(test)]
 mod tests;
 
 use document::Refusal;
 use isotrip_format::{Alias, Code, Directions, Registry, Tables};
+use isotrip_tree::events::Binding;
 
 /// Operations implemented by this exchange. Join them with the physical
 /// operations before discovery or execution.
@@ -371,26 +371,11 @@ impl json::ReadObserver for Progress<'_> {
 }
 
 impl DocumentLimits {
-    // The command and ledger grammars require JSON objects with explicit member
-    // names, never positional arrays.
-    fn object(&self, bytes: &[u8], stop: &Cancellation) -> Result<Value> {
+    /// Hold a document to the ceilings, then read it through its definition.
+    fn parse(&self, owner: &Binding, bytes: &[u8], stop: &Cancellation) -> Result<Value> {
         stop.check()?;
-        if bytes.len() > self.bytes {
-            return Err(Error::Limit);
-        }
-        if !operation::object_start(bytes) {
-            return Err(Error::Schema);
-        }
-        self.parse(bytes, stop)
-    }
-
-    fn parse(&self, bytes: &[u8], stop: &Cancellation) -> Result<Value> {
-        stop.check()?;
-        if bytes.len() > self.bytes {
-            return Err(Error::Limit);
-        }
-        let text = str::from_utf8(bytes).map_err(|_utf8| Error::Schema)?;
-        document::read(text, self.reading(), stop).map_err(Error::from)
+        self.admit(bytes, stop)?;
+        document::read(owner, bytes, stop).map_err(Error::from)
     }
 
     fn reading(&self) -> ReaderLimits {
@@ -508,7 +493,13 @@ fn discovery(host: &Receiver<'_>) -> Value {
     };
     let mut reply = Value::from(
         record
-            .with("op", "profile")
+            .with(
+                "op",
+                host.registry
+                    .declared_protocol()
+                    .ok()
+                    .map(|rules| rules.operation.as_str()),
+            )
             .with("actions", actions)
             .with("directions", directions)
             .with("limits", bounds),
@@ -521,26 +512,14 @@ fn discovery(host: &Receiver<'_>) -> Value {
 /// of a command, in the shapes of the profile command. `roots` is an array of
 /// `[id, revision, digest]` pins and `store` an array of
 /// `[[id, revision, digest], declaration]` entries with each declaration in
-/// lowercase hexadecimal. Each root compiles with every registered binding
-/// direction and the supplied limits, and the profiles follow root order.
+/// lowercase hexadecimal. Each root compiles with every binding direction that
+/// `registry` admits and the supplied limits, and the profiles follow root order.
 ///
 /// # Errors
 /// Returns a [`BindingRefusal`] with the code of the profile command for a
-/// malformed member, a repeated store pin, a declaration whose digest differs
+/// malformed member, an unknown physical name, a repeated store pin, a declaration whose digest differs
 /// from its pin, an oversized declaration, a cancellation and every failure
 /// of [`Profile::compile`].
-pub fn bindings(
-    roots: Value,
-    store: Value,
-    limits: Amounts,
-    stop: &Cancellation,
-) -> std::result::Result<Vec<Profile>, BindingRefusal> {
-    bindings_in(roots, store, &Registry::default(), limits, stop)
-}
-
-/// Compile declarations using the physical names registered by the receiver.
-/// # Errors
-/// Reject an unknown name or any binding failure reported by [`bindings`].
 pub fn bindings_in(
     roots: Value,
     store: Value,

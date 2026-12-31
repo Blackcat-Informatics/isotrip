@@ -231,7 +231,7 @@ impl<'a> Context<'a> {
             .map_err(|error| Failure::from(&error));
         self.check()?;
         let bytes = bytes?;
-        self.validate_json(&bytes, Code::Evidence)?;
+        self.hold_document(&bytes, Code::Evidence)?;
         Ok(bytes)
     }
 

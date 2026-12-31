@@ -5,6 +5,25 @@
 
 ## Packages 0.2.0
 
+- Definitions own the bytes of a command, a control, an exchange command and
+  an exchange contract: `host-command`, `host-control`, `exchange-command`
+  and `exchange-contract`. A receiver can select a narrower control. The
+  edition of `host-control` states the revision that a control names. An
+  integer in an open member keeps every digit, where one outside 64 bits
+  took a `binary64` spelling before.
+
+- `ProtocolSpec` has the new member `operation`, which names the operation
+  that reaches the exchange, and `ContractSpec` has the new member
+  `waivers`, the losses that a request may waive. The installed values are
+  `profile` and none. A supplied declaration must state both, so its pin
+  changes. `isotrip_exchange::bindings_in` replaces `bindings`,
+  `document::read` takes a definition and `document::admit` is removed.
+
+- `convert::ReportForm` names the form of a conversion report by its
+  registration, and `Ledger::report` and `Refusal::report` render it. The
+  command line takes the extension of a ledger path from it, so the names
+  of the registered report and of its dataset grammar are also accepted.
+
 - A definition can declare a fixed image: the layout of its fields and the
   RDF term of each one. A receiver catalog registers it and the `image`
   command reads, writes and moves it. `isotrip-tree` compiles it as

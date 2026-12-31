@@ -13,6 +13,10 @@ use isotrip_value::{
 };
 use std::borrow::Cow;
 
+/// The definition of a command.
+pub(super) const COMMAND: &str = "https://isotrip.dev/format/exchange-command-1";
+/// The definition of a contract.
+pub(super) const CONTRACT: &str = "https://isotrip.dev/format/exchange-contract-1";
 const PROJECTION: &str = "https://isotrip.dev/format/exchange-projection-1";
 const REALIZATION: &str = "https://isotrip.dev/format/exchange-realization-1";
 const ROWS: &str = "https://isotrip.dev/format/exchange-rows-1";
@@ -43,7 +47,8 @@ impl Receiver<'_> {
         })
     }
 
-    fn record(&self, id: &str) -> Result<Binding> {
+    /// The definition with the identity `id`.
+    pub(super) fn record(&self, id: &str) -> Result<Binding> {
         let (alias, spec) = self
             .registry
             .carriers()

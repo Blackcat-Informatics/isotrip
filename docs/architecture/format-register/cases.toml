@@ -91,7 +91,7 @@ note = 'Rewrite a map with integer and text keys. Preserve byte strings and null
 id = 'case:events:member-layout'
 state = 'met'
 fixture = 'crates/isotrip/tests/loss-ledger.json'
-note = 'A supplied definition removes the white space of a loss ledger, and the installed one restores the exact source. Rewrite the registered loss matrix and the report of a conversion without a change. Withdraw the traversal and check the output limit.'
+note = 'A supplied definition removes the white space of a loss ledger, and the installed one restores the exact source. Rewrite the registered loss matrix and the report of a conversion without a change. Name each form of a report by a registered extension and refuse another. Withdraw the traversal and check the output limit.'
 
 [[case]]
 id = 'case:images:layout-admission'
@@ -112,13 +112,19 @@ fixture = 'vectors/rdf/1.0.0/source.nt'
 note = 'Exchange a directional literal inside a triple term. Narrow each endpoint independently and withdraw the grammar operation. Exchange a conversion report through another grammar and get its bytes back. Change the declared white space of the ledgers, report, step digests and replies of a host, keep their values, verify them under another layout and withdraw the traversal.'
 
 [[case]]
+id = 'case:host:command-admission'
+state = 'met'
+fixture = 'vectors/rdf/1.0.0/source.nt'
+note = 'Read a command with its members in any order. Refuse a repeated or unknown member, a root that is not an object and a number past binary64. Refuse a control of another revision, and a nested parameter under a supplied definition with two levels.'
+
+[[case]]
 id = 'case:exchange:contract-admission'
 state = 'met'
 fixture = 'profiles/climate/rows.json'
-note = 'Rename the source commitment and residual method, omit an empty waiver list and withdraw residual recovery on identical request bytes. Check independent host permissions and reject replay under another pin. Change the declared white space of each exchange document, keep its values and withdraw the traversal.'
+note = 'Rename the source commitment and residual method, omit an empty waiver list, admit a declared waiver and withdraw residual recovery on identical request bytes. Check independent host permissions and reject replay under another pin. Change the declared white space of each exchange document, keep its values and withdraw the traversal.'
 
 [[case]]
 id = 'case:exchange:protocol-admission'
 state = 'met'
 fixture = 'profiles/climate/rows.json'
-note = 'Change the delivery verb and payload names. Withdraw delivery on the same input and verify and recover existing products under the narrower declaration.'
+note = 'Change the operation name, the delivery verb and the payload names. Withdraw delivery on the same input and verify and recover existing products under the narrower declaration.'

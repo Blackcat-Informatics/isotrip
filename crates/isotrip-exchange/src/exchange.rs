@@ -391,8 +391,14 @@ impl Documents {
         if cmd.action == Action::Recover || cmd.commitment.is_some() {
             ensure(cmd.commitment.as_deref() == Some(&digest(&report)))?;
         }
-        let projected = map.host.documents.parse(&forecast, stop)?;
-        let realized = map.host.documents.parse(&report, stop)?;
+        let projected = map
+            .host
+            .documents
+            .parse(&map.records.projection, &forecast, stop)?;
+        let realized = map
+            .host
+            .documents
+            .parse(&map.records.realization, &report, stop)?;
         let projection = digest(&forecast);
         ensure(
             realized["request"] == map.request
@@ -430,14 +436,14 @@ impl Documents {
         let (primary, witness) = seals(self.delivery.as_ref());
         // The receiver declares the white space of a ledger, so both sides
         // take one spelling before they are compared.
-        let spelled = |ledger: Vec<u8>| {
-            let ledger = map.host.documents.parse(&ledger, stop)?;
+        let spelled = |owner, ledger: Vec<u8>| {
+            let ledger = map.host.documents.parse(owner, &ledger, stop)?;
             canonical(ledger, map.host.limits[Quantity::Product])
         };
         let realized = map.realization(view, &self.projection, primary, witness, stop)?;
         ensure(
-            self.projected == spelled(map.projection(view, stop)?)?
-                && self.realized == spelled(realized)?,
+            self.projected == spelled(&map.records.projection, map.projection(view, stop)?)?
+                && self.realized == spelled(&map.records.realization, realized)?,
         )
     }
 }
@@ -507,10 +513,12 @@ fn recover(
 }
 
 pub(super) fn run(bytes: &[u8], host: &Receiver<'_>, stop: &Cancellation) -> Result<Object> {
-    let value = host.documents.object(bytes, stop)?;
+    let value = host
+        .documents
+        .parse(&host.record(super::records::COMMAND)?, bytes, stop)?;
     let protocol = &host.registry.exchange_protocol()?.rules;
     let mut cmd = Command::read(value, protocol).ok_or(Error::Schema)?;
-    if cmd.op != "profile" {
+    if cmd.op != protocol.operation {
         return Err(Error::Schema);
     }
     let contract = decode(&cmd.contract, host.limits[Quantity::DeclarationBytes])?;

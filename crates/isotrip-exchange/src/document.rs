@@ -3,19 +3,17 @@
 
 //! The JSON command boundary: bounded reading and closed decoding.
 //!
-//! [`read`] admits a number when a `binary64` reader without round-trip
-//! parsing holds it: an integer stays as written when it fits `u64`, or
-//! `i64` when negative, and every other number takes the shortest spelling
-//! of the `binary64` that reader computes. A magnitude that overflows that
-//! computation is refused. [`variant`] accepts a unit variant as its name or
+//! [`read`] takes a document through the definition that owns it. [`variant`]
+//! accepts a unit variant as its name or
 //! as a one-member object whose value is `null`. [`Fields`] takes the members
 //! of an object by name and refuses whatever is left.
 
-use super::{
-    Progress,
-    operation::{Reading, reading},
-};
+use super::Progress;
 use isotrip_core::Cancellation;
+use isotrip_tree::events::Binding;
+use isotrip_value::{
+    Compound, Decode, Event, ModelError, ModelPath, ReadHint, Scalar, ValueReader,
+};
 use purrdf_lex::json::{self, Number, Object, Value, record};
 
 /// Why a document was refused.
@@ -25,7 +23,7 @@ pub enum Refusal {
     Limit,
     /// Cancellation was requested before the document was complete.
     Cancelled,
-    /// The text is not one JSON document, or a number is out of range.
+    /// The text is not one JSON document.
     Invalid,
 }
 
@@ -40,37 +38,100 @@ fn refusal(error: &json::Error) -> Refusal {
     }
 }
 
-/// Read one complete document under `limits` and admit its numbers.
+/// Read one complete document through the definition that owns it. The value
+/// keeps the order of the members.
 ///
 /// # Errors
 ///
-/// Returns [`Refusal::Limit`] at a bound of `limits`, [`Refusal::Cancelled`]
-/// when `stop` is requested during or at the end of the read, and
-/// [`Refusal::Invalid`] for a grammar error or an out-of-range number.
-pub fn read(text: &str, limits: json::Limits, stop: &Cancellation) -> Result<Value, Refusal> {
-    let mut progress = Progress(stop);
-    let mut reader = json::Reader::new_observed(text, limits, &mut progress);
-    let mut value = reader
-        .read_value()
-        .and_then(|value| reader.finish().map(|()| value))
-        .map_err(|error| refusal(&error))?;
-    if stop.requested() {
-        return Err(Refusal::Cancelled);
+/// Returns the refusals of [`Binding::decode`].
+pub fn read(
+    binding: &Binding,
+    bytes: &[u8],
+    stop: &Cancellation,
+) -> Result<Value, isotrip_tree::Error> {
+    binding.decode::<Open>(bytes, stop).map(|Open(value)| value)
+}
+
+/// A document value whose members its definition does not name.
+#[derive(Debug)]
+pub struct Open(pub Value);
+
+impl<'de> Decode<'de> for Open {
+    fn decode(path: &ModelPath<'_>, reader: &mut dyn ValueReader<'de>) -> Result<Self, ModelError> {
+        let event = next(path, reader)?;
+        open(event, path, reader).map(Self)
     }
-    if admit(&mut value) {
-        Ok(value)
-    } else {
-        Err(Refusal::Invalid)
+}
+
+fn next<'de>(
+    path: &ModelPath<'_>,
+    reader: &mut dyn ValueReader<'de>,
+) -> Result<Event<'de>, ModelError> {
+    reader
+        .read(path, ReadHint::Any)?
+        .ok_or_else(|| ModelError::mismatch(path, "a complete document value"))
+}
+
+/// The value that `event` begins.
+fn open<'de>(
+    event: Event<'de>,
+    path: &ModelPath<'_>,
+    reader: &mut dyn ValueReader<'de>,
+) -> Result<Value, ModelError> {
+    let mismatch = || ModelError::mismatch(path, "a document value");
+    match event {
+        Event::Scalar(scalar) => Ok(match scalar {
+            Scalar::Unit => Value::Null,
+            Scalar::Bool(flag) => flag.into(),
+            Scalar::Text(text) => Value::String(text.into_owned()),
+            Scalar::Signed(number) => Value::Number(number.into()),
+            Scalar::Unsigned(number) => Value::Number(number.into()),
+            Scalar::Float64(number) => {
+                Value::Number(Number::from_f64(number).ok_or_else(mismatch)?)
+            }
+            _ => return Err(mismatch()),
+        }),
+        Event::Begin {
+            kind: Compound::Record,
+            ..
+        } => {
+            let mut members = Object::new();
+            loop {
+                match next(path, reader)? {
+                    Event::Field(name) => {
+                        let path = path.key(&name);
+                        let value = next(&path, reader)?;
+                        members.push(name.as_ref(), open(value, &path, reader)?);
+                    }
+                    Event::End => return Ok(members.into()),
+                    _ => return Err(mismatch()),
+                }
+            }
+        }
+        Event::Begin {
+            kind: Compound::Sequence,
+            ..
+        } => {
+            let mut items = Vec::new();
+            loop {
+                match next(path, reader)? {
+                    Event::End => return Ok(Value::Array(items)),
+                    event => items.push(open(event, &path.index(items.len()), reader)?),
+                }
+            }
+        }
+        _ => Err(mismatch()),
     }
 }
 
 /// Check one complete document under `limits` without building it.
-/// The verdict on grammar and bounds is that of [`read`]; numbers are not
-/// admitted.
+/// A number of any magnitude passes.
 ///
 /// # Errors
 ///
-/// Returns the refusals of [`read`], except an out-of-range number.
+/// Returns [`Refusal::Limit`] at a bound of `limits`, [`Refusal::Cancelled`]
+/// when `stop` is requested during or at the end of the check, and
+/// [`Refusal::Invalid`] for a grammar error.
 pub fn check(text: &str, limits: json::Limits, stop: &Cancellation) -> Result<(), Refusal> {
     let mut progress = Progress(stop);
     let mut reader = json::Reader::new_observed(text, limits, &mut progress);
@@ -82,27 +143,6 @@ pub fn check(text: &str, limits: json::Limits, stop: &Cancellation) -> Result<()
         Err(Refusal::Cancelled)
     } else {
         Ok(())
-    }
-}
-
-/// Give every number in `value` its admitted spelling. Returns `false`,
-/// leaving the tree partly rewritten, when a number is out of range.
-pub fn admit(value: &mut Value) -> bool {
-    match value {
-        Value::Number(number) => match reading(number.lexeme()) {
-            Reading::Kept => true,
-            Reading::Float(float) => match Number::from_f64(float) {
-                Some(spelled) => {
-                    *number = spelled;
-                    true
-                }
-                None => false,
-            },
-            Reading::Overflow => false,
-        },
-        Value::Array(items) => items.iter_mut().all(admit),
-        Value::Object(object) => object.values_mut().all(admit),
-        _ => true,
     }
 }
 

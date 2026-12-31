@@ -7,7 +7,7 @@ use super::Value;
 use super::ledger::Column;
 use super::routes::Side;
 use super::{Code, Context, Failure, Gap, Method, Recipe, Result, Witness, once};
-use isotrip_exchange::document::{items, string, tuple};
+use isotrip_exchange::document::{Open, items, string, tuple};
 use isotrip_matrix::{Ending, Render, Spelling};
 use std::borrow::Cow;
 
@@ -204,21 +204,17 @@ impl Context<'_> {
 
     fn write_shape(&self, shape: &Shape) -> Result<Vec<u8>> {
         let bytes = self.written(&shape.value(), true)?;
-        self.check_shape(&bytes)?;
+        self.read_shape(&bytes)?;
         Ok(bytes)
     }
 
-    fn check_shape(&self, bytes: &[u8]) -> Result<()> {
+    fn read_shape(&self, bytes: &[u8]) -> Result<Value> {
         let binding = self.matrix_binding()?;
         binding.check_product(bytes)?;
-        binding.read(bytes, self.stop).map_err(|e| {
-            if e.code() == isotrip_format::Code::Type {
-                shape_error()
-            } else {
-                Failure::from(&e)
-            }
-        })?;
-        Ok(())
+        binding
+            .decode::<Open>(bytes, self.stop)
+            .map(|Open(value)| value)
+            .map_err(|error| super::evidence::unread(&error, Code::Evidence))
     }
 
     pub(super) fn matrix_inverse<'a>(
@@ -236,8 +232,8 @@ impl Context<'_> {
         match (method, witness) {
             (Method::Intrinsic, None) => self.render_text(matrix, None).map(Cow::Owned),
             (Method::Residual, Some(bytes)) => {
-                self.check_shape(bytes)?;
-                let shape = self.parse(bytes, Code::Evidence, Shape::read)?;
+                self.hold_document(bytes, Code::Evidence)?;
+                let shape = Shape::read(self.read_shape(bytes)?).ok_or(Code::Evidence)?;
                 self.render_text(matrix, Some(&shape)).map(Cow::Owned)
             }
             (Method::Archival, Some(bytes)) if self.delimited(bytes, false)?.0 == *matrix => {

@@ -414,22 +414,26 @@ impl Context<'_> {
         std::str::from_utf8(bytes).map_err(|_utf8| Code::Utf8.into())
     }
 
-    fn validate_json(&self, bytes: &[u8], invalid: Code) -> Result<()> {
+    /// Hold a document to the ceilings of this context without building it. Text
+    /// outside its grammar is `invalid`.
+    fn hold_document(&self, bytes: &[u8], invalid: Code) -> Result<()> {
         let text = self.text(bytes)?;
         document::check(text, self.reading(), self.stop)
             .map_err(|refusal| refused(refusal, invalid))
     }
 
-    /// Read one bounded document and decode it with `decode`; `None` is `invalid`.
+    /// Hold a document to the ceilings, read it through `owner` and decode it
+    /// with `decode`; `None` is `invalid`.
     fn parse<T>(
         &self,
+        owner: &isotrip_tree::events::Binding,
         bytes: &[u8],
         invalid: Code,
         decode: impl FnOnce(Value) -> Option<T>,
     ) -> Result<T> {
-        let text = self.text(bytes)?;
-        let value = document::read(text, self.reading(), self.stop)
-            .map_err(|refusal| refused(refusal, invalid))?;
+        self.hold_document(bytes, invalid)?;
+        let value = document::read(owner, bytes, self.stop)
+            .map_err(|error| evidence::unread(&error, invalid))?;
         let decoded = decode(value).ok_or(invalid)?;
         self.check()?;
         Ok(decoded)
@@ -461,7 +465,7 @@ impl Context<'_> {
             }
             out.push('\n');
         }
-        self.validate_json(out.as_bytes(), Code::Evidence)?;
+        self.hold_document(out.as_bytes(), Code::Evidence)?;
         Ok(out.into_bytes())
     }
 
@@ -486,8 +490,9 @@ impl Context<'_> {
         if !bytes.trim_ascii_start().starts_with(b"{") {
             return Err(Code::Route.into());
         }
-        let control = self.parse(bytes, Code::Route, Control::read)?;
-        control.validate()?;
+        let owner = self.evidence_binding(evidence::Document::Control)?;
+        let control = self.parse(&owner, bytes, Code::Route, Control::read)?;
+        control.validate(owner.alias())?;
         Ok(control)
     }
 

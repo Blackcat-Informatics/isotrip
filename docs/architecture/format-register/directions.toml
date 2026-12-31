@@ -325,14 +325,15 @@ note = 'The protocol assigns the members of the delivery, forecast and recovered
 [[direction]]
 id = 'direction:isotrip-exchange:json-document-read'
 path = 'crates/isotrip-exchange/src/document.rs'
-anchor = 'pub fn read(text: &str, limits: json::Limits'
+anchor = 'binding.decode::<Open>(bytes, stop)'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:host:command-admission'
 format = 'JSON'
 edition = 'RFC 8259'
 direction = 'read'
 model = 'ordered tree'
-note = 'Command documents are read with an added admission rule for numbers.'
+note = 'The definition of each document owns its bytes and its admitted values.'
 
 [[direction]]
 id = 'direction:isotrip-exchange:logical-rows-write'
@@ -1574,13 +1575,14 @@ id = 'direction:isotrip:command-read'
 path = 'crates/isotrip/src/command.rs'
 anchor = 'fn read(value: Value) -> Option<Self>'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:host:command-admission'
 format = 'host command JSON'
 edition = ''
 direction = 'read'
 model = 'typed records'
 own = 'format'
-note = 'A command is read by its op member with a closed member set for each op.'
+note = 'The host-command definition owns the bytes. The op member selects a closed member set.'
 
 [[direction]]
 id = 'direction:isotrip:command-reply-write'
@@ -1615,13 +1617,14 @@ id = 'direction:isotrip:control-read'
 path = 'crates/isotrip/src/control.rs'
 anchor = 'pub(super) fn read(value: Value) -> Option<Self>'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:host:command-admission'
 format = 'control request JSON'
 edition = '0.3'
 direction = 'read'
 model = 'typed records'
 own = 'format'
-note = 'The control record is read with a closed member set.'
+note = 'The selected host-control definition owns the bytes of the closed record.'
 
 [[direction]]
 id = 'direction:isotrip:csv-matrix-read'

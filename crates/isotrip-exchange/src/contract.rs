@@ -178,6 +178,29 @@ impl Contract {
         Some(contract)
     }
 
+    /// The contract of `bytes` under the declaration that the receiver selected
+    /// and the methods that it permits.
+    fn admitted(
+        bytes: &[u8],
+        permissions: &[Method],
+        host: &Receiver<'_>,
+        stop: &Cancellation,
+    ) -> Result<Self> {
+        let plan = host.registry.row_contract()?;
+        let owner = host.record(super::records::CONTRACT)?;
+        let value = host.documents.parse(&owner, bytes, stop)?;
+        let contract = Self::read(value, &plan.rules).ok_or(Error::Schema)?;
+        contract.validate(permissions, &plan.rules)?;
+        if contract
+            .methods
+            .iter()
+            .any(|m| !plan.rules.methods.contains(m))
+        {
+            return Err(Error::Excluded(Box::new(plan.pin.clone())));
+        }
+        Ok(contract)
+    }
+
     fn validate(&self, permissions: &[Method], rules: &ContractSpec) -> Result<()> {
         if self.language != rules.discriminator
             || self.stage != rules.stage
@@ -186,7 +209,11 @@ impl Contract {
             || !unique(&self.forward)
             || self.methods.is_empty()
             || !unique(&self.methods)
-            || !self.allow_loss.is_empty()
+            || !unique(&self.allow_loss)
+            || self
+                .allow_loss
+                .iter()
+                .any(|loss| !rules.waivers.contains(loss))
             || self.exclusions != rules.exclusions
             || !unique(permissions)
         {
@@ -264,14 +291,7 @@ impl Authority {
         host: &'a Receiver<'a>,
         stop: &Cancellation,
     ) -> Result<Mapping<'a>> {
-        let plan = host.registry.row_contract()?;
-        let rules = &plan.rules;
-        let req =
-            Contract::read(host.documents.object(bytes, stop)?, rules).ok_or(Error::Schema)?;
-        req.validate(&self.methods, rules)?;
-        if req.methods.iter().any(|m| !rules.methods.contains(m)) {
-            return Err(Error::Excluded(Box::new(plan.pin.clone())));
-        }
+        let req = Contract::admitted(bytes, &self.methods, host, stop)?;
         let (import, library) = host
             .registry
             .imports()

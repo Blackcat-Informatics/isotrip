@@ -714,8 +714,8 @@ fn losses() -> [(&'static str, Option<&'static str>, &'static str, FormatSpec); 
 }
 
 /// The published documents of a host: the ledgers and report of a transfer, the
-/// step digests of a composed path and the replies to commands.
-fn host_evidence() -> [(&'static str, Option<&'static str>, &'static str, FormatSpec); 7] {
+/// step digests of a composed path, the replies to commands and the commands.
+fn host_evidence() -> [(&'static str, Option<&'static str>, &'static str, FormatSpec); 8] {
     use isotrip_format::MemberLayout::{Compact, Indented};
     [
         (
@@ -753,11 +753,31 @@ fn host_evidence() -> [(&'static str, Option<&'static str>, &'static str, Format
             "application/vnd.isotrip.host-reply+json",
             Compact,
         ),
+        (
+            "host-command",
+            "application/vnd.isotrip.host-command+json",
+            Compact,
+        ),
     ]
     .map(|(name, media, layout)| {
         let rules = isotrip_format::EventRules::Members(layout);
         (name, None, media, member_records(name, rules))
     })
+}
+
+/// The published control of a transfer. Its edition states the revision that a
+/// control record names.
+fn host_control() -> (&'static str, Option<&'static str>, &'static str, FormatSpec) {
+    let name = "host-control";
+    let mut spec = loss_records(name, 0);
+    spec.id = "https://isotrip.dev/format/host-control-0.3".into();
+    spec.edition = "host-control-0.3".into();
+    (
+        name,
+        None,
+        "application/vnd.isotrip.host-control+json",
+        spec,
+    )
 }
 
 /// The published streams of records: named members on lines, and typed items
@@ -791,8 +811,16 @@ fn record_streams() -> [(&'static str, Option<&'static str>, &'static str, Forma
 }
 
 /// The published documents of a table exchange.
-fn exchange() -> [(&'static str, Option<&'static str>, &'static str, FormatSpec); 4] {
+fn exchange() -> [(&'static str, Option<&'static str>, &'static str, FormatSpec); 6] {
     [
+        (
+            "exchange-command",
+            "application/vnd.isotrip.exchange-command+json",
+        ),
+        (
+            "exchange-contract",
+            "application/vnd.isotrip.exchange-contract+json",
+        ),
         (
             "exchange-projection",
             "application/vnd.isotrip.exchange-projection+json",
@@ -862,6 +890,7 @@ fn publication() -> Result<Vec<u8>> {
     .chain(losses())
     .chain(exchange())
     .chain(host_evidence())
+    .chain([host_control()])
     .chain(record_streams())
     .chain(datasets())
     {

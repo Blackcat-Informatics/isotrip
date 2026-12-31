@@ -6,6 +6,7 @@
 use super::evidence::{Delivered, Diagnostic, Document, Report, Selected, TypeBinding};
 use super::{Code, Context, Digests, Result, commitment};
 use isotrip_exchange::document::{Fields, items, members, string, strings, variant};
+use isotrip_format::Alias;
 use isotrip_value::Model;
 use purrdf_lex::json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -98,8 +99,10 @@ impl Control {
         Some(control)
     }
 
-    pub(super) fn validate(&self) -> Result<()> {
-        if self.revision != "0.3" {
+    /// Check the members under the definition that `owner` names. Its edition
+    /// states the revision of a control record.
+    pub(super) fn validate(&self, owner: &Alias) -> Result<()> {
+        if owner.token != format!("{}-{}", owner.name, self.revision) {
             return Err(Code::Version.into());
         }
         let ok = [

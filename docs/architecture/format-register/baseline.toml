@@ -177,9 +177,9 @@ count = 1
 
 [[row]]
 id = 'direction:isotrip-exchange:json-document-read'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-exchange/src/document.rs'
-anchor = 'pub fn read(text: &str, limits: json::Limits'
+anchor = 'binding.decode::<Open>(bytes, stop)'
 count = 1
 
 [[row]]
@@ -842,7 +842,7 @@ count = 1
 
 [[row]]
 id = 'direction:isotrip:command-read'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip/src/command.rs'
 anchor = 'fn read(value: Value) -> Option<Self>'
 count = 1
@@ -863,7 +863,7 @@ count = 1
 
 [[row]]
 id = 'direction:isotrip:control-read'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip/src/control.rs'
 anchor = 'pub(super) fn read(value: Value) -> Option<Self>'
 count = 1
@@ -1563,9 +1563,9 @@ count = 1
 
 [[row]]
 id = 'route:loss-ledger:climate-flat'
-state = 'bypass'
+state = 'definition'
 path = 'spec/loss-ledger/README.md'
-anchor = '**Climate.** Use `climate-flat-1`'
+anchor = '**Declared projection.** An import of the registered catalog'
 count = 1
 
 [[row]]
@@ -1647,9 +1647,9 @@ count = 1
 
 [[row]]
 id = 'selector:isotrip-cli:ledger-extension'
-state = 'bypass'
+state = 'definition'
 path = 'bindings/cli/src/main.rs'
-anchor = 'Some("json") => Ok(json()?.into_bytes()),'
+anchor = '.and_then(ReportForm::named)'
 count = 1
 
 [[row]]
@@ -1898,13 +1898,6 @@ anchor = 'if matches!(target.format, Format::Rdf(_)) {'
 count = 1
 
 [[row]]
-id = 'selector:isotrip-exchange:bindings'
-state = 'bypass'
-path = 'crates/isotrip-exchange/src/lib.rs'
-anchor = 'pub fn bindings('
-count = 1
-
-[[row]]
 id = 'selector:isotrip-exchange:execute'
 state = 'definition'
 path = 'crates/isotrip-exchange/src/lib.rs'
@@ -1913,9 +1906,9 @@ count = 1
 
 [[row]]
 id = 'selector:isotrip-exchange:refuse-contract-loss'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-exchange/src/contract.rs'
-anchor = '|| !self.allow_loss.is_empty()'
+anchor = '.any(|loss| !rules.waivers.contains(loss))'
 count = 1
 
 [[row]]
@@ -2284,9 +2277,9 @@ count = 1
 
 [[row]]
 id = 'selector:isotrip:command-profile'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip/src/command.rs'
-anchor = 'if doc["op"] == "profile" {'
+anchor = 'if doc["op"] == local.registry.declared_protocol()?.operation {'
 count = 1
 
 [[row]]
@@ -2340,9 +2333,9 @@ count = 3
 
 [[row]]
 id = 'selector:isotrip:refuse-control-revision'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip/src/control.rs'
-anchor = 'if self.revision != "0.3" {'
+anchor = 'if owner.token != format!('
 count = 1
 
 [[row]]
@@ -2401,13 +2394,13 @@ bypass = 1
 
 [[name]]
 id = 'name:bindings/cli/src/main.rs:json'
-count = 9
-bypass = 9
+count = 3
+bypass = 3
 
 [[name]]
 id = 'name:bindings/cli/src/main.rs:trig'
-count = 7
-bypass = 7
+count = 1
+bypass = 1
 
 [[name]]
 id = 'name:crates/isotrip-convert/src/documents.rs:json'
@@ -2491,8 +2484,8 @@ bypass = 3
 
 [[name]]
 id = 'name:crates/isotrip-exchange/src/document.rs:json'
-count = 11
-bypass = 11
+count = 9
+bypass = 9
 
 [[name]]
 id = 'name:crates/isotrip-exchange/src/exchange.rs:json'
@@ -2785,14 +2778,9 @@ count = 1
 bypass = 1
 
 [[name]]
-id = 'name:crates/isotrip/src/ledger.rs:json'
-count = 1
-bypass = 1
-
-[[name]]
 id = 'name:crates/isotrip/src/lib.rs:json'
-count = 10
-bypass = 10
+count = 8
+bypass = 8
 
 [[name]]
 id = 'name:crates/isotrip/src/operations.rs:gpd'
@@ -2806,8 +2794,8 @@ bypass = 5
 
 [[name]]
 id = 'name:crates/isotrip/src/operations.rs:json'
-count = 2
-bypass = 2
+count = 1
+bypass = 1
 
 [[name]]
 id = 'name:crates/isotrip/src/routes.rs:gpd'
@@ -2853,8 +2841,3 @@ bypass = 1
 id = 'name:crates/isotrip/src/transfer.rs:itp'
 count = 4
 bypass = 4
-
-[[name]]
-id = 'name:crates/isotrip/src/transfer.rs:json'
-count = 1
-bypass = 1

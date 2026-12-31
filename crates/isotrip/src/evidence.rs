@@ -16,17 +16,18 @@ use std::borrow::Cow;
 use std::sync::{Arc, LazyLock};
 
 /// The definition of each [`Document`], in its order.
-const DEFINITIONS: [&str; 6] = [
+const DEFINITIONS: [&str; 7] = [
     "https://isotrip.dev/format/host-contract-1",
     "https://isotrip.dev/format/host-projection-1",
     "https://isotrip.dev/format/host-realization-1",
     "https://isotrip.dev/format/host-report-1",
     "https://isotrip.dev/format/host-steps-1",
     "https://isotrip.dev/format/host-inspection-1",
+    "https://isotrip.dev/format/host-control-0.3",
 ];
 
-/// The definitions of the ledgers, reports, step digests and inspections that
-/// a host writes, as one receiver selected them.
+/// The definitions of the controls that a host reads and of the ledgers, reports,
+/// step digests and inspections that it writes, as one receiver selected them.
 #[derive(Debug, Clone)]
 pub struct EvidenceDefinitions {
     pub(super) registry: Registry,
@@ -43,7 +44,7 @@ impl EvidenceDefinitions {
         registry: &Registry,
         storage: &[(Alias, Plan)],
     ) -> std::result::Result<Self, isotrip_format::Code> {
-        let select = |id: &str| {
+        let select = |id: &str, direction: Direction| {
             let (alias, spec) = registry
                 .carriers()
                 .find(|(_, spec)| spec.id == id)
@@ -52,18 +53,27 @@ impl EvidenceDefinitions {
             let spec = selected.map_or_else(|| Arc::clone(spec), |(_, plan)| plan.definition());
             let binding =
                 Binding::compile(registry, alias.clone(), Arc::clone(&spec), Amounts::MAX)?;
-            binding.plan(Direction::Write)?;
+            binding.plan(direction)?;
             Ok((alias.clone(), spec))
         };
-        let [contract, projection, realization, report, steps, inspection] = DEFINITIONS;
+        let [
+            contract,
+            projection,
+            realization,
+            report,
+            steps,
+            inspection,
+            control,
+        ] = DEFINITIONS;
         Ok(Self {
             selected: [
-                select(contract)?,
-                select(projection)?,
-                select(realization)?,
-                select(report)?,
-                select(steps)?,
-                select(inspection)?,
+                select(contract, Direction::Write)?,
+                select(projection, Direction::Write)?,
+                select(realization, Direction::Write)?,
+                select(report, Direction::Write)?,
+                select(steps, Direction::Write)?,
+                select(inspection, Direction::Write)?,
+                select(control, Direction::Read)?,
             ],
             registry: registry.clone(),
         })
@@ -83,6 +93,32 @@ impl EvidenceDefinitions {
                 .expect("INVARIANT: the embedded catalog registers the host evidence")
         });
         &INSTALLED
+    }
+}
+
+/// The installed definition of a command. A command states the authority under
+/// which it runs, so nothing in it selects another one.
+///
+/// # Panics
+/// Panics if the embedded catalog lacks the definition.
+pub(super) fn commands() -> &'static Binding {
+    #[expect(
+        clippy::expect_used,
+        reason = "The publication check requires the embedded command definition."
+    )]
+    static INSTALLED: LazyLock<Binding> = LazyLock::new(|| {
+        isotrip_tree::events::installed("https://isotrip.dev/format/host-command-1")
+            .expect("INVARIANT: the embedded catalog registers the host command")
+    });
+    &INSTALLED
+}
+
+/// The refusal of a document that its definition cannot read. A value outside
+/// the record is `invalid`.
+pub(super) fn unread(error: &isotrip_tree::Error, invalid: super::Code) -> super::Failure {
+    match error.code() {
+        isotrip_format::Code::Type => invalid.into(),
+        _ => error.into(),
     }
 }
 
@@ -170,6 +206,7 @@ pub(super) enum Document {
     Report,
     Steps,
     Inspection,
+    Control,
 }
 
 /// The report of one transfer or of a composed path, in report order.

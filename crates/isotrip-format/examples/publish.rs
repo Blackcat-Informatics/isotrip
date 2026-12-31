@@ -477,6 +477,19 @@ fn member_layouts(path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// A control record without a compound value inside its members.
+fn control(path: &Path) -> Result<()> {
+    let name = "host-control";
+    let mut spec = definition(&Alias::lookup(name)?).ok_or(Code::Capability)?;
+    spec.id = format!("urn:example:{name}");
+    let Storage::Events(binding) = &mut spec.storage else {
+        return Err(Code::Schema.into());
+    };
+    binding.depth = 2;
+    store(path, &format!("{name}-flat"), &spec)?;
+    Ok(())
+}
+
 fn configured_trees(path: &Path) -> Result<()> {
     for (name, feature) in [("toml", Feature::TemporalValue), ("yaml", Feature::Alias)] {
         let mut spec = definition(&Alias::lookup(name)?).ok_or(Code::Capability)?;
@@ -518,9 +531,11 @@ fn documents(path: &Path) -> Result<()> {
     record_stream(path)?;
     layouts(path)?;
     member_layouts(path)?;
+    control(path)?;
     let mut request = isotrip_format::ContractSpec::rows();
     request.fields.input = "sourceDigest".into();
     request.omit_empty_waivers = true;
+    request.waivers.insert("Layout".into());
     for (label, method) in &mut request.vocabulary {
         if *method == isotrip_format::Method::Residual {
             *label = "joinByRow".into();
@@ -531,6 +546,7 @@ fn documents(path: &Path) -> Result<()> {
     request.methods.remove(&isotrip_format::Method::Residual);
     publish(path, "request-narrow", id, "2", &request)?;
     let mut protocol = isotrip_format::ProtocolSpec::exchange();
+    protocol.operation = "carry".into();
     protocol.source = "inputBytes".into();
     protocol.primary = "product".into();
     protocol.action = "perform".into();

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
 use super::*;
+use crate::evidence::Document;
 use std::error::Error;
 use std::fs::read;
 
@@ -373,7 +374,8 @@ fn repack_chain_checks_order_and_reopens_units() -> Check {
         },
     ];
     let chain = ctx.compose(&outer, FILE, &steps)?;
-    ctx.same_document(&chain.exchange.report, &kit("chain/repack.report.json")?)?;
+    let kept = kit("chain/repack.report.json")?;
+    ctx.same_document(Document::Report, &chain.exchange.report, &kept)?;
     ctx.verify_chain(
         &outer,
         FILE,

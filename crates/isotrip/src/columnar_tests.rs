@@ -802,8 +802,14 @@ fn the_command_converts_arrow_ipc_and_parquet_under_declared_roots() -> Outcome 
     cancelled.cancel();
     let roots = json::read(&format!("[{}]", pin(&declared[1])))?;
     let entries = json::read(&format!("[{}]", store.join(",")))?;
-    let refused = isotrip_exchange::bindings(roots, entries, Amounts::PORTABLE, &cancelled)
-        .expect_err("a cancelled compilation");
+    let refused = isotrip_exchange::bindings_in(
+        roots,
+        entries,
+        &isotrip_format::Registry::default(),
+        Amounts::PORTABLE,
+        &cancelled,
+    )
+    .expect_err("a cancelled compilation");
     assert_eq!(refused.code, "E_CANCEL");
 
     let reply = command("arrow", "json", &arrow, &[&declared[1]])?;

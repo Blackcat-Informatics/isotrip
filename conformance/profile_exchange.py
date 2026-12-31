@@ -1363,7 +1363,11 @@ def supplied_protocol(send, files, rows):
     request = command(contract, rows, [PARQUET[-1]])
     installed = send(request, "committed")
     del request["action"]
-    request.update(perform="deliver", inputBytes=request.pop("source"), authority=wide)
+    request.update(op="carry", perform="deliver", inputBytes=request.pop("source"),
+                   authority=wide)
+    # The selected protocol names the operation that reaches the exchange.
+    equal(info["op"], "carry")
+    equal(send(dict(request, op="profile"), "error")["error"]["code"], "E_ROUTE")
     for operation in ("ClosedRecord", "WriteRecord"):
         disabled = dict(wide, without=[operation])
         discovery = send({"op": "discover", "authority": disabled}, None)
@@ -1427,6 +1431,19 @@ def supplied_contract(send, files, rows):
     equal(json.loads(returned), json.loads(rows))
     for field in ("projection", "realization"):
         equal(json.loads(bytes.fromhex(result[field]))["contractDefinition"], pin)
+    # A declared waiver is admitted and changes no recovery. The installed
+    # contract declares none.
+    for loss, status in (("Layout", "committed"), ("Values", "error")):
+        waived = command(dict(contract, allowLoss=[loss]), rows, [PARQUET[-1]])
+        waived.update(authority=wide, methods=["residual"])
+        reply = send(waived, status)
+        if status == "error":
+            equal(reply["error"]["code"], "E_SCHEMA")
+        else:
+            equal(reply["primary"], result["primary"])
+    plain = json.loads((LEDGERS / "climate.request.json").read_bytes())
+    plain.update(input=digest(rows), allowLoss=["Layout"])
+    equal(send(command(plain, rows, [PARQUET[-1]]), "error")["error"]["code"], "E_SCHEMA")
     # A name inside the request grants no permission in the local envelope.
     equal(send(dict(request, methods=["archival"]), "refused")["error"], "E_LOSS")
     equal(send(dict(request, methods=["joinByRow"]), "error")["error"]["code"], "E_SCHEMA")

@@ -65,6 +65,8 @@ pub struct ContractSpec {
     pub methods: BTreeSet<Method>,
     /// Whether the empty waiver list may be omitted.
     pub omit_empty_waivers: bool,
+    /// Losses the request may waive. Recovery stays complete under a waiver.
+    pub waivers: BTreeSet<String>,
 }
 
 impl ContractSpec {
@@ -100,6 +102,7 @@ impl ContractSpec {
                 .map(|(_, method)| method)
                 .collect(),
             omit_empty_waivers: false,
+            waivers: BTreeSet::new(),
         }
     }
 }
@@ -279,6 +282,8 @@ pub struct ProtocolSpec {
     pub read: Algorithm,
     /// Encode a successful reply.
     pub write: Algorithm,
+    /// Name of the operation that routes a command to the exchange.
+    pub operation: String,
     /// Action selector member.
     pub action: String,
     /// Admitted actions and their command spellings in discovery order.
@@ -314,6 +319,7 @@ impl ProtocolSpec {
             language: 1,
             read: Algorithm::ClosedRecord,
             write: Algorithm::WriteRecord,
+            operation: "profile".into(),
             action: "action".into(),
             actions: vec![
                 ("plan".into(), Plan),
@@ -379,6 +385,7 @@ impl Record for ProtocolSpec {
             || fields
                 .into_iter()
                 .chain(self.actions.iter().map(|(k, _)| k))
+                .chain([&self.operation])
                 .any(|s| s.is_empty() || s.chars().any(char::is_control))
         {
             return Err(Code::Schema);
@@ -413,14 +420,26 @@ impl Registry {
         Ok(())
     }
 
+    /// The selected declaration of the exchange, also when this receiver
+    /// withdraws its operations.
+    /// # Errors
+    /// Refuse an invalid installed declaration.
+    pub fn declared_protocol(&self) -> Result<&ProtocolSpec, Code> {
+        self.selected_protocol().map(|plan| &plan.rules)
+    }
+
+    fn selected_protocol(&self) -> Result<&RecordPlan<ProtocolSpec>, Code> {
+        match &self.protocol {
+            Some(plan) => Ok(plan.as_ref()),
+            None => PROTOCOL.as_ref().map_err(|code| *code),
+        }
+    }
+
     /// Resolve the command and reply payload under current permissions.
     /// # Errors
     /// Refuse an unavailable operation or an invalid installed declaration.
     pub fn exchange_protocol(&self) -> Result<&RecordPlan<ProtocolSpec>, Code> {
-        let plan = match &self.protocol {
-            Some(plan) => plan.as_ref(),
-            None => PROTOCOL.as_ref().map_err(|code| *code)?,
-        };
+        let plan = self.selected_protocol()?;
         self.require_record(plan.rules.read)?;
         self.require_record(plan.rules.write)?;
         Ok(plan)

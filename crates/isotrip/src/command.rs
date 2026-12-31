@@ -10,10 +10,13 @@ use super::{
     Artifacts, Cancellation, Code, Context, Exchange, Failure, Field, Members, Method, ORDER,
     PriorStore, Result, Step,
 };
-use isotrip_exchange::document::{self, Fields, items, members, string, strings};
+use isotrip_exchange::document::{Fields, items, members, string, strings};
 use purrdf_lex::json::{Object, Value, record};
 use std::collections::BTreeMap;
 use thin_rust_hex as hex;
+
+/// The definition that writes the report of a conversion.
+const CONVERSION: &str = "https://isotrip.dev/format/conversion-report-1";
 
 fn decode(text: &str) -> Result<Vec<u8>> {
     hex::decode_canonical(text).map_err(|_invalid| Code::Evidence.into())
@@ -302,11 +305,9 @@ impl Context<'_> {
         if text.len() > self.command_bytes.min(self.limits.bytes) {
             return Err(Code::Limit.into());
         }
-        let mut limits = self.reading();
-        limits.unique_members = false;
-        let mut ledger = document::read(&text, limits, self.stop)
-            .map_err(|refusal| super::refused(refusal, Code::Evidence))?;
-        record::sorted_last_wins(&mut ledger);
+        let owner = isotrip_tree::events::installed(CONVERSION)?;
+        let mut ledger = self.parse(&owner, text.as_bytes(), Code::Evidence, Some)?;
+        ledger.sort_keys();
         Ok(ledger)
     }
 
@@ -782,37 +783,6 @@ fn parse_field<T>(
         .ok_or_else(|| Code::Route.into())
 }
 
-fn authority(doc: &mut Value, stop: &Cancellation) -> Result<crate::host::Local> {
-    if matches!(
-        doc["op"].as_str(),
-        Some(
-            "profile"
-                | "discover"
-                | "transcode"
-                | "recover_transcode"
-                | "edit"
-                | "rewrite"
-                | "image"
-                | "outline"
-                | "author"
-                | "mask"
-                | "inspect"
-                | "plan"
-                | "convert"
-                | "verify"
-                | "recover"
-                | "compose"
-                | "verifychain"
-        )
-    ) {
-        formats::local(doc, stop)
-    } else {
-        Ok(crate::host::Local::installed(
-            isotrip_format::Amounts::default(),
-        ))
-    }
-}
-
 /// Move the `priors` member of a command, when it has one, into `store`.
 fn admit_priors(doc: &mut Value, store: &mut PriorStore) -> Result<()> {
     if doc.get("priors").is_none() {
@@ -832,7 +802,7 @@ fn run(command: &[u8], stop: &Cancellation, limits: &super::CommandLimits<'_>) -
     let mut store = PriorStore::new();
     let mut parser = limits.context(stop, &store, &[], &[]);
     parser.limits.bytes = limits.bytes;
-    let mut doc = parser.parse(command, Code::Route, Some)?;
+    let mut doc = parser.parse(super::evidence::commands(), command, Code::Route, Some)?;
     if doc.as_object().is_none()
         || doc
             .get("outer")
@@ -846,7 +816,7 @@ fn run(command: &[u8], stop: &Cancellation, limits: &super::CommandLimits<'_>) -
     if doc["op"] == "format" {
         return parser.formats(doc);
     }
-    let local = authority(&mut doc, stop)?;
+    let local = formats::local(&mut doc, stop)?;
     let replies = local.replies()?;
     parser.replies = &replies;
     if matches!(doc["op"].as_str(), Some("outline" | "author" | "mask")) {
@@ -861,7 +831,7 @@ fn run(command: &[u8], stop: &Cancellation, limits: &super::CommandLimits<'_>) -
     if doc["op"] == "edit" {
         return parser.edit(doc, &local);
     }
-    if doc["op"] == "profile" {
+    if doc["op"] == local.registry.declared_protocol()?.operation {
         return Ok(isotrip_exchange::execute(
             &parser.written(&doc, false)?,
             &local.receiver(parser.exchange),

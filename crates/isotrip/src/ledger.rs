@@ -221,7 +221,8 @@ impl Context<'_> {
 }
 
 impl Context<'_> {
-    fn evidence_binding(&self, document: Document) -> Result<Binding> {
+    /// The definition of `document` that the receiver selected.
+    pub(super) fn evidence_binding(&self, document: Document) -> Result<Binding> {
         let definitions = self.evidence?;
         let (alias, spec) = &definitions.selected[document as usize];
         let mut limits = Amounts::MAX;
@@ -245,7 +246,7 @@ impl Context<'_> {
             .map_err(|error| Failure::from(&error));
         self.check()?;
         let bytes = bytes?;
-        self.validate_json(&bytes, Code::Evidence)?;
+        self.hold_document(&bytes, Code::Evidence)?;
         Ok(bytes)
     }
 
@@ -259,10 +260,7 @@ impl Context<'_> {
     ) -> Result<T> {
         let read = self.evidence_binding(document)?.decode(bytes, self.stop);
         self.check()?;
-        read.map_err(|error| match error.code() {
-            isotrip_format::Code::Type => Code::Evidence.into(),
-            _ => Failure::from(&error),
-        })
+        read.map_err(|error| super::evidence::unread(&error, Code::Evidence))
     }
 }
 

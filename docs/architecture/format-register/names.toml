@@ -14,14 +14,14 @@ bypass = 1
 [[name]]
 path = 'bindings/cli/src/main.rs'
 token = 'json'
-count = 9
-bypass = 9
+count = 3
+bypass = 3
 
 [[name]]
 path = 'bindings/cli/src/main.rs'
 token = 'trig'
-count = 7
-bypass = 7
+count = 1
+bypass = 1
 
 [[name]]
 path = 'crates/isotrip-convert/src/documents.rs'
@@ -127,8 +127,8 @@ bypass = 3
 [[name]]
 path = 'crates/isotrip-exchange/src/document.rs'
 token = 'json'
-count = 11
-bypass = 11
+count = 9
+bypass = 9
 
 [[name]]
 path = 'crates/isotrip-exchange/src/exchange.rs'
@@ -482,16 +482,10 @@ count = 1
 bypass = 1
 
 [[name]]
-path = 'crates/isotrip/src/ledger.rs'
-token = 'json'
-count = 1
-bypass = 1
-
-[[name]]
 path = 'crates/isotrip/src/lib.rs'
 token = 'json'
-count = 10
-bypass = 10
+count = 8
+bypass = 8
 
 [[name]]
 path = 'crates/isotrip/src/operations.rs'
@@ -508,8 +502,8 @@ bypass = 5
 [[name]]
 path = 'crates/isotrip/src/operations.rs'
 token = 'json'
-count = 2
-bypass = 2
+count = 1
+bypass = 1
 
 [[name]]
 path = 'crates/isotrip/src/routes.rs'
@@ -564,9 +558,3 @@ path = 'crates/isotrip/src/transfer.rs'
 token = 'itp'
 count = 4
 bypass = 4
-
-[[name]]
-path = 'crates/isotrip/src/transfer.rs'
-token = 'json'
-count = 1
-bypass = 1
