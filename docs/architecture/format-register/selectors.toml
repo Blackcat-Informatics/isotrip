@@ -451,56 +451,62 @@ note = 'The registry lists the losses that the installed definition states for t
 [[selector]]
 id = 'selector:isotrip-model:asset-media'
 path = 'crates/isotrip-model/src/profiles.rs'
-anchor = '(1 | 4, "application/json") | (2, "text/csv") | (3, "text/plain" | "text/markdown")'
+anchor = 'AssetRule::admitting(options.profiles, asset.profile, &asset.media)'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:units:asset-admission'
 kind = 'table'
-note = 'The media types that each asset profile admits are a closed match.'
+note = 'The definition of a unit file states the media types that each asset profile admits.'
 
 [[selector]]
 id = 'selector:isotrip-model:asset-profile-bom'
 path = 'crates/isotrip-model/src/profiles.rs'
-anchor = 'asset.profile != 3 &&'
+anchor = '''if !rule.mark && text.starts_with('\u{feff}')'''
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:units:asset-admission'
 kind = 'dispatch'
-note = 'The unit builder refuses a byte order mark for every asset profile but one by number.'
+note = 'The rule of an asset states whether its source can start with a byte order mark. A unit test changes it for lines.'
 
 [[selector]]
 id = 'selector:isotrip-model:asset-profile-json'
 path = 'crates/isotrip-model/src/profiles.rs'
-anchor = '1 => out.tree(text, options.tree, stop)?,'
+anchor = 'AssetContent::Values => out.tree(text()?, options.tree, stop)?,'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:units:asset-admission'
 kind = 'dispatch'
-note = 'The unit builder sends each wire profile code to its statement writer by number.'
+note = 'The content that a rule states selects the statement writer of an asset.'
 
 [[selector]]
 id = 'selector:isotrip-model:asset-profile-zero'
 path = 'crates/isotrip-model/src/profiles.rs'
-anchor = 'if asset.profile != 0 {'
+anchor = 'AssetContent::Opaque => {}'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:units:asset-admission'
 kind = 'dispatch'
-note = 'The unit builder reads the source of every asset but profile 0 as text.'
+note = 'A source is octets, and not text, where its rule states opaque content.'
 
 [[selector]]
 id = 'selector:isotrip-model:binding-json'
 path = 'crates/isotrip-model/src/profiles.rs'
-anchor = 'binding.profile == 1'
+anchor = 'content == Some(AssetContent::Values)'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:units:asset-admission'
 kind = 'dispatch'
-note = 'A binding reads its source as JSON when its profile is 1 and as CSV otherwise.'
+note = 'A binding reads its source by the content that the rule of that asset states. A unit test reads rows under the first profile.'
 
 [[selector]]
 id = 'selector:isotrip-model:refuse-csv-bom'
 path = 'crates/isotrip-model/src/profiles.rs'
 anchor = 'return Err(profile_error("initial byte order mark"));'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:units:asset-admission'
 kind = 'refusal'
-note = 'The unit admission rule refuses a byte order mark for each text asset except lines.'
+note = 'The refusal of a byte order mark follows the rule of the asset. A unit test changes it for lines.'
 
 [[selector]]
 id = 'selector:isotrip-profile:display-list'
@@ -712,11 +718,12 @@ note = 'The writer decides in code that the Compact mode admits no assets.'
 [[selector]]
 id = 'selector:isotrip-wire:csv-media'
 path = 'crates/isotrip-wire/src/assets.rs'
-anchor = '(2, "text/csv")'
+anchor = 'AssetRule::reading(admission.profiles, AssetContent::Rows)'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:units:asset-admission'
 kind = 'default'
-note = 'The wire reader gives a table part of the record kind 0x33 the CSV profile and media type.'
+note = 'A table record states no profile. It takes the profile and the media type of the rule that reads rows.'
 
 [[selector]]
 id = 'selector:isotrip-wire:map-layout'

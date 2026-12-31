@@ -194,7 +194,15 @@ fn mixed_layouts_preserve_source_and_every_owned_statement_in_both_modes() {
         let encoded: Vec<_> = actual
             .assets()
             .iter()
-            .map(|a| encode(a, LIMITS.bodies, &stop).expect("plain"))
+            .map(|a| {
+                encode(
+                    a,
+                    isotrip_format::AssetRule::installed(),
+                    LIMITS.bodies,
+                    &stop,
+                )
+                .expect("plain")
+            })
             .collect();
         assert_eq!(encoded[0], bodies[0].bytes);
         let plain: Vec<_> = encoded
@@ -412,11 +420,26 @@ fn limits_cover_all_assets_and_empty_operations_observe_cancellation() {
     assert_eq!((err.record, err.code), (Some(1), Code::Limit));
     let binding = isotrip_matrix::installed();
     let narrow = binding.within(CSV.len() - 1, LIMITS.cells);
-    let limited = decode_with(&inputs[..1], 0, LIMITS, Some(&narrow), &stop)
-        .expect_err("the selected matrix input ceiling applies to the restored text");
+    let limited = decode_with(
+        &inputs[..1],
+        0,
+        LIMITS,
+        isotrip_format::AssetRule::installed(),
+        Some(&narrow),
+        &stop,
+    )
+    .expect_err("the selected matrix input ceiling applies to the restored text");
     assert_eq!(limited.code, Code::Limit);
     let exact = binding.within(CSV.len(), LIMITS.cells);
-    let accepted = decode_with(&inputs[..1], 0, LIMITS, Some(&exact), &stop).expect("exact input");
+    let accepted = decode_with(
+        &inputs[..1],
+        0,
+        LIMITS,
+        isotrip_format::AssetRule::installed(),
+        Some(&exact),
+        &stop,
+    )
+    .expect("exact input");
     assert_eq!(accepted.assets[0].source, CSV);
     let tiny = AssetLimits {
         scratch: 64,

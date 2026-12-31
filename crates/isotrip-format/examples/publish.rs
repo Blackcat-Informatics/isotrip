@@ -597,6 +597,7 @@ fn unit_files(path: &Path) -> Result<()> {
     }
     spec.revision = "3".into();
     store(path, "itp-edition", &spec)?;
+    unit_assets(path)?;
 
     // The same envelopes under a registration with a name of its own.
     let mut spec = definition(&Alias::lookup("itp")?).ok_or(Code::Capability)?;
@@ -608,6 +609,44 @@ fn unit_files(path: &Path) -> Result<()> {
     let spec = definition(&Alias::lookup("bytes")?).ok_or(Code::Capability)?;
     let pin = store(path, "opaque", &spec)?;
     named(path, "opaque", "application/vnd.example.opaque", pin)
+}
+
+/// Two files of units that admit other assets: rows under another profile and
+/// media type with lines of one media type alone, and lines that stay unread.
+fn unit_assets(path: &Path) -> Result<()> {
+    use isotrip_format::AssetContent;
+    let mut spec = definition(&Alias::lookup("itp")?).ok_or(Code::Capability)?;
+    spec.id = "urn:example:unit-file".into();
+    let mut opaque = spec.clone();
+    let Storage::Unit(binding) = &mut spec.storage else {
+        return Err(Code::Schema.into());
+    };
+    for rule in &mut binding.assets {
+        match rule.content {
+            AssetContent::Rows => {
+                rule.profile = 7;
+                rule.media = Some(vec!["application/vnd.example.rows".into()]);
+            }
+            AssetContent::Lines => {
+                rule.media = Some(vec!["text/markdown".into()]);
+                rule.mark = false;
+            }
+            _ => {}
+        }
+    }
+    spec.revision = "4".into();
+    store(path, "itp-assets", &spec)?;
+    let Storage::Unit(binding) = &mut opaque.storage else {
+        return Err(Code::Schema.into());
+    };
+    for rule in &mut binding.assets {
+        if rule.content == AssetContent::Lines {
+            rule.content = AssetContent::Opaque;
+        }
+    }
+    opaque.revision = "5".into();
+    store(path, "itp-opaque", &opaque)?;
+    Ok(())
 }
 
 /// A catalog that registers one definition as `name`.

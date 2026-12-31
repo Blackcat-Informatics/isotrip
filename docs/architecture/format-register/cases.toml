@@ -142,6 +142,12 @@ fixture = 'crates/isotrip/tests/unterminated-line.itp'
 note = 'Read a unit from a directory, a chain and a single payload under a supplied definition that each step names. Exclude the last two by definition and withdraw each operation. Write and recover a unit file under one definition alone. Without its writer, or with headers of another edition, refuse a witness and still convert text.'
 
 [[case]]
+id = 'case:units:asset-admission'
+state = 'met'
+fixture = 'crates/isotrip/tests/unterminated-line.itp'
+note = 'Hold rows as an asset under another profile octet and media type, return and recover their source and refuse each unit under the definition of the other. Give a table record the profile of the rule that reads rows. Refuse lines of a media type that a definition leaves out. Read the same source as opaque octets and state its four common facts alone.'
+
+[[case]]
 id = 'case:losses:target-admission'
 state = 'met'
 fixture = 'crates/isotrip/tests/list-v2.parquet'

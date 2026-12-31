@@ -376,3 +376,26 @@ fn a_table_definition_compares_the_columns_it_names() {
     });
     assert_eq!(select(&rules), Err(Code::Capability));
 }
+
+/// A unit definition states each profile once, gives well-formed media types
+/// and refuses no mark in a source that nothing reads.
+#[test]
+fn a_unit_definition_with_ambiguous_asset_rules_is_refused() {
+    let spec = shipped("itp");
+    let crate::Storage::Unit(installed) = &spec.storage else {
+        panic!("the storage of a unit");
+    };
+    assert_eq!(installed.check(), Ok(()));
+    let changes: [fn(&mut Vec<crate::AssetRule>); 5] = [
+        |rules| rules[1].profile = rules[0].profile,
+        |rules| rules[0].mark = false,
+        |rules| rules[1].media = Some(Vec::new()),
+        |rules| rules[1].media = Some(vec!["Text/csv".into()]),
+        |rules| rules[1].media = Some(vec!["text/csv".into(); 2]),
+    ];
+    for change in changes {
+        let mut binding = installed.clone();
+        change(&mut binding.assets);
+        assert_eq!(binding.check(), Err(Code::Schema));
+    }
+}

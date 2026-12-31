@@ -210,7 +210,8 @@ fn a_refusal_of_the_lines_operation_is_a_grammar_error_that_keeps_its_kind() {
         media: "text/plain".into(),
         source: b"x\n".to_vec(),
     };
-    let body = assets::encode(&asset, WORK, &stop).expect("asset");
+    let body =
+        assets::encode(&asset, isotrip_format::AssetRule::installed(), WORK, &stop).expect("asset");
     let records = vec![raw(0x30, 1, &body)];
     let bytes = encode(&Envelope::Archive(records), FRAME, &stop).expect("file");
     let store = PriorStore::new();

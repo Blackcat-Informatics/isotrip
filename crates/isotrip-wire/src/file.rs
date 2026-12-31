@@ -269,6 +269,7 @@ impl Reader<'_> {
             &suffix,
             first,
             self.limits.assets,
+            self.limits.unit.profiles,
             self.limits.unit.matrix,
             stop,
         )

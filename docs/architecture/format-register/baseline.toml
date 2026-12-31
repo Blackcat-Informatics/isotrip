@@ -88,7 +88,7 @@ count = 1
 id = 'direction:isotrip-convert:csv-cover'
 state = 'definition'
 path = 'crates/isotrip-convert/src/lib.rs'
-anchor = 'let asset = Asset::matrix(source);'
+anchor = 'let asset = Asset::reading(self.asset_rules(), AssetContent::Rows, source)'
 count = 1
 
 [[row]]
@@ -1955,42 +1955,42 @@ count = 1
 
 [[row]]
 id = 'selector:isotrip-model:asset-media'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-model/src/profiles.rs'
-anchor = '(1 | 4, "application/json") | (2, "text/csv") | (3, "text/plain" | "text/markdown")'
+anchor = 'AssetRule::admitting(options.profiles, asset.profile, &asset.media)'
 count = 1
 
 [[row]]
 id = 'selector:isotrip-model:asset-profile-bom'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-model/src/profiles.rs'
-anchor = 'asset.profile != 3 &&'
+anchor = "if !rule.mark && text.starts_with('\\u{feff}')"
 count = 1
 
 [[row]]
 id = 'selector:isotrip-model:asset-profile-json'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-model/src/profiles.rs'
-anchor = '1 => out.tree(text, options.tree, stop)?,'
+anchor = 'AssetContent::Values => out.tree(text()?, options.tree, stop)?,'
 count = 1
 
 [[row]]
 id = 'selector:isotrip-model:asset-profile-zero'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-model/src/profiles.rs'
-anchor = 'if asset.profile != 0 {'
+anchor = 'AssetContent::Opaque => {}'
 count = 1
 
 [[row]]
 id = 'selector:isotrip-model:binding-json'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-model/src/profiles.rs'
-anchor = 'binding.profile == 1'
+anchor = 'content == Some(AssetContent::Values)'
 count = 1
 
 [[row]]
 id = 'selector:isotrip-model:refuse-csv-bom'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-model/src/profiles.rs'
 anchor = 'return Err(profile_error("initial byte order mark"));'
 count = 1
@@ -2158,9 +2158,9 @@ count = 1
 
 [[row]]
 id = 'selector:isotrip-wire:csv-media'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-wire/src/assets.rs'
-anchor = '(2, "text/csv")'
+anchor = 'AssetRule::reading(admission.profiles, AssetContent::Rows)'
 count = 1
 
 [[row]]
@@ -2477,8 +2477,8 @@ bypass = 2
 
 [[name]]
 id = 'name:crates/isotrip-model/src/profiles.rs:csv'
-count = 3
-bypass = 3
+count = 2
+bypass = 2
 
 [[name]]
 id = 'name:crates/isotrip-model/src/profiles.rs:gpd'
@@ -2487,11 +2487,6 @@ bypass = 5
 
 [[name]]
 id = 'name:crates/isotrip-model/src/profiles.rs:json'
-count = 2
-bypass = 2
-
-[[name]]
-id = 'name:crates/isotrip-model/src/profiles.rs:markdown'
 count = 1
 bypass = 1
 
@@ -2577,8 +2572,8 @@ bypass = 1
 
 [[name]]
 id = 'name:crates/isotrip-wire/src/assets.rs:csv'
-count = 2
-bypass = 2
+count = 1
+bypass = 1
 
 [[name]]
 id = 'name:crates/isotrip-wire/src/assets/map.rs:csv'

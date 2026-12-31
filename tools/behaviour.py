@@ -42,6 +42,7 @@ EVENT_FIELDS = [
 PARTS = "case:parts:transfer-admission"
 STATED = "case:losses:target-admission"
 UNIT_FILES = "case:units:envelope-admission"
+ASSETS = "case:units:asset-admission"
 VECTORS = "reference/isotrip-0.3/wire-00-02/"
 OUTLINE = "case:outline:heading-admission"
 ASSIGNMENTS = "case:documents:assignment-admission"
@@ -57,7 +58,7 @@ DATASETS = "case:datasets:direction-admission"
 CONTRACT = "case:exchange:contract-admission"
 PROTOCOL = "case:exchange:protocol-admission"
 COMMANDS = "case:host:command-admission"
-REQUIRED = (COMMANDS, PROTOCOL, CONTRACT, DATASETS, ELEMENTS, ITEMS, LOSSES, RECORDS, IMAGES, ASSIGNMENTS, STREAM, OUTLINE, PAGE_VERSIONS, TABLES, CLIMATE, MEMBERS, LINES, EDIT, TREE, MATRIX, UNITS, PARTS, UNIT_FILES, STATED)
+REQUIRED = (COMMANDS, PROTOCOL, CONTRACT, DATASETS, ELEMENTS, ITEMS, LOSSES, RECORDS, IMAGES, ASSIGNMENTS, STREAM, OUTLINE, PAGE_VERSIONS, TABLES, CLIMATE, MEMBERS, LINES, EDIT, TREE, MATRIX, UNITS, PARTS, UNIT_FILES, ASSETS, STATED)
 JOINED = b"first member\nsecond member\n"
 PRODUCT = {"primary": b"AB\n\n~~\n".hex()}
 EXCLUDED = {
@@ -838,6 +839,59 @@ def observe_unit_files(root, binary, directory, work):
         raise ValueError("the archive does not hold the registered media type")
 
 
+def observe_assets(root, binary, lines, work):
+    """Admit and read the assets of a unit by definition."""
+    def authority(name):
+        if not name:
+            return {}
+        pin = artifact(root, name, "pin")
+        return {"storage": {"itp": pin}, "store": {pin: artifact(root, name, "cbor")}}
+
+    def run(source, route, name=None):
+        return invoke(binary, work, {"op": "transcode", "from": route[0], "to": route[1],
+                                     "source": source.hex(), "authority": authority(name)})
+
+    def refused(reply):
+        # The command reports a refusal by an archive reader as a refused route.
+        expect(reply, {"status": "error", "error": {
+            "code": "E_ROUTE", "record": None, "offset": None}})
+
+    table, write, read = b"name\nvalue\n", ("csv", "itp"), ("itp", "csv")
+    media = b"application/vnd.example.rows"
+    for name, other in ((None, "itp-assets"), ("itp-assets", None)):
+        made = run(table, write, name)
+        expect(made, {"status": "converted"})
+        unit = bytes.fromhex(made["primary"])
+        if (media in unit) != (name is not None):
+            raise ValueError("the asset does not take the media type of its rule")
+        expect(run(unit, read, name), {"status": "converted", "primary": table.hex()})
+        refused(run(unit, read, other))
+        # A witness holds the source as the asset that the same rule admits.
+        route = {"from": "csv", "to": "json+archive"}
+        made = run(table, tuple(route.values()), name)
+        expect(made, {"status": "converted"})
+        back = {"op": "recover_transcode", **route, "authority": authority(name),
+                **{key: made[key] for key in ("primary", "witness", "report")}}
+        expect(invoke(binary, work, back), {"status": "recovered", "source": table.hex()})
+
+    # A table record states no profile, so each definition gives its own.
+    record = (root / VECTORS / "columns/tiny.itp").read_bytes()
+    for name in (None, "itp-assets"):
+        made = run(record, ("itp", "nq"), name)
+        expect(made, {"status": "converted"})
+        if (media in bytes.fromhex(made["primary"])) != (name is not None):
+            raise ValueError("a table record does not take the rule that reads rows")
+
+    # The lines of a source are statements only where its rule reads them.
+    graph = ("itp", "nq")
+    refused(run(lines, graph, "itp-assets"))
+    full, bare = (run(lines, graph, name) for name in (None, "itp-opaque"))
+    expect(bare, {"status": "converted"})
+    full, bare = (set(bytes.fromhex(made["primary"]).splitlines()) for made in (full, bare))
+    if not bare < full or len(bare) != 4:
+        raise ValueError("an unread source does not state its four common facts alone")
+
+
 def observe_parts(root, binary, source, work):
     """Exercise part admission, transfer authority and exact export on the same message."""
     request = {"op": "transcode", "from": "eml", "to": "mime+strict", "source": source.hex()}
@@ -1264,6 +1318,7 @@ def check(root: Path, binary: Path) -> list[str]:
             observe_stated(root, binary, fixtures[STATED].read_bytes(), Path(work))
             observe_parts(root, binary, fixtures[PARTS].read_bytes(), Path(work))
             observe_unit_files(root, binary, fixtures[UNIT_FILES].read_bytes(), Path(work))
+            observe_assets(root, binary, fixtures[ASSETS].read_bytes(), Path(work))
             observe_outline(root, binary, fixtures[OUTLINE].read_bytes(), Path(work))
             observe_events(root, binary, fixtures[ITEMS].read_bytes(), Path(work),
                            "cbor", "TypedItems", "BinaryScalar", bytes.fromhex("a2014200ff616182f6f5"))

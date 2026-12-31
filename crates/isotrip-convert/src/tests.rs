@@ -275,6 +275,40 @@ fn a_parquet_overlay_numbers_its_losses_in_the_order_of_an_archive() -> Result<(
     Ok(())
 }
 
+/// The rules that admitted a unit read it in every conversion. A file that
+/// reads one of its assets in another way does not take it.
+#[test]
+fn a_unit_keeps_the_rules_that_admitted_its_assets() -> Result<()> {
+    use isotrip_format::{AssetContent, AssetRule, Code};
+    let stop = Cancellation::default();
+    let engine = Engine::new(&stop);
+    let mut rules = AssetRule::installed().to_vec();
+    for rule in &mut rules {
+        if rule.content == AssetContent::Lines {
+            rule.content = AssetContent::Opaque;
+        }
+    }
+    let rules = rules.into();
+    let mut limits = portable_limits().2.unit;
+    limits.profiles = &rules;
+    // The installed rules read these octets as text and refuse them.
+    let asset = |source: &[u8]| Asset {
+        profile: 3,
+        media: "text/plain".into(),
+        source: source.to_vec(),
+    };
+    let empty = RdfDatasetBuilder::new().freeze()?;
+    let unit = Unit::attach(empty, vec![asset(b"\xff")], limits, &stop)?;
+    let text = Format::Rdf(Alias::lookup("nquads12")?).into();
+    engine.export(&unit, &text, Preset::Useful)?;
+    let archive = Format::unit().into();
+    let error = engine
+        .export(&unit, &archive, Preset::Useful)
+        .expect_err("another reading of the asset");
+    assert_eq!(error.downcast_ref::<Code>(), Some(&Code::Capability));
+    Ok(())
+}
+
 #[test]
 fn cover_admission_checks_the_selected_reader_and_reconstruction_budget() -> Result<()> {
     use isotrip_format::{Amounts, Quantity};

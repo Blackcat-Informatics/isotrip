@@ -212,8 +212,8 @@ bypass = 2
 [[name]]
 path = 'crates/isotrip-model/src/profiles.rs'
 token = 'csv'
-count = 3
-bypass = 3
+count = 2
+bypass = 2
 
 [[name]]
 path = 'crates/isotrip-model/src/profiles.rs'
@@ -224,12 +224,6 @@ bypass = 5
 [[name]]
 path = 'crates/isotrip-model/src/profiles.rs'
 token = 'json'
-count = 2
-bypass = 2
-
-[[name]]
-path = 'crates/isotrip-model/src/profiles.rs'
-token = 'markdown'
 count = 1
 bypass = 1
 
@@ -334,8 +328,8 @@ bypass = 1
 [[name]]
 path = 'crates/isotrip-wire/src/assets.rs'
 token = 'csv'
-count = 2
-bypass = 2
+count = 1
+bypass = 1
 
 [[name]]
 path = 'crates/isotrip-wire/src/assets/map.rs'

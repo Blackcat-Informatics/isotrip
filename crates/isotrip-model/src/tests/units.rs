@@ -489,6 +489,71 @@ fn binding_graph_checks_both_pins_and_owns_exactly_five_additional_facts() {
     }
 }
 
+/// The supplied rules decide the profile, the media type, the reading and the
+/// mark of each asset, and a binding reads its source by content.
+#[test]
+fn supplied_asset_rules_decide_what_a_unit_admits_and_reads() {
+    use isotrip_format::{AssetContent, AssetRule};
+    let stop = Cancellation::default();
+    let empty = trig("{}");
+    let lines = Framing::shipped(&[]);
+    let installed = options(&lines);
+    let mut rules = AssetRule::installed().to_vec();
+    for rule in &mut rules {
+        match rule.content {
+            AssetContent::Lines => rule.mark = false,
+            AssetContent::Values => {
+                rule.content = AssetContent::Rows;
+                rule.media = Some(vec!["text/csv".into()]);
+            }
+            AssetContent::Rows => rule.content = AssetContent::Opaque,
+            _ => {}
+        }
+        rule.mark |= rule.content == AssetContent::Opaque;
+    }
+    let supplied = UnitOptions {
+        profiles: &rules.into(),
+        ..installed
+    };
+    let refused = |assets: &[Asset], options| Unit::validate(&empty, assets, options, &stop);
+    let marked = [asset(3, "text/plain", b"\xef\xbb\xbfa\n")];
+    refused(&marked, installed).expect("installed mark");
+    assert!(matches!(
+        refused(&marked, supplied),
+        Err(UnitError::Profile { key: 1, .. })
+    ));
+    let unread = [asset(2, "text/csv", b"\xff")];
+    assert!(matches!(
+        refused(&unread, installed),
+        Err(UnitError::Utf8 { key: 1, .. })
+    ));
+    refused(&unread, supplied).expect("opaque source");
+
+    let mut budget = LIMITS.input.start(&stop);
+    let mut engine = crate::gpd::Engine::new(&mut budget, crate::gpd::Bounds::default());
+    let schema = r#"["sequence",["record",["n","!",["integer"]]]]"#;
+    let mut bound = |profile, media, source: &[u8]| {
+        let binding = engine.write_binding(1, profile, source, schema);
+        let binding = binding.expect("binding");
+        [
+            asset(profile, media, source),
+            asset(4, "application/json", binding.as_bytes()),
+        ]
+    };
+    let rows = bound(1, "text/csv", b"7");
+    assert!(matches!(
+        refused(&rows, installed),
+        Err(UnitError::Profile { key: 1, .. })
+    ));
+    refused(&rows, supplied).expect("rows under the first profile");
+    let opaque = bound(2, "text/csv", b"7");
+    refused(&opaque, installed).expect("installed rows");
+    assert!(matches!(
+        refused(&opaque, supplied),
+        Err(UnitError::Typed(crate::gpd::Error::Bind(_)))
+    ));
+}
+
 #[test]
 fn csv_to_typed_to_json_recovers_the_declared_value() {
     let schema =

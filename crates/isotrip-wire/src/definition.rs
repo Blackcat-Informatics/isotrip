@@ -4,7 +4,8 @@
 //! The registered definition that selects the envelopes of a unit file.
 use crate::Mode;
 use isotrip_format::{
-    Algorithm, Alias, Code, Direction, Feature, FormatSpec, Plan, Registry, Storage, Traversals,
+    Algorithm, Alias, AssetRule, Code, Direction, Feature, FormatSpec, Plan, Registry, Storage,
+    Traversals,
 };
 use std::sync::{Arc, LazyLock};
 
@@ -22,6 +23,7 @@ pub fn registry() -> Registry {
 #[derive(Debug, Clone)]
 pub struct UnitFile {
     traversals: Arc<Traversals>,
+    asset_rules: Arc<[AssetRule]>,
 }
 
 impl UnitFile {
@@ -41,6 +43,7 @@ impl UnitFile {
         ]
         .into_iter()
         .all(|(header, mode)| *header == mode.header());
+        let asset_rules = binding.assets.clone().into();
         let traversals = if implemented {
             Traversals::compile(registry, alias, spec)?
         } else {
@@ -48,6 +51,7 @@ impl UnitFile {
         };
         Ok(Self {
             traversals: Arc::new(traversals),
+            asset_rules,
         })
     }
 
@@ -77,6 +81,12 @@ impl UnitFile {
     #[must_use]
     pub fn alias(&self) -> &Alias {
         self.traversals.alias()
+    }
+
+    /// The assets that a unit of this registration admits.
+    #[must_use]
+    pub fn asset_rules(&self) -> &Arc<[AssetRule]> {
+        &self.asset_rules
     }
 
     /// The plan of one direction.

@@ -31,11 +31,11 @@ impl Records {
     fn assets(
         &mut self,
         unit: &Unit,
-        limits: assets::AssetLimits,
+        limits: &FileLimits<'_>,
         stop: &Cancellation,
     ) -> Result<(), Error> {
-        let mut sources = limits.assets.start(stop);
-        let mut bodies = limits.bodies.start(stop);
+        let mut sources = limits.assets.assets.start(stop);
+        let mut bodies = limits.assets.bodies.start(stop);
         for (i, asset) in unit.assets().iter().enumerate() {
             sources
                 .charge(1, asset.media.len())
@@ -49,7 +49,7 @@ impl Records {
                     .min(self.frames.raw_record)
                     .min(self.frames.raw_total),
             };
-            let bytes = assets::encode(asset, fields, stop)?;
+            let bytes = assets::encode(asset, limits.unit.profiles, fields, stop)?;
             bodies
                 .charge(1, bytes.len())
                 .map_err(|e| Error::interrupt(e, 0))?;
@@ -172,7 +172,7 @@ fn stage(
         }
         Mode::Archive => rdf::write::archive::archive(data, rdf, stop, &mut records)?,
     }
-    records.assets(unit, limits.assets, stop)?;
+    records.assets(unit, limits, stop)?;
     if mode == Mode::Stream {
         records.add(0x7f, 0, Vec::new())?;
     }

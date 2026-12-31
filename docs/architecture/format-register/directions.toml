@@ -151,7 +151,7 @@ note = 'The ledger is stated as a dataset, and the installed exchange definition
 [[direction]]
 id = 'direction:isotrip-convert:csv-cover'
 path = 'crates/isotrip-convert/src/lib.rs'
-anchor = 'let asset = Asset::matrix(source);'
+anchor = 'let asset = Asset::reading(self.asset_rules(), AssetContent::Rows, source)'
 count = 1
 state = 'definition'
 case = 'case:matrix:spelling-admission'

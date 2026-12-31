@@ -4,7 +4,10 @@
 //! A file that carries one complete unit in one of several envelopes.
 use super::{Algorithm, Code, Feature};
 use isotrip_value::Model;
-use std::collections::BTreeSet;
+use std::{
+    collections::BTreeSet,
+    sync::{Arc, LazyLock},
+};
 
 /// One unit: its datasets, its assets and the records that bind them.
 pub const UNIT: &str = "https://isotrip.dev/model/unit/1";
@@ -21,11 +24,103 @@ pub struct EnvelopeHeaders {
     pub single: Vec<u8>,
 }
 
+/// How a unit reads the source of an asset and states what it holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Model)]
+pub enum AssetContent {
+    /// Octets that the unit does not read.
+    Opaque,
+    /// The values of one ordered tree.
+    Values,
+    /// The cells of rectangular rows of text.
+    Rows,
+    /// Numbered lines.
+    Lines,
+    /// A type and the earlier asset whose content has it.
+    Typed,
+}
+
+/// One kind of asset that a unit admits.
+#[derive(Debug, Clone, PartialEq, Eq, Model)]
+pub struct AssetRule {
+    /// The profile octet that states this kind.
+    pub profile: u8,
+    /// The admitted media types in their exact spelling, or `None` for every
+    /// well-formed one. The first is the type of a new asset.
+    pub media: Option<Vec<String>>,
+    /// How the unit reads the source.
+    pub content: AssetContent,
+    /// Whether the unit admits a source that starts with a byte order mark.
+    /// The operation that reads the content can still refuse one.
+    pub mark: bool,
+}
+
+fn well_formed(media: &str) -> bool {
+    let part = |text: &str| {
+        let word = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit();
+        text.bytes().next().is_some_and(word)
+            && text.bytes().all(|b| word(b) || b".+_-".contains(&b))
+    };
+    media
+        .split_once('/')
+        .is_some_and(|(a, b)| part(a) && part(b))
+}
+
+impl AssetRule {
+    /// The rule for an asset with this profile and media type.
+    #[must_use]
+    pub fn admitting<'r>(rules: &'r [Self], profile: u8, media: &str) -> Option<&'r Self> {
+        let admits = |rule: &&Self| match &rule.media {
+            Some(named) => named.iter().any(|name| name == media),
+            None => well_formed(media),
+        };
+        rules
+            .iter()
+            .find(|rule| rule.profile == profile)
+            .filter(admits)
+    }
+
+    /// The first rule that reads `content`.
+    #[must_use]
+    pub fn reading(rules: &[Self], content: AssetContent) -> Option<&Self> {
+        rules.iter().find(|rule| rule.content == content)
+    }
+
+    /// The assets that the installed definition of a unit admits.
+    #[must_use]
+    pub fn installed() -> &'static Arc<[Self]> {
+        static INSTALLED: LazyLock<Arc<[AssetRule]>> = LazyLock::new(|| {
+            let mut carriers = super::catalog().carriers();
+            let assets = carriers.find_map(|(_, spec)| match &spec.storage {
+                super::Storage::Unit(binding) => Some(binding.assets.clone()),
+                _ => None,
+            });
+            assets.unwrap_or_default().into()
+        });
+        &INSTALLED
+    }
+
+    // A source that no operation reads can start with any octets.
+    fn check(rules: &[Self]) -> bool {
+        let profiles: BTreeSet<_> = rules.iter().map(|rule| rule.profile).collect();
+        profiles.len() == rules.len()
+            && rules.iter().all(|rule| {
+                let named = rule.media.as_deref().unwrap_or(&[]);
+                let unique: BTreeSet<_> = named.iter().collect();
+                (rule.mark || rule.content != AssetContent::Opaque)
+                    && (rule.media.is_none() || !named.is_empty())
+                    && unique.len() == named.len()
+                    && named.iter().all(|media| well_formed(media))
+            })
+    }
+}
+
 /// The storage of the model of complete units.
 #[derive(Debug, Clone, PartialEq, Eq, Model)]
 pub struct UnitBinding {
     /// The first octets of each envelope.
     pub headers: EnvelopeHeaders,
+    /// The assets that a unit admits, one rule for each profile octet.
+    pub assets: Vec<AssetRule>,
     /// Ordered traversal. An empty sequence withdraws this direction.
     pub read: Vec<Algorithm>,
     /// The traversal of the envelope that a writer emits.
@@ -44,7 +139,10 @@ impl UnitBinding {
             one.is_empty() || others.into_iter().any(|(_, other)| other.starts_with(one))
         });
         let known = [Feature::RecordChain, Feature::SinglePayload];
-        if ambiguous || !self.exclusions.iter().all(|f| known.contains(f)) {
+        if ambiguous
+            || !AssetRule::check(&self.assets)
+            || !self.exclusions.iter().all(|f| known.contains(f))
+        {
             return Err(Code::Schema);
         }
         Ok(())

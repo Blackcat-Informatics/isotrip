@@ -139,6 +139,7 @@ impl Engine<'_> {
         let data = self.rdf.adapter(self.stop).freeze(carrier.view)?;
         let mut limits = self.file.wire().unit;
         let lines = self.line_reader(limits.input);
+        limits.profiles = self.asset_rules();
         limits.lines = Some(&lines);
         limits.tree = self.tree_media(&isotrip_format::tree_definition().0.media);
         limits.matrix = self.asset_matrix();
@@ -161,6 +162,7 @@ impl Engine<'_> {
         if let Some(unit) = carrier.given {
             let mut unit_limits = self.file.wire().unit;
             let lines = self.line_reader(unit_limits.input);
+            unit_limits.profiles = unit.profiles();
             unit_limits.lines = Some(&lines);
             unit_limits.tree = self.tree_media(&isotrip_format::tree_definition().0.media);
             unit_limits.matrix = self.asset_matrix();

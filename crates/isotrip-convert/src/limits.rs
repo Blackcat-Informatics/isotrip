@@ -129,6 +129,7 @@ impl<'a> ArchiveLimits<'a> {
                 input: self.input,
                 bounds: self.bounds,
                 expected: self.expected,
+                profiles: isotrip_format::AssetRule::installed(),
                 lines: None,
                 tree: None,
                 matrix: None,

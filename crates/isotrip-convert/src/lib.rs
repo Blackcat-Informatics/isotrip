@@ -26,6 +26,7 @@ pub use execute::{Execution, Origin, Record};
 pub use fields::{
     Binding, Field, Inference, InferenceError, InferenceLimits, Resolution, Semantics, correspond,
 };
+use isotrip_format::{AssetContent, AssetRule};
 pub use isotrip_ledger as loss;
 use isotrip_model::{Asset, DocumentSource, units_equal};
 pub use isotrip_model::{Cancellation, Stop, Unit};
@@ -211,12 +212,9 @@ impl<'a> Engine<'a> {
     /// # Errors
     /// Reject invalid RDF and exhausted resource limits.
     pub fn dataset(&self, data: Arc<RdfDataset>) -> Result<Unit> {
-        Ok(Unit::attach(
-            data,
-            vec![],
-            self.file.wire().unit,
-            self.stop,
-        )?)
+        let mut options = self.file.wire().unit;
+        options.profiles = self.asset_rules();
+        Ok(Unit::attach(data, vec![], options, self.stop)?)
     }
 
     /// Read a decoded document, a typed file or a self-contained archive.
@@ -236,15 +234,19 @@ impl<'a> Engine<'a> {
         limits.unit.matrix = self.asset_matrix();
         match format {
             Format::Typed(alias) => self.admit_file(alias, bytes),
-            Format::Unit(alias) => Ok(Reader {
-                mode: self.envelope(self.unit_file(&alias)?, bytes)?,
-                expected: None,
-                store: &PriorStore::new(),
-                predicate: false,
-                limits,
+            Format::Unit(alias) => {
+                let file = self.unit_file(&alias)?;
+                limits.unit.profiles = file.asset_rules();
+                Ok(Reader {
+                    mode: self.envelope(file, bytes)?,
+                    expected: None,
+                    store: &PriorStore::new(),
+                    predicate: false,
+                    limits,
+                }
+                .open(bytes, self.stop)?
+                .unit)
             }
-            .open(bytes, self.stop)?
-            .unit),
             Format::Rdf(syntax) => self.dataset(self.rdf.adapter(self.stop).read(Source {
                 syntax: self.grammar(&syntax)?,
                 bytes,
@@ -260,7 +262,8 @@ impl<'a> Engine<'a> {
     fn cover(&self, format: &Format, source: Vec<u8>) -> Result<Unit> {
         if let Format::Matrix(alias) = format {
             let matrix = self.matrix(alias)?.asset()?;
-            let asset = Asset::matrix(source);
+            let asset = Asset::reading(self.asset_rules(), AssetContent::Rows, source)
+                .ok_or(isotrip_format::Code::Capability)?;
             return self.attach_with_matrix(
                 purrdf_core::RdfDatasetBuilder::new().freeze()?,
                 vec![asset],
@@ -295,6 +298,7 @@ impl<'a> Engine<'a> {
         matrix: Option<&isotrip_matrix::Binding>,
     ) -> Result<Unit> {
         let mut options = self.file.wire().unit;
+        options.profiles = self.asset_rules();
         options.tree = self.tree_media(&isotrip_format::tree_definition().0.media);
         options.matrix = matrix;
         Ok(Unit::attach(data, assets, options, self.stop)?)
@@ -324,8 +328,18 @@ impl<'a> Engine<'a> {
     }
 
     fn write_file(&self, file: &UnitFile, unit: &Unit) -> Result<Vec<u8>> {
+        // Another reading of the same source would change the expanded view
+        // without a loss. The writer refuses an asset that the file excludes.
+        let reread = |asset: &Asset| {
+            let target = asset.content(file.asset_rules());
+            target.is_some() && target != asset.content(unit.profiles())
+        };
+        if unit.assets().iter().any(reread) {
+            return Err(isotrip_format::Code::Capability.into());
+        }
         let mut limits = self.file.wire();
         let lines = self.line_reader(limits.unit.input);
+        limits.unit.profiles = file.asset_rules();
         limits.unit.lines = Some(&lines);
         limits.unit.tree = self.tree_media(&isotrip_format::tree_definition().0.media);
         limits.unit.matrix = self.asset_matrix();
@@ -468,11 +482,21 @@ impl<'a> Engine<'a> {
         }
     }
 
+    /// The media type of the asset that holds a source of `format`. The rule
+    /// that reads rows gives the type of a row asset.
+    fn asset_media<'m>(&'m self, format: &'m Format) -> Option<&'m str> {
+        if matches!(format, Format::Matrix(_)) {
+            let rule = AssetRule::reading(self.asset_rules(), AssetContent::Rows)?;
+            return rule.media.as_ref()?.first().map(String::as_str);
+        }
+        Some(format.media())
+    }
+
     fn matching_source<'u>(&self, unit: &'u Unit, format: &Format) -> Result<Option<&'u Asset>> {
         let [asset] = unit.assets() else {
             return Ok(None);
         };
-        if asset.media != format.media()
+        if self.asset_media(format) != Some(&asset.media)
             || matches!(format, Format::Matrix(alias) if self.matrix(alias)?.asset().is_err())
         {
             return Ok(None);
@@ -768,10 +792,9 @@ impl<'a> Engine<'a> {
         } else {
             0
         };
-        let original = unit
-            .assets()
-            .get(position)
-            .filter(|asset| source.has_documents() && asset.media == source.media());
+        let original = unit.assets().get(position).filter(|asset| {
+            source.has_documents() && self.asset_media(source) == Some(&asset.media)
+        });
         let (restored, expected) = if let Some(original) = original {
             ledger.continues(&original.source)?;
             let bytes = Cow::Borrowed(original.source.as_slice());

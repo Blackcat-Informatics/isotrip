@@ -19,6 +19,17 @@
   the engine joins `isotrip_wire::registry()` before it writes a witness. The
   catalog root changes.
 
+- The definition of a unit file states the assets that a unit admits. Each
+  `AssetRule` gives a profile octet, its media types, how the unit reads the
+  source and whether a byte order mark can start it. `UnitOptions::profiles`
+  holds the rules, and `UnitFile::asset_rules` gives those of a registration.
+  `Unit::profiles` gives the rules that admitted a unit. A file whose rules
+  read an asset of the unit in another way refuses the unit.
+  `Asset::reading` and `Asset::content` replace `Asset::matrix`,
+  `Asset::is_matrix` and `Asset::accepts_media`. `assets::encode` and
+  `assets::decode_with` take the rules. The installed definition keeps the
+  bytes of every unit. The catalog root changes.
+
 - A declaration states the losses between pairs of representations.
   `PairSpec::read` reads one, `LossProfile::declared` selects it, and
   `LossProfile::contract` and `LossProfile::matrix` give the losses of one

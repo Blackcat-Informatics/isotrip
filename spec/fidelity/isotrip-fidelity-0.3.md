@@ -228,7 +228,7 @@ For U, each octet contributes its low seven bits at shift `7i` for zero-based i.
 
 ### U.4 Asset admission and generated graphs
 
-Profile codes outside `00` through `04` fail `E_PROFILE`. Source is the exact sequence of bytes, including any original terminator. Media MUST match the entire ASCII pattern `[a-z0-9][a-z0-9.+_-]*/[a-z0-9][a-z0-9.+_-]*` with no parameters. The media string alone selects no program. A unit reader MUST validate the chosen profile before full success. It MAY generate statements lazily if it enforces identical validation, ownership and work limits. Remote blob substitution is forbidden.
+The definition of a unit file states the profile codes that it admits, the media types of each, how a unit reads the source and whether a byte order mark can start it. The rest of this section states the installed definition. A profile code or a media type that the selected definition does not admit fails `E_PROFILE`. The installed codes are `00` through `04`. Source is the exact sequence of bytes, including any original terminator. Media MUST match the entire ASCII pattern `[a-z0-9][a-z0-9.+_-]*/[a-z0-9][a-z0-9.+_-]*` with no parameters. The media string alone selects no program. A unit reader MUST validate the chosen profile before full success. It MAY generate statements lazily if it enforces identical validation, ownership and work limits. Remote blob substitution is forbidden.
 
 #### U.4.1 Common graph
 

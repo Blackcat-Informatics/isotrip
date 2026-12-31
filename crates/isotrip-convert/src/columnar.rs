@@ -823,6 +823,16 @@ impl Engine<'_> {
         Ok(self.physical.unit_files().first().ok_or(Code::Capability)?)
     }
 
+    /// The assets that a unit of this engine admits before a file is chosen
+    /// for it: those of the file that carries a witness. An engine without a
+    /// file of complete units writes no asset and uses the rules of the model.
+    pub(super) fn asset_rules(&self) -> &Arc<[isotrip_format::AssetRule]> {
+        match self.physical.unit_files() {
+            [file, ..] => file.asset_rules(),
+            [] => isotrip_format::AssetRule::installed(),
+        }
+    }
+
     /// The envelope of a file, as its registration admits it.
     pub(super) fn envelope(
         &self,

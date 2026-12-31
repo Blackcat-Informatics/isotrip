@@ -144,6 +144,31 @@ fn part() -> Vec<Part> {
     }]
 }
 
+/// The assets of a unit: opaque octets, an ordered tree, rows of text, lines
+/// and the types of an earlier asset.
+fn assets() -> Vec<isotrip_format::AssetRule> {
+    use isotrip_format::AssetContent as C;
+    let named = |names: &[&str]| Some(names.iter().map(|&name| name.to_owned()).collect());
+    [
+        (None, C::Opaque, true),
+        (named(&["application/json"]), C::Values, false),
+        (named(&["text/csv"]), C::Rows, false),
+        (named(&["text/plain", "text/markdown"]), C::Lines, true),
+        (named(&["application/json"]), C::Typed, false),
+    ]
+    .into_iter()
+    .zip(0..)
+    .map(
+        |((media, content, mark), profile)| isotrip_format::AssetRule {
+            profile,
+            media,
+            content,
+            mark,
+        },
+    )
+    .collect()
+}
+
 /// A complete unit in one of three envelopes. A writer emits the directory.
 fn unit() -> FormatSpec {
     let header = |envelope| [b"ISOT".as_slice(), &[0, 2, envelope, 0]].concat();
@@ -157,6 +182,7 @@ fn unit() -> FormatSpec {
             chain: header(1),
             single: header(2),
         },
+        assets: assets(),
         read: vec![A::DirectoryRecords],
         write: vec![A::DirectoryRecords],
         exclusions: BTreeSet::new(),

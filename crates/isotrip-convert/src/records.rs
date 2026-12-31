@@ -34,11 +34,12 @@ impl Engine<'_> {
             media: writer.media.clone(),
             source: Vec::new(),
         };
-        let (matrix, render) = if asset.is_matrix() {
-            (self.matrix_asset()?, Render::Companion)
-        } else {
-            (self.matrix(writer)?, Render::Records)
-        };
+        let (matrix, render) =
+            if asset.content(self.asset_rules()) == Some(isotrip_format::AssetContent::Rows) {
+                (self.matrix_asset()?, Render::Companion)
+            } else {
+                (self.matrix(writer)?, Render::Records)
+            };
         Ok((asset, matrix, render))
     }
 
@@ -444,7 +445,7 @@ impl Engine<'_> {
             }
             charges.write(self, step, &checked, format, self.document.bytes)
         } else if let [asset] = unit.assets()
-            && asset.is_matrix()
+            && asset.content(unit.profiles()) == Some(isotrip_format::AssetContent::Rows)
             && unit.explicit().rdf_row_count() == 0
             && unit.explicit().named_graphs().next().is_none()
         {
