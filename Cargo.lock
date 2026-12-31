@@ -387,6 +387,7 @@ dependencies = [
  "thin-rust-blake3",
  "thin-rust-frame",
  "thin-rust-hex",
+ "thin-rust-json",
 ]
 
 [[package]]
@@ -867,9 +868,9 @@ dependencies = [
 
 [[package]]
 name = "thin-rust-json"
-version = "0.1.2"
+version = "0.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f50ec798666ece0c0ab88176896d7478b1fd1e2ffe6d5a8f9f85097ca207de3e"
+checksum = "f13f6e1b76df5ea5b42551ab60018805e41a43702ce7feb968b9209e9dc0a76c"
 dependencies = [
  "thin-rust-allocation",
  "thin-rust-byte-search",

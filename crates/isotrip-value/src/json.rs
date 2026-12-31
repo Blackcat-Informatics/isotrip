@@ -25,7 +25,6 @@ use std::fmt;
 
 use purrdf_lex::allocation::{Memory, Resident, StorageError};
 use purrdf_lex::json::{self as lex, ErrorKind, Event as LexEvent, Number, NumberRef};
-use purrdf_lex::json_escape::{JsonEscapes, try_escape_body};
 
 use crate::codec::push_resident;
 use crate::{
@@ -699,9 +698,7 @@ impl<S: Sink + ?Sized> Compact<'_, S> {
 
     fn string(&mut self, path: &ModelPath<'_>, text: &str) -> Result<(), ModelError> {
         self.bytes(path, b"\"")?;
-        try_escape_body(text, JsonEscapes::ShortForms, |part| {
-            self.bytes(path, part.as_bytes())
-        })?;
+        thin_rust_json::escape_pieces(text, |part| self.bytes(path, part.as_bytes()))?;
         self.bytes(path, b"\"")
     }
 

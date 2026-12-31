@@ -23,6 +23,7 @@ purrdf-xsd.workspace = true
 thin-rust-blake3.workspace = true
 thin-rust-frame.workspace = true
 thin-rust-hex.workspace = true
+thin-rust-json.workspace = true
 
 [dev-dependencies]
 thin-rust-alloc-probe.workspace = true
