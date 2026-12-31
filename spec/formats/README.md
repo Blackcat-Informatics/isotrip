@@ -516,6 +516,23 @@ The installed definition selects `DirectoryRecords`. A registration under
 a distinct name can select a chain or a single payload in both directions.
 Replacing the storage under an existing name preserves its operation.
 
+The `endpoints` record names the directory, chain and single payload for
+explicit transfer controls. Its members `directory`, `chain` and `single`
+are distinct nonempty strings of lower case ASCII letters, digits and
+hyphens. The installed names are `itp-a`, `itp-s` and `itp-c`. A storage
+selection for the installed unit registration can change these names.
+They must not shadow a carrier name, an alternate name or another
+endpoint. A separate registration does not add explicit endpoints.
+
+An explicit endpoint selects an envelope under the registered reader.
+It checks the header against the requested mode and applies the body and
+asset rules with only the prior packages the request authorizes. An
+explicit write also requires the writer. It can select an admitted
+envelope without changing the default output of a transfer that names
+the registration itself. A repack requires writes at both ends for
+recovery. A verified copy needs only a read. Discovery omits unavailable
+directions and never offers asset routes for a single payload.
+
 For the headers of revision `00 02`, a definition may omit a profile,
 restrict its media types or forbid an initial byte order mark in line assets.
 It must preserve each remaining assignment and its interpretation from
@@ -547,7 +564,8 @@ the receiver lacks the operation. Otherwise a missing operation gives
 
 Use `UnitFile::select` and `SelectedUnit::open` to apply the same
 registration to the header, body operations and asset rules of a
-self-contained file. The physical `Reader` and `unpack` interfaces take
+self-contained file. For an explicit endpoint use `UnitFile::select_mode`
+and `SelectedUnit::open_with_store`. The physical `Reader` and `unpack` interfaces take
 an explicit mode and impose no registration restrictions.
 
 The single payload carries no assets. Its writer refuses a unit with

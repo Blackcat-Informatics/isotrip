@@ -829,20 +829,22 @@ note = 'The plan of a file route is a closed match on its identifier.'
 [[selector]]
 id = 'selector:isotrip:native-from-file'
 path = 'crates/isotrip/src/routes/native.rs'
-anchor = 'FILES.contains(&c.from.as_str())'
+anchor = 'self.mode(&c.from).is_some()'
 count = 3
-state = 'bypass'
+state = 'definition'
+case = 'case:units:envelope-admission'
 kind = 'table'
-note = 'The native route tests the source against the fixed list of wire modes.'
+note = 'The native reader resolves a file source through the selected unit definition.'
 
 [[selector]]
 id = 'selector:isotrip:native-to-file'
 path = 'crates/isotrip/src/routes/native.rs'
-anchor = 'FILES.contains(&c.to.as_str())'
+anchor = 'self.mode(&c.to).is_some()'
 count = 3
-state = 'bypass'
+state = 'definition'
+case = 'case:units:envelope-admission'
 kind = 'table'
-note = 'The native route tests the target against the fixed list of wire modes.'
+note = 'The native writer resolves a file target through the selected unit definition.'
 
 [[selector]]
 id = 'selector:isotrip:refuse-control-revision'
@@ -857,7 +859,7 @@ note = 'The edition of the control definition states the admitted revision.'
 [[selector]]
 id = 'selector:isotrip:route-admission'
 path = 'crates/isotrip/src/routes.rs'
-anchor = '"itp-copy-1" if file && a == b => self.select("file", "wire", "wire", &[]),'
+anchor = '("itp-copy-1", Some(mode), _) if a == b => {'
 count = 1
 state = 'bypass'
 kind = 'table'
@@ -875,20 +877,22 @@ note = 'The route tokens of the five asset profiles are a fixed list.'
 [[selector]]
 id = 'selector:isotrip:route-files'
 path = 'crates/isotrip/src/routes.rs'
-anchor = 'pub(super) const FILES: [&str; 3] = ["itp-a", "itp-s", "itp-c"];'
+anchor = 'for (name, _) in self.unit_file.endpoints() {'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:units:envelope-admission'
 kind = 'table'
-note = 'The route tokens of the three wire modes are a fixed list.'
+note = 'The selected unit registration names the explicit file endpoints.'
 
 [[selector]]
 id = 'selector:isotrip:route-mode'
 path = 'crates/isotrip/src/routes.rs'
-anchor = '"itp-a" => Ok(Mode::Archive),'
+anchor = '.find_map(|(name, mode)| (name == token).then_some(mode))'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:units:envelope-admission'
 kind = 'table'
-note = 'The token of each wire mode maps to its mode by a closed match.'
+note = 'The selected endpoint supplies its required envelope.'
 
 [[selector]]
 id = 'selector:isotrip:transcode'

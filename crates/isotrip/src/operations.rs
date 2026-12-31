@@ -7,7 +7,7 @@ use super::evidence::{Document, Inspected, Inspection};
 use super::{Cancellation, Code, Context, Method, Observations, PriorStore, Result};
 use super::{Failure, Open};
 use crate::convert::Direction;
-use crate::routes::{ASSETS, FILES};
+use crate::routes::ASSETS;
 use purrdf_lex::json::{Object, Value};
 
 /// Each physical direction that a `transcode` request can execute, and
@@ -108,6 +108,7 @@ impl<'a> CommandLimits<'a> {
             depth: self.depth,
             exchange,
             file,
+            unit_file: isotrip_wire::UnitFile::installed(),
             datasets: isotrip_rdf::installed(),
             batches: Ok(isotrip_columnar::Matrices::installed()),
             evidence: Ok(super::EvidenceDefinitions::installed()),
@@ -169,12 +170,75 @@ impl<'a> Context<'a> {
             .with("native", native.to_string()))
     }
 
+    fn file_routes(&self, add: &mut impl FnMut(&str, &str, &str), rows: bool, values: bool) {
+        use isotrip_format::{AssetContent, AssetRule};
+        let file = self.unit_file;
+        let rules = file.asset_rules();
+        let typed = AssetRule::reading(rules, AssetContent::Typed).is_some();
+        let values = values && AssetRule::reading(rules, AssetContent::Values).is_some();
+        let rows = rows && AssetRule::reading(rules, AssetContent::Rows).is_some();
+        for (format, mode) in file.endpoints() {
+            if file.require_mode(mode, Direction::Read).is_err() {
+                continue;
+            }
+            add("itp-copy-1", format, format);
+            let writes = file.require_mode(mode, Direction::Write).is_ok();
+            if writes {
+                for (target, other) in file.endpoints() {
+                    if file.require_mode(other, Direction::Write).is_ok() {
+                        add("itp-repack-1", format, target);
+                    }
+                }
+            }
+            for syntax in self
+                .datasets
+                .iter()
+                .filter(|b| b.plan(Direction::Write).is_ok())
+            {
+                add(syntax.route(), format, &syntax.alias().name);
+                if writes {
+                    add(syntax.route(), &syntax.alias().name, format);
+                }
+            }
+            if !mode.carries_assets() {
+                continue;
+            }
+            for rule in rules.iter() {
+                let Some(&token) = ASSETS.get(usize::from(rule.profile)) else {
+                    continue;
+                };
+                let available = match rule.content {
+                    AssetContent::Typed => values || rows,
+                    AssetContent::Values => values,
+                    AssetContent::Rows => rows,
+                    _ => true,
+                };
+                if !available {
+                    continue;
+                }
+                add("itp-extract-1", format, token);
+                if writes && rule.content != AssetContent::Typed {
+                    add("itp-lift-1", token, format);
+                }
+            }
+            if writes && typed && values {
+                add("gpd-values", "gpd-values", format);
+                add("gpd-values", format, "gpd-values");
+            }
+        }
+    }
+
     pub(crate) fn discover_with(&self, local: &crate::host::Local) -> Result<Vec<u8>> {
+        self.check_file_endpoints()?;
         let mut routes = Vec::new();
         let mut add =
             |route: &str, from: &str, to: &str| routes.push(Value::array([route, from, to]));
         let tree = local.tree(&isotrip_format::tree_definition().0.name)?;
-        let matrix = local.matrix()?;
+        let matrix = self
+            .file
+            .unit
+            .matrix
+            .ok_or(isotrip_format::Code::Capability)?;
         let asset_reader = matrix.asset().and_then(|b| b.plan(Direction::Read)).is_ok();
         // Reversible transfers need both the outgoing traversal and its inverse.
         if tree.plan(Direction::Read).is_ok() && tree.plan(Direction::Write).is_ok() {
@@ -192,29 +256,7 @@ impl<'a> Context<'a> {
             .datasets
             .iter()
             .filter(|b| b.plan(Direction::Write).is_ok());
-        for format in FILES {
-            add("itp-copy-1", format, format);
-            for target in FILES {
-                add("itp-repack-1", format, target);
-            }
-            for syntax in native.clone() {
-                add(syntax.route(), format, &syntax.alias().name);
-                add(syntax.route(), &syntax.alias().name, format);
-            }
-            if format != "itp-c" {
-                for token in ASSETS {
-                    if token == ASSETS[2] && !asset_reader {
-                        continue;
-                    }
-                    add("itp-extract-1", format, token);
-                    if token != "asset-04" {
-                        add("itp-lift-1", token, format);
-                    }
-                }
-                add("gpd-values", "gpd-values", format);
-                add("gpd-values", format, "gpd-values");
-            }
-        }
+        self.file_routes(&mut add, asset_reader, tree.plan(Direction::Read).is_ok());
         for from in native.clone() {
             for to in native.clone().filter(|to| to.route() == from.route()) {
                 add(from.route(), &from.alias().name, &to.alias().name);

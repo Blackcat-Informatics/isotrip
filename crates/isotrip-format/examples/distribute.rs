@@ -182,6 +182,11 @@ fn unit() -> FormatSpec {
             chain: header(1),
             single: header(2),
         },
+        endpoints: isotrip_format::EnvelopeNames {
+            directory: "itp-a".into(),
+            chain: "itp-s".into(),
+            single: "itp-c".into(),
+        },
         assets: assets(),
         read: vec![A::DirectoryRecords],
         write: vec![A::DirectoryRecords],

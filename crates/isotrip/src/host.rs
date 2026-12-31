@@ -71,6 +71,28 @@ impl Local {
         crate::ReplyDefinition::compile(&self.storage)
     }
 
+    /// Explicit endpoints belong to the installed unit registration. A second
+    /// catalog registration serves only transfers that name it directly.
+    pub(crate) fn unit_file(&self) -> Result<isotrip_wire::UnitFile, Code> {
+        let installed = isotrip_wire::UnitFile::installed().alias();
+        let (alias, spec) = self
+            .registry
+            .carriers()
+            .find(|(a, _)| *a == installed)
+            .ok_or(Code::Bind)?;
+        let file = isotrip_wire::UnitFile::compile(
+            &self.registry,
+            alias.clone(),
+            self.selected(alias, spec),
+        )?;
+        for (name, _) in file.endpoints() {
+            if self.registry.carriers().any(|(a, _)| a.recognizes(name)) {
+                return Err(Code::Conflict);
+            }
+        }
+        Ok(file)
+    }
+
     /// The evidence definitions that the receiver selected.
     pub(crate) fn evidence(&self) -> Result<crate::EvidenceDefinitions, Code> {
         crate::EvidenceDefinitions::compile(&self.registry, &self.storage)
@@ -547,16 +569,18 @@ pub fn physical(registry: Registry, limits: Amounts) -> Result<Physical, Code> {
     .physical()
 }
 
+pub(crate) fn reserved_endpoint(name: &str) -> bool {
+    crate::routes::ASSETS.contains(&name)
+        || name == crate::routes::VALUE_ENDPOINT
+        || crate::convert::Endpoint::reserved(name)
+}
+
 pub(crate) fn validate(registry: &Registry) -> Result<(), Code> {
+    let endpoints = isotrip_wire::UnitFile::installed().endpoints();
     for (alias, spec) in registry.carriers() {
         if std::iter::once(&alias.name)
             .chain(&alias.alternate)
-            .any(|name| {
-                crate::routes::FILES.contains(&name.as_str())
-                    || crate::routes::ASSETS.contains(&name.as_str())
-                    || name == crate::routes::VALUE_ENDPOINT
-                    || crate::convert::Endpoint::reserved(name)
-            })
+            .any(|name| endpoints.iter().any(|(token, _)| token == name) || reserved_endpoint(name))
         {
             return Err(Code::Conflict);
         }

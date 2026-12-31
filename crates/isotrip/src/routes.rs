@@ -19,7 +19,6 @@ use std::borrow::Cow;
 use std::sync::Arc;
 
 pub(super) const VALUE_ENDPOINT: &str = "gpd-values";
-pub(super) const FILES: [&str; 3] = ["itp-a", "itp-s", "itp-c"];
 pub(super) const ASSETS: [&str; 5] = ["asset-00", "asset-01", "asset-02", "asset-03", "asset-04"];
 
 /// A compared document in the reading its route opens, made from its bytes on
@@ -31,16 +30,52 @@ pub(super) struct Side {
     pub(super) matrix: Option<Matrix>,
 }
 
-fn mode(token: &str) -> Result<Mode> {
-    match token {
-        "itp-a" => Ok(Mode::Archive),
-        "itp-s" => Ok(Mode::Stream),
-        "itp-c" => Ok(Mode::Compact),
-        _ => Err(Code::Route.into()),
-    }
-}
-
 impl Context<'_> {
+    pub(super) fn check_file_endpoints(&self) -> Result<()> {
+        for (name, _) in self.unit_file.endpoints() {
+            if self
+                .mapping()
+                .is_some_and(|m| m.text == name || m.sequences == name || m.batches == name)
+                || self
+                    .datasets
+                    .iter()
+                    .any(|syntax| syntax.alias().recognizes(name))
+                || crate::host::reserved_endpoint(name)
+            {
+                return Err(isotrip_format::Code::Conflict.into());
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn mode(&self, token: &str) -> Option<Mode> {
+        self.unit_file
+            .endpoints()
+            .into_iter()
+            .find_map(|(name, mode)| (name == token).then_some(mode))
+    }
+
+    fn require_file(&self, mode: Mode, direction: isotrip_format::Direction) -> Result<()> {
+        if let Err(code) = self.unit_file.require_mode(mode, direction) {
+            let mut failure = Failure::from(code);
+            if code == isotrip_format::Code::Excluded {
+                let plan = self.unit_file.plan(isotrip_format::Direction::Read)?;
+                failure.record = Some(plan.pin().id.clone());
+            }
+            return Err(failure);
+        }
+        Ok(())
+    }
+
+    pub(super) fn unit_commitment(&self, control: &Control) -> Result<Option<String>> {
+        if self.mode(&control.from).is_none() && self.mode(&control.to).is_none() {
+            return Ok(None);
+        }
+        let pin = self.unit_file.plan(isotrip_format::Direction::Read)?.pin();
+        Ok((pin != &isotrip_wire::UnitFile::installed().alias().pin)
+            .then(|| crate::commitment(&thin_rust_hex::encode(&pin.digest))))
+    }
+
     fn syntax(&self, token: &str) -> Result<&isotrip_rdf::Binding> {
         let mut grammars = self.datasets.iter().filter(|g| g.alias().name == token);
         let binding = grammars.next().ok_or(Code::Route)?;
@@ -53,7 +88,7 @@ impl Context<'_> {
     pub(crate) fn native_route(&self, c: &Control) -> Result<bool> {
         let mut native = false;
         for token in [&c.from, &c.to] {
-            if FILES.contains(&token.as_str()) {
+            if self.mode(token).is_some() {
                 continue;
             }
             if !self
@@ -67,7 +102,7 @@ impl Context<'_> {
         }
         if native {
             for token in [&c.from, &c.to] {
-                if !FILES.contains(&token.as_str()) {
+                if self.mode(token).is_none() {
                     // The intrinsic inverse writes the source grammar too.
                     self.syntax(token)?.plan(isotrip_format::Direction::Write)?;
                 }
@@ -93,9 +128,7 @@ impl Control {
             .ok_or_else(|| Code::Selection.into())
     }
 
-    fn rdf_options(&self) -> Result<()> {
-        let import = FILES.contains(&self.to.as_str());
-        let export = FILES.contains(&self.from.as_str());
+    fn rdf_options(&self, import: bool, export: bool) -> Result<()> {
         let scope = if export && self.scope == "expanded" {
             "expanded"
         } else {
@@ -124,8 +157,11 @@ impl Control {
     }
 
     pub(super) fn route(&self, context: &Context<'_>) -> Result<()> {
+        use isotrip_format::Direction::{Read, Write};
         let (a, b) = (self.from.as_str(), self.to.as_str());
-        let (file, target) = (FILES.contains(&a), FILES.contains(&b));
+        context.check_file_endpoints()?;
+        let (source_mode, target_mode) = (context.mode(a), context.mode(b));
+        let (file, target) = (source_mode.is_some(), target_mode.is_some());
         if self
             .allow_loss
             .iter()
@@ -146,24 +182,41 @@ impl Control {
             return self.select("document", "view", recover, &[]);
         }
         if context.native_route(self)? {
-            return self.rdf_options();
+            if let Some(mode) = source_mode {
+                context.require_file(mode, Read)?;
+            }
+            if let Some(mode) = target_mode {
+                context.require_file(mode, Write)?;
+            }
+            return self.rdf_options(target, file);
         }
-        match self.route.as_str() {
-            "itp-repack-1" if file && target => self.select("unit", "unit", "unit", &[]),
-            "itp-copy-1" if file && a == b => self.select("file", "wire", "wire", &[]),
-            "itp-extract-1" if file && a != "itp-c" && ASSETS.contains(&b) => {
+        match (self.route.as_str(), source_mode, target_mode) {
+            ("itp-repack-1", Some(source), Some(destination)) => {
+                context.require_file(source, Write)?;
+                context.require_file(destination, Write)?;
+                self.select("unit", "unit", "unit", &[])
+            }
+            ("itp-copy-1", Some(mode), _) if a == b => {
+                context.require_file(mode, Read)?;
+                self.select("file", "wire", "wire", &[])
+            }
+            ("itp-extract-1", Some(mode), _) if mode.carries_assets() && ASSETS.contains(&b) => {
+                context.require_file(mode, Read)?;
                 self.asset()?;
                 self.select(&self.scope, "source", "source", &[])
             }
-            "itp-lift-1" if target && b != "itp-c" && profile(a)? < 4 => {
+            ("itp-lift-1", _, Some(mode)) if mode.carries_assets() && profile(a)? < 4 => {
+                context.require_file(mode, Write)?;
                 self.media()?;
                 self.select("asset/1", "source", "source", &["media"])
             }
-            VALUE_ENDPOINT if file && a != "itp-c" && b == VALUE_ENDPOINT => {
+            (VALUE_ENDPOINT, Some(mode), _) if mode.carries_assets() && b == VALUE_ENDPOINT => {
+                context.require_file(mode, Write)?;
                 self.asset()?;
                 self.select(&self.scope, "typed", "typed", &[])
             }
-            VALUE_ENDPOINT if a == VALUE_ENDPOINT && target && b != "itp-c" => {
+            (VALUE_ENDPOINT, _, Some(mode)) if a == VALUE_ENDPOINT && mode.carries_assets() => {
+                context.require_file(mode, Write)?;
                 self.select("asset/1", "typed", "typed", &[])
             }
             _ => Err(Code::Route.into()),

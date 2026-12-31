@@ -192,6 +192,9 @@ pub struct Context<'a> {
     pub exchange: DocumentLimits,
     /// Complete reader and writer ceilings. Require schema pins independently.
     pub file: FileLimits<'a>,
+    /// Registration that supplies explicit file endpoints, asset rules and
+    /// permissions. Its asset rules take precedence over `file.unit.profiles`.
+    pub unit_file: &'a isotrip_wire::UnitFile,
     /// Selected batch traversals, or the reason they are unavailable.
     pub batches: std::result::Result<&'a isotrip_columnar::Matrices, isotrip_format::Code>,
     /// Selected evidence definitions, or the reason they are unavailable.

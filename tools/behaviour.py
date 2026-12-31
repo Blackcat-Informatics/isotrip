@@ -765,6 +765,60 @@ def observe_stated(root, binary, pages, work):
             raise ValueError("a refusal names the loss that its definition leaves out")
 
 
+def explicit_envelopes(root, ask, empty):
+    """One definition governs discovery, conversion and replay of named endpoints."""
+    directory = bytes.fromhex(empty["empty-archive"])
+    unit = dict(scope="unit", requested="unit", recover="unit")
+    copy = dict(scope="file", requested="wire", recover="wire")
+    request = transfer(directory, "itp-repack-1", "itp-a", "itp-s", **unit)
+    made = ask(request, "itp")
+    expect(made, {"status": "committed", "primary": empty["empty-stream"]})
+    excluded = {"error": {"code": "E_EXCLUDED", "record": "urn:example:unit-file", "offset": None}}
+    refused(ask(request, "itp-narrow"), excluded)
+    refused(ask(request, without=["ChainedRecords"]), WITHDRAWN)
+    for name, denied in (("itp-narrow", {"itp-s", "itp-c"}), ("itp-linked", {"itp-s"})):
+        routes = ask({"op": "discover"}, name)["routes"]
+        if any(denied.intersection(route[1:]) for route in routes):
+            raise ValueError(f"{name} exposes a withdrawn endpoint")
+        if ["itp-copy-1", "itp-a", "itp-a"] not in routes:
+            raise ValueError("narrowing lost the directory reader")
+    linked = transfer(directory, "itp-repack-1", "itp-a", "linked", **unit)
+    expect(ask(linked, "itp-linked"), {"status": "committed", "primary": made["primary"]})
+    dataset = dict(scope="explicit", requested="dataset", recover="dataset")
+    to_file = transfer(b"", "rdf-dataset-1", "nquads12", "linked", **dataset)
+    from_file = transfer(bytes.fromhex(made["primary"]), "rdf-dataset-1", "linked", "nquads12",
+                         **dataset)
+    expect(ask(to_file, "itp-linked"), {"status": "committed", "primary": made["primary"]})
+    expect(ask(from_file, "itp-linked"), {"status": "committed", "primary": ""})
+    refused(ask(to_file, "itp-read"), WITHDRAWN)
+    expect(ask(from_file, "itp-read"), {"status": "committed"})
+    refused(ask(linked, "itp-read"), WITHDRAWN)
+    routes = ask({"op": "discover"}, "itp-read")["routes"]
+    if ["itp-copy-1", "linked", "linked"] not in routes or any(
+            route[0] == "itp-repack-1" for route in routes):
+        raise ValueError("a read-only file admits copying and withdraws repacking")
+    chain = bytes.fromhex(made["primary"])
+    incoming = transfer(chain, "itp-copy-1", "linked", "linked", **copy)
+    expect(ask(incoming, "itp-read"), {"status": "committed", "primary": chain.hex()})
+    incoming = transfer(chain, "itp-copy-1", "itp-s", "itp-s", **copy)
+    refused(ask(incoming, "itp-narrow"), excluded)
+    inspect = dict(incoming, op="inspect")
+    expect(ask(inspect, "itp-narrow"), {"status": "error", **excluded})
+    recover = dict(op="recover", methods=["intrinsic"], waivers=[], control=request["control"],
+                   **{key: made[key] for key in ("report", "primary", "witness")})
+    expect(ask(recover, "itp"), {"status": "recovered"})
+    verify = dict(request, op="verify", **{key: made[key] for key in
+                  ("report", "primary", "witness", "contract", "projection", "realization")})
+    expect(ask(verify, "itp"), {"status": "verified"})
+    expect(ask(verify), {"status": "error"})
+    expect(ask(recover), {"status": "error", "error": {
+        "code": "E_EVIDENCE", "record": None, "offset": None}})
+    body = (root / VECTORS / "columns/tiny.itp").read_bytes()
+    source = transfer(body, "itp-copy-1", "itp-a", "itp-a", **copy)
+    refused(ask(source, "itp-simple"), {"error": {
+        "code": "E_EXCLUDED", "record": "0", "offset": "13"}})
+
+
 def observe_unit_files(root, binary, directory, work):
     """Read the three envelopes of a unit and carry each witness by definition."""
     def ask(request, name=None, **authority):
@@ -845,6 +899,7 @@ def observe_unit_files(root, binary, directory, work):
         else:
             expect(reply, {"status": "error", "error": {
                 "code": code, "record": None if record == "-" else record, "offset": offset}})
+    explicit_envelopes(root, ask, empty)
     for target, case, operation in (
         ("bundle", "empty-archive", "DirectoryRecords"),
         ("chain", "empty-stream", "ChainedRecords"),

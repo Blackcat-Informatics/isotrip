@@ -2242,16 +2242,16 @@ count = 1
 
 [[row]]
 id = 'selector:isotrip:native-from-file'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip/src/routes/native.rs'
-anchor = 'FILES.contains(&c.from.as_str())'
+anchor = 'self.mode(&c.from).is_some()'
 count = 3
 
 [[row]]
 id = 'selector:isotrip:native-to-file'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip/src/routes/native.rs'
-anchor = 'FILES.contains(&c.to.as_str())'
+anchor = 'self.mode(&c.to).is_some()'
 count = 3
 
 [[row]]
@@ -2265,7 +2265,7 @@ count = 1
 id = 'selector:isotrip:route-admission'
 state = 'bypass'
 path = 'crates/isotrip/src/routes.rs'
-anchor = '"itp-copy-1" if file && a == b => self.select("file", "wire", "wire", &[]),'
+anchor = '("itp-copy-1", Some(mode), _) if a == b => {'
 count = 1
 
 [[row]]
@@ -2277,16 +2277,16 @@ count = 1
 
 [[row]]
 id = 'selector:isotrip:route-files'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip/src/routes.rs'
-anchor = 'pub(super) const FILES: [&str; 3] = ["itp-a", "itp-s", "itp-c"];'
+anchor = 'for (name, _) in self.unit_file.endpoints() {'
 count = 1
 
 [[row]]
 id = 'selector:isotrip:route-mode'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip/src/routes.rs'
-anchor = '"itp-a" => Ok(Mode::Archive),'
+anchor = '.find_map(|(name, mode)| (name == token).then_some(mode))'
 count = 1
 
 [[row]]
@@ -2617,8 +2617,8 @@ bypass = 4
 
 [[name]]
 id = 'name:crates/isotrip/src/operations.rs:itp'
-count = 5
-bypass = 5
+count = 4
+bypass = 4
 
 [[name]]
 id = 'name:crates/isotrip/src/operations.rs:json'
@@ -2632,8 +2632,8 @@ bypass = 1
 
 [[name]]
 id = 'name:crates/isotrip/src/routes.rs:itp'
-count = 14
-bypass = 14
+count = 4
+bypass = 4
 
 [[name]]
 id = 'name:crates/isotrip/src/routes.rs:json'
