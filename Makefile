@@ -15,6 +15,7 @@ documents:
 
 policy:
 	python3 -B -m unittest discover -s tools
+	python3 -B tools/release.py check
 	python3 -B tools/check.py workspace
 	python3 -B tools/check.py outside
 	python3 -B tools/check.py formats
