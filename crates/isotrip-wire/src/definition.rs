@@ -19,6 +19,23 @@ pub fn registry() -> Registry {
     ])
 }
 
+/// A profile in an implemented envelope retains its meaning. A receiver
+/// may withdraw media types or forbid a byte order mark.
+pub(super) fn compatible(rule: &AssetRule) -> bool {
+    let installed = AssetRule::installed();
+    let Some(base) = installed.iter().find(|base| base.profile == rule.profile) else {
+        return false;
+    };
+    base.content == rule.content
+        && (base.mark || !rule.mark)
+        && match &rule.media {
+            None => base.media.is_none(),
+            Some(names) => names
+                .iter()
+                .all(|media| AssetRule::admitting(installed, rule.profile, media).is_some()),
+        }
+}
+
 /// A registered unit file and the envelopes that its definition admits.
 #[derive(Debug, Clone)]
 pub struct UnitFile {
@@ -30,7 +47,8 @@ impl UnitFile {
     /// Compile the registered directions. A definition with headers that this
     /// package does not implement keeps its registration and has no direction.
     /// # Errors
-    /// Refuse another model and an invalid definition.
+    /// Refuse another model, an invalid definition or a change to the
+    /// profile assignments of an implemented envelope.
     pub fn compile(registry: &Registry, alias: Alias, spec: Arc<FormatSpec>) -> Result<Self, Code> {
         let Storage::Unit(binding) = &spec.storage else {
             return Err(Code::Bind);
@@ -43,6 +61,9 @@ impl UnitFile {
         ]
         .into_iter()
         .all(|(header, mode)| *header == mode.header());
+        if implemented && !binding.assets.iter().all(compatible) {
+            return Err(Code::Bind);
+        }
         let asset_rules = binding.assets.clone().into();
         let traversals = if implemented {
             Traversals::compile(registry, alias, spec)?

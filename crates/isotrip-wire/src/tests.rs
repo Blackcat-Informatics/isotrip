@@ -130,8 +130,8 @@ fn portable_frames_match_bytes_and_diagnostic_positions() {
             let error = result.expect_err(name);
             let transport = read(&bytes[..], mode, None, LIMITS, &stop).expect_err(name);
             assert_eq!(
-                (transport.code, transport.offset),
-                (error.code, error.offset),
+                (transport.code, transport.offset, transport.record),
+                (error.code, error.offset, error.record),
                 "{name}"
             );
             assert_eq!(error.code.to_string(), *expected, "{name}");

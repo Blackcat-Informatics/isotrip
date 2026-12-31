@@ -611,13 +611,14 @@ fn unit_files(path: &Path) -> Result<()> {
     named(path, "opaque", "application/vnd.example.opaque", pin)
 }
 
-/// Two files of units that admit other assets: rows under another profile and
-/// media type with lines of one media type alone, and lines that stay unread.
+/// Restrict the media of lines. Two invalid bindings also change the
+/// profile of rows or the meaning of lines under the same headers.
 fn unit_assets(path: &Path) -> Result<()> {
     use isotrip_format::AssetContent;
     let mut spec = definition(&Alias::lookup("itp")?).ok_or(Code::Capability)?;
     spec.id = "urn:example:unit-file".into();
     let mut opaque = spec.clone();
+    let mut restricted = spec.clone();
     let Storage::Unit(binding) = &mut spec.storage else {
         return Err(Code::Schema.into());
     };
@@ -646,6 +647,16 @@ fn unit_assets(path: &Path) -> Result<()> {
     }
     opaque.revision = "5".into();
     store(path, "itp-opaque", &opaque)?;
+    let Storage::Unit(binding) = &mut restricted.storage else {
+        return Err(Code::Schema.into());
+    };
+    for rule in &mut binding.assets {
+        if rule.content == AssetContent::Lines {
+            rule.media = Some(vec!["text/markdown".into()]);
+        }
+    }
+    restricted.revision = "6".into();
+    store(path, "itp-markdown", &restricted)?;
     Ok(())
 }
 
