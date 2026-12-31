@@ -145,7 +145,7 @@ note = 'Read a unit from a directory, a chain and a single payload under a suppl
 id = 'case:units:asset-admission'
 state = 'met'
 fixture = 'crates/isotrip/tests/unterminated-line.itp'
-note = 'Hold rows as an asset under another profile octet and media type, return and recover their source and refuse each unit under the definition of the other. Give a table record the profile of the rule that reads rows. Refuse lines of a media type that a definition leaves out. Read the same source as opaque octets and state its four common facts alone.'
+note = 'Narrow the media types of lines. Refuse excluded text, exchange a row source in both directions, recover its witness and preserve the interpretation of a table record. Reject a new profile code and a change of meaning under the same headers.'
 
 [[case]]
 id = 'case:losses:target-admission'

@@ -101,6 +101,7 @@ pub fn encode(
 ) -> Result<Vec<u8>, Error> {
     checkpoint(stop, 0)?;
     AssetRule::admitting(profiles, asset.profile, &asset.media)
+        .filter(|rule| crate::definition::compatible(rule))
         .ok_or_else(|| Code::Profile.at(0))?;
     let mut out = Encoder::new(limits, stop);
     out.put(&[asset.profile])?;
@@ -298,6 +299,8 @@ impl AssetLimits {
             (fields.octet()?, fields.t(self.assets.bytes)?)
         };
         let rule = AssetRule::admitting(admission.profiles, profile, media)
+            .filter(|rule| body.kind != 0x33 || rule.content == AssetContent::Rows)
+            .filter(|rule| crate::definition::compatible(rule))
             .ok_or_else(|| Code::Profile.at(at))?;
         debit(&mut self.assets.bytes, media.len(), at)?;
         let mut name = String::new();

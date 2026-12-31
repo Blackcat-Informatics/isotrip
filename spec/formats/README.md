@@ -502,6 +502,11 @@ a file carries one complete unit. `headers` holds the first octets of each
 envelope, which state its edition. `assets` holds one rule for each asset
 profile that the unit admits: its media types, how its source is read and
 whether it may start with a byte order mark. Both directions name `DirectoryRecords`.
+For the headers of revision `00 02`, a definition may omit a profile,
+restrict its media types or forbid an initial byte order mark in line assets.
+It must preserve each remaining assignment and its interpretation from
+[the binary specification, §9.1](../protocol/isotrip-specification-0.3.md).
+Binding a definition that extends these rules fails with `E_BIND`.
 A reader also admits the two other envelopes while the receiver registers
 their operations and the definition does not exclude them.
 
