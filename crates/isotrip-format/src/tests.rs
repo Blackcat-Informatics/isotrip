@@ -3,8 +3,8 @@
 
 use crate::{
     Algorithm, Alias, Amounts, Cancellation, Code, Column, Direction, Directions, Disposition,
-    FormatSpec, MappingSpec, MemberSequence, Part, Pin, Registry, Storage, artifact, canonical,
-    definition, unpack,
+    FormatSpec, MappingSpec, MemberSequence, Part, Pin, Quantity, Registry, Storage, artifact,
+    canonical, definition, unpack,
 };
 use isotrip_value::Model;
 use thin_rust_sha2::Sha256;
@@ -51,7 +51,7 @@ fn a_definition_of_a_model_the_receiver_lacks_is_a_missing_capability() {
     let (pin, bytes) = artifact(&foreign.id, &foreign.revision, &foreign).expect("artifact");
     let stop = Cancellation::default();
     let store = [(pin.clone(), bytes.clone())].into();
-    let opened = octets_registry().open(&pin, &store, Direction::Read, Amounts::default(), &stop);
+    let opened = octets_registry().open(&pin, &store, Direction::Read, Amounts::PORTABLE, &stop);
     assert_eq!(opened.map(drop), Err(Code::Capability));
     assert_eq!(
         unpack::<FormatSpec>(&bytes, bytes.len()).map(drop),
@@ -473,4 +473,31 @@ fn a_unit_definition_with_ambiguous_asset_rules_is_refused() {
         change(&mut binding.assets);
         assert_eq!(binding.check(), Err(Code::Schema));
     }
+}
+
+#[test]
+fn the_specification_states_the_portable_preset() {
+    let text = include_str!("../../../spec/formats/README.md");
+    let (_, section) = text
+        .split_once("\n### Portable preset\n")
+        .expect("the section of the preset");
+    let stated: Vec<(&str, usize)> = section
+        .lines()
+        .skip_while(|line| !line.starts_with("| `"))
+        .map_while(|line| {
+            let (name, rest) = line.strip_prefix("| `")?.split_once("` | ")?;
+            let ceiling = rest.strip_suffix(" |")?;
+            Some((name, ceiling.parse().expect("a decimal ceiling")))
+        })
+        .collect();
+    let held: Vec<(String, usize)> = Quantity::ALL
+        .into_iter()
+        .map(|key| (format!("{key:?}"), Amounts::PORTABLE[key]))
+        .collect();
+    assert_eq!(
+        stated,
+        held.iter()
+            .map(|(name, ceiling)| (name.as_str(), *ceiling))
+            .collect::<Vec<_>>()
+    );
 }

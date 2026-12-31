@@ -83,7 +83,7 @@ fn profile(fields: &str, codec: &Alias) -> Result<Profile, Failure> {
         &store,
         &BINDINGS,
         None,
-        Amounts::default(),
+        Amounts::PORTABLE,
         &Stop::default(),
     )?)
 }
@@ -202,7 +202,7 @@ fn table(
                         isotrip_format::Direction::Read,
                     )?,
                     bytes,
-                    Amounts::default(),
+                    Amounts::PORTABLE,
                     &stop,
                 )?)
             },
@@ -214,7 +214,7 @@ fn table(
 /// The read and write lines of one matrix.
 fn matrix(out: &mut std::fs::File, case: &str, bytes: &[u8]) -> Result<(), Failure> {
     let stop = Stop::default();
-    let limits = Amounts::default();
+    let limits = Amounts::PORTABLE;
     let strings = Matrices::installed().read(bytes, limits, &stop)?;
     let octets = strings.iter().flatten().map(String::len).sum();
     measure(
@@ -270,6 +270,6 @@ fn main() -> Result<(), Failure> {
     let strings = (0..ROWS)
         .map(|i| (0..4).map(|k| format!("cell {i}.{k} é")).collect())
         .collect::<Vec<Vec<String>>>();
-    let bytes = Matrices::installed().write(&strings, Amounts::default(), &Stop::default())?;
+    let bytes = Matrices::installed().write(&strings, Amounts::PORTABLE, &Stop::default())?;
     matrix(&mut out, "matrix-4096x4", &bytes)
 }

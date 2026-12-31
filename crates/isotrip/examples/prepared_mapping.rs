@@ -51,7 +51,7 @@ fn binding(stop: &Cancellation) -> Result<Profile, Error> {
         &store,
         &BINDINGS,
         None,
-        Amounts::default(),
+        Amounts::PORTABLE,
         stop,
     )?)
 }

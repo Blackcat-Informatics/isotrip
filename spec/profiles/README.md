@@ -112,7 +112,8 @@ a closed coefficient interval contains high minus low plus one values.
 | --- | --- |
 | `["text"]` or `["enum",label,…]` | Unicode text |
 | `["scaled",f,L,H]` | Signed coefficient with `f` fractional digits |
-| `["utc"]` | Signed Unix milliseconds |
+| `["utc"]` | Signed Unix milliseconds of a whole second |
+| `["instant"]` | Signed Unix milliseconds |
 | `["sequence",["nullable",["text"]]]` | List of nullable text |
 
 The storage definition that the token selects declares the physical
@@ -132,9 +133,17 @@ only when `f` does not exceed its declared precision, and otherwise the
 operation refuses with `E_EXCLUDED`. It holds a coefficient only when the
 magnitude has no more digits than that precision, and otherwise refuses
 with `E_TYPE`. Store the coefficient exactly. Convert
-signed Unix milliseconds to UTC using 86,400 seconds per day. Require an
-exact multiple of 1000 in the permitted years. Invert by multiplying the
-signed whole seconds by 1000. Validate UTF-8 and enum membership.
+signed Unix milliseconds to UTC using 86,400 seconds per day. For
+`["utc"]` require an exact multiple of 1000 in the permitted years. Invert
+by multiplying the signed whole seconds by 1000. Validate UTF-8 and enum
+membership.
+
+This language adds `["instant"]` to the subset. Profile U has no such type,
+and a Profile U binding refuses it. It differs from `["utc"]` in that it
+admits every millisecond of the same years, 0001 through 9999, and its tree
+value is the string `YYYY-MM-DDThh:mm:ss.sssZ` with exactly three fractional
+digits. Refuse any other spelling with `E_TYPE`. Both types have the same
+physical representation.
 
 The storage tokens select independently pinned
 [format definitions](../formats/README.md). When authorizing a variant,
@@ -169,7 +178,7 @@ field. Guards overlap if either is null or both labels agree.
   nullable. Require the constant to inhabit the effective domain.
   Reject disagreements on overlapping guards.
 * A check `["before",left,right]` requires strict chronological order
-  of two nonnullable UTC fields. Reject cycles in these edges.
+  of two nonnullable `utc` or `instant` fields. Reject cycles in these edges.
 
 Validate the complete physical schema and every cell, then keys and all
 active checks, before inference. Validate even rows that no rule selects.
@@ -211,8 +220,8 @@ Use zero-based canonical `xsd:integer` indices and lengths.
 1. In graph `data` give subject `row/K` for key K a `p:index` equal to
    its row ordinal. Add every applicable fact and one triple per field
    using its declared predicate. Use RDF set semantics.
-2. Map null to `p:null`, text and labels to exact `xsd:string`, UTC to
-   the tree spelling as `xsd:dateTime` and scaled values to
+2. Map null to `p:null`, text and labels to exact `xsd:string`, `utc` and
+   `instant` to the tree spelling as `xsd:dateTime` and scaled values to
    `xsd:decimal`. Render as in §U.6.4, with a trailing `.0` for scale
    zero. Preserve lexical forms even for equal mathematical values.
 3. For a present sequence in field F use object `row/K/list/F`. Give
@@ -284,6 +293,9 @@ caching, threading or internal representation.
   edges, longest import path in edges, maximum JSON container depth
   (outermost 1), JSON values including containers, total decoded UTF-8
   bytes including member names, fields, checks and facts before union.
+  A type expression has its own bound of 64 nested declarations, the root
+  included, whatever JSON depth the context admits. A deeper one is refused
+  as a depth limit.
 * At execution count input bytes, decompressed bytes, rows, cells including
   each list item, decoded UTF-8 bytes, active check and fact evaluations,
   target lookups, additions and distinct emitted quads per projection.

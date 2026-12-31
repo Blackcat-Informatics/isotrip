@@ -90,7 +90,7 @@ fn complete_files_preserve_order_and_nested_nulls_and_reject_trailing_data() {
         Alias::lookup("arrow").expect("installed carrier"),
         Alias::lookup("parquet").expect("installed carrier"),
     ] {
-        let p = profile(&codec, Amounts::default());
+        let p = profile(&codec, Amounts::PORTABLE);
         for rows in [Vec::new(), cases()] {
             let mut bytes = write(&p, &rows, false, &stop).expect("complete file");
             let opened = read(&p, Source::from_bytes(codec.clone(), &bytes), false, &stop)
@@ -104,7 +104,7 @@ fn complete_files_preserve_order_and_nested_nulls_and_reject_trailing_data() {
                     )
                     .expect("shipped reader"),
                     &bytes,
-                    Amounts::default(),
+                    Amounts::PORTABLE,
                     &stop,
                 )
                 .expect("physical schema");
@@ -127,7 +127,7 @@ fn a_null_list_hides_its_children_but_the_reader_checks_and_charges_them() {
     let stop = Cancellation::default();
     let codec = Alias::lookup("arrow").expect("installed carrier");
     let plan = shipped(&codec, Direction::Read).expect("array reader");
-    let mut limits = Amounts::default();
+    let mut limits = Amounts::PORTABLE;
     // Column names take 21 bytes, id and label take 29 and the children take 4.
     limits.set(Quantity::Text, 54);
     let (_, rows) = describe(plan, &bytes, limits, &stop).expect("valid hidden child");
@@ -148,7 +148,7 @@ fn a_null_list_hides_its_children_but_the_reader_checks_and_charges_them() {
 #[test]
 fn a_profile_alias_requires_the_declared_position_of_both_markers() {
     let stop = Cancellation::default();
-    let limits = Amounts::default();
+    let limits = Amounts::PORTABLE;
     let codec = Alias::lookup("parquet").expect("installed carrier");
     let profile = profile(&codec, limits);
     // An empty table has no absolute chunk offsets to move with the trailer.
@@ -234,7 +234,7 @@ fn a_declared_decimal_range_constrains_both_table_directions() {
 #[test]
 fn a_supplied_precision_decides_which_scaled_values_a_profile_holds() {
     let stop = Cancellation::default();
-    let limits = Amounts::default();
+    let limits = Amounts::PORTABLE;
     let fields = r#"
         ["id",["text"],"urn:test:id","Semantic"],
         ["fine",["scaled","9","-2147483648","2147483647"],"urn:test:fine","Datatype"]
@@ -369,10 +369,10 @@ fn semantic_validation_and_limits_precede_publication() {
         Alias::lookup("arrow").expect("installed carrier"),
         Alias::lookup("parquet").expect("installed carrier"),
     ] {
-        let p = profile(&codec, Amounts::default());
+        let p = profile(&codec, Amounts::PORTABLE);
         let mut rows = cases();
         let bytes = write(&p, &rows, false, &stop).expect("valid");
-        let mut limits = Amounts::default();
+        let mut limits = Amounts::PORTABLE;
         limits.set(Quantity::Cells, 15);
         let small = profile(&codec, limits);
         assert!(matches!(
@@ -383,12 +383,12 @@ fn semantic_validation_and_limits_precede_publication() {
             (Quantity::Product, bytes.len() - 1),
             (Quantity::Rows, rows.len()),
         ] {
-            let mut limits = Amounts::default();
+            let mut limits = Amounts::PORTABLE;
             limits.set(key, ceiling);
             assert!(matches!(write(&profile(&codec,limits), &rows,false,&stop),
                 Err(Error::Profile(e)) if e.code == Code::Limit && e.location.limit == Some(key)));
         }
-        let mut exact = Amounts::default();
+        let mut exact = Amounts::PORTABLE;
         exact.set(Quantity::Product, bytes.len());
         assert_eq!(
             write(&profile(&codec, exact), &rows, false, &stop).expect("inclusive ceiling"),
@@ -408,9 +408,39 @@ fn semantic_validation_and_limits_precede_publication() {
     }
 }
 
+/// A physical file keeps the milliseconds of an instant, and the type of whole
+/// seconds refuses the same cell.
+#[test]
+fn files_keep_the_milliseconds_of_an_instant() {
+    let stop = Cancellation::default();
+    let field = |ty: &str| {
+        format!(
+            r#"["id",["text"],"urn:test:id","Semantic"],["at",["{ty}"],"urn:test:at","Contextual"]"#
+        )
+    };
+    let rows: Table = [("a", -1), ("b", 0), ("c", 1250)]
+        .map(|(id, ms)| vec![Cell::Text(id.into()), Cell::Utc(ms)])
+        .into();
+    for name in ["parquet", "arrow"] {
+        let codec = Alias::lookup(name).expect("installed carrier");
+        let instants = compiled(&codec, Amounts::PORTABLE, &field("instant"));
+        let seconds = compiled(&codec, Amounts::PORTABLE, &field("utc"));
+        let bytes = write(&instants, &rows, false, &stop).expect("complete file");
+        let source = || Source::from_bytes(codec.clone(), &bytes);
+        let opened = read(&instants, source(), false, &stop).expect("reopened");
+        assert_eq!(opened.rows(), rows);
+        for refused in [
+            write(&seconds, &rows, false, &stop).err(),
+            read(&seconds, source(), false, &stop).err(),
+        ] {
+            assert!(matches!(refused, Some(Error::Profile(e)) if e.code == Code::Type));
+        }
+    }
+}
+
 #[test]
 fn matrix_requires_one_schema_and_explicit_end_even_with_zero_rows() {
-    let limits = Amounts::default();
+    let limits = Amounts::PORTABLE;
     let stop = Cancellation::default();
     for matrix in [
         Vec::new(),
@@ -457,7 +487,7 @@ fn matrix_requires_one_schema_and_explicit_end_even_with_zero_rows() {
 
 #[test]
 fn matrix_readback_accepts_only_the_exact_cells() {
-    let limits = Amounts::default();
+    let limits = Amounts::PORTABLE;
     let stop = Cancellation::default();
     let alias = isotrip_format::matrix_binding();
     let mut spec = isotrip_format::definition(&alias).expect("matrix definition");
@@ -498,7 +528,7 @@ fn matrix_readback_accepts_only_the_exact_cells() {
 
 #[test]
 fn damaged_ipc_metadata_is_refused_with_its_fault_and_offset() {
-    let limits = Amounts::default();
+    let limits = Amounts::PORTABLE;
     let stop = Cancellation::default();
     let mut data = Matrices::installed()
         .write(&[vec!["a".into()]], limits, &stop)
@@ -520,7 +550,7 @@ fn parquet_refuses_external_chunks_and_conflicting_legacy_annotations() {
     use crate::parquet::format::{ConvertedType, FileMetaData, Standalone};
     let p = profile(
         &Alias::lookup("parquet").expect("installed carrier"),
-        Amounts::default(),
+        Amounts::PORTABLE,
     );
     let stop = Cancellation::default();
     let bytes = write(&p, &cases(), false, &stop).expect("valid file");
@@ -571,7 +601,7 @@ const REQUIRED: &[u8] = include_bytes!("../tests/files/required.parquet");
 /// refusal.
 fn damaged_thrift(at: usize, stored: u8, damaged: u8) -> PageFault {
     let stop = Cancellation::default();
-    let limits = Amounts::default();
+    let limits = Amounts::PORTABLE;
     assert_eq!(REQUIRED[at], stored);
     describe(
         shipped(
@@ -655,7 +685,7 @@ fn a_final_stop_octet_that_is_not_zero_is_refused() {
 /// and by the structural reader under the same limits.
 #[test]
 fn a_parquet_table_as_wide_as_the_field_ceiling_reads_back_under_the_default_limits() {
-    let limits = Amounts::default();
+    let limits = Amounts::PORTABLE;
     let width = limits[Quantity::Fields];
     let p = compiled(
         &Alias::lookup("parquet").expect("installed carrier"),
@@ -693,7 +723,7 @@ fn a_parquet_table_as_wide_as_the_field_ceiling_reads_back_under_the_default_lim
 #[test]
 fn footers_of_many_row_groups_decode_under_the_default_allowance() {
     use crate::parquet::format::{FileMetaData, Standalone};
-    let limits = Amounts::default();
+    let limits = Amounts::PORTABLE;
     let allowance = limits[Quantity::Scratch] / parquet::FOOTER_SHARE;
     let (groups, width) = (5530, 4);
     let p = compiled(
@@ -768,7 +798,7 @@ fn with_field(at: usize, wire: u8, id: u8, value: &[u8]) -> Vec<u8> {
 #[test]
 fn excluded_metadata_and_contradictory_page_headers_have_distinct_errors() {
     let stop = Cancellation::default();
-    let limits = Amounts::default();
+    let limits = Amounts::PORTABLE;
     let p = profile(
         &Alias::lookup("parquet").expect("installed carrier"),
         limits,
@@ -833,7 +863,7 @@ fn excluded_metadata_and_contradictory_page_headers_have_distinct_errors() {
 fn a_plan_of_another_model_is_a_missing_capability() {
     use isotrip_format::Tables as _;
     let stop = Cancellation::default();
-    let limits = Amounts::default();
+    let limits = Amounts::PORTABLE;
     let host = Registry::new([Algorithm::WholeExtent]);
     let spec = isotrip_format::definition(&Alias::lookup("bytes").expect("installed carrier"))
         .expect("shipped definition");

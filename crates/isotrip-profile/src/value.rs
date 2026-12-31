@@ -4,9 +4,14 @@
 //! Storage-level cells retain the exact coefficient and signed epoch count.
 
 use super::{Code, Json, Meter, Quantity, Result, limits::digit_count};
-use isotrip_gpd::{Bounds, Domain, Engine, Error as GpdError, Limits};
+use isotrip_gpd::{Bounds, Domain, Engine, Error as GpdError, Limits, instant, utc};
 use purrdf_xsd::rfc3339;
-use std::{fmt::NumBuffer, ops::RangeInclusive, sync::OnceLock};
+use std::{
+    fmt::{NumBuffer, Write as _},
+    ops::RangeInclusive,
+    sync::OnceLock,
+    time::Duration,
+};
 
 use super::{Cell, Kind};
 
@@ -40,6 +45,7 @@ fn atom(domain: Domain, meter: &mut Meter<'_>) -> Result<Kind> {
             Ok(Kind::Scaled { scale, low, high })
         }
         Domain::Utc => Ok(Kind::Utc),
+        Domain::Instant => Ok(Kind::Instant),
         Domain::Sequence(item) if matches!(item.as_ref(), Domain::Nullable(inner) if **inner == Domain::Text) => {
             Ok(Kind::List)
         }
@@ -62,7 +68,11 @@ pub(super) fn kind(value: &Json, meter: &mut Meter<'_>) -> Result<(Kind, bool)> 
     );
     let domain = engine.domain_from_json(value).map_err(|e| {
         let err = match e {
-            GpdError::Limit(_) => meter.limit(Quantity::Digits),
+            GpdError::Limit(what) => meter.limit(if what == "declaration depth" {
+                Quantity::Depth
+            } else {
+                Quantity::Digits
+            }),
             GpdError::Interrupted(isotrip_core::Interrupt::Cancelled) => {
                 meter.error(Code::Cancel, "cancelled type")
             }
@@ -77,37 +87,59 @@ pub(super) fn kind(value: &Json, meter: &mut Meter<'_>) -> Result<(Kind, bool)> 
     }
 }
 
-pub(super) fn utc(text: &str) -> Option<i64> {
-    if !isotrip_gpd::utc(text) {
+/// Read the one spelling that `kind` gives an instant, in Unix milliseconds.
+pub(super) fn unix_millis(kind: &Kind, text: &str) -> Option<i64> {
+    let spelled = match kind {
+        Kind::Utc => utc(text),
+        Kind::Instant => instant(text),
+        _ => false,
+    };
+    if !spelled {
         return None;
     }
-    let (seconds, _) = rfc3339::parse(
+    let (seconds, nanos) = rfc3339::parse(
         text,
         rfc3339::Separator::Rfc3339Abnf,
         rfc3339::LeapSecond::MonthEnd,
     )
     .ok()?;
-    seconds.checked_mul(1000)
+    seconds
+        .checked_mul(1000)?
+        .checked_add(Duration::from_nanos(nanos.into()).subsec_millis().into())
 }
 
-/// The first and last instants [`utc`] reads, in Unix milliseconds: the
+/// The first and last instants that [`unix_millis`] reads, in Unix milliseconds: the
 /// four-digit years 0001 through 9999.
 fn instants() -> Option<RangeInclusive<i64>> {
     static ENDS: OnceLock<Option<(i64, i64)>> = OnceLock::new();
-    let ends = ENDS.get_or_init(|| utc("0001-01-01T00:00:00Z").zip(utc("9999-12-31T23:59:59Z")));
+    let ends = ENDS.get_or_init(|| {
+        let end = |text| unix_millis(&Kind::Instant, text);
+        end("0001-01-01T00:00:00.000Z").zip(end("9999-12-31T23:59:59.999Z"))
+    });
     ends.map(|(first, last)| first..=last)
 }
 
-/// Whether the count is a whole second that [`utc`] can read back.
-fn whole_second(ms: i64) -> bool {
-    ms % 1000 == 0 && instants().is_some_and(|range| range.contains(&ms))
+/// Whether `kind` has a spelling of the count that [`unix_millis`] reads back.
+fn admits(kind: &Kind, ms: i64) -> bool {
+    let resolved = match kind {
+        Kind::Utc => ms % 1000 == 0,
+        Kind::Instant => true,
+        _ => false,
+    };
+    resolved && instants().is_some_and(|years| years.contains(&ms))
 }
 
-pub(super) fn timestamp(ms: i64) -> Option<String> {
-    if !whole_second(ms) {
+/// Spell the count as `kind` declares, or `None` where `kind` does not admit it.
+pub(super) fn timestamp(kind: &Kind, ms: i64) -> Option<String> {
+    if !admits(kind, ms) {
         return None;
     }
-    rfc3339::format(ms / 1000, 0).ok()
+    let mut text = rfc3339::format(ms.div_euclid(1000), 0).ok()?;
+    if *kind == Kind::Instant {
+        text.pop();
+        write!(text, ".{:03}Z", ms.rem_euclid(1000)).ok()?;
+    }
+    Some(text)
 }
 
 /// Whether text that parses as an integer has no plus sign, leading zero or
@@ -155,7 +187,9 @@ impl Field {
                 Cell::Text(std::mem::take(s))
             }
             (Json::String(s), Kind::Scaled { .. }) => Cell::Scaled(coefficient(s, meter, code)?),
-            (Json::String(s), Kind::Utc) => Cell::Utc(utc(s).ok_or_else(invalid)?),
+            (Json::String(s), Kind::Utc | Kind::Instant) => {
+                Cell::Utc(unix_millis(&self.kind, s).ok_or_else(invalid)?)
+            }
             (Json::Array(values), Kind::List) => {
                 meter.reserve(values.len(), size_of::<Option<String>>())?;
                 let mut items = Vec::with_capacity(values.len());
@@ -195,9 +229,9 @@ impl Field {
                 )?;
                 (low..=high).contains(&n)
             }
-            (Cell::Utc(ms), Kind::Utc) => {
+            (Cell::Utc(ms), Kind::Utc | Kind::Instant) => {
                 meter.number(ms.unsigned_abs())?;
-                whole_second(*ms)
+                admits(&self.kind, *ms)
             }
             _ => false,
         };
@@ -252,8 +286,8 @@ impl Field {
     /// Read the spelling of one value as a cell of this field. Text and enum
     /// labels are taken exactly, a scaled value is a plain signed decimal with
     /// at most the field's fractional digits, and a UTC value is a whole-second
-    /// RFC 3339 instant. A field of scale 0 also takes the one zero digit
-    /// that [`Self::display_cell`] writes. A list is not a single spelling. The result lies in
+    /// RFC 3339 instant. An instant has exactly three fractional digits. A
+    /// field of scale 0 also takes the one zero digit that [`Self::display_cell`] writes. A list is not a single spelling. The result lies in
     /// the declared domain. Compare [`Self::display_cell`] with `text` to
     /// find a spelling that the cell does not keep.
     ///
@@ -274,7 +308,13 @@ impl Field {
                 }
                 Cell::Scaled(n)
             }
-            Kind::Utc => Cell::Utc(utc(text).ok_or("expected a whole-second UTC instant")?),
+            Kind::Utc => Cell::Utc(
+                unix_millis(&self.kind, text).ok_or("expected a whole-second UTC instant")?,
+            ),
+            Kind::Instant => Cell::Utc(
+                unix_millis(&self.kind, text)
+                    .ok_or("expected a UTC instant with three fractional digits")?,
+            ),
             Kind::List => return Err("a list needs one spelling for each element"),
         };
         Ok(cell)
@@ -297,11 +337,13 @@ pub fn display_column(
     cell: &Cell,
     time: isotrip_format::TimeDisplay,
 ) -> std::result::Result<String, &'static str> {
+    if let (Kind::Utc | Kind::Instant, Cell::Utc(ms)) = (&column.kind, cell)
+        && time == isotrip_format::TimeDisplay::Milliseconds
+    {
+        return Ok(ms.to_string());
+    }
     if let (Kind::Utc, Cell::Utc(ms)) = (&column.kind, cell) {
-        if time == isotrip_format::TimeDisplay::Milliseconds {
-            return Ok(ms.to_string());
-        }
-        let fraction = std::time::Duration::from_millis(ms.rem_euclid(1000).cast_unsigned());
+        let fraction = Duration::from_millis(ms.rem_euclid(1000).cast_unsigned());
         return rfc3339::format(ms.div_euclid(1000), fraction.subsec_nanos())
             .map_err(|_error| "invalid UTC timestamp");
     }
@@ -312,7 +354,9 @@ fn display(kind: &Kind, nullable: bool, cell: &Cell) -> std::result::Result<Stri
     match (kind, cell) {
         (_, Cell::Null) if nullable => Ok(String::new()),
         (Kind::Text | Kind::Enum(_), Cell::Text(s)) => Ok(s.clone()),
-        (Kind::Utc, Cell::Utc(ms)) => timestamp(*ms).ok_or("invalid UTC timestamp"),
+        (Kind::Utc | Kind::Instant, Cell::Utc(ms)) => {
+            timestamp(kind, *ms).ok_or("invalid UTC timestamp")
+        }
         (Kind::Scaled { scale, low, high }, Cell::Scaled(n))
             if 10_u32.checked_pow(u32::from(*scale)).is_some() && (low..=high).contains(&n) =>
         {

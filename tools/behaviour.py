@@ -47,6 +47,9 @@ EVENT_FIELDS = [
     ["when", ["utc"], "urn:test:when", "Contextual"],
     ["names", ["nullable", ["sequence", ["nullable", ["text"]]]], "urn:test:names", "Structural"],
 ]
+INSTANTS = "case:profiles:instant-resolution"
+# The instant of every row of that case, and one that is no whole second.
+SECOND, SUBSECOND = ((ms).to_bytes(8, "little", signed=True) for ms in (-1000, -750))
 PARTS = "case:parts:transfer-admission"
 STATED = "case:losses:target-admission"
 UNIT_FILES = "case:units:envelope-admission"
@@ -66,7 +69,7 @@ DATASETS = "case:datasets:direction-admission"
 CONTRACT = "case:exchange:contract-admission"
 PROTOCOL = "case:exchange:protocol-admission"
 COMMANDS = "case:host:command-admission"
-REQUIRED = (COMMANDS, PROTOCOL, CONTRACT, DATASETS, ELEMENTS, ITEMS, LOSSES, RECORDS, IMAGES, ASSIGNMENTS, STREAM, OUTLINE, PAGE_VERSIONS, TABLES, CLIMATE, MEMBERS, LINES, EDIT, TREE, MATRIX, UNITS, MAPPINGS, PARTS, UNIT_FILES, ASSETS, STATED)
+REQUIRED = (COMMANDS, PROTOCOL, CONTRACT, DATASETS, ELEMENTS, ITEMS, LOSSES, RECORDS, IMAGES, ASSIGNMENTS, STREAM, OUTLINE, PAGE_VERSIONS, TABLES, CLIMATE, MEMBERS, LINES, EDIT, TREE, MATRIX, UNITS, MAPPINGS, INSTANTS, PARTS, UNIT_FILES, ASSETS, STATED)
 JOINED = b"first member\nsecond member\n"
 PRODUCT = {"primary": b"AB\n\n~~\n".hex()}
 EXCLUDED = {
@@ -740,6 +743,48 @@ def observe_tables(root, binary, pages, rows, work):
         expect(ask(bound(limit), name), {"status": "converted"})
     expect(ask(bound("999"), ordered),
            {"status": "error", "error": {"code": "E_ROUTE", "record": None, "offset": None}})
+
+
+def observe_instants(binary, rows, work):
+    """Change the declared type of one field and keep the file and its layout."""
+    def run(source, route, kind):
+        fields = [[name, [kind] if name == "when" else declared, *rest]
+                  for name, declared, *rest in EVENT_FIELDS]
+        declaration = json.dumps({
+            "language": "isotrip-profile-1", "id": "urn:example:events", "revision": "1",
+            "imports": [], "base": "https://example.org/table/", "key": "id",
+            "codec": {"arrow": "arrow-ipc-1", "parquet": "parquet-1"}[route[1]],
+            "fields": fields}).encode()
+        pin = ["urn:example:events", "1", hashlib.sha256(declaration).hexdigest()]
+        return invoke(binary, work, {
+            "op": "transcode", "from": route[0], "to": route[1], "source": source.hex(),
+            "roots": [pin], "store": [[pin, declaration.hex()]]})
+
+    # The pages and their statistics hold the count of milliseconds as it is.
+    fraction = rows.replace(SECOND, SUBSECOND)
+    if fraction == rows:
+        raise ValueError("the fixture holds no whole second to change")
+    refusal = {"status": "error", "error": {"code": "E_TYPE", "record": None, "offset": None}}
+    forward, back = ("parquet", "arrow"), ("arrow", "parquet")
+    def convert(source, kind):
+        stream = run(source, forward, kind)
+        expect(stream, {"status": "converted"})
+        stream = bytes.fromhex(stream["primary"])
+        pages = run(stream, back, kind)
+        expect(pages, {"status": "converted"})
+        return stream, bytes.fromhex(pages["primary"])
+
+    whole = convert(rows, "instant")
+    if convert(rows, "utc") != whole:
+        raise ValueError("the two instant types wrote different products of one file")
+    if any(SECOND not in product for product in whole):
+        raise ValueError("a product holds no instant of the fixture")
+    # Every stored instant, in each row and statistic, changes with the source.
+    stream, pages = convert(fraction, "instant")
+    if (stream, pages) != tuple(product.replace(SECOND, SUBSECOND) for product in whole):
+        raise ValueError("a conversion changed the instant of an instant field")
+    expect(run(fraction, forward, "utc"), refusal)
+    expect(run(stream, back, "utc"), refusal)
 
 
 def observe_mappings(root, binary, source, work):
@@ -1528,6 +1573,7 @@ def check(root: Path, binary: Path) -> list[str]:
             observe_tables(root, binary, fixtures[UNITS].read_bytes(),
                            (root / EVENT_ROWS).read_bytes(), Path(work))
             observe_mappings(root, binary, fixtures[MAPPINGS], Path(work))
+            observe_instants(binary, fixtures[INSTANTS].read_bytes(), Path(work))
             observe_stated(root, binary, fixtures[STATED].read_bytes(), Path(work))
             observe_parts(root, binary, fixtures[PARTS].read_bytes(), Path(work))
             observe_unit_files(root, binary, fixtures[UNIT_FILES].read_bytes(), Path(work))

@@ -28,7 +28,10 @@ fn portable_mappings_and_checked_inverses() -> Result<()> {
             continue;
         }
         let domain = engine.declare(schema)?;
-        let mapping = domain.root.mapping();
+        let mapping = domain
+            .root
+            .mapping()
+            .ok_or(Error::Schema("missing math term"))?;
         let stem = term
             .strip_suffix("Domain")
             .or_else(|| term.strip_suffix("Constructor"))
@@ -50,6 +53,24 @@ fn portable_mappings_and_checked_inverses() -> Result<()> {
         );
         assert_eq!(typed, engine.inward(schema, typed.outward())?);
         assert_eq!(engine.representative(&typed)?, inverse, "{case}");
+    }
+    Ok(())
+}
+
+/// The registered mapping has no type of milliseconds, so a schema text never
+/// declares one, and an embedded type expression does.
+#[test]
+fn only_an_embedded_expression_declares_an_instant() -> Result<()> {
+    let stop = Cancellation::default();
+    let mut budget = LIMITS.start(&stop);
+    let mut engine = Engine::new(&mut budget, Bounds::default());
+    let expression = Json::Array(vec![Json::from("instant")]);
+    assert_eq!(engine.domain_from_json(&expression)?, Domain::Instant);
+    for schema in [
+        r#"["instant"]"#,
+        r#"["sequence",["record",["at","!",["nullable",["instant"]]]]]"#,
+    ] {
+        assert!(matches!(engine.declare(schema), Err(Error::Schema(_))));
     }
     Ok(())
 }

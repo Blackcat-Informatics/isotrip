@@ -141,7 +141,6 @@ dependencies = [
  "isotrip-tree",
  "isotrip-value",
  "purrdf-lex",
- "purrdf-xsd",
  "thin-rust-hex",
  "thin-rust-sha2",
 ]

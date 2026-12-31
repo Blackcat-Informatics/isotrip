@@ -212,10 +212,12 @@ impl<'a> Index<'a> {
                 m.reserve(1, s.len())?;
                 Ok(Cell::Text(s.into()))
             }
-            Kind::Utc => {
+            Kind::Utc | Kind::Instant => {
                 let s = literal(self.data, value, XSD_DATE_TIME, m)?;
                 m.add(Quantity::Text, s.len())?;
-                Ok(Cell::Utc(value::utc(s).ok_or_else(|| invalid(m))?))
+                Ok(Cell::Utc(
+                    value::unix_millis(&field.kind, s).ok_or_else(|| invalid(m))?,
+                ))
             }
             Kind::Scaled { scale, .. } => {
                 let s = literal(self.data, value, XSD_DECIMAL, m)?;

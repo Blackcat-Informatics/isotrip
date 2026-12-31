@@ -88,7 +88,7 @@ fn authority(fields: &mut Fields) -> Result<crate::host::Local> {
             .algorithm;
         host.remove(op);
     }
-    let mut limits = Amounts::default();
+    let mut limits = Amounts::PORTABLE;
     let mut tree_limits = isotrip_tree::ceilings();
     let mut matrix_limits = isotrip_matrix::ceilings();
     let mut document_limits = isotrip_tree::documents::ceilings();
@@ -183,7 +183,7 @@ pub(super) fn local(doc: &mut Value, stop: &crate::Cancellation) -> Result<crate
             document_limits: isotrip_tree::documents::ceilings(),
             part_limits: isotrip_parts::ceilings(),
             dataset_limits: Amounts::MAX,
-            ..crate::host::Local::installed(Amounts::default())
+            ..crate::host::Local::installed(Amounts::PORTABLE)
         });
     };
     let mut fields = Fields::of(value).ok_or(Code::Schema)?;

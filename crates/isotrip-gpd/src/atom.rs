@@ -44,14 +44,28 @@ fn machine_coefficient(negative: bool, whole: &str, kept: &str, scale: usize) ->
 /// Whether the exact spelling denotes an admitted UTC second in §U.6.
 #[must_use]
 pub fn utc(text: &str) -> bool {
-    let b = text.as_bytes();
-    if b.len() != 20
+    text.as_bytes().strip_suffix(b"Z").is_some_and(second)
+}
+
+/// Whether the exact spelling denotes a UTC instant in the years of [`utc`]
+/// with three fractional digits, `YYYY-MM-DDThh:mm:ss.sssZ`.
+#[must_use]
+pub fn instant(text: &str) -> bool {
+    matches!(
+        text.as_bytes().split_last_chunk(),
+        Some((date_time, [b'.', a, b, c, b'Z']))
+            if [a, b, c].iter().all(|digit| digit.is_ascii_digit()) && second(date_time)
+    )
+}
+
+/// Whether the octets are `YYYY-MM-DDThh:mm:ss` for a valid second.
+fn second(b: &[u8]) -> bool {
+    if b.len() != 19
         || b[4] != b'-'
         || b[7] != b'-'
         || b[10] != b'T'
         || b[13] != b':'
         || b[16] != b':'
-        || b[19] != b'Z'
     {
         return false;
     }

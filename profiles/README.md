@@ -37,7 +37,8 @@ examples from the repository root with
 
 The [resource counters](../crates/isotrip-profile/src/limits.rs) reset
 per operation. Inspect `charges()` on the compiled profile and projection.
-JSON depth has an implementation ceiling of 64. Scratch covers admitted
+The caller's `Depth` ceiling bounds the JSON nesting of a declaration, and a
+type expression nests at most 64 levels whatever that ceiling holds. Scratch covers admitted
 parser and RDF buffers plus logical space for temporary indices, decoded
 cells and evidence records. Caller-owned inputs, allocator overhead,
 spare capacity and fixed stack state are separate. The physical adapter

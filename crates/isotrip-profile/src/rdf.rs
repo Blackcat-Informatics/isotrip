@@ -185,8 +185,8 @@ impl Graphs<'_, '_> {
             let value = match (cell, &field.kind) {
                 (Cell::Null, _) => self.known(Term::Null.with(NULL))?,
                 (Cell::Text(text), _) => self.literal(text, XSD_STRING)?,
-                (Cell::Utc(ms), _) => {
-                    let s = value::timestamp(*ms)
+                (Cell::Utc(ms), kind) => {
+                    let s = value::timestamp(kind, *ms)
                         .ok_or_else(|| self.m.error(Code::Type, "invalid timestamp"))?;
                     self.literal(&s, XSD_DATE_TIME)?
                 }

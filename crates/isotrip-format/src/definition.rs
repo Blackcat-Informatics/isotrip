@@ -1838,7 +1838,7 @@ impl Plan {
         let scalar = match field.kind {
             Kind::Text | Kind::Enum(_) => Scalar::Text,
             Kind::List => Scalar::TextList,
-            Kind::Utc => Scalar::Milliseconds,
+            Kind::Utc | Kind::Instant => Scalar::Milliseconds,
             Kind::Scaled { scale, .. } if scale <= b.precision => Scalar::Decimal,
             Kind::Scaled { .. } => return Err(Code::Excluded),
         };

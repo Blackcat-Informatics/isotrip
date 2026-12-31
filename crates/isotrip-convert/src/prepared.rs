@@ -922,6 +922,7 @@ fn kind(out: &mut Encoder<'_>, kind: &Kind) -> Result<()> {
         }
         Kind::Utc => out.u(3)?,
         Kind::List => out.u(4)?,
+        Kind::Instant => out.u(5)?,
     }
     Ok(())
 }

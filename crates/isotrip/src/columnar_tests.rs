@@ -69,7 +69,7 @@ fn compile(token: &str, fields: &str, bindings: &[Binding], limits: Amounts) -> 
 }
 
 fn bound(token: &str, fields: &str) -> Profile {
-    compile(token, fields, &BINDINGS, Amounts::default())
+    compile(token, fields, &BINDINGS, Amounts::PORTABLE)
 }
 
 /// A null list, an empty list and a list with a null, an empty and a repeated element.
@@ -345,7 +345,7 @@ fn a_typed_mapping_stays_within_the_ceilings_of_its_binding() -> Outcome {
             (mapped, Ok(b"2 rows".to_vec())),
             (mapped - 1, Err(Some(ceiling))),
         ] {
-            let mut ceilings = Amounts::default();
+            let mut ceilings = Amounts::PORTABLE;
             ceilings.set(quantity, limit);
             let binding = compile("parquet-1", FLAT, &BINDINGS, ceilings);
             let engine = Engine::new(&stop)
@@ -608,7 +608,7 @@ fn a_wrong_binding_or_pin_refuses_without_a_product() -> Outcome {
         &Store::from([(pin.clone(), declared)]),
         &BINDINGS,
         None,
-        Amounts::default(),
+        Amounts::PORTABLE,
         &stop,
     )
     .expect_err("digest mismatch");
@@ -628,7 +628,7 @@ fn an_incompatible_direction_or_unsupported_value_refuses_without_a_product() ->
             codec: Alias::lookup("parquet")?,
             direction: Direction::Read,
         }],
-        Amounts::default(),
+        Amounts::PORTABLE,
     );
     let engine_reading = engine(&stop, Amounts::PORTABLE).with_binding(&reading)?;
     let unit = mapped_unit(&engine_reading, TRIG)?;
@@ -728,7 +728,7 @@ fn a_corrupt_late_batch_or_an_exhausted_limit_refuses_without_a_product() -> Out
     );
 
     // An exhausted ceiling of the binding refuses the read.
-    let mut small = Amounts::default();
+    let mut small = Amounts::PORTABLE;
     small.set(Quantity::Rows, 2);
     for (token, bytes, from) in [
         ("parquet-1", &parquet, carrier("parquet")),

@@ -148,7 +148,7 @@ impl<'a> Context<'a> {
     /// exceeding the configured byte budget.
     pub fn discover(&self) -> Result<Vec<u8>> {
         self.discover_with(&crate::host::Local::installed(
-            isotrip_format::Amounts::default(),
+            isotrip_format::Amounts::PORTABLE,
         ))
     }
 

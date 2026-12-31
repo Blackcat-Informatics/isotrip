@@ -108,7 +108,8 @@ def profiled_pages(send, files, contract, expected):
                    data_page_version="2.0", store_decimal_as_integer=True, row_group_size=2)
     source = sink.getvalue().to_pybytes()
     # Unknown field 100 is a compact struct with 65 nested structs. A
-    # structural read admits it at depth 96. The profile caps depth at 64.
+    # structural read admits it at depth 96, and so does the profile. The
+    # profile refuses it where the caller sets depth 64.
     equal(source[-9], 0)
     extra = b"\x0c\xc8\x01" + b"\x1c" * 65 + b"\0" * 66
     length = int.from_bytes(source[-8:-4], "little") + len(extra)
@@ -118,7 +119,9 @@ def profiled_pages(send, files, contract, expected):
                 "source": deep.hex(), "authority": authority}, "converted")
     observe(bytes.fromhex(raw["primary"]), "arrow", expected)
     profiled = command(dict(contract, input=digest(deep)), deep, [PARQUET[-1], ARROW[-1]])
-    equal(send(dict(profiled, authority=authority), "error")["error"]["code"], "E_LIMIT")
+    send(dict(profiled, authority=authority), "committed")
+    shallow = {"limits": {"Depth": "64"}}
+    equal(send(dict(profiled, authority=shallow), "error")["error"]["code"], "E_LIMIT")
     for name, revision in (("wide", "1"), ("narrow", "2")):
         pin = (files / f"{name}.pin").read_bytes().hex()
         spec = (files / f"{name}.cbor").read_bytes()

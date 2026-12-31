@@ -475,28 +475,6 @@ value = 'the default bounds of the type engine'
 note = 'Options made from limits alone take the default bounds.'
 
 [[limit]]
-id = 'limit:isotrip-profile:amounts-default'
-path = 'crates/isotrip-format/src/limits.rs'
-anchor = 'impl Default for Amounts'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'default ceiling of each charged quantity'
-value = '1,048,576 for most quantities, 256 pins, path 64, 4096 edges, depth 32, 4096 fields, checks and facts, 64 digits, 64 MiB of scratch and 16 MiB of work'
-note = 'The code holds a preset that the caller selects by calling `Amounts::default` and adjusts for each quantity before compilation.'
-
-[[limit]]
-id = 'limit:isotrip-profile:depth-cap'
-path = 'crates/isotrip-profile/src/compile.rs'
-anchor = '.min(64)'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'nesting depth of a declaration'
-value = '64'
-note = 'The walk of a declaration recurses, so a depth above the cap is lowered to it whatever the caller sets.'
-
-[[limit]]
 id = 'limit:isotrip-radio:fields'
 path = 'crates/isotrip-radio/src/lib.rs'
 anchor = 'pub const MAX_FIELDS: usize = 32'

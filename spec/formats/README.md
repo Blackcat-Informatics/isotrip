@@ -112,6 +112,44 @@ from the width of a field, is an invariant of its operation. An extent
 that enters an identifier belongs to the accepted structure that the
 definition declares and grants no limit.
 
+### Portable preset
+
+The portable preset, `Amounts::PORTABLE`, is a set of ceilings that a caller
+selects by name; no type supplies it by default. Loading an installed record
+declaration and several package presets start from it. The host
+command starts its operation ceilings from it and applies each ceiling that
+the caller states. For a command document, the tree, matrix, document and
+part ceilings start from their own presets, which the caller can only lower.
+`isotrip convert` applies the caller's ceilings to all of them. Each ceiling
+is inclusive and
+counts the quantity of its name.
+
+| Quantity | Ceiling |
+| --- | ---: |
+| `DeclarationBytes` | 1048576 |
+| `Pins` | 256 |
+| `Edges` | 4096 |
+| `Path` | 64 |
+| `Depth` | 32 |
+| `Values` | 1048576 |
+| `Text` | 1048576 |
+| `Fields` | 4096 |
+| `Checks` | 4096 |
+| `Facts` | 4096 |
+| `Input` | 1048576 |
+| `Decoded` | 1048576 |
+| `Product` | 1048576 |
+| `Rows` | 1048576 |
+| `Cells` | 1048576 |
+| `Evaluations` | 1048576 |
+| `Assertions` | 1048576 |
+| `Lookups` | 1048576 |
+| `Additions` | 1048576 |
+| `Quads` | 1048576 |
+| `Digits` | 64 |
+| `Scratch` | 67108864 |
+| `Work` | 16777216 |
+
 ## 5. Identity of a definition
 
 A definition is immutable. A pin names it by identifier, revision and a

@@ -45,6 +45,9 @@ pub enum Domain {
     Octets,
     /// Gregorian UTC seconds, years 0001 through 9999.
     Utc,
+    /// Gregorian UTC milliseconds in the same years. The registered mapping
+    /// has no such type, so only an embedded type expression declares it.
+    Instant,
     /// Ordered finite lists, including the empty list.
     Sequence(Box<Self>),
     /// Named slots in schema order.
@@ -118,9 +121,21 @@ impl Domain {
         }
     }
 
-    /// Return the corresponding GMEOW mathematics terms.
+    /// Whether the registered mapping defines every component.
+    fn registered(&self) -> bool {
+        match self {
+            Self::Instant => false,
+            Self::Sequence(t) | Self::Nullable(t) => t.registered(),
+            Self::Record(fields) => fields.iter().all(|field| field.domain.registered()),
+            Self::Choice(cases) => cases.iter().all(|(_, domain)| domain.registered()),
+            _ => true,
+        }
+    }
+
+    /// Return the corresponding GMEOW mathematics terms, or `None` for a
+    /// domain outside the registered mapping.
     #[must_use]
-    pub const fn mapping(&self) -> Mapping {
+    pub const fn mapping(&self) -> Option<Mapping> {
         macro_rules! terms {
             ($stem:literal,$suffix:literal) => {
                 Mapping {
@@ -130,7 +145,7 @@ impl Domain {
                 }
             };
         }
-        match self {
+        Some(match self {
             Self::Boolean => terms!("boolean", "Domain"),
             Self::Integer => terms!("unboundedInteger", "Domain"),
             Self::Range(..) => terms!("integerRange", "Domain"),
@@ -140,11 +155,12 @@ impl Domain {
             Self::Enum(_) => terms!("state", "Domain"),
             Self::Octets => terms!("octetString", "Domain"),
             Self::Utc => terms!("utcSecond", "Domain"),
+            Self::Instant => return None,
             Self::Sequence(_) => terms!("sequence", "Constructor"),
             Self::Record(_) => terms!("record", "Constructor"),
             Self::Choice(_) => terms!("choice", "Constructor"),
             Self::Nullable(_) => terms!("nullable", "Constructor"),
-        }
+        })
     }
 }
 
@@ -166,11 +182,15 @@ impl Engine<'_, '_> {
     /// Admit the exact JSON declaration S, retaining its original bytes.
     ///
     /// # Errors
-    /// Rejects unknown types, bad arities, duplicate names, invalid parameters,
+    /// Rejects unknown types, types outside the registered mapping, bad
+    /// arities, duplicate names, invalid parameters,
     /// exhausted limits and cancellation.
     pub fn declare(&mut self, text: &str) -> Result<Declaration> {
         let raw = self.parse(text.as_bytes(), Some(Error::Schema("invalid schema JSON")))?;
         let root = self.domain_from_json(&raw)?;
+        if !root.registered() {
+            return Err(Error::Schema("type outside the registered mapping"));
+        }
         Ok(Declaration {
             text: text.to_owned(),
             root,
@@ -224,6 +244,7 @@ impl Engine<'_, '_> {
             ("rational", []) => Domain::Rational,
             ("text", []) => Domain::Text,
             ("utc", []) => Domain::Utc,
+            ("instant", []) => Domain::Instant,
             ("octets", []) => Domain::Octets,
             ("sequence", [t]) => Domain::Sequence(Box::new(self.domain(t, depth + 1)?)),
             ("nullable", [t]) => {

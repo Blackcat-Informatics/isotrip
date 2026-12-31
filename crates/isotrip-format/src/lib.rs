@@ -158,10 +158,13 @@ pub enum Kind {
         /// Largest permitted coefficient.
         high: i32,
     },
-    /// UTC time in milliseconds.
+    /// UTC time in milliseconds. A profile declaration admits only whole seconds
+    /// of it, while a column read from a file can hold any millisecond.
     Utc,
     /// Ordered list of nullable text.
     List,
+    /// UTC time at any millisecond.
+    Instant,
 }
 
 /// One cell in declaration order. A null and an empty list are distinct.

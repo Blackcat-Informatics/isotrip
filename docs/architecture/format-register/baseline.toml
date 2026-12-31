@@ -1247,20 +1247,6 @@ anchor = 'bounds: Bounds::default(),'
 count = 1
 
 [[row]]
-id = 'limit:isotrip-profile:amounts-default'
-state = 'bypass'
-path = 'crates/isotrip-format/src/limits.rs'
-anchor = 'impl Default for Amounts'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-profile:depth-cap'
-state = 'bypass'
-path = 'crates/isotrip-profile/src/compile.rs'
-anchor = '.min(64)'
-count = 1
-
-[[row]]
 id = 'limit:isotrip-radio:fields'
 state = 'annotation'
 path = 'crates/isotrip-radio/src/lib.rs'
@@ -2011,9 +1997,9 @@ count = 1
 
 [[row]]
 id = 'selector:isotrip-profile:whole-second'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-profile/src/value.rs'
-anchor = 'ms % 1000 == 0 && instants().is_some_and(|range| range.contains(&ms))'
+anchor = 'Kind::Utc => ms % 1000 == 0,'
 count = 1
 
 [[row]]
@@ -2487,8 +2473,8 @@ bypass = 3
 
 [[name]]
 id = 'name:crates/isotrip-profile/src/limits.rs:json'
-count = 25
-bypass = 25
+count = 23
+bypass = 23
 
 [[name]]
 id = 'name:crates/isotrip-profile/src/resolve.rs:json'
@@ -2502,8 +2488,8 @@ bypass = 8
 
 [[name]]
 id = 'name:crates/isotrip-profile/src/value.rs:gpd'
-count = 5
-bypass = 5
+count = 4
+bypass = 4
 
 [[name]]
 id = 'name:crates/isotrip-profile/src/value.rs:json'

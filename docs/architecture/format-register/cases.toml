@@ -70,6 +70,12 @@ fixture = 'crates/isotrip/tests/listed-text.trig'
 note = 'Prepare one mapping of a list under the installed table definition and under two that state different separators. Run each plan on an engine of every definition, to a typed file and to text. The plan reads the list as its own definition states, and each other engine refuses it as another binding. An example of the same build prepares and runs the plans, since no command prepares a mapping apart from its run.'
 
 [[case]]
+id = 'case:profiles:instant-resolution'
+state = 'met'
+fixture = 'crates/isotrip/tests/events-row-groups.parquet'
+note = 'Two declarations of one field, as `utc` and as `instant`, decide whether a file with a fraction of a second converts. The instant keeps its milliseconds to a stream and back, and the `utc` declaration refuses it with `E_TYPE` in both directions. Both declarations convert the same file of whole seconds.'
+
+[[case]]
 id = 'case:outline:heading-admission'
 state = 'met'
 fixture = 'crates/isotrip/tests/outline.txt'

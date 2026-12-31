@@ -352,7 +352,8 @@ fn validate(columns: Columns<'_>, table: &[Row], meter: &mut Meter<'_>) -> Resul
             match (&row[i], column.kind) {
                 (Cell::Null, _) if column.nullable => (),
                 (Cell::Text(s), Kind::Text | Kind::Enum(_)) => meter.string(s.len())?,
-                (Cell::Utc(_), Kind::Utc) | (Cell::Scaled(_), Kind::Scaled { .. }) => (),
+                (Cell::Utc(_), Kind::Utc | Kind::Instant)
+                | (Cell::Scaled(_), Kind::Scaled { .. }) => (),
                 (Cell::List(values), Kind::List) => {
                     meter.cells(values.len())?;
                     for value in values {

@@ -48,7 +48,7 @@ fn compile(token: &str, fields: &str, stop: &Cancellation) -> Result<Profile, Er
         &store,
         &BINDINGS,
         None,
-        Amounts::default(),
+        Amounts::PORTABLE,
         stop,
     )?)
 }

@@ -5,6 +5,21 @@
 
 ## Unreleased
 
+- A language 1 profile has the cell type `["instant"]`, which admits a UTC
+  instant at any millisecond in the years 0001 through 9999. Its text has
+  exactly three fractional digits. `["utc"]` keeps its meaning and admits
+  whole seconds only. `Domain::mapping` returns `Option<Mapping>`, which is
+  `None` for the new domain. `Domain` and `Kind` each gain an `Instant`
+  variant.
+
+- `Amounts` has no `Default`. A caller names a preset such as
+  `Amounts::PORTABLE`, which holds the same values.
+
+- `Profile::compile` applies the `Depth` ceiling of the caller to the JSON
+  nesting of a declaration, where it lowered a larger one to 64. A type
+  expression still nests at most 64 levels, and a deeper one is refused
+  with `Code::Limit` and `Quantity::Depth`.
+
 - A language 1 profile admits a scaled type of up to nine fractional digits
   and any interval of a signed 32-bit coefficient. The storage definition
   decides which columns and coefficients a file holds: a scale above its

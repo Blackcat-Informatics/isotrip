@@ -124,7 +124,8 @@ impl Schema<'_> {
                 let a = self.field(left, m)?;
                 let b = self.field(right, m)?;
                 for i in [a, b] {
-                    if self.fields[i].kind != Kind::Utc || self.fields[i].nullable {
+                    let f = &self.fields[i];
+                    if !matches!(f.kind, Kind::Utc | Kind::Instant) || f.nullable {
                         return Err(m.schema("before needs mandatory UTC operands"));
                     }
                 }

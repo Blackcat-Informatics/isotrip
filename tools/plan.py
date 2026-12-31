@@ -14,6 +14,7 @@ from typing import Any
 # Markdown that a job reads. The workspace gate reads every optimization guide and their summary,
 # the identity test includes the climate example, a release test packs the README of the
 # command, and the Markdown tests include the specification of their crate and two fixtures.
+# A format test includes the formats specification, which states the portable preset.
 # The format guard compares the generated document of the format register and counts the
 # anchor of each route row in the document that defines the route.
 GUIDE = "OPTIMIZATIONS.md"
@@ -36,6 +37,7 @@ READ = frozenset({
     "integrations/README.md",
     "spec/README.md",
     "spec/fidelity/isotrip-fidelity-0.3.md",
+    "spec/formats/README.md",
     "spec/loss-ledger/README.md",
     "spec/profiles/README.md",
     "spec/protocol/isotrip-specification-0.3.md",

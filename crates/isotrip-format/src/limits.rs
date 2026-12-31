@@ -84,16 +84,10 @@ impl Quantity {
     ];
 }
 
-/// Counts indexed by [`Quantity`]. Supply limits with [`Self::default`]
+/// Counts indexed by [`Quantity`]. Name a preset such as [`Self::PORTABLE`]
 /// and use [`Self::set`] to adjust individual entries before compilation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Amounts([usize; Quantity::ALL.len()]);
-
-impl Default for Amounts {
-    fn default() -> Self {
-        Self::PORTABLE
-    }
-}
 
 impl Index<Quantity> for Amounts {
     type Output = usize;

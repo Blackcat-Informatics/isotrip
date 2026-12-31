@@ -65,7 +65,7 @@ fn required_profile() -> Profile {
         &store,
         &BINDINGS,
         None,
-        Amounts::default(),
+        Amounts::PORTABLE,
         &Stop::default(),
     )
     .expect("test profile")
@@ -76,7 +76,7 @@ fn measure(profile: &Profile, name: &str, bytes: &[u8]) -> (bool, i64) {
     let stop = Stop::default();
     let window = CurrentThreadWindow::open();
     let accepted = if name == MATRIX {
-        match Matrices::installed().read(bytes, Amounts::default(), &stop) {
+        match Matrices::installed().read(bytes, Amounts::PORTABLE, &stop) {
             Ok(_) => true,
             Err(Error::Invalid(_)) => false,
             Err(other) => panic!("{name}: {other}"),
@@ -103,7 +103,7 @@ fn rows_that_a_stream_does_not_hold_are_refused_before_they_are_reserved() {
     let mut damaged = stored(MATRIX);
     damaged[8..12].copy_from_slice(&u32::MAX.to_le_bytes());
     assert!(matches!(
-        Matrices::installed().read(&damaged, Amounts::default(), &Stop::default()),
+        Matrices::installed().read(&damaged, Amounts::PORTABLE, &Stop::default()),
         Err(Error::Ipc(ArrayRefusal {
             kind: ArrayFault::Bounds,
             at: 0
