@@ -27,18 +27,18 @@ dependencies = [
 
 [[package]]
 name = "isotrip-core"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "isotrip-derive"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "thin-rust-hex",
 ]
 
 [[package]]
 name = "isotrip-events"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "isotrip-value",
  "purrdf-hash",
@@ -47,7 +47,7 @@ dependencies = [
 
 [[package]]
 name = "isotrip-format"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "isotrip-core",
  "isotrip-events",
@@ -86,7 +86,7 @@ dependencies = [
 
 [[package]]
 name = "isotrip-json"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "isotrip-format",
  "isotrip-tree",
@@ -98,7 +98,7 @@ dependencies = [
 
 [[package]]
 name = "isotrip-markdown"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "isotrip-outline",
  "purrdf-core",
@@ -109,7 +109,7 @@ dependencies = [
 
 [[package]]
 name = "isotrip-mime"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "isotrip-format",
  "isotrip-parts",
@@ -122,7 +122,7 @@ dependencies = [
 
 [[package]]
 name = "isotrip-org"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "isotrip-format",
  "isotrip-outline",
@@ -137,7 +137,7 @@ dependencies = [
 
 [[package]]
 name = "isotrip-outline"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "isotrip-format",
  "purrdf-hash",
@@ -147,7 +147,7 @@ dependencies = [
 
 [[package]]
 name = "isotrip-parts"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "isotrip-format",
  "purrdf-hash",
@@ -157,7 +157,7 @@ dependencies = [
 
 [[package]]
 name = "isotrip-toml"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "isotrip-format",
  "isotrip-tree",
@@ -170,7 +170,7 @@ dependencies = [
 
 [[package]]
 name = "isotrip-tree"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "isotrip-core",
  "isotrip-events",
@@ -185,7 +185,7 @@ dependencies = [
 
 [[package]]
 name = "isotrip-value"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "isotrip-derive",
  "purrdf-hash",
@@ -198,7 +198,7 @@ dependencies = [
 
 [[package]]
 name = "isotrip-yaml"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "isotrip-format",
  "isotrip-tree",

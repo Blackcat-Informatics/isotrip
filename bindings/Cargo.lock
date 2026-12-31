@@ -33,7 +33,7 @@ checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
 
 [[package]]
 name = "isotrip"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "isotrip-columnar",
  "isotrip-convert",
@@ -65,14 +65,14 @@ dependencies = [
 
 [[package]]
 name = "isotrip-cli"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "isotrip",
 ]
 
 [[package]]
 name = "isotrip-columnar"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "isotrip-core",
  "isotrip-format",
@@ -83,7 +83,7 @@ dependencies = [
 
 [[package]]
 name = "isotrip-convert"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "isotrip-format",
  "isotrip-json",
@@ -111,18 +111,18 @@ dependencies = [
 
 [[package]]
 name = "isotrip-core"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "isotrip-derive"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "thin-rust-hex",
 ]
 
 [[package]]
 name = "isotrip-events"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "isotrip-value",
  "purrdf-hash",
@@ -131,7 +131,7 @@ dependencies = [
 
 [[package]]
 name = "isotrip-exchange"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "isotrip-core",
  "isotrip-format",
@@ -148,7 +148,7 @@ dependencies = [
 
 [[package]]
 name = "isotrip-format"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "isotrip-core",
  "isotrip-events",
@@ -159,7 +159,7 @@ dependencies = [
 
 [[package]]
 name = "isotrip-gpd"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "isotrip-core",
  "purrdf-lex",
@@ -171,7 +171,7 @@ dependencies = [
 
 [[package]]
 name = "isotrip-json"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "isotrip-format",
  "isotrip-tree",
@@ -183,7 +183,7 @@ dependencies = [
 
 [[package]]
 name = "isotrip-ledger"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "isotrip-format",
  "isotrip-value",
@@ -196,7 +196,7 @@ dependencies = [
 
 [[package]]
 name = "isotrip-markdown"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "isotrip-outline",
  "purrdf-core",
@@ -207,7 +207,7 @@ dependencies = [
 
 [[package]]
 name = "isotrip-matrix"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "isotrip-format",
  "thin-rust-delimited",
@@ -215,7 +215,7 @@ dependencies = [
 
 [[package]]
 name = "isotrip-mime"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "isotrip-format",
  "isotrip-parts",
@@ -228,7 +228,7 @@ dependencies = [
 
 [[package]]
 name = "isotrip-model"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "isotrip-core",
  "isotrip-format",
@@ -241,7 +241,7 @@ dependencies = [
 
 [[package]]
 name = "isotrip-octets"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "isotrip-core",
  "isotrip-format",
@@ -251,7 +251,7 @@ dependencies = [
 
 [[package]]
 name = "isotrip-org"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "isotrip-format",
  "isotrip-outline",
@@ -266,7 +266,7 @@ dependencies = [
 
 [[package]]
 name = "isotrip-outline"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "isotrip-format",
  "purrdf-hash",
@@ -276,7 +276,7 @@ dependencies = [
 
 [[package]]
 name = "isotrip-parts"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "isotrip-format",
  "purrdf-hash",
@@ -286,7 +286,7 @@ dependencies = [
 
 [[package]]
 name = "isotrip-profile"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "isotrip-core",
  "isotrip-format",
@@ -302,7 +302,7 @@ dependencies = [
 
 [[package]]
 name = "isotrip-python"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "isotrip",
  "pyo3",
@@ -310,7 +310,7 @@ dependencies = [
 
 [[package]]
 name = "isotrip-rdf"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "isotrip-format",
  "isotrip-model",
@@ -326,7 +326,7 @@ dependencies = [
 
 [[package]]
 name = "isotrip-toml"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "isotrip-format",
  "isotrip-tree",
@@ -339,7 +339,7 @@ dependencies = [
 
 [[package]]
 name = "isotrip-tree"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "isotrip-core",
  "isotrip-events",
@@ -354,7 +354,7 @@ dependencies = [
 
 [[package]]
 name = "isotrip-value"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "isotrip-derive",
  "purrdf-hash",
@@ -367,7 +367,7 @@ dependencies = [
 
 [[package]]
 name = "isotrip-wasm"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "isotrip",
  "wasm-bindgen",
@@ -375,7 +375,7 @@ dependencies = [
 
 [[package]]
 name = "isotrip-wire"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "isotrip-core",
  "isotrip-format",
@@ -390,7 +390,7 @@ dependencies = [
 
 [[package]]
 name = "isotrip-yaml"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "isotrip-format",
  "isotrip-tree",
