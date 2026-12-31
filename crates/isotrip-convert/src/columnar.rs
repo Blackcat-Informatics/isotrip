@@ -826,6 +826,11 @@ impl Engine<'_> {
     /// The assets that a unit of this engine admits before a file is chosen
     /// for it: those of the file that carries a witness. An engine without a
     /// file of complete units writes no asset and uses the rules of the model.
+    ///
+    /// A unit keeps these rules. Writing it to another registered unit file
+    /// is refused with `E_PROFILE` when that file reads one of its assets in
+    /// another way, before any output is written. The target never re-admits
+    /// the source.
     pub(super) fn asset_rules(&self) -> &Arc<[isotrip_format::AssetRule]> {
         match self.physical.unit_files() {
             [file, ..] => file.asset_rules(),
