@@ -1,0 +1,37 @@
+// SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
+// SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
+
+/// Native consumer of the four annotated comparison cases.
+namespace verify
+
+priv fn check(folder: str) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, format_spec.Refusal } {
+    let limits = format_spec.Limits {}
+    let data = std.sys.Fs.read("$folder/directory")?
+    let pin = std.bytes.to_str(std.sys.Fs.read("$folder/root.sha256")?)?
+    let offsets = ["17", "125", "640", "640"]
+    let rules = ["docs/v2/P5.md#P5-5", "docs/v2/P1.md#P1-68", "docs/v2/P1.md#P1-30", "docs/v2/P1.md#P1-30"]
+    for i in 0..4 {
+        let page = "walk/0${i+1}"
+        let ref = format_spec.lookup(data, pin, "", page, limits)?
+        let bytes = std.sys.Fs.read("$folder/objects/${ref.source}")?
+        let q = format_spec.Query { kind: "field", offset: offsets[i].clone(), target: rules[i].clone() }
+        let found = format_spec.query(bytes, ref.source, page, q, limits, false)?
+        let key = rules[i].split("#")[0].clone()
+        let part = format_spec.lookup(data, pin, "", key, limits)?
+        let file = std.sys.Fs.read("$folder/objects/${part.source}")?
+        let field = if i == 0 { "count" } else if i == 1 { "tail" } else { "locator" }
+        let result = format_spec.query(file, part.source, key,
+            format_spec.Query { id: rules[i].clone(), relation: "~governed-by", target: "$page#$field" }, limits, false)?
+        if found.total == 0 || result.total != 1 { fail format_spec.Refusal { reason: "missing annotation" } }
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let args = std.os.args()
+    if args.len() != 1 { std.sys.Stdio.eprintln("usage: verify EDITION"); return 2 }
+    check(args[0]) catch {
+        format_spec.Refusal { reason } => { std.sys.Stdio.eprintln(reason); return 1 }
+        _ => { std.sys.Stdio.eprintln("cannot read native verification inputs"); return 1 }
+    }
+    0
+}

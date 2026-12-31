@@ -38,6 +38,14 @@ as one that reads its settings from a TOML file into a derived structure.
 The [foundations](docs/architecture/README.md#foundations) state how far
 its dependencies are free of RDF today.
 
+## Explore specifications
+
+[Publish a specification](examples/format-spec/README.md) with Rust and
+open the result in the standalone explorer. Use the [Blood library](blood/README.md)
+to build a custom reader with the same search, byte ranges, references and
+comparisons. The [publication contract](spec/formats/publication.md) keeps
+these reading tools independent of the conversion engine.
+
 ## Explore the design
 
 The design extends the draft toward computable profiles. A publisher can
@@ -441,6 +449,7 @@ affect byte comparisons.
 
 | Term | Meaning |
 | --- | --- |
+| Specification edition | A pinned collection of sources, linked passages, examples and evidence. |
 | Profile | A versioned interpretation with an admitted domain, mapping rules and checks. |
 | Adapter | Software that reads or writes a physical format. |
 | Route | A named mapping in one direction with explicit comparison and recovery rules. |

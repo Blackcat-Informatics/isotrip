@@ -1,0 +1,60 @@
+// SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
+// SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
+
+namespace format_spec
+
+/// Inline emphasis, identifiers and exact citations. Text stays inert.
+@derive(std.Json)
+pub struct Run { pub text: str, pub style: str, pub target: str }
+
+priv fn word(b: u8) -> bool {
+    b == '-' || (b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+}
+
+priv fn emit(mut runs: Vec<Run>, text: str, style: str, cites: Map<str,str>) {
+    if text == "" { return }
+    let from = 0u64
+    let i = 0u64
+    while i < text.len() {
+        if !word(text.byte(i)) { i += 1; continue }
+        let start = i
+        while i < text.len() && word(text.byte(i)) { i += 1 }
+        if cites.get_cloned(text[start..i]) is .Some(target) {
+            if start > from { runs.push(Run { text: text[from..start].clone(), style: style.clone(), target: "" }) }
+            runs.push(Run { text: text[start..i].clone(), style: style.clone(), target })
+            from = i
+        }
+    }
+    if from < text.len() { runs.push(Run { text: text[from..].clone(), style: style.clone(), target: "" }) }
+}
+
+/// Extract presentation runs without interpreting markup as executable content.
+/// Only a citation explicitly resolved by the publisher can be interactive.
+pub fn passage(e: Entry) -> Vec<Run> {
+    let cites: Map<str,str> = Map.new()
+    for link in e.links {
+        if link.relation == "cites" && try { link.target.split_once("#")? } is .Ok(parts) {
+            cites.insert(parts.after.clone(), link.target.clone())
+        }
+    }
+    let runs: Vec<Run> = Vec.new()
+    let text = e.body
+    let start = 0u64
+    let i = 0u64
+    while i < text.len() {
+        let code = text.byte(i) == 96
+        if !code && !(text.byte(i) == '*' && i + 1 < text.len() && text.byte(i+1) == '*') {
+            i += 1
+            continue
+        }
+        let mark = if code { "`" } else { "**" }
+        let after = i + mark.len()
+        let .Ok(parts) = try { text[after..].split_once(mark)? } else { break }
+        emit(mut runs, text[start..i], "", cites)
+        emit(mut runs, parts.before, if code { "code" } else { "strong" }, cites)
+        start = after + parts.before.len() + mark.len()
+        i = start
+    }
+    emit(mut runs, text[start..], "", cites)
+    runs
+}

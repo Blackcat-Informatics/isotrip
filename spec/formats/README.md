@@ -10,6 +10,9 @@ gives the reason and the state of the implementation. The
 [check against the adapter programme](../../docs/architecture/format-programme.md)
 gives the cases that the statements of sections 2 to 4 answer.
 
+The [specification publication](publication.md) connects these declarations
+to their texts, examples, evidence and comparisons for interactive reading.
+
 ## 1. The rule
 
 A format is a definition. Code names no format.

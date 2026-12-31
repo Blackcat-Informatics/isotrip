@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
+# SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
+edition	https://isotrip.dev/editions/isotrip-03	1	isotrip 0.3	Wire specification and fidelity contract	768c99d334430e2c55421b4a63ab3d067d6c7670	LICENSING.md
+authoring	.md	application/n-quads
+inventory	592f0832ba4a2072eb2bc76235a3e040b977b6c108af3c25229af8f6259ce02b
+document	spec/protocol/	Normative
+document	spec/fidelity/	Normative
+document	spec/formats/	Definitions
+document	spec/profiles/	Profile
+document	spec/registries/	Registry
+document		Reference

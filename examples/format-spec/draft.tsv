@@ -1,0 +1,32 @@
+# SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
+# SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
+edition	https://isotrip.dev/editions/gts-v2	1	GTS v2 · Draft 1	Implementer draft	1cfbe35212468b85325416e8179c3ec97b23e0e3	LICENSING.md
+authoring	.md	application/n-quads
+inventory	e1170a6eef8f65df0954aeb5ca20d4459b98349e3b3cb6b3137e98ab01d7a3e1
+document	docs/v2/P1.md	Normative	P1
+document	docs/v2/P2.md	Normative	P2	registry
+document	docs/v2/P3.md	Normative	P3
+document	docs/v2/P4.md	Normative	P4
+document	docs/v2/P5.md	Normative	P5
+document	docs/v2/P6.md	Normative	P6
+document	docs/v2/P7.md	Normative	P7
+document	docs/v2/P8.md	Normative	P8
+document	docs/v2/P9.md	Normative	P9
+document	docs/v2/L1.md	Normative	L1
+document	docs/v2/PF-dist.md	Profile	PF-dist
+document	docs/v2/PF-stream.md	Profile	PF-stream
+document	docs/v2/PF-files.md	Profile	PF-files
+document	docs/v2/PF-container.md	Profile	PF-container
+document	docs/v2/PF-bundle.md	Profile	PF-bundle
+document	docs/v2/PF-evidence.md	Profile	PF-evidence
+document	docs/GTS-SPEC.md	Overview
+document	docs/i18n/	Localized
+document	docs/proposals/	Proposal
+document	docs/companion/	Companion
+document	docs/v2/FIXTURES.md	Fixtures	FX-
+document	docs/v2/GUIDE-	Guide
+document	docs/v2/README.md	Overview
+document	ietf/	Proposal
+document	vectors/	Examples
+document	DIFFERENCES_IN_v2.md	Rationale
+document		Reference
