@@ -205,15 +205,15 @@ pub(super) fn local(doc: &mut Value, stop: &crate::Cancellation) -> Result<crate
     if !aliases.is_empty() || selected.into_iter().any(Option::is_some) {
         let files = store(&mut fields, *limits)?;
         select_records(registry, [table, losses], &files, limits, stop)?;
+        if let Some(key) = catalog {
+            extend(registry, &key, &files, limits, stop)?;
+        }
         if let Some(key) = protocol {
             select_protocol(registry, &key, &files, limits, stop)?;
         }
         if let Some(key) = contract {
             let root = pin(&key, limits[Quantity::DeclarationBytes])?;
             registry.select_contract(&root, &files, limits, stop)?;
-        }
-        if let Some(key) = catalog {
-            extend(registry, &key, &files, limits, stop)?;
         }
         for (name, root) in aliases {
             let alias = registry

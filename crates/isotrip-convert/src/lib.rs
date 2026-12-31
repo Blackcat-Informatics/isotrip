@@ -109,7 +109,7 @@ pub struct Delivered<'a> {
 /// What a recovery restored.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Restored {
-    /// The original file, which the witness carries as its first asset.
+    /// The original file, which the witness carries as a source asset.
     Source,
     /// The document inside the source layers. The encoded file is not restored.
     Content,
@@ -138,10 +138,14 @@ pub struct Recovered {
 }
 
 impl Recovered {
-    /// The source document that the unit carries, if it has an asset.
+    /// The recovered source or inner document. Restoring only a logical unit
+    /// gives no original document, even when the unit contains assets.
     #[must_use]
     pub fn original(&self) -> Option<&Asset> {
-        self.unit.assets().get(self.position)
+        match self.restored {
+            Restored::Unit => None,
+            Restored::Source | Restored::Content => self.unit.assets().get(self.position),
+        }
     }
 
     /// Whether the delivered outputs bind every claim of the report.

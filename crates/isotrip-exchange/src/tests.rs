@@ -450,7 +450,9 @@ fn source_control_and_root_pins_are_separately_bound() {
 #[test]
 fn an_open_value_keeps_integers_and_refuses_a_number_past_binary64() {
     let stop = Cancellation::default();
-    let owner = isotrip_tree::events::installed(records::COMMAND).expect("installed");
+    let name = isotrip_format::ProtocolSpec::exchange().documents.command;
+    let alias = Alias::lookup(&name).expect("command registration");
+    let owner = isotrip_tree::events::installed(&alias.pin.id).expect("installed");
     let read = |text: &str| document::read(&owner, text.as_bytes(), &stop);
     for (written, kept) in [
         ("18446744073709551615", "18446744073709551615"),

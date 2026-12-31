@@ -81,11 +81,12 @@
   integer in an open member keeps every digit, where one outside 64 bits
   took a `binary64` spelling before.
 
-- `ProtocolSpec` has the new member `operation`, which names the operation
-  that reaches the exchange, and `ContractSpec` has the new member
-  `waivers`, the losses that a request may waive. The installed values are
-  `profile` and none. A supplied declaration must state both, so its pin
-  changes. The pins of the installed `contract/rows` and `protocol/exchange`
+- `ProtocolSpec` declares the `operation` that reaches the exchange and
+  the `documents` that bind each exchange role to a registration.
+  `ContractSpec` declares the `waivers` that a request may claim.
+  The installed definitions use `profile`, six named registrations and
+  no waivers. Supplied declarations must state these choices. Their pins
+  change. The pins of the installed `contract/rows` and `protocol/exchange`
   also change under revision 1. A protocol cannot take the name of an
   operation that the host runs itself. A command with an unknown operation
   and an invalid `authority` is refused with `E_SCHEMA` instead of

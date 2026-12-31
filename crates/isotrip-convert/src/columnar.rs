@@ -1037,11 +1037,14 @@ impl Engine<'_> {
     /// Refuse a unit that holds a table in the form of another definition. Its
     /// rows would otherwise be passed over without a record.
     pub(super) fn table_unit<'u>(&self, unit: &'u Unit) -> Result<Option<TableUnit<'u>>> {
+        let sources = |asset: &Asset| self.typed_format(&asset.media).is_some();
+        if unit.assets().len() > 2 || !unit.assets().iter().any(sources) {
+            return Ok(None);
+        }
         let plan = self.physical.table()?;
         if let Some(table) = self.recognize(plan, unit) {
             return Ok(Some(table));
         }
-        let sources = |asset: &&Asset| self.typed_format(&asset.media).is_some();
         // The text can follow a registration that this receiver lacks, so text
         // of an unknown media type counts as the rows.
         let text = |asset: &Asset| {
@@ -1051,8 +1054,8 @@ impl Engine<'_> {
                     && std::str::from_utf8(&asset.source).is_ok())
         };
         let foreign = match unit.assets() {
-            [one] => sources(&one),
-            [a, b] => (sources(&a) && text(b)) || (text(a) && sources(&b)),
+            [_] => true,
+            [a, b] => (sources(a) && text(b)) || (text(a) && sources(b)),
             _ => false,
         };
         if foreign {

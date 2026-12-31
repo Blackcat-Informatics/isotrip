@@ -6,8 +6,8 @@
 
 mod contract;
 pub use contract::{
-    ContractFields, ContractPlan, ContractSpec, ExchangeAction, ProtocolSpec, RecordChoice,
-    RecordPlan,
+    ContractFields, ContractPlan, ContractSpec, ExchangeAction, ExchangeDocuments, ProtocolSpec,
+    RecordChoice, RecordPlan,
 };
 mod table;
 pub use table::{ColumnProperty, Omission, TableAsset, TablePlan, TableSpec};

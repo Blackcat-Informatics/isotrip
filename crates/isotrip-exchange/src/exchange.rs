@@ -513,10 +513,10 @@ fn recover(
 }
 
 pub(super) fn run(bytes: &[u8], host: &Receiver<'_>, stop: &Cancellation) -> Result<Object> {
+    let protocol = &host.registry.exchange_protocol()?.rules;
     let value = host
         .documents
-        .parse(&host.record(super::records::COMMAND)?, bytes, stop)?;
-    let protocol = &host.registry.exchange_protocol()?.rules;
+        .parse(&host.record(&protocol.documents.command)?, bytes, stop)?;
     let mut cmd = Command::read(value, protocol).ok_or(Error::Schema)?;
     if cmd.op != protocol.operation {
         return Err(Error::Schema);

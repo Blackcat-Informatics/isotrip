@@ -219,9 +219,13 @@ fn table_unit(pin: &Pin, bytes: &[u8]) -> Result<Vec<u8>, Code> {
     let foreign = spec.assets.iter().any(
         |asset| matches!(asset, crate::TableAsset::Records { writer, .. } if writer == "tabbed"),
     );
-    match registry.table() {
-        Ok(plan) => assert_eq!(plan.unit.explicit_pin(), Some(pin)),
-        Err(code) => assert_eq!((foreign, code), (true, Code::Bind)),
+    if foreign {
+        assert_eq!(
+            registry.table().expect_err("unregistered writer"),
+            Code::Bind
+        );
+    } else {
+        assert_eq!(registry.table()?.unit.explicit_pin(), Some(pin));
     }
     canonical(&spec)
 }
@@ -253,13 +257,20 @@ fn every_published_definition_decodes_reencodes_and_matches_its_pin() {
         .iter()
         .find(|field| field.name == "storage")
         .expect("storage field");
-    assert!(matches!(
-        (storage.value)().shape,
-        Shape::TaggedEnum {
-            tag: EnumTag::Untagged,
-            ..
-        }
-    ));
+    let Shape::TaggedEnum {
+        tag: EnumTag::Untagged,
+        variants,
+        ..
+    } = (storage.value)().shape
+    else {
+        panic!("expected untagged storage alternatives");
+    };
+    for name in ["Image", "Unit"] {
+        assert!(
+            variants.iter().any(|variant| variant.name == name),
+            "{name}"
+        );
+    }
     let folder =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/definitions");
     let mut checked = 0;

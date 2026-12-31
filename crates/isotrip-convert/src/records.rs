@@ -11,15 +11,6 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 
 impl Engine<'_> {
-    fn requests_companion(&self, format: &Format) -> Result<bool> {
-        let Format::Matrix(alias) = format else {
-            return Ok(false);
-        };
-        Ok(self.records_writer()? == Some(alias)
-            && self.matrix(alias)?.controls().quote_empty
-                == isotrip_matrix::installed().controls().quote_empty)
-    }
-
     /// The empty asset of `profile` for the records of a table, and the matrix
     /// that writes it.
     pub(super) fn companion(
@@ -436,13 +427,8 @@ impl Engine<'_> {
                 self.check_companion(records, &checked)?;
             }
             charges.assets(unit.assets().len());
-            if let Some(records) = table.records
-                && self.requests_companion(format)?
-            {
-                charges.predict(step);
-                charges.observe(step, &checked, &[])?;
-                return Ok(records.source.clone());
-            }
+            // The companion verifies the source rows. Only the target writer
+            // determines their delimiter, quoting and record endings.
             charges.write(self, step, &checked, format, self.document.bytes)
         } else if let [asset] = unit.assets()
             && asset.content(unit.profiles()) == Some(isotrip_format::AssetContent::Rows)

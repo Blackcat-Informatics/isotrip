@@ -276,6 +276,14 @@ fn storage_alternatives() -> Description {
                     payload: VariantPayload::Newtype(EventBinding::describe),
                 },
                 VariantDescription {
+                    name: "Image",
+                    payload: VariantPayload::Newtype(ImageBinding::describe),
+                },
+                VariantDescription {
+                    name: "Unit",
+                    payload: VariantPayload::Newtype(UnitBinding::describe),
+                },
+                VariantDescription {
                     name: "Documents",
                     payload: VariantPayload::Newtype(DocumentBinding::describe),
                 },

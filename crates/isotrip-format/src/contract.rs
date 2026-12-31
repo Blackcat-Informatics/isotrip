@@ -321,6 +321,37 @@ pub enum ExchangeAction {
     Recover,
 }
 
+/// Registrations for the six documents of an exchange. Each carries a
+/// single root with named members.
+#[derive(Debug, Clone, PartialEq, Eq, Model)]
+pub struct ExchangeDocuments {
+    /// Request envelope.
+    pub command: String,
+    /// Preservation request.
+    pub contract: String,
+    /// Forecast of losses.
+    pub projection: String,
+    /// Observed losses.
+    pub realization: String,
+    /// Logical rows.
+    pub rows: String,
+    /// Information needed to reverse a projection.
+    pub residual: String,
+}
+
+impl ExchangeDocuments {
+    fn names(&self) -> [&str; 6] {
+        [
+            &self.command,
+            &self.contract,
+            &self.projection,
+            &self.realization,
+            &self.rows,
+            &self.residual,
+        ]
+    }
+}
+
 /// Closed exchange payload shared by commands and replies. The host owns
 /// routing, grants, status and error diagnostics.
 #[derive(Debug, Clone, PartialEq, Eq, Model)]
@@ -333,6 +364,8 @@ pub struct ProtocolSpec {
     pub write: Algorithm,
     /// Name of the operation that routes a command to the exchange.
     pub operation: String,
+    /// Carrier registrations by document role.
+    pub documents: ExchangeDocuments,
     /// Action selector member.
     pub action: String,
     /// Admitted actions and their command spellings in discovery order.
@@ -369,6 +402,14 @@ impl ProtocolSpec {
             read: Algorithm::ClosedRecord,
             write: Algorithm::WriteRecord,
             operation: "profile".into(),
+            documents: ExchangeDocuments {
+                command: "exchange-command".into(),
+                contract: "exchange-contract".into(),
+                projection: "exchange-projection".into(),
+                realization: "exchange-realization".into(),
+                rows: "exchange-rows".into(),
+                residual: "exchange-residual".into(),
+            },
             action: "action".into(),
             actions: vec![
                 ("plan".into(), Plan),
@@ -405,8 +446,11 @@ impl Record for ProtocolSpec {
             &self.rows,
             &self.method,
         ];
-        left.spend(Quantity::Fields, fields.len())
-            .map_err(|_q| Code::Limit)?;
+        left.spend(
+            Quantity::Fields,
+            fields.len() + self.documents.names().len(),
+        )
+        .map_err(|_q| Code::Limit)?;
         if self.language != 1
             || self.read != Algorithm::ClosedRecord
             || self.write != Algorithm::WriteRecord
@@ -454,7 +498,8 @@ impl Registry {
     /// Select a pinned grammar for the exchange command and reply payload.
     /// # Errors
     /// Reject duplicate selections, invalid pins, ambiguous or reserved names,
-    /// exhausted budgets and cancellation.
+    /// exhausted budgets and cancellation. Return `E_BIND` for a document
+    /// without a registered single root of named members.
     pub fn select_protocol(
         &mut self,
         pin: &Pin,
@@ -465,7 +510,19 @@ impl Registry {
         if self.protocol.is_some() {
             return Err(Code::Conflict);
         }
-        self.protocol = Some(Arc::new(RecordPlan::open(pin, store, left, stop)?));
+        let plan = RecordPlan::<ProtocolSpec>::open(pin, store, left, stop)?;
+        for name in plan.rules.documents.names() {
+            let (_, spec) = self
+                .carriers()
+                .find(|(a, _)| a.name == name)
+                .ok_or(Code::Bind)?;
+            if !matches!(&spec.storage, super::Storage::Events(events)
+                if events.framing.is_none() && matches!(events.rules, super::EventRules::Members(_)))
+            {
+                return Err(Code::Bind);
+            }
+        }
+        self.protocol = Some(Arc::new(plan));
         Ok(())
     }
 

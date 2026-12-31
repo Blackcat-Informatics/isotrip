@@ -1029,6 +1029,51 @@ fn a_custom_matrix_name_cannot_claim_the_fixed_asset_registration()
 }
 
 #[test]
+fn a_table_companion_cannot_supply_the_bytes_of_another_grammar()
+-> Result<(), crate::convert::Error> {
+    use crate::convert::{Engine, Format, Preset};
+    let stop = Cancellation::default();
+    let fixed = isotrip_matrix::installed();
+    let mut spec = definition(fixed.alias()).ok_or("matrix definition")?;
+    let Storage::Matrix(controls) = &mut spec.storage else {
+        return Err("matrix controls".into());
+    };
+    controls.delimiter = b';';
+    spec.id = "urn:example:semicolon".into();
+    let mut store = Store::new();
+    let carrier = Registration {
+        name: "semicolon".into(),
+        pin: add(&spec, &mut store),
+        ..(**fixed.alias()).clone()
+    };
+    let catalog = Catalog {
+        language: 1,
+        carriers: vec![carrier],
+        imports: vec![],
+    };
+    let (pin, bytes) = artifact("urn:example:catalog", "1", &catalog)?;
+    store.insert(pin.clone(), bytes);
+    let mut limits = Amounts::PORTABLE;
+    let library = Library::open(&pin, &store, &mut limits, &stop)?;
+    let (alias, spec) = library.carriers().next().ok_or("matrix registration")?;
+    let writer =
+        isotrip_matrix::Binding::compile(&isotrip_matrix::registry(), alias.clone(), spec, limits)?;
+    let local = crate::host::Local::installed(limits);
+    let mut table = local.registry.table()?;
+    table.writer = Some(alias.clone());
+    let physical = local
+        .physical()?
+        .matrices(vec![fixed.clone(), writer])
+        .tables(Ok(table));
+    let engine = Engine::new(&stop).with_physical(physical);
+    let unit = engine.read(engine.endpoint("parquet")?.format, DATA)?;
+    let target = Format::Matrix(alias.clone()).into();
+    let product = engine.export(&unit, &target, Preset::Useful)?;
+    assert!(product.primary.starts_with(b"region;comment\r\n"));
+    Ok(())
+}
+
+#[test]
 fn a_typed_companion_keeps_its_spelling_across_record_writer_changes()
 -> Result<(), crate::convert::Error> {
     use crate::convert::{Engine, Preset};

@@ -13,15 +13,6 @@ use isotrip_value::{
 };
 use std::borrow::Cow;
 
-/// The definition of a command.
-pub(super) const COMMAND: &str = "https://isotrip.dev/format/exchange-command-1";
-/// The definition of a contract.
-pub(super) const CONTRACT: &str = "https://isotrip.dev/format/exchange-contract-1";
-const PROJECTION: &str = "https://isotrip.dev/format/exchange-projection-1";
-const REALIZATION: &str = "https://isotrip.dev/format/exchange-realization-1";
-const ROWS: &str = "https://isotrip.dev/format/exchange-rows-1";
-const RESIDUAL: &str = "https://isotrip.dev/format/exchange-residual-1";
-
 /// The definitions of the documents that an exchange delivers.
 pub(super) struct Records {
     /// Owns [`Forecast`].
@@ -39,20 +30,21 @@ impl Receiver<'_> {
     /// and the ceilings of this receiver. The document limits count the values
     /// of a ledger and of a witness.
     pub(super) fn records(&self) -> Result<Records> {
+        let docs = &self.registry.declared_protocol()?.documents;
         Ok(Records {
-            projection: self.record(PROJECTION)?,
-            realization: self.record(REALIZATION)?,
-            rows: self.record(ROWS)?,
-            residual: self.record(RESIDUAL)?,
+            projection: self.record(&docs.projection)?,
+            realization: self.record(&docs.realization)?,
+            rows: self.record(&docs.rows)?,
+            residual: self.record(&docs.residual)?,
         })
     }
 
-    /// The definition with the identity `id`.
-    pub(super) fn record(&self, id: &str) -> Result<Binding> {
+    /// The registration assigned to this document by the selected protocol.
+    pub(super) fn record(&self, name: &str) -> Result<Binding> {
         let (alias, spec) = self
             .registry
             .carriers()
-            .find(|(_, spec)| spec.id == id)
+            .find(|(alias, _)| alias.name == name)
             .ok_or(Code::Bind)?;
         let selected = self.storage.iter().find(|(key, _)| key == alias);
         let spec = selected.map_or_else(|| spec.clone(), |(_, plan)| plan.definition());

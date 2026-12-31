@@ -187,7 +187,7 @@ impl Contract {
         stop: &Cancellation,
     ) -> Result<Self> {
         let plan = host.registry.row_contract()?;
-        let owner = host.record(super::records::CONTRACT)?;
+        let owner = host.record(&host.registry.declared_protocol()?.documents.contract)?;
         let value = host.documents.parse(&owner, bytes, stop)?;
         let contract = Self::read(value, &plan.rules).ok_or(Error::Schema)?;
         contract.validate(permissions, &plan.rules)?;

@@ -1377,6 +1377,22 @@ def supplied_protocol(send, files, rows):
     result = send(request, "committed")
     equal(result.pop("product"), installed["primary"])
     equal(result, {k: v for k, v in installed.items() if k != "primary"})
+    # The protocol chooses the projection writer. Assign the realization
+    # registration to both roles and change that registration's layout.
+    def projection_writer(name):
+        changed = data.replace(typed_cbor("exchange-projection"), typed_cbor(name))
+        pin = typed_cbor({"id": "urn:example:exchange-protocol", "revision": "3",
+                          "digest": list(hashlib.sha256(changed).digest())}).hex()
+        writer = (files / "exchange-realization.pin").read_bytes().hex()
+        layout = (files / "exchange-realization.cbor").read_bytes().hex()
+        return dict(request, authority={"protocol": pin, "storage": {"exchange-realization": writer},
+                                        "store": {pin: changed.hex(), writer: layout}})
+
+    alternate = send(projection_writer("exchange-realization"), "committed")
+    assert alternate["projection"] != result["projection"]
+    equal(json.loads(bytes.fromhex(alternate["projection"])), json.loads(bytes.fromhex(result["projection"])))
+    for name in ("missing-registration", "record-lines", "csv"):
+        equal(send(projection_writer(name), "error")["error"]["code"], "E_BIND")
     request["authority"] = narrow
     equal(send(request, "error")["error"]["code"], "E_SCHEMA")
     equal(send(dict(request, perform="plan"), "planned")["projection"], result["projection"])

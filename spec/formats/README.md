@@ -433,6 +433,11 @@ absence to an empty array and presence to a one-member array.
 leaves ordinary arrays as arrays. The bootstrap in section 6 uses
 the fixed item mapping independently of the installed catalog.
 
+The [exchange protocol](../../examples/profile-exchange.md#select-a-command-protocol)
+assigns its six document roles to registrations of single roots with named
+members. A role selects its registration before applying local storage
+overrides.
+
 For named members the definition also declares the white space of a product.
 `Compact` writes none. `Lines` states the spaces for each level and the
 number of levels that break into lines, which is at least one. The root is

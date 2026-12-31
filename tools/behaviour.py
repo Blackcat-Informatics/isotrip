@@ -351,8 +351,11 @@ def observe_commands(root, binary, source, work):
     nested = {"parameters": {"base": ["urn:example:base"]}}
     expect(run(authority=flat), {"status": "committed"})
     expect(run(nested, authority=flat), OVER_CEILING)
-    if run(nested) == OVER_CEILING:
-        raise ValueError("the installed control definition admits a nested parameter")
+    # The installed grammar admits the nesting. RDF then requires a string base.
+    refused = run(nested)
+    expect(refused, {"status": "refused", "primary": None})
+    expect(json.loads(bytes.fromhex(refused["report"])), {
+        "status": "refused", "error": failure("E_CONTEXT")["error"]})
 
     # The members of a command stand in any order, and each operation closes its set.
     expect(run(note=None), failure("E_ROUTE"))

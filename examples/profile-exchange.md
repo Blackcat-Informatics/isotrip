@@ -21,6 +21,14 @@ and lists the accepted verbs in `profile.actions`. Withdrawing
 
 A protocol assigns distinct names to the action selector and payload
 members in both directions. It assigns one verb per admitted action.
+The `documents` record names the registration of each role, `command`,
+`contract`, `projection`, `realization`, `rows` and `residual`. Each name
+must resolve to a single root of named members in the receiver catalog.
+An unknown name, another model or a stream gives `E_BIND`. Select a
+receiver catalog before calling `Registry::select_protocol` in Rust.
+An override in `authority.storage` applies to every role using its
+registration.
+
 The host reserves `op`, `authority`, `roots`, `methods`, `store`, `outer`,
 `steps`, `status` and `error`. The status values and diagnostics remain
 fixed. A protocol cannot grant a recovery method or change the

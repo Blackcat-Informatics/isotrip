@@ -334,6 +334,7 @@ fn each_source_kind_restores_what_its_witness_holds() {
         };
         let recovered = evidence(&report).unwrap_or_else(|error| panic!("{from} to {to}: {error}"));
         assert_eq!(recovered.restored, restored, "{from} to {to}");
+        assert_eq!(recovered.original().is_some(), restored != Restored::Unit);
         let bound = restored == Restored::Source;
         assert_eq!(recovered.verified(), bound, "{from} to {to}");
         match restored {

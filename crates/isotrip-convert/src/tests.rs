@@ -197,6 +197,27 @@ fn csv_overlay_preserves_reifier_evidence_and_replays_the_assertion_union() -> R
     Ok(())
 }
 
+#[test]
+fn non_table_units_export_without_a_physical_table_plan() -> Result<()> {
+    let stop = Cancellation::default();
+    let engine = Engine::new(&stop);
+    let host = Physical::portable_documents().tables(Err(isotrip_format::Code::Capability));
+    let limited = Engine::new(&stop).with_physical(host);
+    let target = Format::matrix().into();
+    for unit in [
+        engine.read(
+            Format::Rdf(Alias::lookup("ttl")?),
+            b"<urn:s> <urn:p> <urn:o> .",
+        )?,
+        engine.read(Format::matrix(), b"a,b\r\n1,2\r\n")?,
+    ] {
+        let expected = engine.export(&unit, &target, Preset::Useful)?;
+        let actual = limited.export(&unit, &target, Preset::Useful)?;
+        assert_eq!(actual.primary, expected.primary);
+    }
+    Ok(())
+}
+
 /// The physical reader of a Parquet file with one row, which no real file backs.
 #[expect(
     clippy::unnecessary_wraps,
