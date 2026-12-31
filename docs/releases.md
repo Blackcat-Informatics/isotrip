@@ -83,7 +83,9 @@ Set the same three-part version in the root workspace, internal
 dependency pins, CLI, Python and JavaScript manifests and lockfiles.
 Refresh `conformance/identity/Cargo.lock`, which records the version of
 each document crate.
-Run `python3 -B tools/release.py check` to check package identities.
+Run `python3 -B tools/release.py check` to check package identities. `make policy`
+runs it, so the commit hook and the hosted `check` job refuse a workspace crate
+that neither takes the release version and registry nor is excluded by name.
 Run `make allocations` to compare the allocation probe with the
 [stated figures](../benchmarks/README.md#conversion-allocations). When it
 fails or refuses, run `make allocations-refresh`, state the cause of each
