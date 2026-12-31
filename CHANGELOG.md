@@ -3,6 +3,14 @@
 
 # Changelog
 
+## Unreleased
+
+- A language 1 profile admits a scaled type of up to nine fractional digits
+  and any interval of a signed 32-bit coefficient. The storage definition
+  decides which columns and coefficients a file holds: a scale above its
+  precision is refused with `E_EXCLUDED`, and a coefficient beyond it with
+  `E_TYPE`.
+
 ## Packages 0.3.0
 
 - `UnitBinding::endpoints` names the three explicit file endpoints.

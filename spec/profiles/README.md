@@ -96,10 +96,9 @@ override or implicit conversion resolves a conflict.
 ## 3. Values and registered storage bindings
 
 The `codec` member names the token of a binding in the receiver's registry.
-The table shows the shipped bindings. A supplied catalog can register
-other tokens and physical layouts for the same values.
-Use the type expressions, tree values, domains, operations, exactness,
-cardinalities and discriminants of
+A supplied catalog can register other tokens and physical layouts for the
+same values. Use the type expressions, tree values, domains, operations,
+exactness, cardinalities and discriminants of
 [Profile U §§U.6.2–5](../fidelity/isotrip-fidelity-0.3.md) for the
 following subset of the ISO/IEC 11404:2007 mapping. These bindings use
 tree cells directly. The abstract table is an ordered array of rows.
@@ -109,18 +108,28 @@ Type identity includes the pinned declaration, field path and effective
 restrictions. Declared restrictions reduce the admitted set. For example,
 a closed coefficient interval contains high minus low plus one values.
 
-| Type | `parquet-1` | `arrow-ipc-1` |
-| --- | --- | --- |
-| `["text"]` or `["enum",label,…]` | `BYTE_ARRAY` with `STRING` | `Utf8` |
-| `["scaled",f,L,H]` | `INT32` with `DECIMAL(8,f)` | `Decimal128(8,f)` |
-| `["utc"]` | `INT64` with `TIMESTAMP(MILLIS, isAdjustedToUTC=true)` | `Timestamp(ms, "UTC")` |
-| `["sequence",["nullable",["text"]]]` | Three-level `LIST` with repeated group `list` and optional `STRING` `BYTE_ARRAY` `element` | List with nullable `Utf8` child `element` |
+| Type | Cell value |
+| --- | --- |
+| `["text"]` or `["enum",label,…]` | Unicode text |
+| `["scaled",f,L,H]` | Signed coefficient with `f` fractional digits |
+| `["utc"]` | Signed Unix milliseconds |
+| `["sequence",["nullable",["text"]]]` | List of nullable text |
 
-Allow one outer `["nullable",T]` around any table entry. Use optional
-Parquet or nullable Arrow fields exactly for this wrapper. Preserve null
-lists, empty lists, null elements, repetitions and order independently.
-Use scales 0 through 8 and coefficients from −99999999 through 99999999,
-subject to the effective interval. Store the coefficient exactly. Convert
+The storage definition that the token selects declares the physical
+representation of each type, which includes the decimal precision and
+width, the unit and zone of an instant and the names of a list. See
+[structural language 1](../formats/README.md#8-structural-language-1).
+
+Allow one outer `["nullable",T]` around any table entry. A nullable field
+is an optional physical field. Preserve null lists, empty lists, null
+elements, repetitions and order independently.
+Require a scale and an interval that a signed 32-bit coefficient can hold:
+`f` from 0 through 9, and `L` and `H` from −2147483648 through 2147483647,
+subject to the effective interval. A storage definition holds a column
+only when `f` does not exceed its declared precision, and otherwise the
+operation refuses with `E_EXCLUDED`. It holds a coefficient only when the
+magnitude has no more digits than that precision, and otherwise refuses
+with `E_TYPE`. Store the coefficient exactly. Convert
 signed Unix milliseconds to UTC using 86,400 seconds per day. Require an
 exact multiple of 1000 in the permitted years. Invert by multiplying the
 signed whole seconds by 1000. Validate UTF-8 and enum membership.
@@ -130,7 +139,7 @@ The storage tokens select independently pinned
 include its exact pin in the [ledger context](../loss-ledger/README.md).
 Require the same physical authority on the return path.
 
-The shipped bindings each admit one carrier, an unencrypted, self-contained
+The shipped `parquet-1` and `arrow-ipc-1` bindings each admit one carrier, an unencrypted, self-contained
 [Parquet file](https://github.com/apache/parquet-format/blob/apache-parquet-format-2.10.0/LogicalTypes.md)
 or one non-dictionary [Arrow IPC stream](https://arrow.apache.org/docs/20.0/format/Columnar.html)
 with metadata version V5 and an explicit end marker. Require exact column

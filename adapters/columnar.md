@@ -150,7 +150,9 @@ publisher exclusion gives `E_EXCLUDED`, and corrupt structure gives
 
 A structural coefficient has one through nine digits, the largest
 precision whose whole range fits a signed 32-bit cell. The shipped
-definitions select eight digits. Scales run
+definitions select eight digits. A profile can declare a wider interval
+than the selected definition holds, and a value beyond the precision
+gives `E_TYPE`. Scales run
 from zero through that precision. Page coefficients occupy four or eight
 bytes. Array coefficients occupy four, eight or sixteen bytes. Signed
 timestamps represent UTC milliseconds or exact multiples of a thousand

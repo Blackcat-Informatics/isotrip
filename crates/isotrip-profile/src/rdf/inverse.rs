@@ -53,7 +53,7 @@ fn integer(data: &RdfDataset, id: TermId, m: &mut Meter<'_>) -> Result<usize> {
 fn decimal(raw: &str, scale: u8, text: &mut String, m: &mut Meter<'_>) -> Result<i32> {
     m.digits(raw)?;
     let (whole, frac) = raw.split_once('.').ok_or_else(|| invalid(m))?;
-    if whole.len() > 9 || frac.len() != usize::from(scale.max(1)) {
+    if frac.len() != usize::from(scale.max(1)) {
         return Err(invalid(m));
     }
     text.clear();
