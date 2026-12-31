@@ -352,7 +352,7 @@ count = 1
 state = 'definition'
 case = 'case:units:envelope-admission'
 kind = 'dispatch'
-note = 'The writer of a unit file follows its registration.'
+note = 'The definition of the target admits the write and gives its pin before this call. The writer has one envelope, so this call selects no octets.'
 
 [[selector]]
 id = 'selector:isotrip-exchange:execute'

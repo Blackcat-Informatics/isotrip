@@ -331,6 +331,7 @@ impl Local {
             .lines(compile_lines(&self.registry, lines)?)
             .tables(self.registry.table())
             .losses(self.registry.losses())
+            .registered(&self.registry)
             .report(self.report());
         Ok(host
             .datasets(self.datasets()?)

@@ -19,6 +19,7 @@ use isotrip_format::{
 };
 pub use isotrip_profile::{Alias, Direction, Pin, Profile, Quantity};
 use purrdf_core::RdfDataset;
+use std::collections::BTreeSet;
 use std::sync::{Arc, LazyLock};
 
 /// The checked content of one physical file.
@@ -100,6 +101,7 @@ pub struct Physical {
     units: Option<Vec<isotrip_wire::UnitFile>>,
     tables: Option<std::result::Result<Arc<TablePlan>, Code>>,
     losses: Option<isotrip_format::LossPlan>,
+    registered: Option<BTreeSet<String>>,
     report: Option<std::result::Result<isotrip_tree::events::Binding, Code>>,
     limits: Amounts,
 }
@@ -136,6 +138,7 @@ impl std::fmt::Debug for Physical {
             .field("units", &self.units)
             .field("tables", &self.tables)
             .field("losses", &self.losses)
+            .field("registered", &self.registered)
             .field("report", &self.report)
             .field("limits", &self.limits)
             .finish()
@@ -172,6 +175,7 @@ impl Physical {
             units: None,
             tables: None,
             losses: None,
+            registered: None,
             report: None,
             limits,
         }
@@ -318,7 +322,13 @@ impl Physical {
             .chain(parts)
             .chain(documents)
             .chain(octets)
+            .chain(self.bindings.iter().map(|(alias, _)| alias))
             .any(|alias| alias.media == media)
+            || self
+                .registered
+                .as_ref()
+                .unwrap_or(&INSTALLED_MEDIA)
+                .contains(media)
     }
 
     fn get(&self, codec: &Alias) -> Functions {
@@ -394,6 +404,15 @@ impl Physical {
     #[must_use]
     pub fn tables(mut self, plan: std::result::Result<TablePlan, Code>) -> Self {
         self.tables = Some(plan.map(Arc::new));
+        self
+    }
+
+    /// Name every registration of the receiver, also those that the engine does
+    /// not run itself, such as events and images. A receiver that names none
+    /// has the installed ones.
+    #[must_use]
+    pub fn registered(mut self, registry: &isotrip_format::Registry) -> Self {
+        self.registered = Some(other_media(registry));
         self
     }
 
@@ -675,6 +694,19 @@ impl Format {
         }
     }
 }
+
+/// The media types of the registrations other than a text of rows.
+fn other_media(registry: &isotrip_format::Registry) -> BTreeSet<String> {
+    registry
+        .carriers()
+        .filter(|(_, spec)| !matches!(spec.storage, isotrip_format::Storage::Matrix(_)))
+        .map(|(alias, _)| alias.media.clone())
+        .collect()
+}
+
+/// The other media types of a receiver that names no registration.
+static INSTALLED_MEDIA: LazyLock<BTreeSet<String>> =
+    LazyLock::new(|| other_media(&isotrip_format::Registry::default()));
 
 /// The definition of a receiver that selects none.
 static INSTALLED: LazyLock<std::result::Result<TablePlan, Code>> =
@@ -1210,7 +1242,8 @@ impl<'a> Engine<'a> {
     /// The directions this engine serves. A direction appears only when the
     /// host supplies it. Each entry reports whether it needs a declared
     /// binding and the pins of the binding the engine holds. A
-    /// conversion also needs [`Self::serves_tables`].
+    /// conversion of a whole table also needs a direction that
+    /// [`Self::table_routes`] keeps.
     #[must_use]
     pub fn routes(&self) -> Vec<Route> {
         let mut routes = Vec::new();
@@ -1238,33 +1271,35 @@ impl<'a> Engine<'a> {
         routes
     }
 
-    /// Whether a physical table can be converted: straight to another file, or
-    /// through a unit whose text has a writer. A mapping needs neither.
+    /// The directions of [`Self::routes`] in which a whole table converts:
+    /// through a unit whose text has a writer, or straight between two files
+    /// of which one is read and the other written.
     /// # Errors
     /// Refuse a table definition that does not resolve.
-    pub fn serves_tables(&self) -> Result<bool> {
+    pub fn table_routes(&self) -> Result<Vec<Route>> {
         let table = match self.physical.table() {
             Ok(table) => table,
-            Err(Code::Capability | Code::Excluded) => return Ok(false),
+            Err(Code::Capability | Code::Excluded) => return Ok(Vec::new()),
             Err(code) => return Err(code.into()),
         };
-        if table.unit.rules().direct && self.physical.bindings.len() > 1 {
-            return Ok(true);
-        }
-        let profile = table
-            .unit
-            .rules()
-            .assets
-            .iter()
-            .find_map(|asset| match asset {
-                TableAsset::Records { profile, .. } => Some(*profile),
-                TableAsset::Source { .. } => None,
-            });
-        Ok(profile.is_none_or(|profile| {
+        let mut assets = table.unit.rules().assets.iter();
+        let profile = assets.find_map(|asset| match asset {
+            TableAsset::Records { profile, .. } => Some(*profile),
+            TableAsset::Source { .. } => None,
+        });
+        let through = profile.is_none_or(|profile| {
             self.companion(profile)
                 .and_then(|(_, matrix, _)| Ok(matrix.plan(Direction::Write)?))
                 .is_ok()
-        }))
+        });
+        let routes = self.routes();
+        let paired = |route: &Route| {
+            routes
+                .iter()
+                .any(|other| other.format != route.format && other.direction != route.direction)
+        };
+        let kept = |route: &&Route| through || (table.unit.rules().direct && paired(route));
+        Ok(routes.iter().filter(kept).cloned().collect())
     }
 
     fn decoder(&self, format: &Format) -> Result<Decoder<'a>> {

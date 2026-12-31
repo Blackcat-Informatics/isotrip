@@ -746,7 +746,9 @@ fn an_original_of_another_model_beside_records_is_no_typed_source() -> Result<()
     }
     // Text of an unknown registration can be the rows of the typed source. An
     // image or a registered document beside it is another asset.
-    let document = Alias::lookup("json")?.media.clone();
+    let [document, lines, items, batches] = ["json", "lines", "cbor", "arrow"]
+        .map(|name| Alias::lookup(name).map(|alias| alias.media.clone()));
+    let (document, lines, items, batches) = (document?, lines?, items?, batches?);
     for (media, source, refused) in [
         (
             "text/tab-separated-values",
@@ -755,6 +757,9 @@ fn an_original_of_another_model_beside_records_is_no_typed_source() -> Result<()
         ),
         ("image/png", b"\x89PNG\r\n".as_slice(), false),
         (document.as_str(), b"{}".as_slice(), false),
+        (lines.as_str(), b"Read me first.\n".as_slice(), false),
+        (items.as_str(), b"\x01".as_slice(), false),
+        (batches.as_str(), b"text".as_slice(), false),
     ] {
         let second = Asset {
             profile: 0,

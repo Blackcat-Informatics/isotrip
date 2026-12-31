@@ -513,8 +513,8 @@ The [binary specification](../../reference/isotrip-0.3/isotrip-specification-0.3
 an envelope. The catalog registers `itp`. The first registration of a unit
 file also carries the witness of each conversion. A registration whose
 headers the receiver does not implement keeps its name and its place, and
-each use of it is refused with `E_CAPABILITY`. A conversion that needs no
-witness still runs.
+each conversion that uses it is refused with `E_CAPABILITY`. A conversion
+that needs no witness still runs.
 
 ### Dataset documents
 

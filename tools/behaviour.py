@@ -632,6 +632,12 @@ def observe_tables(root, binary, pages, rows, work):
             raise ValueError("discovery and conversion disagree on physical tables")
         if not ask({"op": "discover"}, name)["columnar"]:
             raise ValueError("discovery omits the physical tables")
+    # A file that no other file can be read from or written to converts nothing.
+    for operation in ("Batches", "Prefix"):
+        without = ["TextRecords", operation]
+        expect(run(pages, move, without=without), {"status": "error"})
+        if ask({"op": "discover"}, without=without)["columnar"]:
+            raise ValueError("discovery lists a table without a counterpart")
     # The text follows a registration that another receiver does not know.
     names = ("tabbed", "tabbed-catalog", "table-unit-tabbed")
     scope = {"catalog": artifact(root, "tabbed-catalog", "pin"),

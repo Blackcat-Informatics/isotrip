@@ -1157,8 +1157,15 @@ fn a_witness_takes_the_name_of_its_registration() -> Result<(), crate::convert::
     })?;
     assert_eq!(recovered.media, alias.media);
 
-    // The product names the definition of its witness, so a receiver with
-    // another first unit file does not recover it.
+    // The product holds the pin of its witness, so a receiver that has another
+    // definition under the same name does not recover it.
+    let named = Alias::lookup("itp")?;
+    let same = isotrip_wire::UnitFile::compile(&registry, named, spec.clone())?;
+    let engine = crate::convert::Engine::new(&stop).with_physical(
+        crate::convert::Physical::new(Amounts::PORTABLE)
+            .matrices(vec![isotrip_matrix::installed().clone()])
+            .units(vec![same]),
+    );
     let other = crate::convert::Engine::new(&stop);
     let rows = other.endpoint("csv")?;
     let table = engine.convert(&rows, b"a\nb\n", &rows, crate::convert::Preset::Archive)?;

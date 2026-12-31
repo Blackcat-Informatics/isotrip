@@ -66,7 +66,7 @@ A refused recovery is an error with no product: `E_EVIDENCE` for a difference
 in the primary, the witness, the report or the reader, and the code of the
 failed read when the witness does not parse as an archive (`E_TYPE` for a
 witness without the header of an envelope, an empty one included, `E_LIMIT`
-for trailing bytes, and `E_ROUTE` or `E_LIMIT` for a witness that ends
+for a trailing byte, `E_ROUTE` for a second archive after the first, and `E_ROUTE` or `E_LIMIT` for a witness that ends
 early, by the part that is incomplete). A recovery takes
 no prior data, so a request that names `priors` is refused with `E_EVIDENCE`.
 The reply claims no edit law.
