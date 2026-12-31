@@ -531,7 +531,10 @@ explicit write also requires the writer. It can select an admitted
 envelope without changing the default output of a transfer that names
 the registration itself. A repack requires writes at both ends for
 recovery. A verified copy needs only a read. Discovery omits unavailable
-directions and never offers asset routes for a single payload.
+directions and never offers asset routes for a single payload. Each asset
+route requires the corresponding reader. Withdrawing the line reader
+removes line asset routes and prevents admission of files containing
+lines. Files without line assets remain eligible.
 
 For the headers of revision `00 02`, a definition may omit a profile,
 restrict its media types or forbid an initial byte order mark in line assets.

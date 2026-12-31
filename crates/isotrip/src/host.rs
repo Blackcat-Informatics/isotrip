@@ -278,13 +278,25 @@ impl Local {
         isotrip_rdf::bindings(&self.registry, &self.storage, self.dataset_limits)
     }
 
+    /// Resolve a line reader only for the framing of the lines profile.
+    pub(crate) fn lines(&self) -> Result<Result<Plan, Code>, Code> {
+        let definitions = self
+            .registry
+            .carriers()
+            .map(|(alias, spec)| self.selected(alias, spec))
+            .filter(|spec| {
+                matches!(&spec.storage, Storage::Lines(binding)
+                if profile_framing() == Ok(binding.framing))
+            })
+            .collect();
+        compile_lines(&self.registry, definitions)
+    }
+
     pub(crate) fn physical(&self) -> Result<Physical, Code> {
         let mut host =
             Physical::with_model_limits(self.limits, self.matrix_limits, self.dataset_limits);
         // The registrations whose definition takes the whole extent alone.
         let mut whole = Vec::new();
-        // The definitions of the model of lines.
-        let mut lines = Vec::new();
         let mut trees = Vec::new();
         let mut matrices = Vec::new();
         let mut parts = Vec::new();
@@ -295,7 +307,10 @@ impl Local {
             let selected = self.selected(alias, spec);
             match &selected.storage {
                 // Event-only registrations expose typed rewriting without a source cover.
-                Storage::Dataset(_) | Storage::Events(_) | Storage::Image(_) => (),
+                Storage::Dataset(_)
+                | Storage::Events(_)
+                | Storage::Image(_)
+                | Storage::Lines(_) => (),
                 Storage::Unit(_) => units.push(isotrip_wire::UnitFile::compile(
                     &self.registry,
                     alias.clone(),
@@ -338,19 +353,10 @@ impl Local {
                     }
                     host = install_octets(&self.registry, host, alias, selected)?;
                 }
-                // No endpoint of this build carries ordered lines. The
-                // definition serves the sources of the lines profile, whose
-                // specification fixes where a line ends. A definition with
-                // another framing describes other lines and does not qualify.
-                Storage::Lines(binding) => {
-                    if profile_framing() == Ok(binding.framing) {
-                        lines.push(selected);
-                    }
-                }
             }
         }
         let host = host
-            .lines(compile_lines(&self.registry, lines)?)
+            .lines(self.lines()?)
             .tables(self.registry.table())
             .losses(self.registry.losses())
             .registered(&self.registry)
@@ -414,8 +420,7 @@ fn compile_lines(
     }
 }
 
-/// The plan of lines of the installed definition, for the file routes of a
-/// command, which take no registration from a request.
+/// Default reader for a portable context and reference framing for the profile.
 #[expect(
     clippy::expect_used,
     reason = "The embedded catalog is immutable and checked by the publication test."

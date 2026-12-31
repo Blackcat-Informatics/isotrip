@@ -216,6 +216,25 @@ def observe_lines(root, binary, fixture, work):
         if reply != expected:
             raise ValueError(f"expected the refusal {expected!r} but read {reply!r}")
 
+    def explicit(request, definition="text-lines", **authority):
+        chosen = (stored(root, definition, fixture, **authority)["authority"]
+                  if definition else authority)
+        return invoke(binary, work, dict(request, authority=chosen))
+
+    copy = transfer(fixture, "itp-copy-1", "itp-a", "itp-a", scope="file",
+                    requested="wire", recover="wire")
+    expect(explicit(copy), {"status": "committed", "primary": fixture.hex()})
+    refused(explicit(copy, "ended-lines"), ENDED_LINES)
+    refused(explicit(copy, None, without=["Lines"]),
+            {"error": {"code": "E_CAPABILITY", "record": "0", "offset": "13"}})
+    lift = transfer(b"word", "itp-lift-1", "asset-03", "itp-a", scope="asset/1",
+                    requested="source", recover="source", parameters={"media": "text/plain"})
+    expect(explicit(lift), {"status": "committed"})
+    refused(explicit(lift, None, without=["Lines"]), WITHDRAWN)
+    routes = explicit({"op": "discover"}, None, without=["Lines"])["routes"]
+    if any("asset-03" in route for route in routes):
+        raise ValueError("discovery lists line assets without a line reader")
+
 
 def expect(reply, expected):
     if any(reply.get(key) != value for key, value in expected.items()):

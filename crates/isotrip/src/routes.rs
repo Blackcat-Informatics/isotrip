@@ -40,6 +40,9 @@ impl Context<'_> {
                     .datasets
                     .iter()
                     .any(|syntax| syntax.alias().recognizes(name))
+                || isotrip_format::catalog()
+                    .carriers()
+                    .any(|(alias, _)| alias.recognizes(name))
                 || crate::host::reserved_endpoint(name)
             {
                 return Err(isotrip_format::Code::Conflict.into());

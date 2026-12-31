@@ -296,14 +296,10 @@ impl Context<'_> {
         Ok(Unit::attach(data, vec![asset], limits.unit, self.stop)?)
     }
 
-    /// The operation of lines of the installed definition, under the bounds of
+    /// The selected line reader, under the bounds of
     /// a unit of this context and its stop request.
     fn line_reader(&self) -> LineReader<'_> {
-        LineReader::new(
-            crate::host::installed_lines(),
-            self.file.unit.input,
-            self.stop,
-        )
+        LineReader::new(self.lines, self.file.unit.input, self.stop)
     }
 
     fn typed_document(&self, c: &Control, unit: &Unit) -> Result<Vec<u8>> {

@@ -195,6 +195,9 @@ pub struct Context<'a> {
     /// Registration that supplies explicit file endpoints, asset rules and
     /// permissions. Its asset rules take precedence over `file.unit.profiles`.
     pub unit_file: &'a isotrip_wire::UnitFile,
+    /// Reader for line assets when `file.unit.lines` supplies no operation,
+    /// or the reason the reader is unavailable.
+    pub lines: std::result::Result<&'a isotrip_format::Plan, isotrip_format::Code>,
     /// Selected batch traversals, or the reason they are unavailable.
     pub batches: std::result::Result<&'a isotrip_columnar::Matrices, isotrip_format::Code>,
     /// Selected evidence definitions, or the reason they are unavailable.

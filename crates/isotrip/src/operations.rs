@@ -108,6 +108,7 @@ impl<'a> CommandLimits<'a> {
             depth: self.depth,
             exchange,
             file,
+            lines: crate::host::installed_lines(),
             unit_file: isotrip_wire::UnitFile::installed(),
             datasets: isotrip_rdf::installed(),
             batches: Ok(isotrip_columnar::Matrices::installed()),
@@ -143,7 +144,8 @@ impl<'a> Context<'a> {
     /// Selections still require complete instance admission.
     ///
     /// # Errors
-    /// Returns cancellation or a result exceeding the configured byte budget.
+    /// Returns a binding conflict, an invalid definition, cancellation or a result
+    /// exceeding the configured byte budget.
     pub fn discover(&self) -> Result<Vec<u8>> {
         self.discover_with(&crate::host::Local::installed(
             isotrip_format::Amounts::default(),
@@ -211,7 +213,8 @@ impl<'a> Context<'a> {
                     AssetContent::Typed => values || rows,
                     AssetContent::Values => values,
                     AssetContent::Rows => rows,
-                    _ => true,
+                    AssetContent::Lines => self.file.unit.lines.is_some() || self.lines.is_ok(),
+                    AssetContent::Opaque => true,
                 };
                 if !available {
                     continue;
@@ -233,21 +236,21 @@ impl<'a> Context<'a> {
         let mut routes = Vec::new();
         let mut add =
             |route: &str, from: &str, to: &str| routes.push(Value::array([route, from, to]));
-        let tree = local.tree(&isotrip_format::tree_definition().0.name)?;
-        let matrix = self
-            .file
-            .unit
-            .matrix
-            .ok_or(isotrip_format::Code::Capability)?;
-        let asset_reader = matrix.asset().and_then(|b| b.plan(Direction::Read)).is_ok();
+        let tree = self.file.unit.tree;
+        let matrix = self.file.unit.matrix;
+        let values = tree.is_some_and(|t| t.plan(Direction::Read).is_ok());
+        let rows = matrix.is_some_and(|m| m.asset().and_then(|b| b.plan(Direction::Read)).is_ok());
         // Reversible transfers need both the outgoing traversal and its inverse.
-        if tree.plan(Direction::Read).is_ok() && tree.plan(Direction::Write).is_ok() {
+        if let Some(matrix) = matrix
+            && values
+            && tree.is_some_and(|t| t.plan(Direction::Write).is_ok())
+        {
             let mapping = &matrix.controls().mapping;
             if matrix.plan(Direction::Write).is_ok() {
                 add(&mapping.forward, &mapping.text, &mapping.sequences);
                 add(&mapping.reverse, &mapping.sequences, &mapping.text);
             }
-            if available(&local.batches())? {
+            if available(&self.batches)? {
                 add(&mapping.columns, &mapping.sequences, &mapping.batches);
                 add(&mapping.columns, &mapping.batches, &mapping.sequences);
             }
@@ -256,7 +259,7 @@ impl<'a> Context<'a> {
             .datasets
             .iter()
             .filter(|b| b.plan(Direction::Write).is_ok());
-        self.file_routes(&mut add, asset_reader, tree.plan(Direction::Read).is_ok());
+        self.file_routes(&mut add, rows, values);
         for from in native.clone() {
             for to in native.clone().filter(|to| to.route() == from.route()) {
                 add(from.route(), &from.alias().name, &to.alias().name);

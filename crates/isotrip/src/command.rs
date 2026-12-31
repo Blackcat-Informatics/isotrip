@@ -893,6 +893,9 @@ fn run(command: &[u8], stop: &Cancellation, limits: &super::CommandLimits<'_>) -
     let evidence = local.evidence();
     context.evidence = evidence.as_ref().map_err(|code| *code);
     let datasets;
+    let lines;
+    let tree;
+    let batches;
     let unit_file;
     let matrix;
     if !command.transcodes() {
@@ -902,10 +905,8 @@ fn run(command: &[u8], stop: &Cancellation, limits: &super::CommandLimits<'_>) -
         context.file.unit.matrix = Some(&matrix);
         unit_file = local.unit_file()?;
         context.unit_file = &unit_file;
-    }
-    let tree;
-    let batches;
-    if !(matches!(command, Command::Discover) || command.transcodes()) {
+        lines = local.lines()?;
+        context.lines = lines.as_ref().map_err(|code| *code);
         tree = local.tree(&isotrip_format::tree_definition().0.name)?;
         context.file.unit.tree = Some(&tree);
         batches = local.batches();

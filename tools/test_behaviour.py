@@ -4,6 +4,7 @@
 """Check which public command outcomes satisfy the registered behaviour."""
 
 import hashlib
+import json
 from pathlib import Path
 import subprocess
 import tempfile
@@ -76,15 +77,24 @@ class JudgeTest(unittest.TestCase):
 
     def test_every_observation_of_the_lines_is_required(self):
         def observe(replies):
-            with patch.object(behaviour, "stored", return_value={}), patch.object(
+            with patch.object(behaviour, "stored", return_value={"authority": {}}), patch.object(
                 behaviour, "invoke", side_effect=replies
             ), patch.object(
                 behaviour, "LINES_PRODUCT_SHA256", hashlib.sha256(b"\x01").hexdigest()
             ):
-                behaviour.observe_lines(None, None, None, None)
+                behaviour.observe_lines(None, None, b"\x01", None)
 
         converted = {"status": "converted", "primary": "01"}
-        met = [converted, behaviour.ENDED_LINES, behaviour.WITHDRAWN]
+        def refused(error):
+            return {"status": "refused", "report": json.dumps({"error": error}).encode().hex()}
+
+        copied = {"status": "committed", "primary": "01"}
+        met = [
+            converted, behaviour.ENDED_LINES, behaviour.WITHDRAWN, copied,
+            refused(behaviour.ENDED_LINES["error"]),
+            refused(dict(behaviour.WITHDRAWN["error"], record="0", offset="13")),
+            copied, refused(behaviour.WITHDRAWN["error"]), {"routes": []},
+        ]
         observe(met)
         error = behaviour.ENDED_LINES["error"]
         for index, bad in [
@@ -92,6 +102,8 @@ class JudgeTest(unittest.TestCase):
             (1, converted), (1, dict(behaviour.ENDED_LINES, error=dict(error, record=None))),
             (1, dict(behaviour.ENDED_LINES, error=dict(error, code="E_ROUTE"))),
             (2, converted), (2, behaviour.ENDED_LINES),
+            (3, dict(copied, primary="02")), (4, copied), (5, met[7]),
+            (6, converted), (7, copied), (8, {"routes": [["itp-lift-1", "asset-03", "itp-a"]]}),
         ]:
             with self.subTest(index=index, reply=bad), self.assertRaises(ValueError):
                 observe(met[:index] + [bad] + met[index + 1:])

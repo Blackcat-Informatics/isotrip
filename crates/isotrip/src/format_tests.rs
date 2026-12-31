@@ -419,6 +419,7 @@ fn explicit_unit_endpoints_cannot_shadow_another_interpretation() -> Check {
     for (name, code) in [
         ("itp-a", "E_SCHEMA"),
         ("nq", "E_CONFLICT"),
+        ("gzip", "E_CONFLICT"),
         ("csv-rect", "E_CONFLICT"),
         ("asset-02", "E_CONFLICT"),
     ] {
@@ -426,6 +427,18 @@ fn explicit_unit_endpoints_cannot_shadow_another_interpretation() -> Check {
             return Err("unit registration".into());
         };
         binding.endpoints.chain = name.into();
+        if name == "gzip" {
+            let file = isotrip_wire::UnitFile::compile(
+                &crate::host::operations(),
+                Alias::lookup("itp")?,
+                spec.clone().into(),
+            )?;
+            let stop = Cancellation::default();
+            let priors = crate::PriorStore::new();
+            let mut context = crate::Context::portable(&stop, &priors, &[], &[]);
+            context.unit_file = &file;
+            assert!(context.discover().is_err());
+        }
         let mut store = Store::new();
         let pin = add(&spec, &mut store);
         let selected = command("describe", &pin, &store);
