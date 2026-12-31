@@ -68,7 +68,8 @@ record requires no download. Inspect `candidates.tsv` and the bytes,
 confirm redistribution terms and copy approved rows into the project.
 Prefix the path in each pinned row with `review/`. Keep the digest.
 Build checks each digest offline and includes the selected records in
-`PROVENANCE`. Leave unapproved rows out. A digest binds bytes and
+`PROVENANCE`. If the name is occupied, the publisher chooses the first
+free numbered suffix starting at `PROVENANCE-1`. Leave unapproved rows out. A digest binds bytes and
 cannot establish the right to redistribute them.
 
 ## Add an independent reading

@@ -8,6 +8,7 @@ import argparse
 import base64
 from fnmatch import fnmatchcase
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -21,6 +22,7 @@ import time
 import tomllib
 import urllib.error
 import urllib.request
+import urllib.parse
 
 ROOT = Path(__file__).resolve().parents[1]
 VERIFIED = ROOT / "target/verified"
@@ -195,6 +197,36 @@ def check_command(program, version):
     require(reported == f"isotrip {version}\n", f"{program} reported {reported!r}, not {version}")
 
 
+def prepare_reader():
+    """Use the staged CI bundle or build from the installed compiler distribution."""
+    dist = ROOT / "blood/dist"
+    files = ("LICENSE", "THIRD-PARTY-NOTICES.md", "UNICODE-LICENSE.txt")
+    if all((dist / name).is_file() for name in ("reader.wasm", *files)):
+        return
+    compiler = shutil.which("blood")
+    require(compiler is not None, "Install Blood 0.0.23 with its license files to build the reader")
+    folder = Path(compiler).resolve().parent
+    dist.mkdir(exist_ok=True)
+    for name in files:
+        shutil.copyfile(folder / name, dist / name)
+    subprocess.run([compiler, "build", "bridge", "--target", "wasm32-unknown-unknown",
+                    "--emit", "cdylib", "--opt", "s", "-o", "dist/reader.wasm"],
+                   cwd=ROOT / "blood", check=True)
+
+
+def publisher_guide(archive, name):
+    """Resolve guide links at the exact source revision in the archive."""
+    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    base = f"https://github.com/{REPOSITORY}/blob/{revision}/examples/format-spec/"
+    source = ROOT / "examples/format-spec/README.md"
+    def link(match):
+        return "](" + urllib.parse.urljoin(base, match[1]) + ")"
+    guide = re.sub(r"\]\(([^)]+)\)", link, source.read_text(encoding="utf-8")).encode()
+    entry = tarfile.TarInfo(f"{name}/publisher.md")
+    entry.size = len(guide)
+    archive.addfile(entry, io.BytesIO(guide))
+
+
 def archive_command(program, version, target, directory, publisher=None):
     """Pack the program, the license texts and the README for one target."""
     name = f"isotrip-{version}-{target}"
@@ -214,7 +246,7 @@ def archive_command(program, version, target, directory, publisher=None):
                 asset = ROOT / "blood/web" / file
                 require(asset.is_file() and not asset.is_symlink(), f"Missing regular asset {file}")
                 archive.add(asset, f"{name}/blood/web/{file}")
-            archive.add(ROOT / "examples/format-spec/README.md", f"{name}/publisher.md")
+            publisher_guide(archive, name)
     return path
 
 
@@ -231,6 +263,7 @@ def build_command(version, target, run):
         check_command(program, version)
     publisher = None
     if not suffix:
+        prepare_reader()
         subprocess.run(["cargo", "build", "--locked", "--release", "-p", "isotrip-format-spec",
                         "--target", target, "--target-dir", output], check=True)
         publisher = program.with_name("isotrip-format-spec")

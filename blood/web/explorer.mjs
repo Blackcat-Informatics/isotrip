@@ -38,6 +38,7 @@ function roles() { return [...new Set(book.pages.map(p => p.role))] }
 function menu(show) {
   rail.classList.toggle('open', show)
   $('#menu').setAttribute('aria-expanded', String(show))
+  if (show) rail.querySelector('a')?.focus()
 }
 function navigation(key) {
   const list = el('div')
@@ -180,6 +181,7 @@ async function walkthrough(key, id, signal) {
   view.append(eyebrow('Guided reading / ' + data.length + ' bytes'), el('h1', intro.label), el('p', intro.body, 'lead'))
   const board = el('div', null, 'board'), grid = el('div', null, 'hex')
   const caption = el('p')
+  caption.setAttribute('aria-live','polite')
   board.append(eyebrow('Byte offset  /  Hexadecimal'), grid, caption)
   view.append(board)
   const active = el('div')
@@ -206,7 +208,7 @@ async function walkthrough(key, id, signal) {
     highlight(field || intro, offset)
     history.replaceState(null, '', url({ id: (field || intro).id, at: offset }))
   }
-  const width = matchMedia('(max-width:1150px)').matches ? 8 : 16
+  const width = matchMedia('(max-width:390px)').matches ? 4 : matchMedia('(max-width:1150px)').matches ? 8 : 16
   grid.style.setProperty('--width', width)
   function windowAt(at) {
     grid.replaceChildren()
@@ -479,6 +481,7 @@ async function checklist(params, signal) {
   const profile = select('Profile', [['','All profiles'], ...book.pages.filter(p => p.role === 'Profile').map(p => [p.id,p.label])], params.get('profile') || '')
   profile.onchange = actor.onchange = () => { location.hash = url({ mode: 'Implement', actor: actor.value, profile: profile.value }) }
   const progress = el('p')
+  progress.setAttribute('role','status')
   view.append(actor, profile, progress, el('p','Role filters match words in the passage. Checkmarks are personal notes.'))
   const items = []
   function count() {
@@ -626,10 +629,14 @@ async function start() {
   for (const item of host.catalog) $('#edition').add(new Option(item.title || item.path, item.pin))
   $('#edition').onchange = e => { location.hash = url({ home: 1 }, e.target.value) }
   $('#search').onsubmit = e => { e.preventDefault(); location.hash = url({ find: $('#text').value.trim() }) }
+  $('#skip').onclick = () => { menu(false); view.focus() }
+  document.addEventListener('focusin', event => {
+    if (rail.classList.contains('open') && !rail.contains(event.target) && event.target !== $('#menu')) menu(false)
+  })
   $('#menu').onclick = () => menu(!rail.classList.contains('open'))
   document.onkeydown = event => {
-    if (event.key === '/' && event.target.tagName !== 'INPUT') { event.preventDefault(); $('#text').focus() }
-    if (event.key === 'Escape') { menu(false); $('#text').blur() }
+    if (event.key === '/' && event.target === view) { event.preventDefault(); $('#text').focus() }
+    if (event.key === 'Escape') { if (rail.classList.contains('open')) { menu(false); $('#menu').focus() } else if (event.target === $('#text')) view.focus() }
   }
   window.onhashchange = () => render().catch(showError)
   await render()

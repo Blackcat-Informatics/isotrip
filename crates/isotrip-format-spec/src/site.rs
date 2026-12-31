@@ -21,7 +21,11 @@ fn index(rows: &[Row]) -> BTreeMap<&str, &str> {
         .filter(|r| {
             matches!(
                 r[1].as_str(),
-                "paragraph"
+                "grammar"
+                    | "diagram"
+                    | "row"
+                    | "example"
+                    | "paragraph"
                     | "condition"
                     | "obligation"
                     | "step"

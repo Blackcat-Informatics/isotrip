@@ -1,0 +1,56 @@
+# SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
+# SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
+name: Reproduce the format study
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/format-study.yml'
+      - 'examples/format-spec/study.*'
+permissions:
+  contents: read
+jobs:
+  reproduce:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: Blackcat-Informatics/gmeow-gts
+          ref: 37361d137c7f838e7508627f7379b198ef267600
+          path: gts
+          persist-credentials: false
+          sparse-checkout: |
+            LICENSES
+            vectors/v2/P1
+            vectors/v2/P5
+            scripts
+            ts/reference
+            go
+            python/src
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: gts/go/go.mod
+          cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.13'
+      - name: Install the study environment
+        run: |
+          gts/scripts/zstd-reference.sh >> "$GITHUB_ENV"
+          python3 -m pip install --only-binary=:all: cbor2==6.3.0 zstandard==0.25.0 blake3==1.0.12 cryptography==51.0.1 asn1crypto==1.5.1
+      - name: Run independent readers and regrade from the archive
+        run: |
+          python3 -B examples/format-spec/study.py --gts gts study
+          python3 -B study/study.py study
+          cd study
+          sha256sum -c ../examples/format-spec/study.sha256
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: interoperability-study
+          path: study/
+          if-no-files-found: error

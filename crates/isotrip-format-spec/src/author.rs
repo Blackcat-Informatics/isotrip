@@ -215,6 +215,19 @@ fn discover(list: &Path, provider: &Path, out: &Path, limit: usize) -> Result<()
     Ok(())
 }
 
+fn generated(input: &Path, stem: &str) -> Result<(String, fs::File)> {
+    let mut name = stem.to_owned();
+    let mut suffix = 0u64;
+    loop {
+        let path = input.join(&name);
+        if !path.try_exists()? {
+            return Ok((name, fs::File::create_new(path)?));
+        }
+        suffix += 1;
+        name = format!("{stem}-{suffix}");
+    }
+}
+
 fn project(opt: &Options, input: &Path) -> Result<String> {
     let raw = String::from_utf8(companion::read(&opt.project, opt.limit)?)?;
     let root = opt.project.parent().ok_or("invalid project path")?;
@@ -276,7 +289,9 @@ fn project(opt: &Options, input: &Path) -> Result<String> {
         select(root, path, input, opt.limit, pins.get(path).copied())?;
     }
     if !provenance.is_empty() {
-        fs::File::create_new(input.join("PROVENANCE"))?.write_all(provenance.as_bytes())?;
+        generated(input, "PROVENANCE")?
+            .1
+            .write_all(provenance.as_bytes())?;
     }
     if fs::metadata(input.join(license))?.len() == 0 {
         return Err("license file is empty".into());
@@ -288,10 +303,10 @@ fn preview(path: &Path, input: &Path, limit: usize) -> Result<String> {
     let bytes = companion::read(path, limit)?;
     let name = path_text(Path::new(path.file_name().ok_or("expected source file")?))?;
     fs::write(input.join(name), &bytes)?;
-    fs::File::create_new(input.join("NOTICE"))?
-        .write_all(b"Local preview only. No redistribution rights are implied.")?;
+    let (notice, mut file) = generated(input, "NOTICE")?;
+    file.write_all(b"Local preview only. No redistribution rights are implied.")?;
     Ok(format!(
-        "edition\turn:preview:{}\t1\t{name}\tPrivate preview\tlocal\tNOTICE\nauthoring\t{name}\t{}\ndocument\t\tNormative\t*\n",
+        "edition\turn:preview:{}\t1\t{name}\tPrivate preview\tlocal\t{notice}\nauthoring\t{name}\t{}\ndocument\t\tNormative\t*\n",
         companion::hash(&bytes),
         setting("dataset")?
     ))

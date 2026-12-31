@@ -126,6 +126,16 @@ target, and then runs the publication jobs up to the upload, as
 [Rehearse the publication jobs](#rehearse-the-publication-jobs) states. It
 publishes nothing and never tests live publisher credentials.
 
+Select `publisher` on main with publishing disabled to attest a snapshot
+of the native command bundles. The run verifies provenance and the bill
+of materials and retains the release artifact. It stops before any
+registry or release upload. Verify the exact source commit in the
+attestation since the version may match a previous release.
+
+Install Blood 0.0.23 with its notices next to the compiler. A local
+native build prepares missing reader files in `blood/dist`. Rebuild
+the module after changing Blood sources.
+
 Build, run and archive the command for one installed Rust target. The
 archive goes to `target/command/`. Node runs the WASI program.
 

@@ -10,7 +10,7 @@ on:
       target:
         description: Destinations to qualify and optionally publish
         type: choice
-        options: [all, bindings, rust, github]
+        options: [all, bindings, rust, github, publisher]
         default: all
       publish:
         description: Publish this release tag to the selected destinations
@@ -21,7 +21,7 @@ permissions:
   contents: read
 
 env:
-  RELEASE_TARGET: ${{ inputs.target }}
+  RELEASE_TARGET: ${{ inputs.target == 'publisher' && 'github' || inputs.target }}
 
 concurrency:
   group: package-release
@@ -39,6 +39,11 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Restrict publisher snapshots to reviewed main builds
+        if: inputs.target == 'publisher' && (inputs.publish || github.ref != 'refs/heads/main')
+        run: |
+          echo "Use main and leave publish disabled for publisher snapshots." >&2
+          exit 1
       - run: python3 -B -m unittest discover -s tools -p test_release.py
       - name: Check the release and print the CI run of the dispatched commit
         env:
@@ -128,7 +133,7 @@ jobs:
           if-no-files-found: error
 
   reader:
-    if: inputs.target == 'all' || inputs.target == 'github'
+    if: inputs.target == 'all' || inputs.target == 'github' || inputs.target == 'publisher'
     needs: source
     runs-on: ubuntu-24.04
     steps:
@@ -155,7 +160,7 @@ jobs:
           if-no-files-found: error
 
   command:
-    if: inputs.target == 'all' || inputs.target == 'github'
+    if: inputs.target == 'all' || inputs.target == 'github' || inputs.target == 'publisher'
     needs: [source, reader]
     strategy:
       fail-fast: false
@@ -189,8 +194,18 @@ jobs:
         with:
           name: specification-reader
           path: blood/dist/
+      - if: matrix.target == 'x86_64-unknown-linux-musl'
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24'
+          package-manager-cache: false
       - name: Build and archive the command
         run: python3 -B tools/release.py command --target "$TARGET" ${{ matrix.run && '--run' || '' }}
+      - name: Exercise the packaged author workflow
+        if: matrix.target == 'x86_64-unknown-linux-musl'
+        run: |
+          tar -xzf target/command/*.tar.gz -C "$RUNNER_TEMP"
+          node examples/format-spec/author.mjs "$RUNNER_TEMP"/isotrip-*/isotrip-format-spec
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: file-command-${{ matrix.target }}

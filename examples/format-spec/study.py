@@ -14,6 +14,7 @@ import platform
 import shutil
 import subprocess
 import sys
+import tempfile
 
 REVISION = "37361d137c7f838e7508627f7379b198ef267600"
 CASES = (
@@ -148,6 +149,62 @@ def contrasts(folder):
     return contrasts
 
 
+def prefix_jobs(folder, jobs, staging=None):
+    for version, suffix in [(2, "unread-by-version-2"), (3, "claims-hold")]:
+        original = jobs[f"P5/structural-index-{suffix}.json#0"]
+        data = (folder / original["input_sha256"]).read_bytes()
+        if len(data) != 660 or digest(data) != original["input_sha256"]:
+            raise ValueError("wrong structural index input")
+        for end in range(len(data) + 1):
+            pin = digest(data[:end])
+            if staging:
+                (staging / pin).write_bytes(data[:end])
+            yield f"{end}/{version}", dict(original, input_sha256=pin)
+
+
+def run_prefixes(source, folder, jobs):
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp)
+        observe(source, work, dict(prefix_jobs(folder, jobs, work)))
+        for name in ("python.json", "go.jsonl"):
+            shutil.copyfile(work / name, folder / ("prefix-" + name))
+
+
+def prefix_analysis(folder, jobs):
+    import cbor2
+
+    py = json.loads((folder / "prefix-python.json").read_bytes())
+    observations = [json.loads(s) for s in (folder / "prefix-go.jsonl").read_bytes().splitlines()]
+    go = {r["id"]: r for r in observations}
+    batch = dict(prefix_jobs(folder, jobs))
+    if len(observations) != len(batch) or batch.keys() != py.keys() or batch.keys() != go.keys():
+        raise ValueError("incomplete prefix observations")
+    differences = []
+    results = {}
+    for key, item in batch.items():
+        row = go[key]
+        if row["input_sha256"] != item["input_sha256"] or row["suite_sha256"] != item["suite_sha256"]:
+            raise ValueError("wrong prefix input")
+        if py[key] != row["read_result"]:
+            differences.append(key)
+    for engine, records in [("python", py), ("go", {k: v["read_result"] for k, v in go.items()})]:
+        decoded = {}
+        for key, value in records.items():
+            result = cbor2.loads(bytes.fromhex(value))
+            if result[1] != batch[key]["declaration"]["registry_version"]:
+                raise ValueError("unexpected registry declaration")
+            decoded[key] = result[-1]
+        changed = [i for i in range(661) if decoded[f"{i}/2"] != decoded[f"{i}/3"]]
+        frames = [i for i in range(661) if decoded[f"{i}/2"][0] == decoded[f"{i}/3"][0] == 2
+                  and [s[16] for s in decoded[f"{i}/2"][1]] != [s[16] for s in decoded[f"{i}/3"][1]]]
+        results[engine] = dict(changed_file_results=changed, changed_frames=frames,
+                               first_frame_divergence=min(frames, default=None),
+                               first_divergent_prefix=min(changed, default=None),
+                               full_controls_match=all(records[k] == batch[k]["expected"]
+                                                       for k in ("660/2", "660/3")))
+    return dict(paired_reads=len(batch), disagreements=differences, engines=results)
+
+
 def package(source, output):
     def version(*args):
         return subprocess.check_output(args, cwd=source, text=True).strip()
@@ -157,11 +214,13 @@ def package(source, output):
     jobs = select(source, output)
     save(output / "jobs.json", jobs)
     observe(source, output, jobs)
+    run_prefixes(source, output, jobs)
+    save(output / "prefix-results.json", prefix_analysis(output, jobs))
     save(output / "results.json", compare(output))
     save(output / "contrasts.json", contrasts(output))
     save(output / "environment.json", dict(gts=REVISION, python=platform.python_version(),
          go=version("go", "version"), platform=platform.platform(),
-         dependencies={name: importlib.metadata.version(name) for name in ("cbor2", "zstandard")},
+         dependencies={name: importlib.metadata.version(name) for name in ("cbor2", "zstandard", "cryptography", "blake3", "asn1crypto")},
          zstd=version("pkg-config", "--modversion", "libzstd")))
     for file in ["LICENSING.md", "LICENSE-APACHE", "LICENSE-MIT", "LICENSE-MULAN"]:
         shutil.copyfile(source / file, output / file)
@@ -198,7 +257,7 @@ def main():
     if jobs.keys() != keys or len(inputs) != 6 or any(
             len(i) != 64 or any(c not in "0123456789abcdef" for c in i) for i in inputs):
         raise ValueError("wrong benchmark membership")
-    expected = inputs | {"study.md", "study.py", "environment.json", "jobs.json", "go.jsonl",
+    expected = inputs | {"prefix-results.json", "prefix-go.jsonl", "prefix-python.json","study.md", "study.py", "environment.json", "jobs.json", "go.jsonl",
                          "python.json", "results.json", "contrasts.json", "LICENSE-APACHE",
                          "LICENSE-MIT", "LICENSE-MULAN", "LICENSING.md"} | {
         "LICENSES/" + name + ".txt" for name in ("Apache-2.0", "MIT", "MulanPSL-2.0", "CC-BY-4.0")}
@@ -213,7 +272,12 @@ def main():
         raise ValueError("recomputed results differ")
     if contrasts(args.output) != json.loads((args.output / "contrasts.json").read_bytes()):
         raise ValueError("registry contrast differs")
+    prefixes = prefix_analysis(args.output, jobs)
+    if prefixes != json.loads((args.output / "prefix-results.json").read_bytes()):
+        raise ValueError("prefix analysis differs")
     print(json.dumps(result, indent=2))
+    if prefixes["disagreements"] or not all(r["full_controls_match"] for r in prefixes["engines"].values()):
+        return 1
     return int(any(not r["python_matches"] or not r["go_matches"] for r in result.values()))
 
 

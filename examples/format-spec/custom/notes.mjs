@@ -20,7 +20,10 @@ async function start() {
     const { signal } = active
     const fields = await book.query(choices.value, { kind: 'field', offset: String(i) }, signal)
     const [field] = fields.entries.sort((a,b) => (a.end - a.start) - (b.end - b.start))
-    for (const b of bytes.children) b.setAttribute('aria-pressed', String(Number(b.value) === i))
+    for (const b of bytes.children) {
+      b.setAttribute('aria-pressed', String(Number(b.value) === i))
+      b.tabIndex = Number(b.value) === i ? 0 : -1
+    }
     if (!field) { details.textContent = 'No field annotation for byte ' + i; return }
     const title = document.createElement('h2')
     title.textContent = i + ' / ' + field.label
@@ -47,11 +50,19 @@ async function start() {
       const button = document.createElement('button')
       button.textContent = value.toString(16).padStart(2, '0')
       button.title = 'Byte ' + i
+      button.setAttribute('aria-label',button.title + ' · ' + button.textContent)
       button.value = i
       button.onclick = () => inspect(i).catch(showError)
       bytes.append(button)
     }
     await inspect([17, 125, 640, 640][choices.selectedIndex])
+  }
+  bytes.onkeydown = event => {
+    const step = {ArrowLeft:-1, ArrowRight:1}[event.key]
+    if (!step) return
+    event.preventDefault()
+    const next = bytes.children[Number(event.target.value) + step]
+    if (next) { next.focus(); next.click() }
   }
   choices.onchange = () => load().catch(showError)
   await load()

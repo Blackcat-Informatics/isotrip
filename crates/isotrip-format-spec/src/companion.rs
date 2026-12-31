@@ -75,7 +75,19 @@ fn store(dir: &Path, data: &[u8], limit: usize) -> Result<String> {
     Ok(pin)
 }
 
-fn graph(rows: &[Row], header: &Row, edition: &Row) -> Result<Vec<u8>> {
+fn graph(rows: &[Row], header: &Row, edition: &Row, limit: usize) -> Result<Vec<u8>> {
+    let mut result = Vec::new();
+    for row in rows {
+        let part = statement(row, header, edition)?;
+        if part.len() > limit - result.len() {
+            return Err("claim graph exceeds part limit".into());
+        }
+        result.extend(part);
+    }
+    Ok(result)
+}
+
+fn statement(row: &Row, header: &Row, edition: &Row) -> Result<Vec<u8>> {
     let mut b = RdfDatasetBuilder::new();
     let subject = |base: &Row, id: &str| {
         format!(
@@ -85,7 +97,7 @@ fn graph(rows: &[Row], header: &Row, edition: &Row) -> Result<Vec<u8>> {
             thin_rust_hex::encode(id.as_bytes())
         )
     };
-    for row in rows {
+    {
         let s = b.intern_iri(&subject(header, &row[0]))?;
         for (name, value) in [
             (
@@ -259,7 +271,7 @@ pub(super) fn compile(
     for (key, rows) in groups {
         let bytes = bounded(&rows, limit)?;
         let rdf = if annotation.is_some() {
-            store(out, &graph(&rows, &root[0], &edition)?, limit)?
+            store(out, &graph(&rows, &root[0], &edition, limit)?, limit)?
         } else {
             String::new()
         };
