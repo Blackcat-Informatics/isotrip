@@ -40,6 +40,7 @@ EVENT_FIELDS = [
     ["names", ["nullable", ["sequence", ["nullable", ["text"]]]], "urn:test:names", "Structural"],
 ]
 PARTS = "case:parts:transfer-admission"
+STATED = "case:losses:target-admission"
 UNIT_FILES = "case:units:envelope-admission"
 VECTORS = "reference/isotrip-0.3/wire-00-02/"
 OUTLINE = "case:outline:heading-admission"
@@ -56,7 +57,7 @@ DATASETS = "case:datasets:direction-admission"
 CONTRACT = "case:exchange:contract-admission"
 PROTOCOL = "case:exchange:protocol-admission"
 COMMANDS = "case:host:command-admission"
-REQUIRED = (COMMANDS, PROTOCOL, CONTRACT, DATASETS, ELEMENTS, ITEMS, LOSSES, RECORDS, IMAGES, ASSIGNMENTS, STREAM, OUTLINE, PAGE_VERSIONS, TABLES, CLIMATE, MEMBERS, LINES, EDIT, TREE, MATRIX, UNITS, PARTS, UNIT_FILES)
+REQUIRED = (COMMANDS, PROTOCOL, CONTRACT, DATASETS, ELEMENTS, ITEMS, LOSSES, RECORDS, IMAGES, ASSIGNMENTS, STREAM, OUTLINE, PAGE_VERSIONS, TABLES, CLIMATE, MEMBERS, LINES, EDIT, TREE, MATRIX, UNITS, PARTS, UNIT_FILES, STATED)
 JOINED = b"first member\nsecond member\n"
 PRODUCT = {"primary": b"AB\n\n~~\n".hex()}
 EXCLUDED = {
@@ -684,6 +685,62 @@ def observe_tables(root, binary, pages, rows, work):
            {"status": "error", "error": {"code": "E_ROUTE", "record": None, "offset": None}})
 
 
+def observe_stated(root, binary, pages, work):
+    """State the losses of a conversion in the terms of a supplied definition."""
+    def ask(request, name=None):
+        authority = {}
+        if name:
+            pin = artifact(root, name, "pin")
+            authority = {"losses": pin, "store": {pin: artifact(root, name, "cbor")}}
+        return invoke(binary, work, dict(request, authority=authority))
+
+    def run(source, route, name=None):
+        return ask({"op": "transcode", "from": route[0], "to": route[1],
+                    "source": source.hex()}, name)
+
+    def ledgers(made):
+        steps = json.loads(bytes.fromhex(made["report"]))["steps"]
+        return steps, [
+            [(key, entry["code"], entry["note"]) for key in ("contract", "projected", "realized")
+             for entry in step[key]["losses"]] for step in steps]
+
+    route = ("parquet", "csv+sidecar")
+    plain, other = (run(pages, route, name) for name in (None, "losses-renamed"))
+    for made in (plain, other):
+        expect(made, {"status": "converted"})
+    expect(other, {"primary": plain["primary"]})
+    (_, before), (steps, after) = ledgers(plain), ledgers(other)
+    if "null-cell-empty" not in {code for step in before for _, code, _ in step}:
+        raise ValueError("the table holds a null that its text omits")
+    if after != [[(key, f"example-{code}", f"Example: {note}") for key, code, note in step]
+                 for step in before]:
+        raise ValueError("a report does not state the losses of its definition")
+    pin = artifact(root, "losses-renamed", "pin")
+    if any(bool(step["contract"]["losses"]) != (pin in [entry["pin"] for entry in step["pins"]])
+           for step in steps):
+        raise ValueError("the steps that can lose something name their definition")
+    back = {"op": "recover_transcode", "from": route[0], "to": route[1],
+            **{key: other[key] for key in ("primary", "witness", "report")}}
+    expect(ask(back, "losses-renamed"), {"status": "recovered", "source": pages.hex()})
+    expect(ask(back), {"status": "error"})
+
+    # A loss that the definition does not state for a target is refused there.
+    # The refusal has its evidence and names the loss, by its code if it has one.
+    text = b"a,b\r\n1,2\r\n"
+    for source, target, name, lost in (
+        (pages, ("parquet", "csv"), "losses-present", "null"),
+        (pages, ("parquet", "arrow"), "losses-present", None),
+        (text, ("csv", "json"), "losses-present", None),
+        (text, ("csv", "nq"), "losses-records", "source-cover-omitted"),
+        (text, ("csv", "nq"), "losses-present", None),
+        (text, ("csv", "json"), "losses-records", None),
+    ):
+        made = run(source, target, name)
+        expect(made, {"status": "refused" if lost else "converted"})
+        if lost and (made["error"]["code"], made["error"]["loss"]) != ("E_LOSS", lost):
+            raise ValueError("a refusal names the loss that its definition leaves out")
+
+
 def observe_unit_files(root, binary, directory, work):
     """Read the three envelopes of a unit and carry each witness by definition."""
     def ask(request, name=None, **authority):
@@ -1198,6 +1255,7 @@ def check(root: Path, binary: Path) -> list[str]:
             observe_matrix(root, binary, fixtures[MATRIX].read_bytes(), pages, Path(work))
             observe_tables(root, binary, fixtures[UNITS].read_bytes(),
                            (root / EVENT_ROWS).read_bytes(), Path(work))
+            observe_stated(root, binary, fixtures[STATED].read_bytes(), Path(work))
             observe_parts(root, binary, fixtures[PARTS].read_bytes(), Path(work))
             observe_unit_files(root, binary, fixtures[UNIT_FILES].read_bytes(), Path(work))
             observe_outline(root, binary, fixtures[OUTLINE].read_bytes(), Path(work))

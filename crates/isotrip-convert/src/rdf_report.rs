@@ -6,6 +6,7 @@
 
 use super::report::{self, E_LOSS, Ledger, Refusal, occurrences};
 use super::{Cancellation, Result, portable_limits};
+use isotrip_format::Distinction;
 use isotrip_ledger::LossLedger;
 use isotrip_rdf::Adapter;
 use purrdf_core::{RdfDatasetBuilder, RdfLiteral, TermId};
@@ -21,31 +22,15 @@ const REPORT: &str = "urn:isotrip:report";
 /// The prefix of a format profile. Every report names the same profiles.
 const PROFILE: &str = "urn:isotrip:profile";
 
-/// The distinction that each registered code takes away. The registry names
-/// losses, not distinctions, so the report classifies them here. A code
-/// outside the table names no distinction.
-const DISTINCTIONS: [(report::Definition, &str); 14] = [
-    (report::ASSET, "distinctionPhysical"),
-    (report::TERM, "distinctionLexical"),
-    (report::DATATYPE, "distinctionDatatype"),
-    (report::LANGUAGE, "distinctionContextual"),
-    (report::DIRECTION, "distinctionContextual"),
-    (report::EMPTY, "distinctionStructural"),
-    (report::TRIPLE, "distinctionStructural"),
-    (report::UNMAPPED, "distinctionStructural"),
-    (report::IDENTITY, "distinctionStructural"),
-    (report::MISSING, "distinctionStructural"),
-    (report::SCHEMA, "distinctionDatatype"),
-    (report::NULL, "distinctionStructural"),
-    (report::LIST, "distinctionStructural"),
-    (report::SCALE, "distinctionLexical"),
-];
-
-fn distinction(code: &str) -> Option<&'static str> {
-    DISTINCTIONS
-        .iter()
-        .find(|((known, _), _)| *known == code)
-        .map(|&(_, kind)| kind)
+/// The term of the interchange vocabulary for a distinction.
+const fn feature(kind: Distinction) -> &'static str {
+    match kind {
+        Distinction::Physical => "distinctionPhysical",
+        Distinction::Lexical => "distinctionLexical",
+        Distinction::Datatype => "distinctionDatatype",
+        Distinction::Contextual => "distinctionContextual",
+        Distinction::Structural => "distinctionStructural",
+    }
 }
 
 /// One aggregated entry: the occurrences of one code in one record.
@@ -57,6 +42,8 @@ struct Entry<'a> {
     /// The ordinal of the step where the loss occurred.
     origin: usize,
     code: &'a str,
+    /// What the loss takes away, as the definition of that step states it.
+    distinction: Option<Distinction>,
     count: Option<u64>,
     recovery: Option<&'static str>,
     /// The digest of the archive of the originating step, when that archive
@@ -189,7 +176,7 @@ impl Writer {
         self.emit(node, "entryMapping", mapping)?;
         let origin = self.mapping(entry.origin)?;
         self.emit(node, "originatingStep", origin)?;
-        if let Some(kind) = distinction(entry.code) {
+        if let Some(kind) = entry.distinction.map(feature) {
             self.link(node, "affectedFeature", kind)?;
             if entry.recovery == Some("recoveryIrreversible") {
                 self.authorized.insert(kind);
@@ -273,6 +260,7 @@ impl Writer {
             stage,
             origin: i,
             code,
+            distinction: step.distinction(code),
             count,
             recovery,
             archive,
@@ -308,6 +296,7 @@ impl Writer {
                 stage: "carried",
                 origin: group.origin,
                 code: group.code,
+                distinction: ledger.steps[group.origin].distinction(group.code),
                 count: group.count,
                 recovery: Some(recovery),
                 archive: group.archive,

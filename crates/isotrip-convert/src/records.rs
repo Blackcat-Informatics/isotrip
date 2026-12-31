@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
-use super::report::{Definition, Occurrence};
+use super::report::{Loss, Occurrence};
 use super::{Asset, Cancellation, Engine, Error, Format, Result, Step, Unit, View, report};
 use isotrip_ledger::LossGraphName;
 use isotrip_matrix::Render;
@@ -120,22 +120,18 @@ fn graph_name(data: &RdfDataset, graph: Option<TermId>) -> Option<LossGraphName>
 /// The parts of a literal that its display cell leaves out, each a separate
 /// cause. A language tag implies its datatype, so a tagged literal is charged
 /// for the tag and not for the datatype.
-pub(super) fn literal_features(
-    string: bool,
-    language: bool,
-    direction: bool,
-) -> [Option<Definition>; 3] {
+pub(super) fn literal_features(string: bool, language: bool, direction: bool) -> [Option<Loss>; 3] {
     [
-        (!language && !string).then_some(report::DATATYPE),
-        language.then_some(report::LANGUAGE),
-        direction.then_some(report::DIRECTION),
+        (!language && !string).then_some(report::Loss::Datatype),
+        language.then_some(report::Loss::Language),
+        direction.then_some(report::Loss::Direction),
     ]
 }
 
 /// The parts of an object term that its display cell leaves out, each a
 /// separate cause. A triple term is charged once for its display, and its
 /// nested terms are part of that display.
-fn features(data: &RdfDataset, object: TermId) -> [Option<Definition>; 3] {
+fn features(data: &RdfDataset, object: TermId) -> [Option<Loss>; 3] {
     match data.resolve(object) {
         TermRef::Literal {
             datatype,
@@ -147,7 +143,7 @@ fn features(data: &RdfDataset, object: TermId) -> [Option<Definition>; 3] {
             language.is_some(),
             direction.is_some(),
         ),
-        TermRef::Triple { .. } => [Some(report::TRIPLE), None, None],
+        TermRef::Triple { .. } => [Some(report::Loss::TripleTerm), None, None],
         _ => [None; 3],
     }
 }
@@ -160,12 +156,12 @@ pub(super) struct Charges(Vec<Occurrence>);
 impl Charges {
     pub(super) fn charge(
         &mut self,
-        definition: Definition,
+        loss: Loss,
         kind: &str,
         index: usize,
         graph: Option<LossGraphName>,
     ) {
-        self.0.push(Occurrence::at(definition, kind, index, graph));
+        self.0.push(Occurrence::at(loss, kind, index, graph));
     }
 
     /// Charge an assertion that the target carries as display text: its term
@@ -178,18 +174,18 @@ impl Charges {
         object: TermId,
     ) {
         let name = graph_name(data, graph);
-        for definition in
-            std::iter::once(report::TERM).chain(features(data, object).into_iter().flatten())
+        for loss in
+            std::iter::once(report::Loss::Term).chain(features(data, object).into_iter().flatten())
         {
-            self.charge(definition, "assertion", index, name.clone());
+            self.charge(loss, "assertion", index, name.clone());
         }
     }
 
     /// Charge a numbered cell that the target carries as display text: its
     /// term spelling and each feature of its value.
-    pub(super) fn cell(&mut self, index: usize, features: [Option<Definition>; 3]) {
-        for definition in std::iter::once(report::TERM).chain(features.into_iter().flatten()) {
-            self.charge(definition, "cell", index, None);
+    pub(super) fn cell(&mut self, index: usize, features: [Option<Loss>; 3]) {
+        for loss in std::iter::once(report::Loss::Term).chain(features.into_iter().flatten()) {
+            self.charge(loss, "cell", index, None);
         }
     }
 
@@ -201,14 +197,14 @@ impl Charges {
         index: usize,
         graph: Option<TermId>,
     ) {
-        self.charge(report::UNMAPPED, kind, index, graph_name(data, graph));
+        self.charge(report::Loss::Unmapped, kind, index, graph_name(data, graph));
     }
 
     /// Charge each empty named graph once.
     pub(super) fn empty(&mut self, data: &RdfDataset, graphs: &[TermId]) {
         for (index, &graph) in graphs.iter().enumerate() {
             self.charge(
-                report::EMPTY,
+                report::Loss::EmptyGraph,
                 "empty graph",
                 index + 1,
                 graph_name(data, Some(graph)),
@@ -222,12 +218,15 @@ impl Charges {
 
     /// Predict every gathered occurrence.
     pub(super) fn predict(&self, step: &mut Step) {
-        let mut counts: BTreeMap<Definition, usize> = BTreeMap::new();
+        let mut counts: BTreeMap<Loss, usize> = BTreeMap::new();
         for occurrence in &self.0 {
-            *counts.entry(occurrence.definition).or_default() += 1;
+            *counts.entry(occurrence.loss).or_default() += 1;
         }
-        for (definition, count) in counts {
-            step.predict(definition, count);
+        // A report lists its predictions in the order of their codes.
+        let mut counts: Vec<_> = counts.into_iter().collect();
+        counts.sort_by_key(|&(loss, _)| step.spelled(loss).0);
+        for (loss, count) in counts {
+            step.predict(loss, count);
         }
     }
 
@@ -416,19 +415,19 @@ impl Engine<'_> {
             )?
             && let Some(rows) = binding.records(&document.source, self.stop)?
         {
-            step.permit(&[report::SCHEMA, report::ASSET]);
-            charges.charge(report::SCHEMA, "schema", 1, None);
+            step.permit(&[report::Loss::Schema, report::Loss::Asset]);
+            charges.charge(report::Loss::Schema, "schema", 1, None);
             charges.assets(1);
             return charges.write(self, step, &rows, format, self.document.bytes);
         }
         if let Some(table) = self.table_unit(unit)? {
             step.permit(&[
-                report::ASSET,
-                report::SCHEMA,
-                report::UNMAPPED,
-                report::EMPTY,
-                report::NULL,
-                report::LIST,
+                report::Loss::Asset,
+                report::Loss::Schema,
+                report::Loss::Unmapped,
+                report::Loss::EmptyGraph,
+                report::Loss::Null,
+                report::Loss::List,
             ]);
             self.overlay_losses(unit.explicit(), &mut charges)?;
             let checked = self.reread(table.original, &mut charges)?;
@@ -449,19 +448,19 @@ impl Engine<'_> {
             && unit.explicit().rdf_row_count() == 0
             && unit.explicit().named_graphs().next().is_none()
         {
-            step.permit(&[report::ASSET]);
+            step.permit(&[report::Loss::Asset]);
             let (rows, _) = self.matrix_asset()?.read(&asset.source, false, self.stop)?;
             charges.assets(unit.assets().len());
             charges.write(self, step, &rows, format, self.document.bytes)
         } else {
             step.permit(&[
-                report::ASSET,
-                report::TERM,
-                report::DATATYPE,
-                report::LANGUAGE,
-                report::DIRECTION,
-                report::TRIPLE,
-                report::EMPTY,
+                report::Loss::Asset,
+                report::Loss::Term,
+                report::Loss::Datatype,
+                report::Loss::Language,
+                report::Loss::Direction,
+                report::Loss::TripleTerm,
+                report::Loss::EmptyGraph,
             ]);
             let data = crate::carrier::selected(unit, selection);
             let assertions = self.assertions(data, self.document)?;
@@ -489,7 +488,7 @@ pub(super) fn mapped_text(
     for (i, values) in cells.iter().enumerate() {
         for (j, cell) in values.iter().enumerate() {
             if cell.is_none() {
-                charges.charge(report::MISSING, "cell", i * names.len() + j + 1, None);
+                charges.charge(report::Loss::Missing, "cell", i * names.len() + j + 1, None);
             }
         }
     }

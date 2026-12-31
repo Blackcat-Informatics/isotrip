@@ -309,6 +309,134 @@ fn table(writer: String) -> isotrip_format::TableSpec {
     }
 }
 
+use isotrip_format::{ConversionLoss as L, Distinction as D, LossTarget as T};
+
+const ANY_TARGET: &[T] = &[T::Rows, T::Records, T::Dataset];
+const TABLE_TARGETS: &[T] = &[T::Rows, T::Records];
+const RECORD_TARGETS: &[T] = &[T::Records];
+const ROW_TARGETS: &[T] = &[T::Rows];
+
+/// Each loss of a conversion with its code, its note, its distinction and the
+/// targets that can realize it.
+const LOSSES: [(L, &str, &str, D, &[T]); 14] = [
+    (
+        L::Asset,
+        "source-cover-omitted",
+        "Source bytes and asset membership are absent from the projection.",
+        D::Physical,
+        ANY_TARGET,
+    ),
+    (
+        L::Term,
+        "rdf-term-spelling",
+        "Readable cells cannot distinguish all RDF term kinds.",
+        D::Lexical,
+        TABLE_TARGETS,
+    ),
+    (
+        L::Datatype,
+        "rdf-datatype-omitted",
+        "A literal loses its datatype.",
+        D::Datatype,
+        TABLE_TARGETS,
+    ),
+    (
+        L::Language,
+        "rdf-language-omitted",
+        "A literal loses its language tag.",
+        D::Contextual,
+        TABLE_TARGETS,
+    ),
+    (
+        L::Direction,
+        "rdf-direction-omitted",
+        "A literal loses its base direction.",
+        D::Contextual,
+        TABLE_TARGETS,
+    ),
+    (
+        L::EmptyGraph,
+        "rdf-empty-graph-omitted",
+        "No assertion represents this named graph.",
+        D::Structural,
+        TABLE_TARGETS,
+    ),
+    (
+        L::TripleTerm,
+        "rdf-triple-display",
+        "A triple term becomes display text.",
+        D::Structural,
+        TABLE_TARGETS,
+    ),
+    (
+        L::Unmapped,
+        "unmapped-assertion",
+        "No selected field carries this assertion.",
+        D::Structural,
+        TABLE_TARGETS,
+    ),
+    (
+        L::Identity,
+        "record-identity-omitted",
+        "The record omits its subject and graph identity.",
+        D::Structural,
+        TABLE_TARGETS,
+    ),
+    (
+        L::Missing,
+        "missing-field-empty",
+        "An absent value becomes an empty string.",
+        D::Structural,
+        RECORD_TARGETS,
+    ),
+    (
+        L::Schema,
+        "record-schema-omitted",
+        "Field types and nullability are absent from the record projection.",
+        D::Datatype,
+        RECORD_TARGETS,
+    ),
+    (
+        L::Null,
+        "null-cell-empty",
+        "A null cell becomes an empty string.",
+        D::Structural,
+        RECORD_TARGETS,
+    ),
+    (
+        L::List,
+        "list-cell-joined",
+        "A list becomes comma-separated display text.",
+        D::Structural,
+        RECORD_TARGETS,
+    ),
+    (
+        L::Scale,
+        "decimal-spelling-normalized",
+        "A decimal value keeps its number at the field's fixed scale and loses its literal spelling.",
+        D::Lexical,
+        ROW_TARGETS,
+    ),
+];
+
+/// The losses of a conversion and the targets that can realize them.
+fn conversion_losses() -> isotrip_format::LossSpec {
+    use isotrip_format::{LossRule, LossSpec};
+    LossSpec {
+        language: 1,
+        losses: LOSSES
+            .into_iter()
+            .map(|(loss, code, note, distinction, targets)| LossRule {
+                loss,
+                code: code.into(),
+                note: note.into(),
+                distinction,
+                targets: targets.iter().copied().collect(),
+            })
+            .collect(),
+    }
+}
+
 fn matrix() -> FormatSpec {
     use isotrip_format::{MatrixBinding, MatrixMapping, Recovery};
     FormatSpec {
@@ -971,11 +1099,18 @@ fn publication() -> Result<Vec<u8>> {
     store.insert(root.clone(), data);
     let (unit, data) = artifact("https://isotrip.dev/unit/table", "1", &table(writer))?;
     store.insert(unit.clone(), data);
+    let (stated, data) = artifact(
+        "https://isotrip.dev/losses/conversion",
+        "1",
+        &conversion_losses(),
+    )?;
+    store.insert(stated.clone(), data);
     let distribution = Distribution {
         root,
         store,
         matrix: "arrow".into(),
         table: unit,
+        losses: stated,
     };
     let bytes = canonical(&distribution)?;
     if unpack::<Distribution>(&bytes, bytes.len())? != distribution {

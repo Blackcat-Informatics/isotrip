@@ -155,6 +155,25 @@ fn select_protocol(
     Ok(())
 }
 
+/// Select the definitions of a held table and of the losses of a conversion.
+fn select_records(
+    registry: &mut Registry,
+    [table, losses]: [Option<String>; 2],
+    files: &Store,
+    limits: &mut Amounts,
+    stop: &crate::Cancellation,
+) -> Result<()> {
+    if let Some(key) = table {
+        let root = pin(&key, limits[Quantity::DeclarationBytes])?;
+        registry.select_table(&root, files, limits, stop)?;
+    }
+    if let Some(key) = losses {
+        let root = pin(&key, limits[Quantity::DeclarationBytes])?;
+        registry.select_losses(&root, files, limits, stop)?;
+    }
+    Ok(())
+}
+
 pub(super) fn local(doc: &mut Value, stop: &crate::Cancellation) -> Result<crate::host::Local> {
     let editing = matches!(doc["op"].as_str(), Some("edit" | "rewrite" | "image"));
     let Some(value) = doc.as_object_mut().and_then(|obj| obj.remove("authority")) else {
@@ -181,13 +200,11 @@ pub(super) fn local(doc: &mut Value, stop: &crate::Cancellation) -> Result<crate
     let contract = fields.optional("contract", string).ok_or(Code::Schema)?;
     let protocol = fields.optional("protocol", string).ok_or(Code::Schema)?;
     let table = fields.optional("table", string).ok_or(Code::Schema)?;
-    let selected = [&catalog, &contract, &protocol, &table];
+    let losses = fields.optional("losses", string).ok_or(Code::Schema)?;
+    let selected = [&catalog, &contract, &protocol, &table, &losses];
     if !aliases.is_empty() || selected.into_iter().any(Option::is_some) {
         let files = store(&mut fields, *limits)?;
-        if let Some(key) = table {
-            let root = pin(&key, limits[Quantity::DeclarationBytes])?;
-            registry.select_table(&root, &files, limits, stop)?;
-        }
+        select_records(registry, [table, losses], &files, limits, stop)?;
         if let Some(key) = protocol {
             select_protocol(registry, &key, &files, limits, stop)?;
         }

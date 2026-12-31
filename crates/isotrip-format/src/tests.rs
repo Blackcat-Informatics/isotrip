@@ -220,10 +220,21 @@ fn table_unit(pin: &Pin, bytes: &[u8]) -> Result<Vec<u8>, Code> {
         |asset| matches!(asset, crate::TableAsset::Records { writer, .. } if writer == "tabbed"),
     );
     match registry.table() {
-        Ok(plan) => assert_eq!(plan.explicit_pin(), Some(pin)),
+        Ok(plan) => assert_eq!(plan.unit.explicit_pin(), Some(pin)),
         Err(code) => assert_eq!((foreign, code), (true, Code::Bind)),
     }
     canonical(&spec)
+}
+
+/// Select published losses and give their stored form.
+fn stated_losses(pin: &Pin, bytes: &[u8]) -> Result<Vec<u8>, Code> {
+    let mut registry = Registry::default();
+    let files = crate::Store::from([(pin.clone(), bytes.to_vec())]);
+    let mut left = Amounts::PORTABLE;
+    registry.select_losses(pin, &files, &mut left, &Cancellation::default())?;
+    let plan = registry.losses();
+    assert_eq!(plan.explicit_pin(), Some(pin));
+    canonical(plan.rules())
 }
 
 /// Every published definition and mapping decodes, writes the bytes that it was
@@ -276,6 +287,8 @@ fn every_published_definition_decodes_reencodes_and_matches_its_pin() {
             canonical(&catalog)
         } else if pin.id == "urn:example:table-unit" {
             table_unit(&pin, &bytes)
+        } else if pin.id == "urn:example:losses" {
+            stated_losses(&pin, &bytes)
         } else if matches!(
             pin.id.as_str(),
             "urn:example:preservation-request" | "urn:example:exchange-protocol"
@@ -328,6 +341,7 @@ fn a_table_definition_compares_the_columns_it_names() {
     let mut rules = Registry::default()
         .table()
         .expect("the installed table definition")
+        .unit
         .rules()
         .clone();
     assert_eq!(rules.mismatch(&source, &[column(1, 5, true)]), None);

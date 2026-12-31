@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
 //! How a unit holds one physical table, and what its text spelling omits.
-use super::contract::Record;
+use super::contract::{Record, RecordChoice};
 use super::{
     Alias, Amounts, Cancellation, Cell, Code, Column, Kind, Pin, Quantity, RecordPlan, Registry,
     Storage, Store,
@@ -170,26 +170,10 @@ impl Record for TableSpec {
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct TablePlan {
-    /// The checked definition and its pin.
-    pub plan: Arc<RecordPlan<TableSpec>>,
+    /// The checked definition.
+    pub unit: RecordChoice<TableSpec>,
     /// The registration that writes the records, if the unit holds any.
     pub writer: Option<Alias>,
-    supplied: bool,
-}
-
-impl TablePlan {
-    /// The checked definition.
-    #[must_use]
-    pub fn rules(&self) -> &TableSpec {
-        &self.plan.rules
-    }
-
-    /// The pin of a definition that the receiver supplied. The installed one
-    /// is implicit.
-    #[must_use]
-    pub fn explicit_pin(&self) -> Option<&Pin> {
-        self.supplied.then_some(&self.plan.pin)
-    }
 }
 
 impl Registry {
@@ -217,11 +201,8 @@ impl Registry {
     /// Refuse a writer that is not registered with [`Code::Bind`], and one that
     /// is no text matrix with [`Code::Capability`].
     pub fn table(&self) -> Result<TablePlan, Code> {
-        let plan = match &self.table {
-            Some(plan) => Arc::clone(plan),
-            None => super::shipped::table(),
-        };
-        let named = plan.rules.assets.iter().find_map(|asset| match asset {
+        let unit = RecordChoice::new(self.table.as_ref(), super::shipped::table);
+        let named = unit.rules().assets.iter().find_map(|asset| match asset {
             TableAsset::Records { writer, .. } => Some(writer),
             TableAsset::Source { .. } => None,
         });
@@ -238,10 +219,6 @@ impl Registry {
                 Some(alias.clone())
             }
         };
-        Ok(TablePlan {
-            plan,
-            writer,
-            supplied: self.table.is_some(),
-        })
+        Ok(TablePlan { unit, writer })
     }
 }

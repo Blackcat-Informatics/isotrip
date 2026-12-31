@@ -19,6 +19,17 @@
   the engine joins `isotrip_wire::registry()` before it writes a witness. The
   catalog root changes.
 
+- A loss definition states each loss of a conversion: its code, its meaning,
+  its distinction and the targets that can realize it. A receiver supplies
+  one as `authority.losses` or with `Registry::select_losses`, and
+  `Physical::losses` gives it to the engine. A loss without a rule for the
+  target is refused with `E_LOSS`. The module `isotrip_ledger::conversion`
+  and the items `SCALE`, `TYPED_FILE`, `isotrip_profile`, `typed_profile`,
+  `dataset_profile` and `record_profile` are removed. `LossProfile::of`
+  builds a profile from its definitions alone. The installed reports keep
+  their bytes. `TablePlan::unit` holds the table definition as a
+  `RecordChoice`, which has the methods `rules` and `explicit_pin`.
+
 - A table definition states how a unit holds a physical table: its assets,
   their profiles and the writer of its records, the fewest columns, the
   column properties that a target shares and the distinctions that the text
@@ -652,10 +663,9 @@
   value beyond the ceiling is copied. `Step` gains the public field
   `operation`, and each step of version 2 of the JSON report gains the member
   `operation`: `exact`, `original`, `projection` or `typed`. A strict typed
-  conversion returns a `Refusal` with its evidence. The isotrip
-  loss profile, `isotrip_ledger::isotrip_profile`, registers
-  `decimal-spelling-normalized` and the losses of a typed file beside the
-  builtin registry. `ParquetReader`, `ParquetCell`, `with_parquet_reader`
+  conversion returns a `Refusal` with its evidence. A typed file has the
+  loss `decimal-spelling-normalized` beside those of a named record.
+  `ParquetReader`, `ParquetCell`, `with_parquet_reader`
   and `parquet_records` are removed.
 - [Prepared mappings](docs/capabilities/README.md#prepared-mappings):
   `Engine::prepare` prepares a declared mapping once into an immutable

@@ -330,6 +330,7 @@ impl Local {
         let host = host
             .lines(compile_lines(&self.registry, lines)?)
             .tables(self.registry.table())
+            .losses(self.registry.losses())
             .report(self.report());
         Ok(host
             .datasets(self.datasets()?)
@@ -601,7 +602,7 @@ pub fn shared_engine(stop: &Arc<Cancellation>, limits: Amounts) -> Engine<'_> {
 mod tests {
     use super::*;
     use crate::convert::{Error, Format, Unit};
-    use crate::convert::{Preset, loss::conversion as report, portable_limits};
+    use crate::convert::{Preset, portable_limits};
     use std::sync::Arc;
     /// The independent `PyArrow` file uses uncompressed PLAIN V2 pages with no
     /// dictionary. Rows distinguish a null from empty text and retain list nulls.
@@ -618,7 +619,7 @@ mod tests {
             product.primary,
             b"region,comment\r\nAB,\"a, b\"\r\n\"\",\"\"\r\n\"\",\"y, \"\r\n"
         );
-        for (loss, count) in [(report::NULL, 1), (report::LIST, 3)] {
+        for (loss, count) in [("null-cell-empty", 1), ("list-cell-joined", 3)] {
             assert_eq!(
                 product.ledger.steps()[0]
                     .realized
@@ -626,7 +627,7 @@ mod tests {
                     .ok_or("not observed")?
                     .entries()
                     .iter()
-                    .filter(|entry| entry.code == loss.0)
+                    .filter(|entry| entry.code == loss)
                     .count(),
                 count
             );

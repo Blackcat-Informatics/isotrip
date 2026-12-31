@@ -102,11 +102,12 @@ note = 'The installed or supplied binding of a document controls the typed write
 [[selector]]
 id = 'selector:isotrip-convert:cover-rdf-asset'
 path = 'crates/isotrip-convert/src/lib.rs'
-anchor = 'step.permit(&[report::ASSET]);'
-count = 2
-state = 'bypass'
+anchor = 'step.permit(&[report::Loss::Asset]);'
+count = 1
+state = 'definition'
+case = 'case:losses:target-admission'
 kind = 'default'
-note = 'The engine permits the omission of assets as the one loss of an RDF target and of the expansion of a unit.'
+note = 'The definition states whether a dataset can omit the assets of a unit. The expansion of a unit uses the installed definition.'
 
 [[selector]]
 id = 'selector:isotrip-convert:dataset'
@@ -120,11 +121,12 @@ note = 'The engine exports the admission of an RDF dataset.'
 [[selector]]
 id = 'selector:isotrip-convert:distinctions'
 path = 'crates/isotrip-convert/src/rdf_report.rs'
-anchor = 'const DISTINCTIONS: [(report::Definition, &str); 14] = ['
+anchor = 'distinction: step.distinction(code)'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:losses:target-admission'
 kind = 'table'
-note = 'The report classifies each registered loss code by a hand-written table of fourteen rows.'
+note = 'The definition states the distinction of each code, and the RDF report names it. A reply of the command holds no RDF report, so a unit test shows the names.'
 
 [[selector]]
 id = 'selector:isotrip-convert:expanded'
@@ -187,11 +189,12 @@ note = 'The endpoint parser finds each name and alias in the registrations of th
 [[selector]]
 id = 'selector:isotrip-convert:loss-profile'
 path = 'crates/isotrip-convert/src/report.rs'
-anchor = 'isotrip_profile()'
-count = 2
-state = 'bypass'
+anchor = 'profile: LossProfile::of(definitions)?'
+count = 1
+state = 'definition'
+case = 'case:losses:target-admission'
 kind = 'table'
-note = 'The report checks and renders every ledger against the one fixed loss profile.'
+note = 'A step checks and renders its ledger against the losses that the selected definition states for its target.'
 
 [[selector]]
 id = 'selector:isotrip-convert:observe-itp'
@@ -235,7 +238,7 @@ note = 'The writer refuses every document format but CSV and JSON without a matc
 [[selector]]
 id = 'selector:isotrip-convert:refuse-empty-schema'
 path = 'crates/isotrip-convert/src/columnar.rs'
-anchor = '|count| count < table.rules().columns)'
+anchor = '|count| count < table.unit.rules().columns)'
 count = 1
 state = 'definition'
 case = 'case:columnar:unit-admission'
@@ -350,15 +353,6 @@ state = 'definition'
 case = 'case:units:envelope-admission'
 kind = 'dispatch'
 note = 'The writer of a unit file follows its registration.'
-
-[[selector]]
-id = 'selector:isotrip-convert:write-rdf-permit'
-path = 'crates/isotrip-convert/src/lib.rs'
-anchor = 'if matches!(target.format, Format::Rdf(_)) {'
-count = 1
-state = 'bypass'
-kind = 'dispatch'
-note = 'The writer permits the omission of assets for an RDF target alone.'
 
 [[selector]]
 id = 'selector:isotrip-exchange:execute'
@@ -482,21 +476,22 @@ note = 'The registry assembles its built-in pairs from the lists of codec names.
 [[selector]]
 id = 'selector:isotrip-ledger:registry-unit-rdf'
 path = 'crates/isotrip-ledger/src/lib.rs'
-anchor = 'contract_profile("unit", to, &[conversion::ASSET])'
+anchor = '[("rdf-1.2-dataset", LossTarget::Dataset)]'
 count = 1
 state = 'definition'
 case = 'case:datasets:direction-admission'
 kind = 'table'
-note = 'The unit export registry derives the dataset targets from the published carriers.'
+note = 'The registry adds the dataset itself to the carriers of the installed catalog.'
 
 [[selector]]
 id = 'selector:isotrip-ledger:registry-unit-tabular'
 path = 'crates/isotrip-ledger/src/lib.rs'
-anchor = 'isotrip_format::Storage::Matrix(_) | isotrip_format::Storage::Tree(_)'
+anchor = 'LossTarget::of(&spec.storage)?'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:losses:target-admission'
 kind = 'table'
-note = 'The unit export contract selects two storage models from the installed catalog.'
+note = 'The registry lists the losses that the installed definition states for the model of each carrier. No reply of the command holds that list, so a unit test compares it with its saved bytes.'
 
 [[selector]]
 id = 'selector:isotrip-ledger:research-object-codecs'

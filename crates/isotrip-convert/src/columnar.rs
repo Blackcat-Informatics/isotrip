@@ -14,8 +14,8 @@ use super::{
     units_equal,
 };
 use isotrip_format::{
-    Amounts, Cell, Code, Column, Interpretation, Kind, Omission, Plan, Registry, Row, Table,
-    TableAsset, TablePlan,
+    Amounts, Cell, Code, Column, Interpretation, Kind, LossTarget, Omission, Plan, Registry, Row,
+    Table, TableAsset, TablePlan,
 };
 pub use isotrip_profile::{Alias, Direction, Pin, Profile, Quantity};
 use purrdf_core::RdfDataset;
@@ -99,6 +99,7 @@ pub struct Physical {
     lines: std::result::Result<Arc<Plan>, Code>,
     units: Option<Vec<isotrip_wire::UnitFile>>,
     tables: Option<std::result::Result<Arc<TablePlan>, Code>>,
+    losses: Option<isotrip_format::LossPlan>,
     report: Option<std::result::Result<isotrip_tree::events::Binding, Code>>,
     limits: Amounts,
 }
@@ -134,6 +135,7 @@ impl std::fmt::Debug for Physical {
             .field("lines", &self.lines.as_ref().map(|plan| plan.pin()))
             .field("units", &self.units)
             .field("tables", &self.tables)
+            .field("losses", &self.losses)
             .field("report", &self.report)
             .field("limits", &self.limits)
             .finish()
@@ -169,6 +171,7 @@ impl Physical {
             lines: Err(Code::Capability),
             units: None,
             tables: None,
+            losses: None,
             report: None,
             limits,
         }
@@ -392,6 +395,20 @@ impl Physical {
     pub fn tables(mut self, plan: std::result::Result<TablePlan, Code>) -> Self {
         self.tables = Some(plan.map(Arc::new));
         self
+    }
+
+    /// Select the losses that a conversion can state. A receiver that selects
+    /// none uses the installed ones.
+    #[must_use]
+    pub fn losses(mut self, plan: isotrip_format::LossPlan) -> Self {
+        self.losses = Some(plan);
+        self
+    }
+
+    fn stated_losses(&self) -> &isotrip_format::LossPlan {
+        self.losses
+            .as_ref()
+            .unwrap_or_else(|| &report::INSTALLED_LOSSES)
     }
 
     /// Select the definition that reads and writes a conversion report. A
@@ -640,6 +657,16 @@ impl std::fmt::Display for TypedRefusal {
 impl std::error::Error for TypedRefusal {}
 
 impl Format {
+    /// The model of a target to which a conversion can lose something.
+    pub(super) const fn loss_target(&self) -> Option<LossTarget> {
+        match self {
+            Self::Typed(_) => Some(LossTarget::Rows),
+            Self::Matrix(_) | Self::Tree(_) => Some(LossTarget::Records),
+            Self::Rdf(_) => Some(LossTarget::Dataset),
+            _ => None,
+        }
+    }
+
     /// The physical codec of a typed file format.
     pub(super) fn codec(&self) -> Option<Alias> {
         match self {
@@ -836,11 +863,23 @@ impl Engine<'_> {
     /// has none. A supplied definition of the unit of a table follows them where it decides the
     /// step: for a typed file, and for text, which is written from a table in
     /// the form that the definition states.
+    /// So does a supplied definition of the losses that a write can state.
     pub(super) fn definitions(&self, format: &Format, direction: Direction) -> Result<Definitions> {
+        let mut pins = self.selected_definitions(format, direction)?;
+        if direction == Direction::Write
+            && format.loss_target().is_some()
+            && let Some(pin) = self.physical.stated_losses().explicit_pin()
+        {
+            pins.push((direction, Arc::new(pin.clone())));
+        }
+        Ok(pins)
+    }
+
+    fn selected_definitions(&self, format: &Format, direction: Direction) -> Result<Definitions> {
         let plan = match format {
             Format::Typed(codec) => {
                 let pins = self.binding(codec).map_or_default(closure_pins);
-                let unit = self.physical.table()?.explicit_pin().cloned();
+                let unit = self.physical.table()?.unit.explicit_pin().cloned();
                 return Ok(pins
                     .into_iter()
                     .chain(unit)
@@ -862,7 +901,7 @@ impl Engine<'_> {
         if direction == Direction::Write
             && matches!(format, Format::Matrix(_) | Format::Tree(_))
             && let Ok(table) = self.physical.table()
-            && let Some(pin) = table.explicit_pin()
+            && let Some(pin) = table.unit.explicit_pin()
         {
             pins.push((direction, Arc::new(pin.clone())));
         }
@@ -899,7 +938,7 @@ impl Engine<'_> {
     /// Begin the step that writes `target` from a unit, under the definitions
     /// that select its writer.
     pub(super) fn target_step(&self, target: &Format, preset: Preset) -> Result<Step> {
-        let mut step = Step::for_target(target, preset)?;
+        let mut step = Step::for_target(target, preset, self.physical.stated_losses())?;
         step.definitions = self.definitions(target, Direction::Write)?;
         Ok(step)
     }
@@ -970,13 +1009,13 @@ impl Engine<'_> {
             _ => false,
         };
         if foreign {
-            return Err(excluded(&plan.plan.pin, "this form of a unit"));
+            return Err(excluded(&plan.unit.plan.pin, "this form of a unit"));
         }
         Ok(None)
     }
 
     fn recognize<'u>(&self, plan: &TablePlan, unit: &'u Unit) -> Option<TableUnit<'u>> {
-        let members = &plan.rules().assets;
+        let members = &plan.unit.rules().assets;
         if unit.assets().len() != members.len() {
             return None;
         }
@@ -1009,7 +1048,7 @@ impl Engine<'_> {
         Ok(source != target
             && source.codec().is_some()
             && target.codec().is_some()
-            && self.physical.table()?.rules().direct)
+            && self.physical.table()?.unit.rules().direct)
     }
 
     pub(super) fn tree(&self, alias: &Alias) -> Result<&isotrip_tree::Binding> {
@@ -1209,13 +1248,18 @@ impl<'a> Engine<'a> {
             Err(Code::Capability | Code::Excluded) => return Ok(false),
             Err(code) => return Err(code.into()),
         };
-        if table.rules().direct && self.physical.bindings.len() > 1 {
+        if table.unit.rules().direct && self.physical.bindings.len() > 1 {
             return Ok(true);
         }
-        let profile = table.rules().assets.iter().find_map(|asset| match asset {
-            TableAsset::Records { profile, .. } => Some(*profile),
-            TableAsset::Source { .. } => None,
-        });
+        let profile = table
+            .unit
+            .rules()
+            .assets
+            .iter()
+            .find_map(|asset| match asset {
+                TableAsset::Records { profile, .. } => Some(*profile),
+                TableAsset::Source { .. } => None,
+            });
         Ok(profile.is_none_or(|profile| {
             self.companion(profile)
                 .and_then(|(_, matrix, _)| Ok(matrix.plan(Direction::Write)?))
@@ -1330,8 +1374,11 @@ impl<'a> Engine<'a> {
         };
         self.stop.check()?;
         let table = self.physical.table()?;
-        if u32::try_from(typed.fields.len()).is_ok_and(|count| count < table.rules().columns) {
-            return Err(excluded(&table.plan.pin, "a table with so few columns"));
+        if u32::try_from(typed.fields.len()).is_ok_and(|count| count < table.unit.rules().columns) {
+            return Err(excluded(
+                &table.unit.plan.pin,
+                "a table with so few columns",
+            ));
         }
         Ok(typed)
     }
@@ -1347,7 +1394,7 @@ impl<'a> Engine<'a> {
     /// Hold the assets that the table definition states.
     fn typed_unit(&self, format: &Format, bytes: &[u8], typed: Typed) -> Result<Unit> {
         let mut assets = Vec::new();
-        for member in &self.physical.table()?.rules().assets {
+        for member in &self.physical.table()?.unit.rules().assets {
             assets.push(match member {
                 TableAsset::Source { profile } => Asset {
                     profile: *profile,
@@ -1454,7 +1501,7 @@ impl<'a> Engine<'a> {
             )?
         } else {
             let (write, profile) = self.writer(target)?;
-            let rules = self.physical.table()?.rules();
+            let rules = self.physical.table()?.unit.rules();
             if let Some((field, reason)) = rules.mismatch(&typed.fields, profile.binding().columns)
             {
                 return Err(TypedRefusal::Schema {
@@ -1499,7 +1546,7 @@ impl<'a> Engine<'a> {
         ledger.define(self.definitions(source, Direction::Read)?)?;
         let mut step = self.target_step(&target.format, preset)?;
         let explicit = typed.dataset.as_deref();
-        let assets = self.physical.table()?.rules().assets.len();
+        let assets = self.physical.table()?.unit.rules().assets.len();
         let primary = self.typed_step(&typed, explicit, assets, &target.format, &mut step)?;
         let archive = || self.archive(&self.typed_unit(source, bytes, typed)?);
         let mut result = self
@@ -1618,7 +1665,12 @@ impl<'a> Engine<'a> {
                         }
                         let cell = column.parse_cell(text).map_err(refuse)?;
                         if column.display_cell(&cell).as_deref() != Ok(*text) {
-                            charges.charge(report::SCALE, "cell", r * columns.len() + c + 1, None);
+                            charges.charge(
+                                report::Loss::Scale,
+                                "cell",
+                                r * columns.len() + c + 1,
+                                None,
+                            );
                         }
                         cell
                     }
@@ -1667,7 +1719,7 @@ impl Engine<'_> {
         let table = self.physical.table()?;
         let Typed { fields, rows, .. } = typed;
         if let Some(charges) = evidence.as_deref_mut() {
-            charges.charge(report::SCHEMA, "schema", 1, None);
+            charges.charge(report::Loss::Schema, "schema", 1, None);
         }
         let mut spelled = Vec::with_capacity(rows.len() + 1);
         spelled.push(fields.iter().map(|f| f.name.clone()).collect());
@@ -1681,13 +1733,16 @@ impl Engine<'_> {
             for (field, cell) in fields.iter().zip(row) {
                 index += 1;
                 if let Some(omission) = Omission::of(cell) {
-                    if !table.rules().omissions.contains(&omission) {
-                        return Err(excluded(&table.plan.pin, "the text of a null or a list"));
+                    if !table.unit.rules().omissions.contains(&omission) {
+                        return Err(excluded(
+                            &table.unit.plan.pin,
+                            "the text of a null or a list",
+                        ));
                     }
                     if let Some(charges) = evidence.as_deref_mut() {
                         let loss = match omission {
-                            Omission::Null => report::NULL,
-                            Omission::List => report::LIST,
+                            Omission::Null => report::Loss::Null,
+                            Omission::List => report::Loss::List,
                         };
                         charges.charge(loss, "cell", index, None);
                     }

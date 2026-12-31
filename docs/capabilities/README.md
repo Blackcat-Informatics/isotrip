@@ -328,6 +328,8 @@ step. Each entry has a `direction`, `read` or `write`, and the canonical
 digest of the definition. A step that reads or writes an archive lists the
 definition of its unit file, for the archive of its witness too. A step that reads or writes a typed file, or
 writes a matrix or an ordered document, also lists a supplied [table definition](../../spec/formats/README.md#8-structural-language-1).
+A step that writes one of these targets or an RDF syntax lists a supplied
+loss definition.
 The list is empty for a typed file without a binding under
 the installed table definition. The steps stand in execution
 order, so they state the route and the order of the encodings.
@@ -1042,10 +1044,13 @@ file back,
 and it counts the names of the columns as text. A write therefore needs
 ceilings of at least twice its amounts.
 
-The isotrip loss profile, `isotrip_ledger::isotrip_profile`, registers
-`decimal-spelling-normalized` and the losses of a typed file for the
-pairs `unit` to `parquet` and `unit` to `arrow`, on top of the builtin
-registry. The engine checks and renders every ledger in that profile.
+A [loss definition](../../spec/formats/README.md#8-structural-language-1)
+states the code, the meaning and the targets of each loss. The engine checks
+and renders the ledger of a step against the losses that the definition
+states for its target. `Registry::select_losses` selects a supplied one, and
+`Physical::losses` gives it to the engine. The builtin registry of
+`isotrip_ledger` lists the installed losses of the carriers of records and
+datasets. It lists no carrier of typed rows.
 
 These requests return an error and no product. A `TypedRefusal` carries no
 report. A loss that the preset does not permit is a

@@ -1164,6 +1164,8 @@ pub struct Registry {
     pub(crate) protocol: Option<Arc<super::RecordPlan<super::ProtocolSpec>>>,
     pub(crate) contract: Option<Arc<super::ContractPlan>>,
     pub(crate) table: Option<Arc<super::RecordPlan<super::TableSpec>>>,
+    /// The selected losses of a conversion. Absent for the installed ones.
+    pub(crate) losses: Option<Arc<super::RecordPlan<super::LossSpec>>>,
     pub(crate) library: Option<Arc<super::Library>>,
 }
 
@@ -1176,6 +1178,7 @@ impl Registry {
             protocol: None,
             contract: None,
             table: None,
+            losses: None,
             library: None,
         }
     }
@@ -1193,6 +1196,7 @@ impl Registry {
             || self.protocol.is_some() && other.protocol.is_some()
             || self.contract.is_some() && other.contract.is_some()
             || self.table.is_some() && other.table.is_some()
+            || self.losses.is_some() && other.losses.is_some()
         {
             return Err(Code::Conflict);
         }
@@ -1204,6 +1208,7 @@ impl Registry {
         self.protocol = self.protocol.or(other.protocol);
         self.contract = self.contract.or(other.contract);
         self.table = self.table.or(other.table);
+        self.losses = self.losses.or(other.losses);
         Ok(self)
     }
 

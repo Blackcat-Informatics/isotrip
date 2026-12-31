@@ -306,7 +306,7 @@ impl<'a> Engine<'a> {
     #[must_use]
     pub fn expanded(unit: &Unit) -> (Arc<RdfDataset>, loss::LossLedger) {
         let mut step = Step::new("unit", "rdf-1.2-dataset", Preset::Useful);
-        step.permit(&[report::ASSET]);
+        step.state_installed(isotrip_format::LossTarget::Dataset);
         step.observe(report::omitted(unit.assets().len()));
         (
             Arc::clone(unit.expanded()),
@@ -387,11 +387,6 @@ impl<'a> Engine<'a> {
     ) -> Result<Product> {
         self.stop.check()?;
         self.admit(carrier)?;
-        if matches!(target.format, Format::Rdf(_)) {
-            // A native RDF target may omit assets and nothing else: the writer
-            // refuses any other drop and verifies the reopened dataset.
-            step.permit(&[report::ASSET]);
-        }
         let mut exclusions = Vec::new();
         let primary = match target.format.clone() {
             Format::Unit(alias) => {
@@ -399,9 +394,11 @@ impl<'a> Engine<'a> {
             }
             Format::Typed(_) => self.typed_export(self.freeze(carrier)?, &target.format, step)?,
             Format::Rdf(syntax) => {
-                if !carrier.assets.is_empty() {
-                    step.assets(carrier.assets.len());
-                }
+                // A dataset may omit assets, if the definition of the losses
+                // says so, and nothing else: the writer refuses any other drop
+                // and verifies the reopened dataset.
+                step.permit(&[report::Loss::Asset]);
+                step.predict(report::Loss::Asset, carrier.assets.len());
                 // The witness archives the explicit dataset of the unit, and the
                 // text names each blank node by its key in that Archive under
                 // either selection, so a witnessed text is written from the unit.

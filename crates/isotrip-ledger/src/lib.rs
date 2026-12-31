@@ -7,13 +7,11 @@ use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 mod completeness;
-pub mod conversion;
 mod documents;
 #[cfg(test)]
 mod matrix_tests;
 mod occurrence;
 mod profile;
-mod typed;
 pub use completeness::LossCompletenessError;
 pub use documents::{ContractLoss, LedgerDocument, LossMatrix, ObservedLoss};
 pub use occurrence::{
@@ -21,9 +19,6 @@ pub use occurrence::{
     LossValue,
 };
 pub use profile::{LossDefinition, LossProfile, LossProfileError, LossSoundnessError};
-pub use typed::{
-    SCALE, TYPED_FILE, dataset_profile, isotrip_profile, record_profile, typed_profile,
-};
 
 /// In-band machine code: a `CONSTRUCT` whose `WHERE` bound an RDF-1.2 reifier (via
 /// an `rdf:reifies` triple pattern) but whose template drops that reifier — the
@@ -2306,28 +2301,7 @@ fn registry_entries() -> Vec<LossEntry> {
     }
     entries.extend(transcode_and_shapes_entries());
     entries.extend(empty_named_graph_entries());
-    for to in isotrip_format::catalog()
-        .carriers()
-        .filter_map(|(alias, spec)| {
-            matches!(
-                spec.storage,
-                isotrip_format::Storage::Matrix(_) | isotrip_format::Storage::Tree(_)
-            )
-            .then_some(alias.name.as_str())
-        })
-    {
-        entries.extend_from_slice(contract_profile("unit", to, conversion::EXPORT).entries());
-    }
-    for to in isotrip_format::catalog()
-        .carriers()
-        .filter_map(|(alias, spec)| {
-            matches!(spec.storage, isotrip_format::Storage::Dataset(_))
-                .then_some(alias.name.as_str())
-        })
-        .chain(["rdf-1.2-dataset"])
-    {
-        entries.extend_from_slice(contract_profile("unit", to, &[conversion::ASSET]).entries());
-    }
+    entries.extend(unit_entries());
     entries.extend(json_schema_pydantic_entries());
     entries.extend(json_schema_linkml_entries());
     entries.extend(json_schema_typescript_entries());
@@ -2336,6 +2310,35 @@ fn registry_entries() -> Vec<LossEntry> {
         entries.extend(schema_shacl_entries(source));
     }
     entries
+}
+
+/// The losses of a conversion from a unit to each installed carrier of records
+/// or of a dataset, and to the dataset itself, as the installed definition
+/// states them. The published matrix lists no carrier of the rows model.
+fn unit_entries() -> Vec<LossEntry> {
+    use isotrip_format::LossTarget;
+    let plan = isotrip_format::Registry::default().losses();
+    let carriers = isotrip_format::catalog()
+        .carriers()
+        .filter_map(|(alias, spec)| Some((alias.name.as_str(), LossTarget::of(&spec.storage)?)));
+    carriers
+        .filter(|&(_, target)| target != LossTarget::Rows)
+        .chain([("rdf-1.2-dataset", LossTarget::Dataset)])
+        .flat_map(|(to, target)| {
+            let rules = plan.rules().losses.iter();
+            rules
+                .filter(move |rule| rule.targets.contains(&target))
+                .map(move |rule| LossEntry {
+                    from: "unit".into(),
+                    to: to.into(),
+                    code: rule.code.clone().into(),
+                    note: rule.note.clone().into(),
+                    site: LossSite::Unspecified,
+                    subject: LossSubject::Absent,
+                    detail: Vec::new(),
+                })
+        })
+        .collect()
 }
 
 /// The enumerable loss registry as deterministic JSON: every `(from, to)` pair

@@ -6,24 +6,55 @@ use super::report_document::{
     StepRecord,
 };
 use super::{Preset, Result};
+use isotrip_format::{LossPlan, LossRule, LossTarget};
 use isotrip_ledger::{
-    LossDetail, LossEntry, LossGraphName, LossLedger, LossSite, LossSubject, LossValue,
-    isotrip_profile,
+    LossDefinition, LossDetail, LossEntry, LossGraphName, LossLedger, LossProfile, LossSite,
+    LossSubject, LossValue,
 };
 use isotrip_tree::events;
 use isotrip_wire::Hex;
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::sync::{Arc, LazyLock};
 use thin_rust_sha2::Sha256;
 
-pub(super) use isotrip_ledger::conversion::{
-    ASSET, DATATYPE, DIRECTION, EMPTY, IDENTITY, LANGUAGE, LIST, MISSING, NULL, SCHEMA, TERM,
-    TRIPLE, UNMAPPED,
-};
-pub(super) use isotrip_ledger::{SCALE, TYPED_FILE};
+pub(super) use isotrip_format::ConversionLoss as Loss;
 
-/// A registered loss code and its note.
-pub(super) type Definition = (&'static str, &'static str);
+/// The losses that a newly bound typed file can realize, written from a unit
+/// or from another typed file.
+pub(super) const TYPED_FILE: &[Loss] = &[
+    Loss::Asset,
+    Loss::Term,
+    Loss::Datatype,
+    Loss::Language,
+    Loss::Direction,
+    Loss::EmptyGraph,
+    Loss::TripleTerm,
+    Loss::Unmapped,
+    Loss::Identity,
+    Loss::Scale,
+];
+
+/// The loss definition of a receiver that selects none.
+pub(super) static INSTALLED_LOSSES: LazyLock<LossPlan> =
+    LazyLock::new(|| isotrip_format::Registry::default().losses());
+
+/// The installed code of a loss.
+#[cfg(test)]
+pub(super) fn code(loss: Loss) -> &'static str {
+    let mut rules = INSTALLED_LOSSES.rules().losses.iter();
+    rules
+        .find(|rule| rule.loss == loss)
+        .map_or("", |rule| rule.code.as_str())
+}
+
+/// The losses that the selected definition states for the target of a step.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Stated {
+    plan: LossPlan,
+    target: LossTarget,
+    profile: LossProfile,
+}
 
 /// The member of a loss entry that states how many occurrences it covers.
 const COUNT: &str = "count";
@@ -68,7 +99,7 @@ impl Operation {
 /// One loss at a place in the selected source: what was lost, what it
 /// concerned and the graph that held it.
 pub(super) struct Occurrence {
-    pub(super) definition: Definition,
+    pub(super) loss: Loss,
     pub(super) subject: LossSubject,
     pub(super) graph: Option<LossGraphName>,
 }
@@ -76,14 +107,9 @@ pub(super) struct Occurrence {
 impl Occurrence {
     /// One occurrence at a numbered place of the source, such as an assertion
     /// row or an asset, counted from one.
-    pub(super) fn at(
-        definition: Definition,
-        kind: &str,
-        index: usize,
-        graph: Option<LossGraphName>,
-    ) -> Self {
+    pub(super) fn at(loss: Loss, kind: &str, index: usize, graph: Option<LossGraphName>) -> Self {
         Self {
-            definition,
+            loss,
             subject: LossSubject::Resource {
                 kind: kind.to_owned(),
                 identifier: index.to_string(),
@@ -95,7 +121,7 @@ impl Occurrence {
 
 /// One occurrence for each of `count` omitted assets.
 pub(super) fn omitted(count: usize) -> impl Iterator<Item = Occurrence> {
-    (1..=count).map(|index| Occurrence::at(ASSET, "asset", index, None))
+    (1..=count).map(|index| Occurrence::at(Loss::Asset, "asset", index, None))
 }
 
 /// The number that an entry states, when it states one.
@@ -164,7 +190,7 @@ pub struct Step {
     pub from: String,
     /// Target interpretation.
     pub to: String,
-    local: Option<Arc<isotrip_ledger::LossProfile>>,
+    stated: Option<Arc<Stated>>,
     /// The exact definitions that select the readers and writers of the step,
     /// in the order they apply.
     pub definitions: Definitions,
@@ -199,7 +225,7 @@ impl Step {
         Self {
             from: from.into(),
             to: to.into(),
-            local: None,
+            stated: None,
             definitions: Vec::new(),
             preset,
             operation: Operation::Projection,
@@ -213,50 +239,107 @@ impl Step {
         }
     }
 
-    pub(super) fn for_target(format: &super::Format, preset: Preset) -> Result<Self> {
-        let mut step = Self::new("unit", format.name(), preset);
-        let profile = isotrip_profile();
-        step.local = match format {
-            super::Format::Typed(alias)
-                if profile
-                    .description("unit", format.name(), SCALE.0)
-                    .is_none() =>
-            {
-                Some(Arc::new(isotrip_ledger::typed_profile(alias)?))
-            }
-            super::Format::Rdf(alias)
-                if profile
-                    .description("unit", format.name(), ASSET.0)
-                    .is_none() =>
-            {
-                Some(Arc::new(isotrip_ledger::dataset_profile(alias)?))
-            }
-            super::Format::Matrix(alias) | super::Format::Tree(alias)
-                if profile
-                    .description("unit", format.name(), ASSET.0)
-                    .is_none() =>
-            {
-                Some(Arc::new(isotrip_ledger::record_profile(alias)?))
-            }
-            _ => None,
-        };
+    /// Begin a step whose target realizes the losses that `plan` states for it.
+    pub(super) fn stated(
+        from: &str,
+        to: &str,
+        preset: Preset,
+        plan: &LossPlan,
+        target: LossTarget,
+    ) -> Result<Self> {
+        let rules = plan.rules().losses.iter();
+        let definitions = rules
+            .filter(|rule| rule.targets.contains(&target))
+            .map(|rule| LossDefinition {
+                from: from.to_owned().into(),
+                to: to.to_owned().into(),
+                code: rule.code.clone().into(),
+                description: rule.note.clone().into(),
+            });
+        let mut step = Self::new(from, to, preset);
+        step.stated = Some(Arc::new(Stated {
+            plan: plan.clone(),
+            target,
+            profile: LossProfile::of(definitions)?,
+        }));
         Ok(step)
     }
 
-    fn profile(&self) -> &isotrip_ledger::LossProfile {
-        self.local.as_deref().unwrap_or_else(|| isotrip_profile())
+    pub(super) fn for_target(
+        format: &super::Format,
+        preset: Preset,
+        plan: &LossPlan,
+    ) -> Result<Self> {
+        match format.loss_target() {
+            Some(target) => Self::stated("unit", format.name(), preset, plan, target),
+            None => Ok(Self::new("unit", format.name(), preset)),
+        }
     }
 
-    /// Write the contract and begin an empty prediction.
-    pub(super) fn permit(&mut self, definitions: &[Definition]) {
+    /// State the installed losses for a target of a fixed name.
+    pub(super) fn state_installed(&mut self, target: LossTarget) {
+        self.stated = Some(Arc::new(Stated {
+            plan: INSTALLED_LOSSES.clone(),
+            target,
+            profile: LossProfile::builtin(),
+        }));
+    }
+
+    fn profile(&self) -> &LossProfile {
+        static NONE: LazyLock<LossProfile> = LazyLock::new(LossProfile::default);
+        self.stated.as_deref().map_or(&NONE, |s| &s.profile)
+    }
+
+    /// The code and the note of `loss`. A loss without a rule has its own name,
+    /// so that its refusal can state it.
+    pub(super) fn spelled(&self, loss: Loss) -> (Cow<'static, str>, Cow<'static, str>) {
+        fn rule(plan: &LossPlan, loss: Loss) -> Option<&LossRule> {
+            plan.rules().losses.iter().find(|rule| rule.loss == loss)
+        }
+        let plan = self.stated.as_deref().map(|stated| &stated.plan);
+        // The installed text lives as long as the program, so a large dataset
+        // copies it for no occurrence.
+        if plan.is_some_and(|plan| plan.explicit_pin().is_none())
+            && let Some(rule) = rule(&INSTALLED_LOSSES, loss)
+        {
+            return (rule.code.as_str().into(), rule.note.as_str().into());
+        }
+        match plan.and_then(|plan| rule(plan, loss)) {
+            Some(rule) => (rule.code.clone().into(), rule.note.clone().into()),
+            None => (
+                format!("{loss:?}").to_ascii_lowercase().into(),
+                "The loss definition has no rule for this loss.".into(),
+            ),
+        }
+    }
+
+    /// The distinction that the loss with `code` takes away.
+    pub(super) fn distinction(&self, code: &str) -> Option<isotrip_format::Distinction> {
+        let stated = self.stated.as_deref()?;
+        stated
+            .plan
+            .rules()
+            .stated(code)
+            .map(|rule| rule.distinction)
+    }
+
+    /// Write the contract and begin an empty prediction. The contract permits
+    /// those of `losses` that the definition states for the target.
+    pub(super) fn permit(&mut self, losses: &[Loss]) {
+        let admitted = |loss: &&Loss| {
+            let stated = self.stated.as_deref();
+            stated.is_some_and(|s| s.plan.rules().rule(**loss, s.target).is_some())
+        };
         self.contract = LossLedger::contract(
-            definitions
+            losses
                 .iter()
-                .map(|&(code, note)| LossEntry {
+                .filter(admitted)
+                .map(|&loss| self.spelled(loss))
+                .map(|(code, note)| LossEntry {
                     from: self.from.clone().into(),
                     to: self.to.clone().into(),
-                    code: code.into(),
-                    note: note.into(),
+                    code,
+                    note,
                     site: LossSite::Unspecified,
                     subject: LossSubject::Absent,
                     detail: Vec::new(),
@@ -268,13 +351,14 @@ impl Step {
 
     /// Add `count` predicted occurrences of one loss. A prediction of none
     /// states nothing, because the projection already says that it is empty.
-    pub(super) fn predict(&mut self, (code, note): Definition, count: usize) {
+    pub(super) fn predict(&mut self, loss: Loss, count: usize) {
         let Ok(count) = u64::try_from(count) else {
             return;
         };
         if count == 0 {
             return;
         }
+        let (code, note) = self.spelled(loss);
         let projected = Arc::make_mut(self.projected.get_or_insert_default());
         let mut entries = projected.entries().to_vec();
         if let Some(entry) = entries.iter_mut().find(|entry| entry.code == code) {
@@ -287,8 +371,8 @@ impl Step {
             entries.push(LossEntry {
                 from: self.from.clone().into(),
                 to: self.to.clone().into(),
-                code: code.into(),
-                note: note.into(),
+                code,
+                note,
                 site: LossSite::Stage {
                     name: self.to.clone(),
                 },
@@ -303,20 +387,12 @@ impl Step {
         *projected = rebuilt;
     }
 
-    /// Predict one occurrence for each asset that the target omits.
-    pub(super) fn assets(&mut self, count: usize) {
-        if self.contract.is_empty() {
-            self.permit(&[ASSET]);
-        }
-        self.predict(ASSET, count);
-    }
-
     /// Record what the examined target lost: one entry for each occurrence.
     pub(super) fn observe(&mut self, occurrences: impl IntoIterator<Item = Occurrence>) {
         let permission = self.preset.name();
         let mut observed = LossLedger::new();
         for occurrence in occurrences {
-            let (code, note) = occurrence.definition;
+            let (code, note) = self.spelled(occurrence.loss);
             let mut detail = vec![LossDetail::count(COUNT, 1)];
             if let Some(graph) = occurrence.graph {
                 detail.push(LossDetail::graph("graph", graph));
@@ -325,8 +401,8 @@ impl Step {
             observed.record(LossEntry {
                 from: self.from.clone().into(),
                 to: self.to.clone().into(),
-                code: code.into(),
-                note: note.into(),
+                code,
+                note,
                 site: LossSite::Stage {
                     name: self.to.clone(),
                 },

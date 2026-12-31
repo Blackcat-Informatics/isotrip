@@ -6,10 +6,13 @@
 
 mod contract;
 pub use contract::{
-    ContractFields, ContractPlan, ContractSpec, ExchangeAction, ProtocolSpec, RecordPlan,
+    ContractFields, ContractPlan, ContractSpec, ExchangeAction, ProtocolSpec, RecordChoice,
+    RecordPlan,
 };
 mod table;
 pub use table::{ColumnProperty, Omission, TableAsset, TablePlan, TableSpec};
+mod losses;
+pub use losses::{ConversionLoss, Distinction, LossPlan, LossRule, LossSpec, LossTarget};
 mod catalog;
 pub use catalog::{
     Catalog, Distribution, Import, Method, ProjectionSpec, Registration, Selected, TimeDisplay,

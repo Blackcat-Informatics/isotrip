@@ -9,7 +9,7 @@ use crate::convert::{
     Alias, Cancellation, Carrier, Column, Direction, Engine, Error, Execution, Field, Flow, Format,
     Mapping, Mismatch, Operation, Physical, Preset, Product, Profile, QueryLimits, Refusal,
     Resolution, Schema, Selected, Step, Supplied, SuppliedBinding, Typed, TypedRefusal, Unit, View,
-    loss, loss::conversion as report, portable_limits,
+    loss, portable_limits,
 };
 use crate::{Context, PriorStore, engine, execute, shared_engine, transcode};
 use isotrip_columnar::{BINDINGS, read, write};
@@ -104,14 +104,14 @@ fn files(parquet: &Profile, arrow: &Profile) -> Outcome<(Vec<u8>, Vec<u8>)> {
 }
 
 /// The one-based cell numbers of every occurrence of a loss in a step.
-fn origins(step: &Step, definition: (&str, &str)) -> Vec<usize> {
+fn origins(step: &Step, code: &str) -> Vec<usize> {
     let mut cells: Vec<usize> = step
         .realized
         .as_deref()
         .expect("an observed step")
         .entries()
         .iter()
-        .filter(|entry| entry.code == definition.0)
+        .filter(|entry| entry.code == code)
         .filter_map(|entry| match &entry.subject {
             loss::LossSubject::Resource { identifier, .. } => identifier.parse().ok(),
             _ => None,
@@ -158,9 +158,9 @@ fn parquet_converts_to_csv_gz_with_a_sidecar_that_restores_the_original() -> Out
         [Operation::Exact, Operation::Projection, Operation::Exact]
     );
     let projection = &product.ledger.steps()[1];
-    assert_eq!(origins(projection, report::NULL), [4]);
-    assert_eq!(origins(projection, report::LIST), [8, 12]);
-    assert_eq!(origins(projection, report::SCHEMA), [1]);
+    assert_eq!(origins(projection, "null-cell-empty"), [4]);
+    assert_eq!(origins(projection, "list-cell-joined"), [8, 12]);
+    assert_eq!(origins(projection, "record-schema-omitted"), [1]);
     assert!(product.witness.is_some());
 
     let restored = engine.recover(&product, &target)?;
@@ -200,8 +200,8 @@ fn arrow_ipc_preserves_the_same_records_with_or_without_a_domain_binding() -> Ou
     assert_eq!(records[0]["when"], "1969-12-31T23:59:59Z");
     assert_eq!(records[2]["names"], ", , é, é");
     let projected = &product.ledger.steps()[1];
-    assert_eq!(origins(projected, report::NULL), [4]);
-    assert_eq!(origins(projected, report::LIST), [8, 12]);
+    assert_eq!(origins(projected, "null-cell-empty"), [4]);
+    assert_eq!(origins(projected, "list-cell-joined"), [8, 12]);
     Ok(())
 }
 
@@ -275,10 +275,21 @@ fn typed_mapping_writes_both_files_and_reports_losses_at_their_cells() -> Outcom
         assert_eq!(reopened.rows(), expected, "{name}");
         let written = &product.ledger.steps()[0];
         assert_eq!(written.operation, Operation::Typed);
-        assert_eq!(origins(written, loss::SCALE), [2], "{name}");
-        assert_eq!(origins(written, report::IDENTITY), [1, 2], "{name}");
-        assert!(origins(written, report::MISSING).is_empty(), "{name}");
-        assert!(origins(written, report::SCHEMA).is_empty(), "{name}");
+        assert_eq!(
+            origins(written, "decimal-spelling-normalized"),
+            [2],
+            "{name}"
+        );
+        assert_eq!(
+            origins(written, "record-identity-omitted"),
+            [1, 2],
+            "{name}"
+        );
+        assert!(origins(written, "missing-field-empty").is_empty(), "{name}");
+        assert!(
+            origins(written, "record-schema-omitted").is_empty(),
+            "{name}"
+        );
 
         // The RDF report classifies the spelling loss as lexical.
         let trig = product.ledger.trig()?;
@@ -378,7 +389,10 @@ fn a_matching_table_never_claims_the_original_bytes() -> Outcome {
     assert_eq!(product.primary, arrow);
     let operations: Vec<_> = product.ledger.steps().iter().map(|s| s.operation).collect();
     assert_eq!(operations, [Operation::Exact, Operation::Typed]);
-    assert_eq!(origins(&product.ledger.steps()[1], report::ASSET), [1, 2]);
+    assert_eq!(
+        origins(&product.ledger.steps()[1], "source-cover-omitted"),
+        [1, 2]
+    );
     assert!(product.witness.is_none());
     // The transfer omits the source assets, so a strict request is refused
     // with evidence that counts from the admission step.
@@ -725,7 +739,7 @@ fn a_typed_export_reports_an_overlay_and_refuses_a_forged_record_asset() -> Outc
     let product = engine.export(&overlaid, &carrier("arrow").into(), Preset::Useful)?;
     let typed = &product.ledger.steps()[0];
     assert_eq!(typed.operation, Operation::Typed);
-    assert_eq!(origins(typed, report::UNMAPPED), [1]);
+    assert_eq!(origins(typed, "unmapped-assertion"), [1]);
 
     let mut assets = unit.assets().to_vec();
     assets[1].source = b"id,value,when,names\r\nA,forged,,\r\n".to_vec();
@@ -1171,7 +1185,7 @@ fn every_assertion_is_charged_when_no_solution_reaches_a_typed_target() -> Outco
     let product = run_supplied(&engine, &unit, &none, Preset::Sidecar, bytes)?.product;
     assert!(product.witness.is_some());
     assert_eq!(
-        origins(&product.ledger.steps()[0], report::UNMAPPED),
+        origins(&product.ledger.steps()[0], "unmapped-assertion"),
         [1, 2, 3, 4, 5]
     );
     Ok(())

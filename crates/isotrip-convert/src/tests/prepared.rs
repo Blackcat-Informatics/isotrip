@@ -143,7 +143,7 @@ fn selected_locations_and_unmapped_losses_cover_each_assertion() -> Result<()> {
         .collect();
     selected.extend(numbers(
         &execution.product.ledger.steps()[0],
-        report::UNMAPPED.0,
+        report::code(report::Loss::Unmapped),
     )?);
     selected.sort_unstable();
     let total = unit.explicit().rdf_row_count();
@@ -264,7 +264,10 @@ fn a_reversed_column_names_the_object_record_and_a_missing_value_is_reported() -
     assert!(matches!(cells(0)[..], [Some(_), Some(_), None]));
     assert!(matches!(cells(1)[..], [None, Some(_), None]));
     let projection = &execution.product.ledger.steps()[0];
-    assert_eq!(numbers(projection, report::MISSING.0)?, [4]);
+    assert_eq!(
+        numbers(projection, report::code(report::Loss::Missing))?,
+        [4]
+    );
     Ok(())
 }
 
@@ -384,9 +387,18 @@ fn literal_spelling_is_kept_and_its_other_parts_are_reported() -> Result<()> {
         "price\r\n1.50\r\nשלום\r\n".as_bytes()
     );
     let projection = &execution.product.ledger.steps()[0];
-    assert_eq!(numbers(projection, report::DATATYPE.0)?.len(), 1);
-    assert_eq!(numbers(projection, report::DIRECTION.0)?.len(), 1);
-    assert_eq!(numbers(projection, report::LANGUAGE.0)?.len(), 1);
+    assert_eq!(
+        numbers(projection, report::code(report::Loss::Datatype))?.len(),
+        1
+    );
+    assert_eq!(
+        numbers(projection, report::code(report::Loss::Direction))?.len(),
+        1
+    );
+    assert_eq!(
+        numbers(projection, report::code(report::Loss::Language))?.len(),
+        1
+    );
     let strict = prepare(&engine, &columns, &unit, Preset::Strict)?;
     assert!(run(&engine, &strict, &unit, Preset::Strict).is_err());
     Ok(())

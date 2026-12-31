@@ -4,8 +4,8 @@
 //! Load registrations and their exact publications under local authority.
 use super::{
     Algorithm as A, Alias, Amounts, Binding, Cancellation, Catalog, Code, Direction, Disposition,
-    FormatSpec, Import, Pin, Quantity, RecordPlan, Registration, Registry, Scalar, Storage,
-    StorageBinding, Store, TableSpec,
+    FormatSpec, Import, LossSpec, Pin, Quantity, RecordPlan, Registration, Registry, Scalar,
+    Storage, StorageBinding, Store, TableSpec,
     definition::{load, load_format},
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -169,8 +169,14 @@ impl Library {
     }
 }
 
-/// The catalog, the carrier of the matrix projection and the unit of a table.
-type Installed = (Library, Alias, Arc<RecordPlan<TableSpec>>);
+/// The catalog, the carrier of the matrix projection, the unit of a table and
+/// the losses of a conversion.
+type Installed = (
+    Library,
+    Alias,
+    Arc<RecordPlan<TableSpec>>,
+    Arc<RecordPlan<LossSpec>>,
+);
 
 fn installed() -> Result<Installed, Code> {
     let (bundle, mut budget) = super::portable::distribution()?;
@@ -187,7 +193,8 @@ fn installed() -> Result<Installed, Code> {
         .ok_or(Code::Bind)?;
     let stop = Cancellation::default();
     let table = RecordPlan::open(&bundle.table, &bundle.store, &mut budget, &stop)?;
-    Ok((library, matrix, Arc::new(table)))
+    let losses = RecordPlan::open(&bundle.losses, &bundle.store, &mut budget, &stop)?;
+    Ok((library, matrix, Arc::new(table), Arc::new(losses)))
 }
 
 #[expect(
@@ -209,6 +216,11 @@ pub fn catalog() -> &'static Library {
 /// The installed definition of the unit of a table.
 pub(super) fn table() -> Arc<RecordPlan<TableSpec>> {
     Arc::clone(&INSTALLED.2)
+}
+
+/// The installed definition of the losses of a conversion.
+pub(super) fn losses() -> Arc<RecordPlan<LossSpec>> {
+    Arc::clone(&INSTALLED.3)
 }
 
 /// The local binding of the matrix projection.

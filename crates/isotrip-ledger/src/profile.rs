@@ -67,7 +67,7 @@ impl std::error::Error for LossProfileError {}
 ///
 /// Builtin profiles borrow the immutable builtin registry. Extending one owns
 /// its registry; no custom registration changes another caller or process state.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LossProfile {
     registry: Cow<'static, Registry>,
 }
@@ -79,6 +79,15 @@ impl LossProfile {
         Self {
             registry: Cow::Borrowed(builtin_registry()),
         }
+    }
+
+    /// Select these definitions alone.
+    /// # Errors
+    /// Reject two meanings of one code, as [`Self::extend`] does.
+    pub fn of(
+        definitions: impl IntoIterator<Item = LossDefinition>,
+    ) -> Result<Self, LossProfileError> {
+        Self::default().extend(definitions)
     }
 
     /// Add projection pairs and codes, returning a new complete profile.

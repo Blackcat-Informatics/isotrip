@@ -163,7 +163,7 @@ impl Record for ContractSpec {
 }
 
 /// A checked declaration and its exact portable identity.
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct RecordPlan<T> {
     /// Exact declaration chosen by the receiver.
@@ -205,6 +205,50 @@ impl<T> RecordPlan<T> {
         let store = Store::from([(pin.clone(), bytes)]);
         let mut left = Amounts::PORTABLE;
         Self::open(&pin, &store, &mut left, &Cancellation::default())
+    }
+}
+
+/// The declaration that one receiver uses: the one that it supplied, or the
+/// installed one.
+#[derive(Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct RecordChoice<T> {
+    /// The checked declaration and its pin.
+    pub plan: Arc<RecordPlan<T>>,
+    supplied: bool,
+}
+
+impl<T> Clone for RecordChoice<T> {
+    fn clone(&self) -> Self {
+        Self {
+            plan: Arc::clone(&self.plan),
+            supplied: self.supplied,
+        }
+    }
+}
+
+impl<T> RecordChoice<T> {
+    pub(crate) fn new(
+        supplied: Option<&Arc<RecordPlan<T>>>,
+        installed: fn() -> Arc<RecordPlan<T>>,
+    ) -> Self {
+        Self {
+            plan: supplied.map_or_else(installed, Arc::clone),
+            supplied: supplied.is_some(),
+        }
+    }
+
+    /// The checked declaration.
+    #[must_use]
+    pub fn rules(&self) -> &T {
+        &self.plan.rules
+    }
+
+    /// The pin of a declaration that the receiver supplied. The installed one
+    /// is implicit.
+    #[must_use]
+    pub fn explicit_pin(&self) -> Option<&Pin> {
+        self.supplied.then_some(&self.plan.pin)
     }
 }
 

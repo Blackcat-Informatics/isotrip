@@ -565,6 +565,7 @@ fn documents(path: &Path) -> Result<()> {
         .retain(|(_, a)| *a != isotrip_format::ExchangeAction::Convert);
     publish(path, "protocol-narrow", id, "2", &protocol)?;
     tables(path)?;
+    losses(path)?;
     unit_files(path)?;
     Ok(())
 }
@@ -628,12 +629,42 @@ fn named(path: &Path, name: &str, media: &str, pin: Pin) -> Result<()> {
     Ok(())
 }
 
+/// The losses of a conversion under other codes, without a null in a text and
+/// without an asset that a dataset omits.
+fn losses(path: &Path) -> Result<()> {
+    use isotrip_format::{ConversionLoss, Distinction, LossTarget};
+    let id = "urn:example:losses";
+    let installed = isotrip_format::Registry::default().losses().rules().clone();
+    let mut spec = installed.clone();
+    for rule in &mut spec.losses {
+        rule.code = format!("example-{}", rule.code);
+        rule.note = format!("Example: {}", rule.note);
+        rule.distinction = Distinction::Contextual;
+    }
+    // The order of the declaration does not order a report.
+    spec.losses.reverse();
+    publish(path, "losses-renamed", id, "1", &spec)?;
+    let mut spec = installed.clone();
+    spec.losses.retain(|rule| rule.loss != ConversionLoss::Null);
+    publish(path, "losses-present", id, "2", &spec)?;
+    let mut spec = installed;
+    for rule in &mut spec.losses {
+        rule.targets.remove(&LossTarget::Dataset);
+    }
+    publish(path, "losses-records", id, "3", &spec)?;
+    Ok(())
+}
+
 /// Two units that hold a table by its source file alone, one with its records
 /// first, two whose text may omit one distinction, one without a direct
 /// transfer and one whose text follows a registration of its own.
 fn tables(path: &Path) -> Result<()> {
     let id = "urn:example:table-unit";
-    let installed = isotrip_format::Registry::default().table()?.rules().clone();
+    let installed = isotrip_format::Registry::default()
+        .table()?
+        .unit
+        .rules()
+        .clone();
     let mut unit = installed.clone();
     unit.assets
         .retain(|asset| matches!(asset, isotrip_format::TableAsset::Source { .. }));

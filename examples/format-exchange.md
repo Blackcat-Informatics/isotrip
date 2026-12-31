@@ -161,6 +161,11 @@ To change how a unit holds a table, include `authority.table`, the exact
 pin of a [table definition](../spec/formats/README.md#8-structural-language-1), with its
 artifact in `authority.store`.
 
+To state the losses of a conversion under other codes, or to refuse one,
+include `authority.losses`, the exact pin of a
+[loss definition](../spec/formats/README.md#8-structural-language-1), with
+its artifact in `authority.store`.
+
 In a profile contract, list the profile closures in `context`, then the
 additional catalog pin if its mapping is selected, then each selected
 storage override in root order. Encode each pin as the identifier,

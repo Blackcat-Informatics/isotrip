@@ -118,7 +118,11 @@ fn losses_survive_stack_and_recovery() -> Result<()> {
             .as_deref()
             .is_some_and(LossLedger::is_empty)
     );
-    for code in [report::LANGUAGE, report::DATATYPE, report::EMPTY] {
+    for loss in [
+        report::Loss::Language,
+        report::Loss::Datatype,
+        report::Loss::EmptyGraph,
+    ] {
         assert!(
             projection
                 .realized
@@ -126,7 +130,7 @@ fn losses_survive_stack_and_recovery() -> Result<()> {
                 .ok_or("not observed")?
                 .entries()
                 .iter()
-                .any(|e| e.code == code.0)
+                .any(|e| e.code == report::code(loss))
         );
     }
     assert_eq!(result.ledger.steps.len(), 4);
@@ -183,7 +187,7 @@ fn csv_overlay_preserves_reifier_evidence_and_replays_the_assertion_union() -> R
                 .ok_or("not observed")?
                 .entries()
                 .iter()
-                .filter(|e| e.code == report::TRIPLE.0)
+                .filter(|e| e.code == report::code(report::Loss::TripleTerm))
                 .count(),
             1
         );

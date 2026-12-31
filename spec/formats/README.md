@@ -266,6 +266,17 @@ the definition that excludes a table. The installed definition is implicit.
 A step that reads or writes a typed file, or writes text, under a supplied
 one names its pin, and a replay under another definition is refused.
 
+A loss definition states what a conversion can lose. Each rule in `losses`
+names one loss of an operation, such as a null cell or the language of a
+literal, and gives its `code` and `note` in a report, its `distinction` and
+its `targets`: `Rows` for a physical table, `Records` for a matrix or an
+ordered document and `Dataset` for an RDF syntax. A code holds lower-case
+ASCII letters, digits and hyphens, and no two rules share a loss or a code.
+A conversion that needs a loss without a rule for its target is refused with
+`E_LOSS`, whatever its preset permits. The installed definition is implicit. A
+step that writes one of these targets under a supplied definition names its
+pin, and a replay under another definition is refused.
+
 The matrix mapping names the text, sequence and batch endpoints, their
 directions, the two compared features and the spelling witness. It orders
 the recovery methods. A receiver intersects them with the caller's

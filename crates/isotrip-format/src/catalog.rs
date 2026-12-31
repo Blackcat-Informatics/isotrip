@@ -124,4 +124,6 @@ pub struct Distribution {
     pub matrix: String,
     /// Pin of the definition of the unit of a table in the store.
     pub table: Pin,
+    /// Pin of the definition of the losses of a conversion in the store.
+    pub losses: Pin,
 }

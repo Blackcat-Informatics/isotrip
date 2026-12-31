@@ -1710,10 +1710,10 @@ count = 1
 
 [[row]]
 id = 'selector:isotrip-convert:cover-rdf-asset'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-convert/src/lib.rs'
-anchor = 'step.permit(&[report::ASSET]);'
-count = 2
+anchor = 'step.permit(&[report::Loss::Asset]);'
+count = 1
 
 [[row]]
 id = 'selector:isotrip-convert:dataset'
@@ -1724,9 +1724,9 @@ count = 1
 
 [[row]]
 id = 'selector:isotrip-convert:distinctions'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-convert/src/rdf_report.rs'
-anchor = 'const DISTINCTIONS: [(report::Definition, &str); 14] = ['
+anchor = 'distinction: step.distinction(code)'
 count = 1
 
 [[row]]
@@ -1773,10 +1773,10 @@ count = 1
 
 [[row]]
 id = 'selector:isotrip-convert:loss-profile'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-convert/src/report.rs'
-anchor = 'isotrip_profile()'
-count = 2
+anchor = 'profile: LossProfile::of(definitions)?'
+count = 1
 
 [[row]]
 id = 'selector:isotrip-convert:observe-itp'
@@ -1810,7 +1810,7 @@ count = 1
 id = 'selector:isotrip-convert:refuse-empty-schema'
 state = 'definition'
 path = 'crates/isotrip-convert/src/columnar.rs'
-anchor = '|count| count < table.rules().columns)'
+anchor = '|count| count < table.unit.rules().columns)'
 count = 1
 
 [[row]]
@@ -1888,13 +1888,6 @@ id = 'selector:isotrip-convert:write-itp'
 state = 'definition'
 path = 'crates/isotrip-convert/src/lib.rs'
 anchor = 'self.write_file(self.unit_file(&alias)?, self.freeze(carrier)?)?'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-convert:write-rdf-permit'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/lib.rs'
-anchor = 'if matches!(target.format, Format::Rdf(_)) {'
 count = 1
 
 [[row]]
@@ -1992,14 +1985,14 @@ count = 1
 id = 'selector:isotrip-ledger:registry-unit-rdf'
 state = 'definition'
 path = 'crates/isotrip-ledger/src/lib.rs'
-anchor = 'contract_profile("unit", to, &[conversion::ASSET])'
+anchor = '[("rdf-1.2-dataset", LossTarget::Dataset)]'
 count = 1
 
 [[row]]
 id = 'selector:isotrip-ledger:registry-unit-tabular'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-ledger/src/lib.rs'
-anchor = 'isotrip_format::Storage::Matrix(_) | isotrip_format::Storage::Tree(_)'
+anchor = 'LossTarget::of(&spec.storage)?'
 count = 1
 
 [[row]]
