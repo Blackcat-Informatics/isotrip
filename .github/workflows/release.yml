@@ -149,6 +149,8 @@ jobs:
           tar -xzf "$RUNNER_TEMP/compiler.tar.gz" -C "$RUNNER_TEMP/compiler"
           cp "$RUNNER_TEMP/compiler/"{LICENSE,THIRD-PARTY-NOTICES.md,UNICODE-LICENSE.txt} dist/
           export PATH="$RUNNER_TEMP/compiler:$PATH"
+          blood pkg fetch
+          git diff --exit-code -- package.lock
           blood check
           blood test
           blood lint
