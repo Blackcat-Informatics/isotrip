@@ -432,13 +432,14 @@ fn native_dataset_endpoints_and_empty_graph_refusal() -> Check {
     let ctx = context(&stop, &store);
     let source = b"<https://s> <https://p> \"ok\" .\n";
     let names = ["trig12", "turtle12", "ntriples12", "nquads12"];
+    let files = ["itp-a", "itp-s", "itp-c"];
     for from in names {
-        for to in names.into_iter().chain(routes::FILES) {
+        for to in names.into_iter().chain(files) {
             let control = request("rdf-dataset-1", from, to, "explicit", "dataset");
             let product = committed(&ctx, &ctx.json(control)?, source)?
                 .primary
                 .ok_or("primary")?;
-            if routes::FILES.contains(&to) {
+            if files.contains(&to) {
                 let reverse = request("rdf-dataset-1", to, from, "explicit", "dataset");
                 committed(&ctx, &ctx.json(reverse)?, &product)?;
             }

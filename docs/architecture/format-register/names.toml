@@ -382,8 +382,8 @@ bypass = 4
 [[name]]
 path = 'crates/isotrip/src/operations.rs'
 token = 'itp'
-count = 5
-bypass = 5
+count = 4
+bypass = 4
 
 [[name]]
 path = 'crates/isotrip/src/operations.rs'
@@ -400,8 +400,8 @@ bypass = 1
 [[name]]
 path = 'crates/isotrip/src/routes.rs'
 token = 'itp'
-count = 14
-bypass = 14
+count = 4
+bypass = 4
 
 [[name]]
 path = 'crates/isotrip/src/routes.rs'

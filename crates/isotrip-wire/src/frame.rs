@@ -20,6 +20,12 @@ pub enum Mode {
 }
 
 impl Mode {
+    /// Whether the envelope can contain source assets.
+    #[must_use]
+    pub const fn carries_assets(self) -> bool {
+        !matches!(self, Self::Compact)
+    }
+
     /// Identify the exact edition and file mode before full verification.
     #[must_use]
     pub fn from_header(bytes: &[u8]) -> Option<Self> {

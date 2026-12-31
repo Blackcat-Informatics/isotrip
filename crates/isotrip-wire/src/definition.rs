@@ -53,6 +53,7 @@ pub(super) fn compatible(rule: &AssetRule) -> bool {
 pub struct UnitFile {
     traversals: Arc<Traversals>,
     asset_rules: Arc<[AssetRule]>,
+    endpoints: Arc<isotrip_format::EnvelopeNames>,
 }
 
 /// A header and its registered reader, before verification of the file.
@@ -70,12 +71,24 @@ impl<'a> SelectedUnit<'a> {
     /// # Errors
     /// Return the first wire failure, including a missing or excluded body
     /// operation, cancellation or a limit. No partial unit is returned.
-    pub fn open(self, mut limits: FileLimits<'a>, stop: &Cancellation) -> Result<Opened, Error> {
+    pub fn open(self, limits: FileLimits<'a>, stop: &Cancellation) -> Result<Opened, Error> {
+        self.open_with_store(limits, &PriorStore::new(), stop)
+    }
+
+    /// Verify the file with only the prior packages authorized for this request.
+    /// # Errors
+    /// Return the first wire failure as in [`Self::open`], including a missing prior.
+    pub fn open_with_store(
+        self,
+        mut limits: FileLimits<'a>,
+        store: &PriorStore,
+        stop: &Cancellation,
+    ) -> Result<Opened, Error> {
         limits.unit.profiles = self.profiles;
         Reader {
             mode: self.mode,
             expected: None,
-            store: &PriorStore::new(),
+            store,
             predicate: false,
             limits,
         }
@@ -127,6 +140,7 @@ impl UnitFile {
             return Err(Code::Bind);
         }
         let asset_rules = binding.assets.clone().into();
+        let endpoints = Arc::new(binding.endpoints.clone());
         let traversals = if implemented {
             Traversals::compile(registry, alias, spec)?
         } else {
@@ -135,6 +149,7 @@ impl UnitFile {
         Ok(Self {
             traversals: Arc::new(traversals),
             asset_rules,
+            endpoints,
         })
     }
 
@@ -183,9 +198,34 @@ impl UnitFile {
     /// # Errors
     /// Return the header or operation refusal of [`Self::admit`].
     pub fn select<'a>(&'a self, bytes: &'a [u8]) -> Result<SelectedUnit<'a>, Code> {
+        self.plan(Direction::Read)?;
+        let mode = Mode::from_header(bytes).ok_or(Code::Type)?;
+        self.select_mode(mode, bytes)
+    }
+
+    /// The names of all declared endpoints, including unavailable directions.
+    #[must_use]
+    pub fn endpoints(&self) -> [(&str, Mode); 3] {
+        [
+            (&self.endpoints.directory, Mode::Archive),
+            (&self.endpoints.chain, Mode::Stream),
+            (&self.endpoints.single, Mode::Compact),
+        ]
+    }
+
+    /// Bind an explicit mode before reading the header. Opening the selection
+    /// checks the complete header against that mode at its wire location.
+    /// # Errors
+    /// Refuse a missing reader or an excluded envelope.
+    pub fn select_mode<'a>(
+        &'a self,
+        mode: Mode,
+        bytes: &'a [u8],
+    ) -> Result<SelectedUnit<'a>, Code> {
+        self.require_mode(mode, Direction::Read)?;
         Ok(SelectedUnit {
             bytes,
-            mode: self.admit(bytes)?,
+            mode,
             plan: self.plan(Direction::Read)?,
             profiles: self.asset_rules(),
         })
@@ -197,18 +237,27 @@ impl UnitFile {
     /// definition excludes with [`Code::Excluded`] and one whose operation the
     /// receiver lacks with [`Code::Capability`].
     pub fn admit(&self, bytes: &[u8]) -> Result<Mode, Code> {
+        Ok(self.select(bytes)?.mode)
+    }
+
+    /// Check the primary envelope or an explicit extension for one direction.
+    /// # Errors
+    /// Refuse a withdrawn direction or operation with `E_CAPABILITY` and
+    /// a disallowed envelope with `E_EXCLUDED`.
+    pub fn require_mode(&self, mode: Mode, direction: Direction) -> Result<(), Code> {
+        // Explicit output uses the registered writer and must reopen under
+        // the reader, which owns the optional envelope operations.
         let plan = self.plan(Direction::Read)?;
-        let mode = Mode::from_header(bytes).ok_or(Code::Type)?;
         let primary = envelope(plan.terminal())?;
-        if mode == primary {
-            return Ok(primary);
+        if mode != primary {
+            let feature = match (primary, mode) {
+                (Mode::Archive, Mode::Stream) => Feature::RecordChain,
+                (Mode::Archive, Mode::Compact) => Feature::SinglePayload,
+                _ => return Err(Code::Excluded),
+            };
+            plan.feature(feature)?;
         }
-        let feature = match (primary, mode) {
-            (Mode::Archive, Mode::Stream) => Feature::RecordChain,
-            (Mode::Archive, Mode::Compact) => Feature::SinglePayload,
-            _ => return Err(Code::Excluded),
-        };
-        envelope(plan.feature(feature)?)
+        self.plan(direction).map(drop)
     }
 
     /// The envelope that the writer emits.
