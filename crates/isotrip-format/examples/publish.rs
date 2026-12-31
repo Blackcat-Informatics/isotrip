@@ -577,6 +577,14 @@ fn unit_files(path: &Path) -> Result<()> {
     spec.id = "urn:example:unit-file".into();
     store(path, "itp", &spec)?;
     let wide = spec.clone();
+    let mut named_modes = wide.clone();
+    let Storage::Unit(modes) = &mut named_modes.storage else {
+        return Err(Code::Schema.into());
+    };
+    modes.endpoints.chain = "linked".into();
+    named_modes.revision = "8".into();
+    store(path, "itp-linked", &named_modes)?;
+    modes_read_only(path, named_modes)?;
     let Storage::Unit(binding) = &mut spec.storage else {
         return Err(Code::Schema.into());
     };
@@ -635,6 +643,16 @@ fn unit_files(path: &Path) -> Result<()> {
     let spec = definition(&Alias::lookup("bytes")?).ok_or(Code::Capability)?;
     let pin = store(path, "opaque", &spec)?;
     named(path, "opaque", "application/vnd.example.opaque", pin)
+}
+
+fn modes_read_only(path: &Path, mut spec: FormatSpec) -> Result<()> {
+    let Storage::Unit(binding) = &mut spec.storage else {
+        return Err(Code::Schema.into());
+    };
+    binding.write.clear();
+    spec.revision = "9".into();
+    store(path, "itp-read", &spec)?;
+    Ok(())
 }
 
 /// Restrict the media of lines. Two invalid bindings also change the

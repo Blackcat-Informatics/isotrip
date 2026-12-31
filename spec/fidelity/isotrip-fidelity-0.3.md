@@ -228,6 +228,12 @@ For U, each octet contributes its low seven bits at shift `7i` for zero-based i.
 
 ### U.4 Asset admission and generated graphs
 
+For a transfer with an explicit file endpoint under a supplied unit
+definition different from the installed one, a committed report MUST
+include `unitDefinition`, the file commitment of the exact definition
+bytes. Otherwise omit this field. Verification and recovery MUST check
+the same selection even if both definitions admit the file.
+
 [Binary §9.1](../protocol/isotrip-specification-0.3.md) fixes profile codes `00` through `04` and their meanings for revision `00 02`. A unit file definition MAY omit a profile, restrict the media types it admits or forbid an initial byte order mark in line assets. It MUST preserve the interpretation of every asset it admits. Binding a definition that adds a code or changes an interpretation fails `E_BIND`. A profile code or media type in the file that the selected definition does not admit fails `E_PROFILE`.
 
 Source is the exact sequence of bytes, including any original terminator. Media MUST match the entire ASCII pattern `[a-z0-9][a-z0-9.+_-]*/[a-z0-9][a-z0-9.+_-]*` with no parameters. The media string alone selects no program. A unit reader MUST validate the chosen profile before full success. It MAY generate statements lazily if it enforces identical validation, ownership and work limits. Remote blob substitution is forbidden.

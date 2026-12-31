@@ -24,6 +24,17 @@ pub struct EnvelopeHeaders {
     pub single: Vec<u8>,
 }
 
+/// Endpoint names for explicit envelope selection in a transfer control.
+#[derive(Debug, Clone, PartialEq, Eq, Model)]
+pub struct EnvelopeNames {
+    /// Records in directory order.
+    pub directory: String,
+    /// Records in a chain.
+    pub chain: String,
+    /// One payload without records.
+    pub single: String,
+}
+
 /// How a unit reads the source of an asset and states what it holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Model)]
 pub enum AssetContent {
@@ -119,6 +130,8 @@ impl AssetRule {
 pub struct UnitBinding {
     /// The first octets of each envelope.
     pub headers: EnvelopeHeaders,
+    /// Distinct route endpoints for the three envelopes.
+    pub endpoints: EnvelopeNames,
     /// The assets that a unit admits, one rule for each profile octet.
     pub assets: Vec<AssetRule>,
     /// One envelope operation. A directory reader can also admit its
@@ -145,7 +158,16 @@ impl UnitBinding {
             Feature::ColumnAsset,
             Feature::CompressedBody,
         ];
+        let names = &self.endpoints;
+        let names = [&names.directory, &names.chain, &names.single];
         if ambiguous
+            || names.iter().enumerate().any(|(i, name)| {
+                name.is_empty()
+                    || names[..i].contains(name)
+                    || !name
+                        .bytes()
+                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+            })
             || !AssetRule::check(&self.assets)
             || !self.exclusions.iter().all(|f| known.contains(f))
             || self.read.iter().chain(&self.write).any(|operation| {

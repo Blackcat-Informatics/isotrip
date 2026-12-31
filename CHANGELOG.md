@@ -5,6 +5,11 @@
 
 ## Packages 0.2.0
 
+- `UnitBinding::endpoints` names the three explicit file endpoints.
+  The unit definitions and catalog have new pins. `Context::unit_file`
+  selects the registration for explicit controls. A committed report
+  under another unit definition binds its bytes in `unitDefinition`.
+
 - A definition states the envelopes of a unit file, and the catalog registers
   it as `itp`. A receiver can supply another definition or withdraw an
   envelope. `convert::Format::Unit` replaces `Format::Itp`, and

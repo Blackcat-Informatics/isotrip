@@ -139,7 +139,7 @@ note = 'Change the operation name, the delivery verb and the payload names. With
 id = 'case:units:envelope-admission'
 state = 'met'
 fixture = 'crates/isotrip/tests/unterminated-line.itp'
-note = 'Check each wire vector through a supplied definition, including the first error and its location. Write the three frozen empty envelopes under distinct registrations and reopen a nonempty dataset with each. Distinguish exclusions from missing operations for envelopes, manifests, column encodings and compressed bodies. Check single payload selection and recovery under the original pin.'
+note = 'Check each wire vector through a supplied definition, including the first error and its location. Write the three frozen empty envelopes under distinct registrations and reopen a nonempty dataset with each. Distinguish exclusions from missing operations for envelopes, manifests, column encodings and compressed bodies. Rename a file endpoint for repacking and native transfers. Check discovery, read-only copying, inspection, verification and recovery under the original pin.'
 
 [[case]]
 id = 'case:units:asset-admission'

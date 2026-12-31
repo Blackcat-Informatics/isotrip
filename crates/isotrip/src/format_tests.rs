@@ -414,6 +414,49 @@ fn receiver_choices_apply_to_discovery_and_transcode() -> Check {
 }
 
 #[test]
+fn explicit_unit_endpoints_cannot_shadow_another_interpretation() -> Check {
+    let mut spec = definition(&Alias::lookup("itp")?).ok_or("unit definition")?;
+    for (name, code) in [
+        ("itp-a", "E_SCHEMA"),
+        ("nq", "E_CONFLICT"),
+        ("gzip", "E_CONFLICT"),
+        ("csv-rect", "E_CONFLICT"),
+        ("asset-02", "E_CONFLICT"),
+    ] {
+        let Storage::Unit(binding) = &mut spec.storage else {
+            return Err("unit registration".into());
+        };
+        binding.endpoints.chain = name.into();
+        if name == "gzip" {
+            let file = isotrip_wire::UnitFile::compile(
+                &crate::host::operations(),
+                Alias::lookup("itp")?,
+                spec.clone().into(),
+            )?;
+            let stop = Cancellation::default();
+            let priors = crate::PriorStore::new();
+            let mut context = crate::Context::portable(&stop, &priors, &[], &[]);
+            context.unit_file = &file;
+            assert!(context.discover().is_err());
+        }
+        let mut store = Store::new();
+        let pin = add(&spec, &mut store);
+        let selected = command("describe", &pin, &store);
+        let authority = Object::new()
+            .with(
+                "storage",
+                Object::new().with("itp", selected["root"].clone()),
+            )
+            .with("store", selected["store"].clone());
+        let request = Object::new()
+            .with("op", "discover")
+            .with("authority", authority);
+        assert_eq!(run(&request.into())["error"]["code"], code, "{name}");
+    }
+    Ok(())
+}
+
+#[test]
 fn the_semantic_command_requires_its_declared_record_scanner() -> Check {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../profiles/climate");
     let catalog = json::read_slice(

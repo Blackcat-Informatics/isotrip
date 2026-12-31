@@ -240,6 +240,8 @@ pub(super) struct Report<'a> {
     pub(super) matrix_definition: Option<Cow<'a, str>>,
     #[model(default, skip_if = Option::is_none)]
     pub(super) dataset_definitions: Option<Vec<[String; 3]>>,
+    #[model(default, skip_if = Option::is_none)]
+    pub(super) unit_definition: Option<Cow<'a, str>>,
     /// The request and report commitments of each step of a composed path.
     #[model(default, skip_if = Option::is_none)]
     pub(super) steps: Option<Vec<Reference<'a>>>,

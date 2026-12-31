@@ -217,6 +217,7 @@ impl Context<'_> {
             && matches!(c.route.as_str(), "itp-extract-1" | "itp-lift-1");
         let input = doc.input.strip_prefix("file-sha256:");
         if doc.dataset_definitions != self.dataset_context(c)?
+            || doc.unit_definition.as_deref() != self.unit_commitment(c)?.as_deref()
             || doc.matrix_definition.as_deref() != self.matrix_commitment(c)?.as_deref()
             || echo.iter().any(|(stated, asked)| stated != asked)
             || doc.achieved.as_deref() != Some(&c.requested)

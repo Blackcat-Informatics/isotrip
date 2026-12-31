@@ -1002,6 +1002,27 @@ fn typed_ends_exchange_rows_without_a_readable_document() -> Outcome {
     Ok(())
 }
 
+/// Missing asset readers withdraw only the routes that need them.
+#[test]
+fn discovery_obeys_the_file_readers_of_the_context() -> Outcome {
+    let stop = Cancellation::default();
+    let store = PriorStore::new();
+    for missing in ["asset-01", "asset-02"] {
+        let mut context = Context::portable(&stop, &store, &[], &[]);
+        if missing == "asset-01" {
+            context.file.unit.tree = None;
+        } else {
+            context.file.unit.matrix = None;
+        }
+        let reply = context.discover()?;
+        let reply = json::read(std::str::from_utf8(&reply)?)?;
+        let routes = reply["routes"].as_array().expect("routes");
+        assert!(routes.iter().any(|r| r[0] == "itp-copy-1"));
+        assert!(routes.iter().all(|r| r[1] != missing && r[2] != missing));
+    }
+    Ok(())
+}
+
 /// Discovery lists the physical directions of the build, which need a binding
 /// and which can read a self-describing file without one.
 #[test]

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
 //! Native datasets retain their selected view and document-wide blank scope.
-use super::{Code, Context, Control, FILES, Failure, Observations, Result, Side, equal, once};
+use super::{Code, Context, Control, Failure, Observations, Result, Side, equal, once};
 use isotrip_model::{Unit, datasets_equal};
 use isotrip_rdf::{Error, Exclusion, Source, View};
 use purrdf_core::RdfDataset;
@@ -72,7 +72,7 @@ impl Context<'_> {
         let mut pins = Vec::new();
         let mut custom = false;
         for token in [&c.from, &c.to] {
-            if FILES.contains(&token.as_str()) {
+            if self.mode(token).is_some() {
                 continue;
             }
             let syntax = self.syntax(token)?;
@@ -102,12 +102,12 @@ impl Context<'_> {
         facts: &mut Observations,
     ) -> Result<Vec<u8>> {
         let adapter = self.rdf.adapter(self.stop);
-        let (output, excluded) = if FILES.contains(&c.to.as_str()) {
+        let (output, excluded) = if self.mode(&c.to).is_some() {
             let product = adapter.import(c.source(self, source)?, c.capture())?;
             (self.encode(&product.value, &c.to)?, product.exclusions)
         } else {
             let target = self.syntax(&c.to)?;
-            let product = if FILES.contains(&c.from.as_str()) {
+            let product = if self.mode(&c.from).is_some() {
                 let unit = self.open(c, &c.from, source, facts)?;
                 adapter.export(&unit, c.view(), target)
             } else {
@@ -145,7 +145,7 @@ impl Context<'_> {
     }
 
     fn target(&self, c: &Control, primary: &[u8], side: &mut Side) -> Result<Arc<RdfDataset>> {
-        if FILES.contains(&c.to.as_str()) {
+        if self.mode(&c.to).is_some() {
             let unit = once(&mut side.unit, || self.generated(c, &c.to, primary))?;
             if let Some(media) = c.capture() {
                 let captured = unit.asset(1).ok_or(Code::Selection)?;
@@ -178,7 +178,7 @@ impl Context<'_> {
         let data = self.target(c, primary, delivered)?;
         // Only the selected dataset is held while it is written.
         *delivered = Side::default();
-        if FILES.contains(&c.from.as_str()) {
+        if self.mode(&c.from).is_some() {
             // The return value is the selected dataset, including generated graphs.
             // Serialize it in the same native grammar for a fresh read.
             Ok(self
@@ -203,9 +203,9 @@ impl Context<'_> {
         returned: bool,
         compared: &mut Side,
     ) -> Result<()> {
-        let from_file = FILES.contains(&c.from.as_str());
+        let from_file = self.mode(&c.from).is_some();
         let adapter = self.rdf.adapter(self.stop);
-        if !returned && FILES.contains(&c.to.as_str()) {
+        if !returned && self.mode(&c.to).is_some() {
             let target = once(&mut compared.unit, || self.generated(c, &c.to, other))?;
             let required = adapter.import(c.source(self, source)?, c.capture())?;
             return self.same_import(c, &required.value, target);
@@ -222,7 +222,7 @@ impl Context<'_> {
         };
         let mut limits = self.rdf;
         for token in [&c.from, &c.to] {
-            if !FILES.contains(&token.as_str()) {
+            if self.mode(token).is_none() {
                 limits = self.syntax(token)?.restrict(limits)?;
             }
         }

@@ -287,6 +287,11 @@ impl Context<'_> {
             asset: facts.asset.clone(),
             matrix_definition: matrix.map(Into::into),
             dataset_definitions: datasets,
+            unit_definition: if success.is_some() {
+                self.unit_commitment(c)?.map(Into::into)
+            } else {
+                None
+            },
             steps: None,
         })
     }

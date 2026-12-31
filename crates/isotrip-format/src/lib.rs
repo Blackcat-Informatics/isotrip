@@ -32,7 +32,7 @@ mod matrix;
 pub use matrix::{MATRIX, MatrixBinding, MatrixMapping, Recovery};
 mod octets;
 mod unit;
-pub use unit::{AssetContent, AssetRule, EnvelopeHeaders, UNIT, UnitBinding};
+pub use unit::{AssetContent, AssetRule, EnvelopeHeaders, EnvelopeNames, UNIT, UnitBinding};
 mod outline;
 pub use outline::{BlockRules, HeadingRules, OUTLINE, OutlineBinding, OutlineRules};
 mod parts;

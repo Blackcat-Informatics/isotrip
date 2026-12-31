@@ -3,14 +3,12 @@
 
 //! File and typed selections. Only the request's authorized priors are visible.
 
-use super::{
-    Code, Context, Control, Failure, Observations, Result, Side, equal, mode, once, profile,
-};
+use super::{Code, Context, Control, Failure, Observations, Result, Side, equal, once, profile};
 use crate::control::{Feature, key};
 use crate::convert::LineReader;
 use crate::evidence::{Selected, TypeBinding};
 use isotrip_model::{Asset, Interrupt, LinesError, Unit, UnitError, gpd, units_equal};
-use isotrip_wire::{FileLimits, Hex, Opened, PriorStore, Reader, write_unit};
+use isotrip_wire::{FileLimits, Hex, Opened, PriorStore, write_unit};
 use purrdf_core::RdfDatasetBuilder;
 use std::borrow::Cow;
 
@@ -166,6 +164,12 @@ fn selected<'a>(unit: &'a Unit, c: &Control) -> Result<&'a Asset> {
 }
 
 impl Context<'_> {
+    fn unit_limits(&self) -> FileLimits<'_> {
+        let mut limits = self.file;
+        limits.unit.profiles = self.unit_file.asset_rules();
+        limits
+    }
+
     /// Check every pin of `c` and the document limit of each typed asset. With
     /// `facts`, also hash those assets and record the declared types.
     fn pins(&self, c: &Control, unit: &Unit, mut facts: Option<&mut Observations>) -> Result<()> {
@@ -224,14 +228,12 @@ impl Context<'_> {
             Cow::Owned(owned.collect::<PriorStore>())
         };
         let lines = self.line_reader();
-        Ok(Reader {
-            mode: mode(format)?,
-            store: &store,
-            expected: None,
-            predicate: false,
-            limits: with_lines(self.file, &lines),
-        }
-        .open(bytes, self.stop)?)
+        let mode = self.mode(format).ok_or(Code::Route)?;
+        Ok(self.unit_file.select_mode(mode, bytes)?.open_with_store(
+            with_lines(self.file, &lines),
+            &store,
+            self.stop,
+        )?)
     }
 
     /// Open a file and record its dependencies and declared types in `facts`.
@@ -269,9 +271,15 @@ impl Context<'_> {
     }
 
     pub(super) fn encode(&self, unit: &Unit, target: &str) -> Result<Vec<u8>> {
+        self.encode_with(unit, target, &self.unit_limits())
+    }
+
+    fn encode_with(&self, unit: &Unit, target: &str, limits: &FileLimits<'_>) -> Result<Vec<u8>> {
+        let mode = self.mode(target).ok_or(Code::Route)?;
+        self.require_file(mode, isotrip_format::Direction::Write)?;
         let lines = self.line_reader();
-        let limits = with_lines(self.file, &lines);
-        Ok(write_unit(unit, mode(target)?, limits, self.stop)?)
+        let limits = with_lines(*limits, &lines);
+        Ok(write_unit(unit, mode, limits, self.stop)?)
     }
 
     fn lift(&self, c: &Control, bytes: &[u8]) -> Result<Unit> {
@@ -284,18 +292,14 @@ impl Context<'_> {
             .freeze()
             .map_err(|_storage| Code::Limit)?;
         let lines = self.line_reader();
-        let limits = with_lines(self.file, &lines);
+        let limits = with_lines(self.unit_limits(), &lines);
         Ok(Unit::attach(data, vec![asset], limits.unit, self.stop)?)
     }
 
-    /// The operation of lines of the installed definition, under the bounds of
+    /// The selected line reader, under the bounds of
     /// a unit of this context and its stop request.
     fn line_reader(&self) -> LineReader<'_> {
-        LineReader::new(
-            crate::host::installed_lines(),
-            self.file.unit.input,
-            self.stop,
-        )
+        LineReader::new(self.lines, self.file.unit.input, self.stop)
     }
 
     fn typed_document(&self, c: &Control, unit: &Unit) -> Result<Vec<u8>> {
@@ -318,7 +322,7 @@ impl Context<'_> {
             return self.encode(&unit, &c.to).map(Cow::Owned);
         }
         if c.from == "gpd-values" {
-            let unit = Unit::from_typed(source, self.file.unit, self.stop)?;
+            let unit = Unit::from_typed(source, self.unit_limits().unit, self.stop)?;
             self.pins(c, &unit, Some(facts))?;
             return self.encode(&unit, &c.to).map(Cow::Owned);
         }
@@ -356,12 +360,12 @@ impl Context<'_> {
             return Ok(primary.into());
         }
         if c.to == "gpd-values" {
-            let mut options = self.file;
+            let mut options = self.unit_limits();
             let pin = self.typed_pin(c)?;
             let pins = pin.map(|text| (1, text));
             options.unit.expected = pins.as_slice();
             let unit = Unit::from_typed(primary, options.unit, self.stop)?;
-            return Ok(write_unit(&unit, mode(&c.from)?, options, self.stop)?.into());
+            return self.encode_with(&unit, &c.from, &options).map(Cow::Owned);
         }
         if c.route == "itp-copy-1" {
             self.reopen(c, &c.to, primary)?;
@@ -377,7 +381,7 @@ impl Context<'_> {
             }
             "gpd-values" => {
                 let view = self.typed_document(c, unit)?;
-                let required = Unit::from_typed(&view, self.file.unit, self.stop)?;
+                let required = Unit::from_typed(&view, self.unit_limits().unit, self.stop)?;
                 self.same_units(&required, unit)?;
                 Ok(view.into())
             }
@@ -417,7 +421,7 @@ impl Context<'_> {
                 return equal(value == engine.read_view(other, pin)?);
             }
             let unit = once(&mut compared.unit, || self.generated(c, &c.to, other))?;
-            let required = Unit::from_typed(source, self.file.unit, self.stop)?;
+            let required = Unit::from_typed(source, self.unit_limits().unit, self.stop)?;
             return self.same_units(&required, unit);
         }
         let unit = self.reopen(c, &c.from, source)?;
@@ -429,14 +433,11 @@ impl Context<'_> {
         let pins = pin.map(|text| (1, text));
         limits.unit.expected = pins.as_slice();
         let lines = self.line_reader();
-        let inverse = Reader {
-            mode: mode(&c.from)?,
-            store: &PriorStore::new(),
-            expected: None,
-            predicate: false,
-            limits: with_lines(limits, &lines),
-        }
-        .open(other, self.stop)?;
+        let mode = self.mode(&c.from).ok_or(Code::Route)?;
+        let inverse = self
+            .unit_file
+            .select_mode(mode, other)?
+            .open(with_lines(limits, &lines), self.stop)?;
         equal(inverse.unit.typed(1) == Some(value))
     }
 
