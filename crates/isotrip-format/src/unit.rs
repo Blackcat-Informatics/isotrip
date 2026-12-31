@@ -121,12 +121,12 @@ pub struct UnitBinding {
     pub headers: EnvelopeHeaders,
     /// The assets that a unit admits, one rule for each profile octet.
     pub assets: Vec<AssetRule>,
-    /// Ordered traversal. An empty sequence withdraws this direction.
+    /// One envelope operation. A directory reader can also admit its
+    /// extensions. An empty sequence withdraws this direction.
     pub read: Vec<Algorithm>,
-    /// The traversal of the envelope that a writer emits.
+    /// The same operation as the reader, or empty to withdraw writing.
     pub write: Vec<Algorithm>,
-    /// Envelopes that the definition refuses. `RecordChain` and
-    /// `SinglePayload` name the two beside the directory.
+    /// Envelopes and body encodings that the definition refuses.
     pub exclusions: BTreeSet<Feature>,
 }
 
@@ -138,10 +138,22 @@ impl UnitBinding {
             let others = headers.iter().enumerate().filter(|(j, _)| i != *j);
             one.is_empty() || others.into_iter().any(|(_, other)| other.starts_with(one))
         });
-        let known = [Feature::RecordChain, Feature::SinglePayload];
+        let known = [
+            Feature::RecordChain,
+            Feature::SinglePayload,
+            Feature::MappedAsset,
+            Feature::ColumnAsset,
+            Feature::CompressedBody,
+        ];
         if ambiguous
             || !AssetRule::check(&self.assets)
             || !self.exclusions.iter().all(|f| known.contains(f))
+            || self.read.iter().chain(&self.write).any(|operation| {
+                operation
+                    .contract()
+                    .extension
+                    .is_some_and(|(_, feature)| self.exclusions.contains(&feature))
+            })
         {
             return Err(Code::Schema);
         }

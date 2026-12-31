@@ -583,6 +583,18 @@ fn unit_files(path: &Path) -> Result<()> {
     binding.exclusions = [Feature::RecordChain, Feature::SinglePayload].into();
     spec.revision = "2".into();
     store(path, "itp-narrow", &spec)?;
+    let mut simple = wide.clone();
+    let Storage::Unit(binding) = &mut simple.storage else {
+        return Err(Code::Schema.into());
+    };
+    binding.exclusions = [
+        Feature::MappedAsset,
+        Feature::ColumnAsset,
+        Feature::CompressedBody,
+    ]
+    .into();
+    simple.revision = "7".into();
+    store(path, "itp-simple", &simple)?;
     let mut spec = wide;
     let Storage::Unit(binding) = &mut spec.storage else {
         return Err(Code::Schema.into());
@@ -604,6 +616,20 @@ fn unit_files(path: &Path) -> Result<()> {
     spec.id = "urn:example:bundle".into();
     let pin = store(path, "bundle", &spec)?;
     named(path, "bundle", "application/vnd.example.bundle", pin)?;
+    for (name, operation) in [
+        ("chain", Algorithm::ChainedRecords),
+        ("single", Algorithm::SinglePayload),
+    ] {
+        let mut file = spec.clone();
+        file.id = format!("urn:example:{name}");
+        let Storage::Unit(binding) = &mut file.storage else {
+            return Err(Code::Schema.into());
+        };
+        binding.read = vec![operation];
+        binding.write = vec![operation];
+        let pin = store(path, name, &file)?;
+        named(path, name, &format!("application/vnd.example.{name}"), pin)?;
+    }
 
     // A second name for the installed octets, with a media type of its own.
     let spec = definition(&Alias::lookup("bytes")?).ok_or(Code::Capability)?;

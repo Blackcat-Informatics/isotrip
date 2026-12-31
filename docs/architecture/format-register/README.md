@@ -13,13 +13,13 @@ apart from the row of a place that the register missed.
 
 | Kind | Bypass rows | Annotation rows | Definition rows |
 | --- | ---: | ---: | ---: |
-| direction | 25 | 0 | 109 |
+| direction | 14 | 0 | 120 |
 | limit | 25 | 49 | 0 |
 | route | 22 | 0 | 2 |
 | selector | 41 | 13 | 43 |
-| total | 113 | 62 | 154 |
+| total | 102 | 62 | 165 |
 
-The figure of the register is 113 bypass rows. Name rows are counted
+The figure of the register is 102 bypass rows. Name rows are counted
 apart. Each states how often one source file names one format:
 
 | Name rows | Count |
@@ -243,17 +243,17 @@ octets and has no row.
 | `direction:isotrip-value:yaml-document-write` | `YAML` | `1.2` | `write` | typed values | `crates/isotrip-tree/src/documents/typed.rs` |  | `definition` |
 | `direction:isotrip-value:yaml-stream-read` | `YAML stream` | `1.2` | `read` | typed values | `crates/isotrip-tree/src/documents/typed.rs` |  | `definition` |
 | `direction:isotrip-value:yaml-stream-write` | `YAML stream` | `1.2` | `write` | typed values | `crates/isotrip-tree/src/documents/typed.rs` |  | `definition` |
-| `direction:isotrip-wire:itp-archive-read` | `itp Archive` | `0.3` | `read` | source-bearing unit | `crates/isotrip-wire/src/read.rs` | `format` | `bypass` |
-| `direction:isotrip-wire:itp-archive-write` | `itp Archive` | `0.3` | `write` | source-bearing unit | `crates/isotrip-wire/src/file/output.rs` | `format` | `bypass` |
-| `direction:isotrip-wire:itp-compact-read` | `itp Compact` | `0.3` | `read` | source-bearing unit | `crates/isotrip-wire/src/read.rs` | `format` | `bypass` |
-| `direction:isotrip-wire:itp-compact-write` | `itp Compact` | `0.3` | `write` | source-bearing unit | `crates/isotrip-wire/src/file/output.rs` | `format` | `bypass` |
-| `direction:isotrip-wire:itp-envelope-write` | `itp` | `0.3` | `write` | octets | `crates/isotrip-wire/src/write.rs` | `format` | `bypass` |
-| `direction:isotrip-wire:itp-map-read` | `itp MAP` | `0.3` | `read` | source-bearing unit | `crates/isotrip-wire/src/assets/map.rs` | `format` | `bypass` |
-| `direction:isotrip-wire:itp-stream-read` | `itp Stream` | `0.3` | `read` | source-bearing unit | `crates/isotrip-wire/src/read.rs` | `format` | `bypass` |
-| `direction:isotrip-wire:itp-stream-write` | `itp Stream` | `0.3` | `write` | source-bearing unit | `crates/isotrip-wire/src/file/output.rs` | `format` | `bypass` |
-| `direction:isotrip-wire:itp-table-read` | `itp TABLE` | `0.3` | `read` | matrix | `crates/isotrip-wire/src/assets/table.rs` | `format` | `bypass` |
-| `direction:isotrip-wire:itp-unit-read` | `itp` | `0.3` | `open` | source-bearing unit | `crates/isotrip-wire/src/file.rs` | `format` | `bypass` |
-| `direction:isotrip-wire:itp-zstd-read` | `Zstandard` | not stated | `read` | octets | `crates/isotrip-wire/src/payload.rs` |  | `bypass` |
+| `direction:isotrip-wire:itp-archive-read` | `itp Archive` | `0.3` | `read` | source-bearing unit | `crates/isotrip-wire/src/read.rs` | `format` | `definition` |
+| `direction:isotrip-wire:itp-archive-write` | `itp Archive` | `0.3` | `write` | source-bearing unit | `crates/isotrip-wire/src/file/output.rs` | `format` | `definition` |
+| `direction:isotrip-wire:itp-compact-read` | `itp Compact` | `0.3` | `read` | source-bearing unit | `crates/isotrip-wire/src/read.rs` | `format` | `definition` |
+| `direction:isotrip-wire:itp-compact-write` | `itp Compact` | `0.3` | `write` | source-bearing unit | `crates/isotrip-wire/src/file/output.rs` | `format` | `definition` |
+| `direction:isotrip-wire:itp-envelope-write` | `itp` | `0.3` | `write` | octets | `crates/isotrip-wire/src/write.rs` | `format` | `definition` |
+| `direction:isotrip-wire:itp-map-read` | `itp MAP` | `0.3` | `read` | source-bearing unit | `crates/isotrip-wire/src/assets/map.rs` | `format` | `definition` |
+| `direction:isotrip-wire:itp-stream-read` | `itp Stream` | `0.3` | `read` | source-bearing unit | `crates/isotrip-wire/src/read.rs` | `format` | `definition` |
+| `direction:isotrip-wire:itp-stream-write` | `itp Stream` | `0.3` | `write` | source-bearing unit | `crates/isotrip-wire/src/file/output.rs` | `format` | `definition` |
+| `direction:isotrip-wire:itp-table-read` | `itp TABLE` | `0.3` | `read` | matrix | `crates/isotrip-wire/src/assets/table.rs` | `format` | `definition` |
+| `direction:isotrip-wire:itp-unit-read` | `itp` | `0.3` | `open` | source-bearing unit | `crates/isotrip-wire/src/file.rs` | `format` | `definition` |
+| `direction:isotrip-wire:itp-zstd-read` | `Zstandard` | not stated | `read` | octets | `crates/isotrip-wire/src/payload.rs` |  | `definition` |
 | `direction:isotrip-yaml:yaml-cover` | `YAML` | `1.2` | `cover` | source-bearing unit | `crates/isotrip-yaml/src/decode.rs` |  | `definition` |
 | `direction:isotrip-yaml:yaml-describe` | `YAML` | `1.2` | `describe` | graph | `crates/isotrip-yaml/src/project.rs` |  | `definition` |
 | `direction:isotrip-yaml:yaml-edit` | `YAML` | `1.2` | `edit` | ordered tree | `crates/isotrip-tree/src/documents/edit.rs` |  | `definition` |

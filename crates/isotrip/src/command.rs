@@ -594,26 +594,9 @@ impl Context<'_> {
             Ok(code) => return Err((*code).into()),
             Err(other) => other,
         };
-        // Keep archive diagnostics for the selected reader and its limits.
-        let error: crate::convert::Error = match error.downcast::<isotrip_wire::Error>() {
-            Ok(wire)
-                if matches!(
-                    wire.code,
-                    isotrip_wire::Code::Limit
-                        | isotrip_wire::Code::Cancel
-                        | isotrip_wire::Code::Utf8
-                ) || super::lines_refusal(&wire).is_some()
-                    || matches!(
-                        wire.unit(),
-                        Some(
-                            isotrip_model::UnitError::Tree { .. }
-                                | isotrip_model::UnitError::Matrix { .. }
-                        )
-                    ) =>
-            {
-                return Err((*wire).into());
-            }
-            Ok(wire) => wire,
+        // A selected wire operation knows the error and its location.
+        let error = match error.downcast::<isotrip_wire::Error>() {
+            Ok(wire) => return Err((*wire).into()),
             Err(other) => other,
         };
         match error.downcast_ref::<crate::convert::TypedRefusal>() {

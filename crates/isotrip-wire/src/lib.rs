@@ -14,7 +14,7 @@ mod rdf;
 mod read;
 mod write;
 
-pub use definition::{UnitFile, registry};
+pub use definition::{SelectedUnit, UnitFile, registry};
 pub use fields::{Decoder, Encoder};
 pub use file::{FileLimits, Opened, Reader, output::write_unit};
 pub use frame::{Envelope, FrameLimits, Mode, Record};
@@ -82,6 +82,10 @@ pub enum Code {
     Layout,
     /// Selected mode cannot carry the requested object.
     Selection,
+    /// The registered definition excludes this body encoding.
+    Excluded,
+    /// The receiver lacks the operation for this body encoding.
+    Capability,
     /// An explicit graph conflicts with generated graph ownership.
     Ownership,
     /// Invalid type declaration.
@@ -131,6 +135,8 @@ impl std::fmt::Display for Code {
             Self::Page => f.write_str("E_PAGE"),
             Self::Layout => f.write_str("E_LAYOUT"),
             Self::Selection => f.write_str("E_SELECTION"),
+            Self::Excluded => f.write_str("E_EXCLUDED"),
+            Self::Capability => f.write_str("E_CAPABILITY"),
             Self::Ownership => f.write_str("E_OWNERSHIP"),
             Self::Schema => f.write_str("E_SCHEMA"),
             Self::Bind => f.write_str("E_BIND"),

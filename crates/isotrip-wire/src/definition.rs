@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
 //! The registered definition that selects the envelopes of a unit file.
-use crate::Mode;
+use crate::{Cancellation, Error, FileLimits, Mode, Opened, PriorStore, Reader};
 use isotrip_format::{
     Algorithm, Alias, AssetRule, Code, Direction, Feature, FormatSpec, Plan, Registry, Storage,
     Traversals,
@@ -16,7 +16,19 @@ pub fn registry() -> Registry {
         Algorithm::DirectoryRecords,
         Algorithm::ChainedRecords,
         Algorithm::SinglePayload,
+        Algorithm::AssembleParts,
+        Algorithm::RestoreColumns,
+        Algorithm::ExpandFrame,
     ])
+}
+
+fn envelope(operation: Algorithm) -> Result<Mode, Code> {
+    match operation {
+        Algorithm::DirectoryRecords => Ok(Mode::Archive),
+        Algorithm::ChainedRecords => Ok(Mode::Stream),
+        Algorithm::SinglePayload => Ok(Mode::Compact),
+        _ => Err(Code::Capability),
+    }
 }
 
 /// A profile in an implemented envelope retains its meaning. A receiver
@@ -41,6 +53,56 @@ pub(super) fn compatible(rule: &AssetRule) -> bool {
 pub struct UnitFile {
     traversals: Arc<Traversals>,
     asset_rules: Arc<[AssetRule]>,
+}
+
+/// A header and its registered reader, before verification of the file.
+#[derive(Debug)]
+pub struct SelectedUnit<'a> {
+    bytes: &'a [u8],
+    mode: Mode,
+    plan: &'a Plan,
+    profiles: &'a Arc<[AssetRule]>,
+}
+
+impl<'a> SelectedUnit<'a> {
+    /// Verify a self-contained file under the selected plan and its asset
+    /// rules. The caller supplies all ceilings, schema pins and source readers.
+    /// # Errors
+    /// Return the first wire failure, including a missing or excluded body
+    /// operation, cancellation or a limit. No partial unit is returned.
+    pub fn open(self, mut limits: FileLimits<'a>, stop: &Cancellation) -> Result<Opened, Error> {
+        limits.unit.profiles = self.profiles;
+        Reader {
+            mode: self.mode,
+            expected: None,
+            store: &PriorStore::new(),
+            predicate: false,
+            limits,
+        }
+        .open_with(self.bytes, Bodies::Registered(self.plan), stop)
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Bodies<'a> {
+    Direct,
+    Registered(&'a Plan),
+}
+
+impl Bodies<'_> {
+    pub(super) fn require(self, feature: Feature, at: usize) -> Result<(), Error> {
+        match self {
+            Self::Direct => Ok(()),
+            Self::Registered(plan) => plan.feature(feature).map(drop).map_err(|code| {
+                match code {
+                    Code::Excluded => crate::Code::Excluded,
+                    Code::Capability => crate::Code::Capability,
+                    _ => crate::Code::Bind,
+                }
+                .at(at)
+            }),
+        }
+    }
 }
 
 impl UnitFile {
@@ -117,6 +179,18 @@ impl UnitFile {
         self.traversals.plan(direction)
     }
 
+    /// Select the reader and bind it to these bytes. Only the header is checked.
+    /// # Errors
+    /// Return the header or operation refusal of [`Self::admit`].
+    pub fn select<'a>(&'a self, bytes: &'a [u8]) -> Result<SelectedUnit<'a>, Code> {
+        Ok(SelectedUnit {
+            bytes,
+            mode: self.admit(bytes)?,
+            plan: self.plan(Direction::Read)?,
+            profiles: self.asset_rules(),
+        })
+    }
+
     /// The envelope of `bytes`, which its header states.
     /// # Errors
     /// Refuse an unknown header with [`Code::Type`], an envelope that the
@@ -125,23 +199,22 @@ impl UnitFile {
     pub fn admit(&self, bytes: &[u8]) -> Result<Mode, Code> {
         let plan = self.plan(Direction::Read)?;
         let mode = Mode::from_header(bytes).ok_or(Code::Type)?;
-        match mode {
-            Mode::Archive => {}
-            Mode::Stream => {
-                plan.feature(Feature::RecordChain)?;
-            }
-            Mode::Compact => {
-                plan.feature(Feature::SinglePayload)?;
-            }
+        let primary = envelope(plan.terminal())?;
+        if mode == primary {
+            return Ok(primary);
         }
-        Ok(mode)
+        let feature = match (primary, mode) {
+            (Mode::Archive, Mode::Stream) => Feature::RecordChain,
+            (Mode::Archive, Mode::Compact) => Feature::SinglePayload,
+            _ => return Err(Code::Excluded),
+        };
+        envelope(plan.feature(feature)?)
     }
 
     /// The envelope that the writer emits.
     /// # Errors
     /// Refuse a withdrawn writer.
     pub fn written(&self) -> Result<Mode, Code> {
-        self.plan(Direction::Write)?;
-        Ok(Mode::Archive)
+        envelope(self.plan(Direction::Write)?.terminal())
     }
 }

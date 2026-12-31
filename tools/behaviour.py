@@ -829,6 +829,63 @@ def observe_unit_files(root, binary, directory, work):
                  for name in (catalog, catalog + "-catalog", *others)}
         return {"catalog": artifact(root, catalog + "-catalog", "pin"), "store": store}
 
+    # The same empty dataset has three distinct, independently specified encodings.
+    vectors = (root / "vectors/wire/1.0.0.tsv").read_text().splitlines()
+    empty = {}
+    for row in vectors:
+        case, _, code, offset, record, source = row.split("\t")
+        reply = run(bytes.fromhex(source), read, "itp")
+        if code == "ok":
+            expect(reply, converted)
+            if case.startswith("empty-"):
+                empty[case] = source
+        else:
+            expect(reply, {"status": "error", "error": {
+                "code": code, "record": None if record == "-" else record, "offset": offset}})
+    for target, case, operation in (
+        ("bundle", "empty-archive", "DirectoryRecords"),
+        ("chain", "empty-stream", "ChainedRecords"),
+        ("single", "empty-compact", "SinglePayload"),
+    ):
+        catalog = named(target)
+        route = ("nq", target)
+        expect(run(b"", route, **catalog), {**converted, "primary": empty[case]})
+        expect(run(bytes.fromhex(empty[case]), (target, "nq"), **catalog),
+               {**converted, "primary": ""})
+        expect(run(b"", route, without=[operation], **catalog), WITHDRAWN)
+        triple = b"<urn:a> <urn:b> <urn:c> .\n"
+        written = run(triple, route, **catalog)
+        expect(written, converted)
+        expect(run(bytes.fromhex(written["primary"]), (target, "nq"), **catalog),
+               {**converted, "primary": triple.hex()})
+        if target != "bundle":
+            expect(run(directory, (target, "nq"), **catalog), {"status": "error", "error": {
+                "code": "E_EXCLUDED", "record": f"urn:example:{target}", "offset": None}})
+    expect(run(table, ("csv", "single"), **named("single")), {"status": "error", "error": {
+        "code": "E_SELECTION", "record": None, "offset": "6"}})
+
+    # Body features are resolved on occurrence, including under readers
+    # that take a single envelope. Explicit exclusions take precedence.
+    for fixture, operation, index, offset in (
+        ("chunks/split-2.itp", "AssembleParts", "0", "13"),
+        ("columns/tiny.itp", "RestoreColumns", "0", "13"),
+        ("compact/one-tag-2.itp", "ExpandFrame", None, "11"),
+    ):
+        source = (root / VECTORS / fixture).read_bytes()
+        expect(run(source, read, "itp"), converted)
+        for definition, missing, code in (
+            ("itp", [operation], "E_CAPABILITY"),
+            ("itp-simple", [], "E_EXCLUDED"),
+            ("itp-simple", [operation], "E_EXCLUDED"),
+        ):
+            expect(run(source, read, definition, without=missing), {"status": "error", "error": {
+                "code": code, "record": index, "offset": offset}})
+    expect(run(directory, read, "itp-simple"), converted)
+    for target, fixture in (("chain", "columns/quoted-stream.itp"),
+                            ("single", "compact/one-tag-2.itp")):
+        source = (root / VECTORS / fixture).read_bytes()
+        expect(run(source, (target, "nq"), without=["DirectoryRecords"], **named(target)), converted)
+
     bundle = named("bundle")
     made = ask({"op": "transcode", "from": "csv", "to": "bundle", "source": table.hex()}, **bundle)
     expect(made, converted)
@@ -865,11 +922,6 @@ def observe_assets(root, binary, lines, work):
         return invoke(binary, work, {"op": "transcode", "from": route[0], "to": route[1],
                                      "source": source.hex(), "authority": authority(name)})
 
-    def refused(reply):
-        # The command reports a refusal by an archive reader as a refused route.
-        expect(reply, {"status": "error", "error": {
-            "code": "E_ROUTE", "record": None, "offset": None}})
-
     table, write, read = b"name\nvalue\n", ("csv", "itp"), ("itp", "csv")
     graph = ("itp", "nq")
     restricted = "itp-markdown"
@@ -893,7 +945,8 @@ def observe_assets(root, binary, lines, work):
         expect(invoke(binary, work, back), {"status": "recovered", "source": table.hex()})
 
     expect(run(lines, graph), {"status": "converted"})
-    refused(run(lines, graph, restricted))
+    expect(run(lines, graph, restricted), {"status": "error", "error": {
+        "code": "E_PROFILE", "record": "0", "offset": "13"}})
     # The same headers cannot assign a new code or reinterpret an existing one.
     for name in ("itp-assets", "itp-opaque"):
         for source, route in ((table, write), (lines, graph)):

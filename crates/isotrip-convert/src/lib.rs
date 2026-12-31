@@ -34,7 +34,7 @@ pub use isotrip_profile::Kind;
 use isotrip_rdf::Source;
 pub use isotrip_rdf::{Exclusion, View};
 pub use isotrip_value as value;
-use isotrip_wire::{PriorStore, Reader, UnitFile, write_unit};
+use isotrip_wire::{UnitFile, write_unit};
 pub use limits::{ArchiveLimits, portable_limits};
 pub use lines::LineReader;
 pub use plan::{Endpoint, Format, Preset};
@@ -236,16 +236,7 @@ impl<'a> Engine<'a> {
             Format::Typed(alias) => self.admit_file(alias, bytes),
             Format::Unit(alias) => {
                 let file = self.unit_file(&alias)?;
-                limits.unit.profiles = file.asset_rules();
-                Ok(Reader {
-                    mode: self.envelope(file, bytes)?,
-                    expected: None,
-                    store: &PriorStore::new(),
-                    predicate: false,
-                    limits,
-                }
-                .open(bytes, self.stop)?
-                .unit)
+                Ok(self.envelope(file, bytes)?.open(limits, self.stop)?.unit)
             }
             Format::Rdf(syntax) => self.dataset(self.rdf.adapter(self.stop).read(Source {
                 syntax: self.grammar(&syntax)?,
