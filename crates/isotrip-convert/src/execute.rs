@@ -175,20 +175,28 @@ impl Engine<'_> {
             let planned = planned(column, source);
             // A fixed value has one spelling for every run, so a readable
             // target judges it here.
-            if mapping.target.format.codec().is_none()
-                && let (Source::Fixed(value), Some(convert)) = (&planned.source, &planned.convert)
-            {
-                exact(convert, value).map_err(|reason| {
-                    MapRefusal::Declaration(format!(
-                        "field {}: the declared conversion refuses the fixed value: {reason}",
-                        planned.name
-                    ))
-                })?;
+            if mapping.target.format.codec().is_none() {
+                self.fixed(&planned)?;
             }
             columns.push(planned);
         }
         let (lookup, overlaps) = tables(&columns);
         Ok((Direct { columns, lookup }, overlaps))
+    }
+
+    /// Judge a fixed value under the declared conversion of its column.
+    fn fixed(&self, planned: &Planned) -> Result<()> {
+        if let (Source::Fixed(value), Some(convert)) = (&planned.source, &planned.convert)
+            && self.stated_list(convert)?.is_none()
+        {
+            exact(convert, value).map_err(|reason| {
+                MapRefusal::Declaration(format!(
+                    "field {}: the declared conversion refuses the fixed value: {reason}",
+                    planned.name
+                ))
+            })?;
+        }
+        Ok(())
     }
 
     /// Run a prepared mapping over one input. The input is admitted as
@@ -267,6 +275,12 @@ impl Engine<'_> {
         let data = super::carrier::selected(unit, carrier.selection);
         let target = &plan.bound.target;
         let typed = target.format.codec().is_some();
+        if !typed {
+            // The engine that prepared the plan can hold another table definition.
+            for planned in &direct.columns {
+                self.fixed(planned)?;
+            }
+        }
         let mut step = self.target_step(&target.format, preset)?;
         step.permit(if typed {
             report::TYPED_FILE
@@ -360,7 +374,7 @@ impl Engine<'_> {
                     charges.charge(report::Loss::Identity, "record", groups.len() + 1, None);
                 }
                 let cells = groups.entry(at).or_insert_with(|| fresh(direct));
-                let text = converted(planned, value, index, typed)?;
+                let text = converted(self, planned, value, index, typed)?;
                 let cell = Cell {
                     text,
                     origin: Some(index),
@@ -611,6 +625,7 @@ fn exact(column: &isotrip_profile::Field, value: &str) -> std::result::Result<()
 /// [`exact`] judges for a readable target. A typed target applies the type of
 /// its column when it writes the file.
 fn converted<'r>(
+    engine: &Engine<'_>,
     planned: &Planned,
     value: &'r str,
     assertion: usize,
@@ -619,6 +634,9 @@ fn converted<'r>(
     let Some(column) = planned.convert.as_ref().filter(|_| !typed) else {
         return Ok(Cow::Borrowed(value));
     };
+    if engine.stated_list(column)?.is_some() {
+        return Ok(Cow::Borrowed(value));
+    }
     exact(column, value).map_err(|reason| MapRefusal::Conversion {
         field: planned.name.clone(),
         assertion,

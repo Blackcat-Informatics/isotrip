@@ -61,7 +61,7 @@ note = 'Two supplied definitions admit or exclude a final unterminated record an
 id = 'case:columnar:unit-admission'
 state = 'met'
 fixture = 'crates/isotrip/tests/list-v2.parquet'
-note = 'Hold one table by its source file alone, and with its records first under another profile. Return the source file, spell the same rows as the installed unit, name the definition in each step and recover under it alone. Refuse a unit of another form, a table of two columns, the text of a null, the text of a list and a target with a narrower interval, each under a definition that excludes it.'
+note = 'Hold one table by its source file alone, and with its records first under another profile. Return the source file, spell the same rows as the installed unit, name the definition in each step and recover under it alone. Refuse a unit of another form, a table of two columns, the text of a null, the text of a list and a target with a narrower interval, each under a definition that excludes it. Spell the null, the list and its null element of the same table in the words of another definition.'
 
 [[case]]
 id = 'case:outline:heading-admission'

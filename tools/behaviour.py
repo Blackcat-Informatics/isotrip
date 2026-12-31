@@ -4,7 +4,9 @@
 """Exercise registered definitions and projections through one built command."""
 
 import argparse
+import csv
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -32,6 +34,9 @@ EDIT = "case:tree:edit-admission"
 TREE = "case:tree:document-admission"
 MATRIX = "case:matrix:spelling-admission"
 UNITS = "case:columnar:unit-admission"
+# The rows of that case as text under the installed and a supplied definition.
+TABLE_TEXT = [["region", "comment"], ["AB", "a, b"], ["", ""], ["", "y, "]]
+TABLE_SPELLED = [["region", "comment"], ["AB", "a|b"], ["NA", ""], ["", "y|-"]]
 EVENT_ROWS = "crates/isotrip/tests/events-row-groups.parquet"
 EVENT_FIELDS = [
     ["id", ["text"], "urn:test:id", "Semantic"],
@@ -686,8 +691,23 @@ def observe_tables(root, binary, pages, rows, work):
             expect(run(pages, route, name), excluded())
         expect(run(pages, move, name), {"status": "converted"})
 
+    # The same cells have the text that each definition states.
+    spelled = "table-unit-spelled"
+    plain, other = (list(csv.reader(io.StringIO(product(run(pages, ("parquet", "csv"), name)).decode())))
+                    for name in (None, spelled))
+    if (plain, other) != (TABLE_TEXT, TABLE_SPELLED):
+        raise ValueError("the text of a null or a list does not follow its definition")
+    held = product(run(pages, hold, spelled))
+    if list(csv.reader(io.StringIO(product(run(held, spell, spelled)).decode()))) != other:
+        raise ValueError("a unit does not keep the text that its definition states")
+    expect(run(held, spell), {"status": "error"})
+
     # Each step that the definition decides names it, and only it replays them.
-    for name in (wide, ordered):
+    # The installed definition excludes a unit of another form. It holds a unit
+    # of the same form with other text, whose evidence names another definition.
+    evidence = {"status": "error", "error": {"code": "E_EVIDENCE", "record": None, "offset": None}}
+    for name, foreign in ((wide, excluded(installed_id)), (ordered, excluded(installed_id)),
+                          (spelled, evidence)):
         for target in ("arrow+sidecar", "csv+sidecar"):
             made = run(pages, ("parquet", target), name)
             pin = artifact(root, name, "pin")
@@ -698,7 +718,7 @@ def observe_tables(root, binary, pages, rows, work):
                     **{key: made[key] for key in ("primary", "witness", "report")}}
             expect(ask(back, name), {"status": "recovered", "restored": "source",
                                      "source": pages.hex(), "verification": "complete"})
-            expect(ask(back), excluded(installed_id))
+            expect(ask(back), foreign)
 
     # The source declares eight digits. A narrower interval of the target is
     # refused only where the definition requires the same one.

@@ -371,6 +371,19 @@ fn a_table_definition_compares_the_columns_it_names() {
     let mut silent = rules.clone();
     silent.exact.remove(&ColumnProperty::Scale);
     assert_eq!(select(&silent), Err(Code::Schema));
+    // A list that is read needs a separator, and no null can hold it.
+    for (separator, null) in [("", ""), ("|", "a|b")] {
+        let mut ambiguous = rules.clone();
+        ambiguous.text = Some(crate::CellText {
+            null: String::new(),
+            list: crate::ListText {
+                separator: separator.into(),
+                null: null.into(),
+                read: true,
+            },
+        });
+        assert_eq!(select(&ambiguous), Err(Code::Schema));
+    }
     let mut double = rules.clone();
     double.assets.push(TableAsset::Source { profile: 0 });
     assert_eq!(select(&double), Err(Code::Schema));
@@ -380,6 +393,38 @@ fn a_table_definition_compares_the_columns_it_names() {
         writer: "gzip".into(),
     });
     assert_eq!(select(&rules), Err(Code::Capability));
+}
+
+/// INVARIANT: a text that reads as a list spells back to itself, and the text
+/// that a definition adds to the values stays within the given extent.
+#[test]
+fn a_stated_text_divides_a_list_and_joins_it_again() {
+    use crate::Cell;
+    let text = crate::CellText {
+        null: "NA".into(),
+        list: crate::ListText {
+            separator: "||".into(),
+            null: "-".into(),
+            read: true,
+        },
+    };
+    let some = |item: &str| Some(item.to_owned());
+    for (value, items, added) in [
+        ("", vec![], 0),
+        ("-", vec![None], 1),
+        ("a||-||||b|", vec![some("a"), None, some(""), some("b|")], 7),
+    ] {
+        assert_eq!(text.list.elements(value), items);
+        let cell = Cell::List(items);
+        let mut left = added;
+        assert_eq!(text.spell(&cell, &mut left), Ok(Some(value.to_owned())));
+        assert_eq!(left, 0);
+        if let Some(mut short) = added.checked_sub(1) {
+            assert_eq!(text.spell(&cell, &mut short), Err(Code::Limit));
+        }
+    }
+    assert_eq!(text.spell(&Cell::Null, &mut 2), Ok(Some("NA".into())));
+    assert_eq!(text.spell(&Cell::Text("a".into()), &mut 0), Ok(None));
 }
 
 /// A single envelope must admit its own writer and cannot exclude itself.

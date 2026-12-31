@@ -368,6 +368,117 @@ fn a_typed_mapping_stays_within_the_ceilings_of_its_binding() -> Outcome {
     Ok(())
 }
 
+/// A table definition that states the text of a list can read one. Each element
+/// then counts toward the cell ceiling of the target binding. The installed
+/// definition states no text, so the column refuses the value.
+#[test]
+fn a_mapping_reads_a_list_only_as_the_table_definition_states() -> Outcome {
+    let stop = Cancellation::default();
+    let fields = r#"[["id",["text"],"urn:test:id","Semantic"],
+        ["names",["nullable",["sequence",["nullable",["text"]]]],"urn:test:names","Structural"]]"#;
+    let trig = r#"<urn:r:1> <urn:test:id> "A" . <urn:r:1> <urn:test:names> "a|-||b, c" ."#;
+    let mapping = ["id", "names"].map(|name| Field {
+        name: name.into(),
+        property: format!("urn:test:{name}"),
+    });
+    let pin = include_bytes!("../../../examples/definitions/table-unit-spelled.pin");
+    let pin: Pin = isotrip_format::unpack(pin, pin.len())?;
+    let data = include_bytes!("../../../examples/definitions/table-unit-spelled.cbor");
+    let store = Store::from([(pin.clone(), data.to_vec())]);
+    let run = |supplied: bool, cells: usize| -> Outcome {
+        let mut registry = isotrip_format::Registry::default();
+        if supplied {
+            registry.select_table(&pin, &store, &mut Amounts::PORTABLE.clone(), &stop)?;
+        }
+        let mut ceilings = Amounts::PORTABLE;
+        ceilings.set(Quantity::Cells, cells);
+        let binding = compile("parquet-1", fields, &BINDINGS, ceilings);
+        let host = Physical::new(Amounts::PORTABLE)
+            .datasets(isotrip_rdf::installed().to_vec())
+            .tables(registry.table())
+            .writing(Alias::lookup("parquet")?, |_, rows, _| {
+                let Cell::List(items) = &rows[0][1] else {
+                    return Err("expected a list".into());
+                };
+                Ok(format!("{items:?}").into_bytes())
+            });
+        let engine = Engine::new(&stop)
+            .with_physical(host)
+            .with_binding(&binding)?;
+        let unit = mapped_unit(&engine, trig)?;
+        let target = engine.endpoint("parquet")?;
+        let made = engine.mapped(
+            &unit,
+            &Resolution::default(),
+            &mapping,
+            &target,
+            Preset::Useful,
+        )?;
+        let names = [Some("a"), None, Some(""), Some("b, c")];
+        assert_eq!(made.primary, format!("{names:?}").into_bytes());
+        Ok(())
+    };
+    // One row of two columns, and three elements beyond the first.
+    assert!(run(true, 5).is_ok());
+    let error = run(true, 4).expect_err("a list beyond the cell ceiling");
+    assert!(matches!(
+        refusal(&error),
+        TypedRefusal::Ceiling {
+            quantity: Quantity::Cells,
+            ..
+        }
+    ));
+    let error = run(false, 5).expect_err("the installed definition reads no list");
+    assert!(matches!(refusal(&error),
+        TypedRefusal::Value { column, row: 0, .. } if column == "names"));
+    Ok(())
+}
+
+/// The text that a table definition states and adds to the values of a table
+/// stays within the scratch ceiling of the receiver. A definition that states
+/// none is not charged.
+#[test]
+fn the_text_of_a_list_stays_within_the_scratch_ceiling() {
+    let stop = Cancellation::default();
+    let pin = include_bytes!("../../../examples/definitions/table-unit-spelled.pin");
+    let pin: Pin = isotrip_format::unpack(pin, pin.len()).expect("a pin");
+    let data = include_bytes!("../../../examples/definitions/table-unit-spelled.cbor");
+    let store = Store::from([(pin.clone(), data.to_vec())]);
+    let run = |supplied: bool, scratch: usize| -> Outcome<Product> {
+        let mut registry = isotrip_format::Registry::default();
+        if supplied {
+            registry.select_table(&pin, &store, &mut Amounts::PORTABLE.clone(), &stop)?;
+        }
+        let mut limits = Amounts::PORTABLE;
+        limits.set(Quantity::Scratch, scratch);
+        let host = Physical::new(limits)
+            .matrices(vec![isotrip_matrix::installed().clone()])
+            .tables(registry.table())
+            .inferring(Alias::lookup("parquet")?, |_, _, _, _| {
+                Ok(Typed {
+                    fields: vec![isotrip_format::Column {
+                        name: "names".into(),
+                        nullable: false,
+                        kind: isotrip_format::Kind::List,
+                    }],
+                    rows: vec![vec![Cell::List(vec![Some("a".into()), None])]],
+                    dataset: None,
+                })
+            });
+        let engine = Engine::new(&stop).with_physical(host);
+        let target = engine.endpoint("csv")?;
+        engine.convert(&carrier("parquet").into(), b"rows", &target, Preset::Useful)
+    };
+    // One separator and one null element of one octet each.
+    assert!(run(true, 2).is_ok());
+    assert!(run(false, 0).is_ok());
+    let error = run(true, 1).expect_err("text beyond the ceiling");
+    assert_eq!(
+        error.downcast_ref::<isotrip_format::Code>(),
+        Some(&isotrip_format::Code::Limit)
+    );
+}
+
 /// A typed file written from Parquet rows claims no bytes of the original, and
 /// the original file still returns byte for byte from its own unit.
 #[test]

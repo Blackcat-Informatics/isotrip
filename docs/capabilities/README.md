@@ -1024,7 +1024,11 @@ archive to the other typed format needs both directions.
 A readable projection records the omitted schema once. It records each
 null and each list at its one-based cell number in row order, excluding
 the header. A null is an empty field, and list elements are joined with
-a comma and a space. JSON records keep row order.
+a comma and a space, unless the
+[table definition](../../spec/formats/README.md#8-structural-language-1)
+states another text. The octets that a stated text adds count toward the
+`Scratch` ceiling of the receiver, and text beyond it gives `E_LIMIT`. JSON
+records keep row order.
 
 `mapped` to a typed target reads each value as the type of its column.
 The field names and their order must equal the binding's columns. An
@@ -1032,8 +1036,12 @@ absent value is a null in a nullable column. A decimal whose spelling
 differs from its column's spelling at the declared scale is recorded at
 its cell as `decimal-spelling-normalized`. Fewer fractional digits than
 the scale, extra leading zeros and a negative zero each differ. A column
-of scale 0 spells one zero digit, as in `7.0`, and reads it. A value
-the type cannot hold exactly refuses the file.
+of scale 0 spells one zero digit, as in `7.0`, and reads it. A list is
+divided at the separator that the table definition states if that definition
+reads lists from text. If it states a text and reads none, it refuses the
+value with `TypedRefusal::Excluded`. The installed one states no text, and a
+list column then refuses each value. A value the type cannot hold exactly
+refuses the file.
 
 The engine charges the rows, the cells and the text bytes of the mapping
 to the ceilings of the target binding as it builds the rows. A mapping
@@ -1071,7 +1079,7 @@ report. A loss that the preset does not permit is a
 | A second binding for one codec | `TypedRefusal::Duplicate` |
 | Mapping fields that differ from the binding's columns | `TypedRefusal::Fields` |
 | Source columns that the target binding does not hold exactly | `TypedRefusal::Schema` with the first column that differs |
-| A table that the table definition excludes, or a unit that holds a table in the form of another definition | `TypedRefusal::Excluded` with the pin of the definition |
+| A table or a list in text that the table definition excludes, or a unit that holds a table in the form of another definition | `TypedRefusal::Excluded` with the pin of the definition |
 | A value the target type cannot hold | `TypedRefusal::Value` with its column and zero-based record |
 | Rows, cells or text bytes of a field mapping beyond a ceiling of the target binding | `TypedRefusal::Ceiling` with the quantity; no value beyond the ceiling is copied |
 | A typed target for a unit without a typed source file and without a field mapping, such as CSV to Arrow IPC | `TypedRefusal::Cover` |
