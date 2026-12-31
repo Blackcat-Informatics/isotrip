@@ -658,6 +658,15 @@ fn the_callers_depth_bounds_the_walk_of_a_declaration() {
         (Code::Limit, Some(Quantity::Depth))
     );
 
+    // A declaration nested past 64 levels is bounded by the caller alone.
+    let nested = format!("{}{}", "[".repeat(80), "]".repeat(80));
+    let unknown = OTHER.replace(
+        "\"imports\":[]",
+        &format!("\"imports\":[],\"more\":{nested}"),
+    );
+    let refused = compile(&unknown, 100).expect_err("an unknown member");
+    assert_ne!(refused.location.limit, Some(Quantity::Depth));
+
     let levels = 50_000;
     let nest = format!(
         "{}[\"text\"]{}",
@@ -678,4 +687,34 @@ fn the_callers_depth_bounds_the_walk_of_a_declaration() {
         // A refusal returns here only where no walk has overflowed the stack.
         assert!(compile(&deep, usize::MAX).is_err());
     }
+}
+
+/// INVARIANT: a type expression nests at most 64 levels, whatever depth the
+/// caller sets for the declaration. The refusal names `Depth` with the `Limit`
+/// code, and no walk overflows the stack.
+#[test]
+fn a_type_nested_past_64_levels_is_refused_with_depth() {
+    let stop = Cancellation::default();
+    let compile = |levels: usize| {
+        let mut store = Store::new();
+        let nest = format!(
+            "{}[\"text\"]{}",
+            "[\"sequence\",".repeat(levels),
+            "]".repeat(levels)
+        );
+        let root = insert(&mut store, "urn:stock", &OTHER.replace("[\"utc\"]", &nest));
+        let mut limits = Amounts::PORTABLE;
+        limits.set(Quantity::Depth, 1_000);
+        Profile::compile(&root, &store, &bindings("arrow"), None, limits, &stop)
+    };
+    // The root type counts as depth 1, so the innermost `["text"]` of 64 nested
+    // sequences is at depth 65 and is refused.
+    let refused = compile(64).expect_err("a type past the 64 levels");
+    assert_eq!(
+        (refused.code, refused.location.limit),
+        (Code::Limit, Some(Quantity::Depth))
+    );
+    // At 63 levels the depth check passes; the refusal then comes from the type itself.
+    let within = compile(63).expect_err("the nested type is not a valid column");
+    assert_ne!(within.location.limit, Some(Quantity::Depth));
 }

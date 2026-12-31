@@ -16,6 +16,11 @@ impl Profile {
     /// logical directions. Pin additional vocabulary meaning explicitly or use
     /// opaque IRIs. Physical codecs must separately check their file variants.
     ///
+    /// The `Depth` entry of `limits` bounds the JSON nesting of each
+    /// declaration and may exceed 64. A type expression nests at most 64
+    /// levels, the root included, whatever that entry holds; a deeper one
+    /// is refused with `Code::Limit` and `Quantity::Depth`.
+    ///
     /// # Errors
     /// Refuses malformed or unauthorized closures, contradictions, unsupported
     /// contracts, unavailable bindings, exhausted limits and cancellation.

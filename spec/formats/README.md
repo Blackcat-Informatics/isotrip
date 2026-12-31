@@ -114,11 +114,13 @@ definition declares and grants no limit.
 
 ### Portable preset
 
-The portable preset is a set of ceilings that a caller selects by name. A
-library operation takes its ceilings from the caller and assumes none. The
-host command starts from this preset and replaces each ceiling that the
-caller states. Each ceiling is inclusive and counts the quantity of its
-name.
+The portable preset, `Amounts::PORTABLE`, is a set of ceilings that a caller
+selects by name; no type supplies it by default. Loading an installed record
+declaration and several package presets start from it. The host
+command starts its operation ceilings from it and applies each ceiling that
+the caller states. Its tree, matrix, document and part ceilings start from
+their own presets, which a caller can only lower. Each ceiling is inclusive
+and counts the quantity of its name.
 
 | Quantity | Ceiling |
 | --- | ---: |

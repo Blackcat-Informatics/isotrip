@@ -119,7 +119,7 @@ def profiled_pages(send, files, contract, expected):
                 "source": deep.hex(), "authority": authority}, "converted")
     observe(bytes.fromhex(raw["primary"]), "arrow", expected)
     profiled = command(dict(contract, input=digest(deep)), deep, [PARQUET[-1], ARROW[-1]])
-    send(dict(profiled, authority=authority), "converted")
+    send(dict(profiled, authority=authority), "committed")
     shallow = {"limits": {"Depth": "64"}}
     equal(send(dict(profiled, authority=shallow), "error")["error"]["code"], "E_LIMIT")
     for name, revision in (("wide", "1"), ("narrow", "2")):

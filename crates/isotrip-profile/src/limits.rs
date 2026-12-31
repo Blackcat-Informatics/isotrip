@@ -197,33 +197,41 @@ impl<'s> Meter<'s> {
         Ok(value)
     }
 
-    /// Charge a parsed document in document order. The open values are held on
-    /// the heap, so that no nesting that the caller admits spends the stack.
+    /// Charge a parsed document in document order. The heap holds one child
+    /// iterator for each open container, so that the space grows with the
+    /// depth that the caller admits and no nesting spends the stack.
     fn charge_json(&mut self, value: &json::Value) -> Result<()> {
-        let mut open = vec![(None::<&String>, value, 1_usize)];
-        while let Some((key, value, depth)) = open.pop() {
+        // Each entry yields the members of one open container not yet charged.
+        let mut open: Vec<Box<dyn Iterator<Item = (Option<&String>, _)>>> = Vec::new();
+        let mut next: Option<(Option<&String>, _)> = Some((None, value));
+        while let Some((key, value)) = next {
             if let Some(key) = key {
                 self.add(Quantity::Text, key.len())?;
             }
             self.add(Quantity::Values, 1)?;
             match value {
                 json::Value::Array(items) => {
-                    self.peak(Quantity::Depth, depth)?;
-                    open.extend(items.iter().rev().map(|item| (None, item, depth + 1)));
+                    self.peak(Quantity::Depth, open.len() + 1)?;
+                    open.push(Box::new(items.iter().map(|item| (None, item))));
                 }
                 json::Value::Object(object) => {
-                    self.peak(Quantity::Depth, depth)?;
-                    let first = open.len();
-                    open.extend(
-                        object
-                            .iter()
-                            .map(|(key, child)| (Some(key), child, depth + 1)),
-                    );
-                    open[first..].reverse();
+                    self.peak(Quantity::Depth, open.len() + 1)?;
+                    open.push(Box::new(
+                        object.iter().map(|(key, child)| (Some(key), child)),
+                    ));
                 }
                 json::Value::String(s) => self.add(Quantity::Text, s.len())?,
                 _ => {}
             }
+            next = loop {
+                let Some(children) = open.last_mut() else {
+                    break None;
+                };
+                if let Some(child) = children.next() {
+                    break Some(child);
+                }
+                open.pop();
+            };
         }
         Ok(())
     }

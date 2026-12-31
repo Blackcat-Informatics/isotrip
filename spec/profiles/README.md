@@ -293,6 +293,9 @@ caching, threading or internal representation.
   edges, longest import path in edges, maximum JSON container depth
   (outermost 1), JSON values including containers, total decoded UTF-8
   bytes including member names, fields, checks and facts before union.
+  A type expression has its own bound of 64 nested declarations, the root
+  included, whatever JSON depth the context admits. A deeper one is refused
+  as a depth limit.
 * At execution count input bytes, decompressed bytes, rows, cells including
   each list item, decoded UTF-8 bytes, active check and fact evaluations,
   target lookups, additions and distinct emitted quads per projection.
