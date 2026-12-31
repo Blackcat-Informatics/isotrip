@@ -1771,17 +1771,19 @@ impl<'a> Engine<'a> {
                     }
                     Some(text) => {
                         let list = self.stated_list(column)?;
-                        if let Some(list) = list {
-                            cells = cells.saturating_add(list.count(text));
-                            if cells > limits[Quantity::Cells] {
-                                return Err(beyond(Quantity::Cells).into());
-                            }
+                        // The amounts that the binding charges for the cell.
+                        let (items, octets) = match (list, &column.kind) {
+                            (Some(list), _) => list.measure(text),
+                            (None, Kind::Text | Kind::Enum(_)) => (0, text.len()),
+                            (None, _) => (0, 0),
+                        };
+                        cells = cells.saturating_add(items);
+                        if cells > limits[Quantity::Cells] {
+                            return Err(beyond(Quantity::Cells).into());
                         }
-                        if list.is_some() || matches!(column.kind, Kind::Text | Kind::Enum(_)) {
-                            text_bytes = text_bytes.saturating_add(text.len());
-                            if text_bytes > limits[Quantity::Text] {
-                                return Err(beyond(Quantity::Text).into());
-                            }
+                        text_bytes = text_bytes.saturating_add(octets);
+                        if text_bytes > limits[Quantity::Text] {
+                            return Err(beyond(Quantity::Text).into());
                         }
                         if let Some(list) = list {
                             Cell::List(list.elements(text))

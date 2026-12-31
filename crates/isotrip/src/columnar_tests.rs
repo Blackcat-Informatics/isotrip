@@ -369,14 +369,19 @@ fn a_typed_mapping_stays_within_the_ceilings_of_its_binding() -> Outcome {
 }
 
 /// A table definition that states the text of a list can read one. Each element
-/// then counts toward the cell ceiling of the target binding. The installed
+/// then counts toward the cell ceiling of the target binding, and the text of
+/// each that is not null toward the text ceiling. The installed
 /// definition states no text, so the column refuses the value.
 #[test]
 fn a_mapping_reads_a_list_only_as_the_table_definition_states() -> Outcome {
     let stop = Cancellation::default();
     let fields = r#"[["id",["text"],"urn:test:id","Semantic"],
         ["names",["nullable",["sequence",["nullable",["text"]]]],"urn:test:names","Structural"]]"#;
-    let trig = r#"<urn:r:1> <urn:test:id> "A" . <urn:r:1> <urn:test:names> "a|-||b, c" ."#;
+    // Compilation charges the text of the declaration to the same ceiling, so
+    // the first element alone holds as much.
+    let long = "a".repeat(bound("parquet-1", fields).charges()[Quantity::Text]);
+    let trig =
+        format!(r#"<urn:r:1> <urn:test:id> "A" . <urn:r:1> <urn:test:names> "{long}|-||b, c" ."#);
     let mapping = ["id", "names"].map(|name| Field {
         name: name.into(),
         property: format!("urn:test:{name}"),
@@ -385,13 +390,13 @@ fn a_mapping_reads_a_list_only_as_the_table_definition_states() -> Outcome {
     let pin: Pin = isotrip_format::unpack(pin, pin.len())?;
     let data = include_bytes!("../../../examples/definitions/table-unit-spelled.cbor");
     let store = Store::from([(pin.clone(), data.to_vec())]);
-    let run = |supplied: bool, cells: usize| -> Outcome {
+    let run = |supplied: bool, quantity: Quantity, limit: usize| -> Outcome {
         let mut registry = isotrip_format::Registry::default();
         if supplied {
             registry.select_table(&pin, &store, &mut Amounts::PORTABLE.clone(), &stop)?;
         }
         let mut ceilings = Amounts::PORTABLE;
-        ceilings.set(Quantity::Cells, cells);
+        ceilings.set(quantity, limit);
         let binding = compile("parquet-1", fields, &BINDINGS, ceilings);
         let host = Physical::new(Amounts::PORTABLE)
             .datasets(isotrip_rdf::installed().to_vec())
@@ -405,7 +410,7 @@ fn a_mapping_reads_a_list_only_as_the_table_definition_states() -> Outcome {
         let engine = Engine::new(&stop)
             .with_physical(host)
             .with_binding(&binding)?;
-        let unit = mapped_unit(&engine, trig)?;
+        let unit = mapped_unit(&engine, &trig)?;
         let target = engine.endpoint("parquet")?;
         let made = engine.mapped(
             &unit,
@@ -414,21 +419,24 @@ fn a_mapping_reads_a_list_only_as_the_table_definition_states() -> Outcome {
             &target,
             Preset::Useful,
         )?;
-        let names = [Some("a"), None, Some(""), Some("b, c")];
+        let names = [Some(long.as_str()), None, Some(""), Some("b, c")];
         assert_eq!(made.primary, format!("{names:?}").into_bytes());
         Ok(())
     };
-    // One row of two columns, and the four elements of its list.
-    assert!(run(true, 6).is_ok());
-    let error = run(true, 5).expect_err("a list beyond the cell ceiling");
-    assert!(matches!(
-        refusal(&error),
-        TypedRefusal::Ceiling {
-            quantity: Quantity::Cells,
-            ..
-        }
-    ));
-    let error = run(false, 6).expect_err("the installed definition reads no list");
+    // One row of two columns and the four elements of its list, then the text
+    // of the identifier and of the three elements that are not null.
+    for (quantity, held) in [(Quantity::Cells, 6), (Quantity::Text, long.len() + 5)] {
+        run(true, quantity, held)?;
+        let error = run(true, quantity, held - 1).expect_err("a list beyond a ceiling");
+        assert_eq!(
+            refusal(&error),
+            &TypedRefusal::Ceiling {
+                format: carrier("parquet"),
+                quantity
+            }
+        );
+    }
+    let error = run(false, Quantity::Cells, 6).expect_err("the installed definition reads no list");
     assert!(matches!(refusal(&error),
         TypedRefusal::Value { column, row: 0, .. } if column == "names"));
     Ok(())

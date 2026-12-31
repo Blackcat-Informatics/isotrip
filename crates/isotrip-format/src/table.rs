@@ -120,21 +120,26 @@ impl ListText {
     /// without elements. [`CellText::spell`] gives the same text back.
     #[must_use]
     pub fn elements(&self, text: &str) -> Vec<Option<String>> {
-        if text.is_empty() {
-            return Vec::new();
-        }
-        text.split(&self.separator)
-            .map(|item| (item != self.null).then(|| item.to_owned()))
+        self.divide(text)
+            .map(|item| item.map(str::to_owned))
             .collect()
     }
 
-    /// The number of [`Self::elements`] of a text, without a copy of any.
+    /// The number of [`Self::elements`] of a text and the octets of those that
+    /// are not null, without a copy of any.
     #[must_use]
-    pub fn count(&self, text: &str) -> usize {
-        if text.is_empty() {
-            return 0;
-        }
-        text.split(&self.separator).count()
+    pub fn measure(&self, text: &str) -> (usize, usize) {
+        self.divide(text).fold((0, 0), |(count, octets), item| {
+            (count + 1, octets + item.map_or(0, str::len))
+        })
+    }
+
+    fn divide<'a>(&'a self, text: &'a str) -> impl Iterator<Item = Option<&'a str>> {
+        let items = (!text.is_empty()).then(|| text.split(&self.separator));
+        items
+            .into_iter()
+            .flatten()
+            .map(|item| (item != self.null).then_some(item))
     }
 }
 

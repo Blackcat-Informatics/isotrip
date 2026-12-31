@@ -263,7 +263,8 @@ separator is admitted. One case runs the `prepared_mapping` example of the
 build that example with
 `cargo build --locked --release -p isotrip --example prepared_mapping`
 and the command with `cargo build --locked --release -p isotrip-cli` in
-`bindings/`, with one target directory for both. The [public example](examples/format-exchange.md) shows how
+`bindings/`. Set `CARGO_TARGET_DIR` to one absolute path for both builds and
+for the script. The script needs `pyarrow`. The [public example](examples/format-exchange.md) shows how
 to publish and supply the definitions.
 
 ### Duplicate code
