@@ -209,6 +209,7 @@ def prepare_reader():
     dist.mkdir(exist_ok=True)
     for name in files:
         shutil.copyfile(folder / name, dist / name)
+    subprocess.run([compiler, "pkg", "fetch"], cwd=ROOT / "blood", check=True)
     subprocess.run([compiler, "build", "bridge", "--target", "wasm32-unknown-unknown",
                     "--emit", "cdylib", "--opt", "s", "-o", "dist/reader.wasm"],
                    cwd=ROOT / "blood", check=True)

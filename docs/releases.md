@@ -133,7 +133,8 @@ registry or release upload. Verify the exact source commit in the
 attestation since the version may match a previous release.
 
 Install Blood 0.0.23 with its notices next to the compiler. A local
-native build prepares missing reader files in `blood/dist`. Rebuild
+native build fetches the locked CBOR dependency and prepares
+missing reader files in `blood/dist`. Rebuild
 the module after changing Blood sources.
 
 Build, run and archive the command for one installed Rust target. The
