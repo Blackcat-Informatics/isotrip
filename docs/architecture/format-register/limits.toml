@@ -497,17 +497,6 @@ value = '64'
 note = 'The walk of a declaration recurses, so a depth above the cap is lowered to it whatever the caller sets.'
 
 [[limit]]
-id = 'limit:isotrip-profile:scale'
-path = 'crates/isotrip-profile/src/value.rs'
-anchor = 'Domain::Scaled(scale, a, b) if scale <= 8 => {'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'fractional digits of a scaled type'
-value = '8'
-note = 'The compiler admits a scaled type of at most eight fractional digits, and the caller cannot set the number.'
-
-[[limit]]
 id = 'limit:isotrip-radio:fields'
 path = 'crates/isotrip-radio/src/lib.rs'
 anchor = 'pub const MAX_FIELDS: usize = 32'

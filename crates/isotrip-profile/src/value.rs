@@ -30,12 +30,11 @@ fn atom(domain: Domain, meter: &mut Meter<'_>) -> Result<Kind> {
     match domain {
         Domain::Text => Ok(Kind::Text),
         Domain::Enum(labels) => Ok(Kind::Enum(labels)),
-        Domain::Scaled(scale, a, b) if scale <= 8 => {
+        // The bounds are those of the cell: a signed 32-bit coefficient and a
+        // scale whose power of ten fits. A storage definition narrows them.
+        Domain::Scaled(scale, a, b) if 10_u32.checked_pow(scale.into()).is_some() => {
             let low = a.to_string().parse::<i32>().map_err(|e| fail().caused(e))?;
             let high = b.to_string().parse::<i32>().map_err(|e| fail().caused(e))?;
-            if low < -99_999_999 || high > 99_999_999 {
-                return Err(fail());
-            }
             meter.number(low.unsigned_abs().into())?;
             meter.number(high.unsigned_abs().into())?;
             Ok(Kind::Scaled { scale, low, high })
@@ -283,7 +282,8 @@ impl Field {
 
     /// Spell a cell for human-readable records. Nulls become empty strings.
     /// # Errors
-    /// Reject incompatible physical types, precision over eight digits or invalid timestamps.
+    /// Reject incompatible physical types, coefficients outside the field's interval or
+    /// invalid timestamps.
     pub fn display_cell(&self, cell: &Cell) -> std::result::Result<String, &'static str> {
         display(&self.kind, self.nullable, cell)
     }
@@ -314,7 +314,7 @@ fn display(kind: &Kind, nullable: bool, cell: &Cell) -> std::result::Result<Stri
         (Kind::Text | Kind::Enum(_), Cell::Text(s)) => Ok(s.clone()),
         (Kind::Utc, Cell::Utc(ms)) => timestamp(*ms).ok_or("invalid UTC timestamp"),
         (Kind::Scaled { scale, low, high }, Cell::Scaled(n))
-            if *scale <= 8 && (low..=high).contains(&n) =>
+            if 10_u32.checked_pow(u32::from(*scale)).is_some() && (low..=high).contains(&n) =>
         {
             let mut text = String::new();
             push_decimal(&mut text, *n, *scale);

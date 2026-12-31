@@ -118,14 +118,6 @@ case = 'case:climate:delimited-inverse'
 note = 'The import declares the fields, the layout, the methods and the witness names.'
 
 [[route]]
-id = 'route:profiles:codec-storage-table'
-path = 'spec/profiles/README.md'
-anchor = '| Type | `parquet-1` | `arrow-ipc-1` |'
-count = 1
-state = 'bypass'
-note = 'The table names the two shipped bindings and their physical representations.'
-
-[[route]]
 id = 'route:protocol:itp-copy'
 path = 'spec/protocol/isotrip-specification-0.3.md'
 anchor = '| `itp-copy-1` | Same file format on both ends.'
