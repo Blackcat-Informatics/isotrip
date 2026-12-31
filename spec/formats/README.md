@@ -501,20 +501,50 @@ A [unit file definition](../../crates/isotrip-format/src/unit.rs) states how
 a file carries one complete unit. `headers` holds the first octets of each
 envelope, which state its edition. `assets` holds one rule for each asset
 profile that the unit admits: its media types, how its source is read and
-whether it may start with a byte order mark. Both directions name `DirectoryRecords`.
+whether it may start with a byte order mark.
+
+A reader names one envelope operation. A writer names that same operation
+and emits its envelope. An empty writer traversal withdraws writing.
+The installed definition selects `DirectoryRecords`. A registration under
+a distinct name can select a chain or a single payload in both directions.
+Replacing the storage under an existing name preserves its operation.
+
 For the headers of revision `00 02`, a definition may omit a profile,
 restrict its media types or forbid an initial byte order mark in line assets.
 It must preserve each remaining assignment and its interpretation from
 [the binary specification, §9.1](../protocol/isotrip-specification-0.3.md).
 Binding a definition that extends these rules fails with `E_BIND`.
-A reader also admits the two other envelopes while the receiver registers
-their operations and the definition does not exclude them.
+A directory reader also admits the two other envelopes when the receiver
+registers their operations and the definition permits them. A chain or
+single payload reader admits only its own envelope. Another known header
+gives `E_EXCLUDED`. An exclusion of the selected operation gives `E_SCHEMA`.
 
 | Envelope | Operation | Exclusion |
 | --- | --- | --- |
-| Records and a closing directory, which a writer emits | `DirectoryRecords` | none |
+| Records and a closing directory | `DirectoryRecords` | none |
 | Records that each commit to the one before | `ChainedRecords` | `RecordChain` |
 | One payload without records | `SinglePayload` | `SinglePayload` |
+
+The registered reader checks the following features where they occur,
+after verifying the envelope and before expanding the affected body.
+Directory and chain readers share all three operations. A single payload
+can use only the last. An explicit exclusion gives `E_EXCLUDED` even if
+the receiver lacks the operation. Otherwise a missing operation gives
+`E_CAPABILITY`. Both identify the body offset and the record when present.
+
+| Body | Operation | Exclusion |
+| --- | --- | --- |
+| MAP and its parts | `AssembleParts` | `MappedAsset` |
+| TABLE or TABLEPART | `RestoreColumns` | `ColumnAsset` |
+| Compressed record or single payload | `ExpandFrame` | `CompressedBody` |
+
+Use `UnitFile::select` and `SelectedUnit::open` to apply the same
+registration to the header, body operations and asset rules of a
+self-contained file. The physical `Reader` and `unpack` interfaces take
+an explicit mode and impose no registration restrictions.
+
+The single payload carries no assets. Its writer refuses a unit with
+assets with `E_SELECTION`. No writer falls back to another envelope.
 
 The [binary specification](../../reference/isotrip-0.3/isotrip-specification-0.3.md) fixes the octets inside
 an envelope. The catalog registers `itp`. The first registration of a unit

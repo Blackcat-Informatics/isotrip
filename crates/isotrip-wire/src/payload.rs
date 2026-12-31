@@ -5,8 +5,9 @@
 
 use crate::{
     Cancellation, Code, Envelope, Error, FrameLimits, Mode, Record, checkpoint, debit, decode,
-    frame::cursor, hash,
+    definition::Bodies, frame::cursor, hash,
 };
+use isotrip_format::Feature;
 use purrdf_zstd::decoding::{
     BlockDecodingStrategy, ContentChecksum, Dictionary, DictionaryHandle, FrameDecoder,
     errors::FrameDecoderError, read_frame_header_info,
@@ -76,8 +77,21 @@ pub fn unpack<'a>(
     limits: FrameLimits,
     stop: &Cancellation,
 ) -> Result<Payloads<'a>, Error> {
+    unpack_with(wire, mode, expected, store, limits, Bodies::Direct, stop)
+}
+
+pub(super) fn unpack_with<'a>(
+    wire: &'a [u8],
+    mode: Mode,
+    expected: Option<[u8; 32]>,
+    store: &'a PriorStore,
+    limits: FrameLimits,
+    operations: Bodies<'_>,
+    stop: &Cancellation,
+) -> Result<Payloads<'a>, Error> {
     let envelope = decode(wire, mode, expected, limits, stop)?;
     let mut state = Expansion {
+        operations,
         store,
         limits,
         stop,
@@ -97,6 +111,7 @@ pub fn unpack<'a>(
 }
 
 struct Expansion<'a, 's> {
+    operations: Bodies<'s>,
     store: &'a PriorStore,
     limits: FrameLimits,
     stop: &'s Cancellation,
@@ -184,6 +199,11 @@ impl<'a> Expansion<'a, '_> {
     ) -> Result<Payload<'a>, Error> {
         checkpoint(self.stop, offset)?;
         debit(&mut self.remaining, record.raw_length, offset)?;
+        match record.kind {
+            0x31 => self.operations.require(Feature::MappedAsset, offset)?,
+            0x33 | 0x34 => self.operations.require(Feature::ColumnAsset, offset)?,
+            _ => {}
+        }
         let prior = match record.kind {
             0x20 => {
                 self.rebase(&[]);
@@ -269,6 +289,7 @@ impl<'a> Expansion<'a, '_> {
         history: &[u8],
         at: usize,
     ) -> Result<Vec<u8>, Error> {
+        self.operations.require(Feature::CompressedBody, at)?;
         debit(&mut self.scratch, length, at)?;
         let info = read_frame_header_info(frame, false).map_err(|_header| Code::Codec.at(at))?;
         let window = usize::try_from(info.window_size).map_err(|_width| Code::Limit.at(at))?;

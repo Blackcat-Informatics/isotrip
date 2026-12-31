@@ -199,6 +199,12 @@ pub enum Algorithm {
     ChainedRecords,
     /// Verify one payload without records.
     SinglePayload,
+    /// Assemble the original asset from a manifest and its parts.
+    AssembleParts,
+    /// Reconstruct the source bytes of a column encoding.
+    RestoreColumns,
+    /// Expand one bounded compressed frame.
+    ExpandFrame,
 }
 
 /// Versioned operation interface. Bounds refer to the caller's account.
@@ -220,20 +226,38 @@ pub struct OperationContract {
     pub extension: Option<(Algorithm, Feature)>,
 }
 
+impl OperationContract {
+    fn extension_for(&self, steps: &[Algorithm]) -> Option<(Feature, Algorithm)> {
+        let (parent, feature) = self.extension?;
+        // A standalone envelope keeps the body operations of the directory
+        // reader that can open it, never its other envelopes.
+        let shared = match steps {
+            [Algorithm::ChainedRecords] => matches!(
+                feature,
+                Feature::MappedAsset | Feature::ColumnAsset | Feature::CompressedBody
+            ),
+            [Algorithm::SinglePayload] => feature == Feature::CompressedBody,
+            _ => false,
+        };
+        (steps.contains(&parent) || shared).then_some((feature, self.algorithm))
+    }
+}
+
 impl Algorithm {
-    /// The contract checked against the local implementation before use.
-    #[must_use]
-    pub const fn contract(self) -> OperationContract {
+    const fn ports(self) -> (Port, Port, Quantity) {
         use Port::{Buffers, Bytes, Chunks, Lines, Messages, Pages, Rows, Values};
-        let (input, output, bound) = match self {
-            Self::Prefix | Self::Suffix | Self::WholeExtent | Self::FramedRecords => {
-                (Bytes, Bytes, Quantity::Input)
-            }
+        match self {
+            Self::Prefix
+            | Self::Suffix
+            | Self::WholeExtent
+            | Self::FramedRecords
+            | Self::AssembleParts => (Bytes, Bytes, Quantity::Input),
             Self::PlacedFields => (Bytes, Port::Image, Quantity::Fields),
             Self::FieldTerms => (Port::Image, Port::Image, Quantity::Values),
             Self::DirectoryRecords | Self::ChainedRecords | Self::SinglePayload => {
                 (Bytes, Port::Unit, Quantity::Input)
             }
+            Self::RestoreColumns => (Bytes, Bytes, Quantity::Cells),
             Self::CompactFooter => (Bytes, Chunks, Quantity::Fields),
             Self::UncompressedChunks => (Chunks, Pages, Quantity::Rows),
             Self::LevelsV1 | Self::LevelsV2 => (Pages, Values, Quantity::Cells),
@@ -260,7 +284,8 @@ impl Algorithm {
             Self::DraftLines => (Port::Outline, Bytes, Quantity::Product),
             Self::ChangeLines => (Port::Outline, Port::Outline, Quantity::Work),
             Self::HeaderParts => (Bytes, Port::Parts, Quantity::Values),
-            Self::Members
+            Self::ExpandFrame
+            | Self::Members
             | Self::FurtherMembers
             | Self::SevenBitBody
             | Self::EightBitBody
@@ -290,7 +315,13 @@ impl Algorithm {
             | Self::InsertMember
             | Self::InsertAssignment
             | Self::InsertEntry => (Port::Tree, Port::Tree, Quantity::Work),
-        };
+        }
+    }
+
+    /// The contract checked against the local implementation before use.
+    #[must_use]
+    pub const fn contract(self) -> OperationContract {
+        let (input, output, bound) = self.ports();
         OperationContract {
             algorithm: self,
             version: 1,
@@ -318,6 +349,9 @@ impl Algorithm {
             Self::BoundaryEnd => Some((Self::Batches, Feature::ImplicitEnd)),
             Self::ChainedRecords => Some((Self::DirectoryRecords, Feature::RecordChain)),
             Self::SinglePayload => Some((Self::DirectoryRecords, Feature::SinglePayload)),
+            Self::AssembleParts => Some((Self::DirectoryRecords, Feature::MappedAsset)),
+            Self::RestoreColumns => Some((Self::DirectoryRecords, Feature::ColumnAsset)),
+            Self::ExpandFrame => Some((Self::DirectoryRecords, Feature::CompressedBody)),
             Self::FurtherMembers => Some((Self::Members, Feature::FurtherMember)),
             Self::FinalLine => Some((Self::Lines, Feature::UnterminatedLine)),
             Self::LeadingMark => Some((Self::Lines, Feature::ByteOrderMark)),
@@ -695,6 +729,12 @@ pub enum Feature {
     SourceCapture,
     /// A caller supplied base for relative references.
     ExternalBase,
+    /// An asset reconstructed from a manifest and its parts.
+    MappedAsset,
+    /// Columns in a complete asset or in one part of it.
+    ColumnAsset,
+    /// A compressed record or single payload.
+    CompressedBody,
 }
 
 impl PageLayout {
@@ -1244,7 +1284,9 @@ impl Registry {
                     continue;
                 }
             }
-            if contract.extension.is_some() || contract.input != port {
+            // A unit envelope can stand alone as the complete traversal.
+            // Its extension contract also permits a directory reader to open it.
+            if contract.input != port || (contract.extension.is_some() && end != Port::Unit) {
                 return Err(Code::Schema);
             }
             port = contract.output;
@@ -1385,7 +1427,9 @@ impl Registry {
             Storage::Documents(binding) if binding.admits(direction, steps) => Port::Tree,
             Storage::Events(binding) if binding.admits(steps) => Port::Events,
             Storage::Image(binding) if binding.admits(steps) => Port::Image,
-            Storage::Unit(_) if steps == [Algorithm::DirectoryRecords] => Port::Unit,
+            Storage::Unit(_) if matches!(steps, [op] if op.contract().output == Port::Unit) => {
+                Port::Unit
+            }
             Storage::Dataset(_) if steps == [Algorithm::DatasetText] => Port::Dataset,
             Storage::Dataset(_)
             | Storage::Events(_)
@@ -1488,14 +1532,13 @@ impl Registry {
         let terminal = self.check_storage(&spec, direction)?;
         let steps = spec.storage.steps(direction);
         let (pin, _) = artifact(&spec.id, &spec.revision, spec.as_ref())?;
-        let extensions = self
-            .contracts()
-            .filter_map(|op| {
-                let (parent, feature) = op.extension?;
-                (direction != Direction::Write && steps.contains(&parent))
-                    .then_some((feature, op.algorithm))
-            })
-            .collect();
+        let extensions = if direction == Direction::Write {
+            BTreeMap::new()
+        } else {
+            self.contracts()
+                .filter_map(|op| op.extension_for(steps))
+                .collect()
+        };
         let scalars = spec
             .storage
             .rows()

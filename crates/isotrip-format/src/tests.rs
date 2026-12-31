@@ -276,13 +276,7 @@ fn every_published_definition_decodes_reencodes_and_matches_its_pin() {
         let written = if pin.id.starts_with("urn:example:mapping:") {
             let spec: MappingSpec = unpack(&bytes, bytes.len()).expect("a mapping");
             canonical(&spec)
-        } else if matches!(
-            pin.id.as_str(),
-            "urn:example:layouts"
-                | "urn:example:tabbed-catalog"
-                | "urn:example:bundle-catalog"
-                | "urn:example:opaque-catalog"
-        ) {
+        } else if pin.id == "urn:example:layouts" || pin.id.ends_with("-catalog") {
             let catalog: crate::Catalog = unpack(&bytes, bytes.len()).expect("a catalog");
             canonical(&catalog)
         } else if pin.id == "urn:example:table-unit" {
@@ -375,6 +369,31 @@ fn a_table_definition_compares_the_columns_it_names() {
         writer: "gzip".into(),
     });
     assert_eq!(select(&rules), Err(Code::Capability));
+}
+
+/// A single envelope must admit its own writer and cannot exclude itself.
+#[test]
+fn unit_envelopes_cannot_conflict_with_their_reader() {
+    let registry = Registry::new([Algorithm::ChainedRecords, Algorithm::SinglePayload]);
+    let mut spec = shipped("itp");
+    let Storage::Unit(binding) = &mut spec.storage else {
+        panic!("the storage of a unit");
+    };
+    binding.read = vec![Algorithm::ChainedRecords];
+    binding.write = vec![Algorithm::SinglePayload];
+    assert_eq!(
+        Directions::compile(&registry, spec.clone()).map(drop),
+        Err(Code::Conflict)
+    );
+    let Storage::Unit(binding) = &mut spec.storage else {
+        panic!("the storage of a unit");
+    };
+    binding.write = binding.read.clone();
+    binding.exclusions.insert(crate::Feature::RecordChain);
+    assert_eq!(
+        Directions::compile(&registry, spec).map(drop),
+        Err(Code::Schema)
+    );
 }
 
 /// A unit definition states each profile once, gives well-formed media types

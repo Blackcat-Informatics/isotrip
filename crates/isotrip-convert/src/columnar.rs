@@ -839,13 +839,13 @@ impl Engine<'_> {
     }
 
     /// The envelope of a file, as its registration admits it.
-    pub(super) fn envelope(
+    pub(super) fn envelope<'b>(
         &self,
-        file: &isotrip_wire::UnitFile,
-        bytes: &[u8],
-    ) -> Result<isotrip_wire::Mode> {
+        file: &'b isotrip_wire::UnitFile,
+        bytes: &'b [u8],
+    ) -> Result<isotrip_wire::SelectedUnit<'b>> {
         self.stop.check()?;
-        file.admit(bytes).map_err(|code| match code {
+        file.select(bytes).map_err(|code| match code {
             Code::Excluded => match file.plan(Direction::Read) {
                 Ok(plan) => excluded(plan.pin(), "this envelope of a unit"),
                 Err(code) => code.into(),

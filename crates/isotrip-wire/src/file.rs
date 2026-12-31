@@ -13,8 +13,9 @@ use crate::{
     PriorStore, RdfBody, RdfReader,
     assets::{self, AssetLimits, MapIndex},
     checkpoint, decode_rows,
+    definition::Bodies,
+    payload::unpack_with,
     rdf::prefix::{self, Explicit},
-    unpack,
 };
 use isotrip_model::{LinesError, Unit, UnitError, UnitOptions};
 
@@ -161,16 +162,26 @@ impl Reader<'_> {
     /// Returns a binary §12 error on failed framing, dependencies, compression,
     /// grammar, layout, RDF or source admission, limits or cancellation.
     pub fn open(self, wire: &[u8], stop: &Cancellation) -> Result<Opened, Error> {
+        self.open_with(wire, Bodies::Direct, stop)
+    }
+
+    pub(super) fn open_with(
+        self,
+        wire: &[u8],
+        operations: Bodies<'_>,
+        stop: &Cancellation,
+    ) -> Result<Opened, Error> {
         self.limits.reserve()?;
         if self.predicate && self.mode != Mode::Archive {
             return Err(Code::Layout.at(6));
         }
-        let bodies = unpack(
+        let bodies = unpack_with(
             wire,
             self.mode,
             self.expected,
             self.store,
             self.limits.frame,
+            operations,
             stop,
         )?;
         // Framing guarantees the complete trailer and verifies the commitment.

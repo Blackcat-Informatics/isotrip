@@ -716,77 +716,77 @@ count = 1
 
 [[row]]
 id = 'direction:isotrip-wire:itp-archive-read'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-wire/src/read.rs'
 anchor = "fn archive<'a>("
 count = 1
 
 [[row]]
 id = 'direction:isotrip-wire:itp-archive-write'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-wire/src/file/output.rs'
 anchor = 'Mode::Archive => rdf::write::archive::archive('
 count = 1
 
 [[row]]
 id = 'direction:isotrip-wire:itp-compact-read'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-wire/src/read.rs'
 anchor = 'Mode::Compact => {'
 count = 1
 
 [[row]]
 id = 'direction:isotrip-wire:itp-compact-write'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-wire/src/file/output.rs'
 anchor = 'Mode::Compact => {'
 count = 1
 
 [[row]]
 id = 'direction:isotrip-wire:itp-envelope-write'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-wire/src/write.rs'
 anchor = 'pub fn encode('
 count = 1
 
 [[row]]
 id = 'direction:isotrip-wire:itp-map-read'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-wire/src/assets/map.rs'
 anchor = 'pub(super) fn mapped('
 count = 1
 
 [[row]]
 id = 'direction:isotrip-wire:itp-stream-read'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-wire/src/read.rs'
 anchor = "fn stream<'a>("
 count = 1
 
 [[row]]
 id = 'direction:isotrip-wire:itp-stream-write'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-wire/src/file/output.rs'
 anchor = 'Mode::Stream => {'
 count = 1
 
 [[row]]
 id = 'direction:isotrip-wire:itp-table-read'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-wire/src/assets/table.rs'
 anchor = 'pub(super) fn table('
 count = 1
 
 [[row]]
 id = 'direction:isotrip-wire:itp-unit-read'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-wire/src/file.rs'
 anchor = 'pub fn open(self, wire: &[u8], stop: &Cancellation)'
 count = 1
 
 [[row]]
 id = 'direction:isotrip-wire:itp-zstd-read'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-wire/src/payload.rs'
 anchor = 'fn inflate('
 count = 1
