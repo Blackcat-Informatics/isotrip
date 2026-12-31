@@ -5,6 +5,9 @@
 
 ## Unreleased
 
+- `isotrip-value` and `isotrip-tree` spell the body of a JSON string with
+  `thin-rust-json` 0.1.4. The written bytes are unchanged.
+
 - A language 1 profile has the cell type `["instant"]`, which admits a UTC
   instant at any millisecond in the years 0001 through 9999. Its text has
   exactly three fractional digits. `["utc"]` keeps its meaning and admits

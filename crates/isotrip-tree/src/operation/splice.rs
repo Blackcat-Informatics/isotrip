@@ -5,7 +5,6 @@
 use super::locate::Location;
 use super::{Kind, Value};
 use purrdf_lex::json::NumberRef;
-use purrdf_lex::json_escape::{JsonEscapes, try_escape_body};
 use std::{borrow::Cow, ops::Range};
 
 pub(crate) enum Content<'a> {
@@ -180,12 +179,13 @@ impl Output {
             .map_err(|_error| SpliceError::Limit)?;
             return self.push(&scalar.text);
         }
-        let escapes = match spelling {
-            Spelling::Table => JsonEscapes::Controls,
-            _ => JsonEscapes::ShortForms,
-        };
         self.push("\"")?;
-        try_escape_body(text, escapes, |part| self.push(part))?;
+        let emit = |part: &str| self.push(part);
+        if matches!(spelling, Spelling::Table) {
+            thin_rust_json::escape_controls_pieces(text, emit)?;
+        } else {
+            thin_rust_json::escape_pieces(text, emit)?;
+        }
         self.push("\"")
     }
 }
@@ -246,4 +246,43 @@ pub(crate) fn assemble(
     }
     out.push(source.get(at..).ok_or(SpliceError::Conflict)?)?;
     Ok(out.bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Output, Spelling};
+
+    /// INVARIANT: a spliced string has the short forms in an object and the control
+    /// forms in a table, for every character that either spelling escapes.
+    #[test]
+    fn a_spliced_string_has_the_spelling_of_its_target() {
+        let escaped = ('\0'..' ').chain('\u{7f}'..'\u{a0}').chain(['"', '\\']);
+        for c in escaped {
+            let hex = || format!("\\u{:04x}", u32::from(c));
+            let short = match c {
+                '"' => "\\\"".to_owned(),
+                '\\' => "\\\\".to_owned(),
+                '\n' => "\\n".to_owned(),
+                '\r' => "\\r".to_owned(),
+                '\t' => "\\t".to_owned(),
+                '\u{8}' => "\\b".to_owned(),
+                '\u{c}' => "\\f".to_owned(),
+                '\0'..' ' => hex(),
+                _ => c.to_string(),
+            };
+            let control = match c {
+                '\u{8}' | '\u{c}' | '\u{7f}'..'\u{a0}' => hex(),
+                _ => short.clone(),
+            };
+            for (spelling, body) in [(Spelling::Object, &short), (Spelling::Table, &control)] {
+                let mut out = Output {
+                    bytes: Vec::new(),
+                    limit: usize::MAX,
+                };
+                assert!(out.quoted(&format!("a{c}b"), spelling).is_ok());
+                let expected = format!("\"a{body}b\"");
+                assert_eq!(out.bytes, expected.as_bytes(), "{c:?}");
+            }
+        }
+    }
 }

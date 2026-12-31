@@ -3,8 +3,6 @@
 
 use std::fmt;
 
-use purrdf_lex::json_escape::{JsonEscapes, try_escape_body};
-
 use super::{Bounds, Float, Scalar, cost};
 use purrdf_lex::allocation::{Ceiling, Memory, StorageError};
 use std::borrow::Cow;
@@ -192,7 +190,7 @@ impl<S: FnMut(&[u8]) -> std::io::Result<()>> Output<S> {
         self.put("\"")?;
         // This shared spelling escapes DEL and emits neither surrogate pairs
         // nor slash escapes, so all its pieces are valid in TOML basic strings.
-        try_escape_body(text, JsonEscapes::Controls, |piece| self.put(piece))?;
+        thin_rust_json::escape_controls_pieces(text, |piece| self.put(piece))?;
         self.put("\"")
     }
 
