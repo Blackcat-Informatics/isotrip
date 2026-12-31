@@ -13,21 +13,21 @@ apart from the row of a place that the register missed.
 
 | Kind | Bypass rows | Annotation rows | Definition rows |
 | --- | ---: | ---: | ---: |
-| direction | 25 | 0 | 110 |
+| direction | 25 | 0 | 109 |
 | limit | 25 | 49 | 0 |
 | route | 22 | 0 | 2 |
-| selector | 58 | 13 | 35 |
-| total | 130 | 62 | 147 |
+| selector | 49 | 13 | 35 |
+| total | 121 | 62 | 146 |
 
-The figure of the register is 130 bypass rows. Name rows are counted
+The figure of the register is 121 bypass rows. Name rows are counted
 apart. Each states how often one source file names one format:
 
 | Name rows | Count |
 | --- | ---: |
-| rows that hold a bypass | 81 |
+| rows that hold a bypass | 66 |
 | rows that hold none | 7 |
-| occurrences | 566 |
-| occurrences that are bypasses | 549 |
+| occurrences | 374 |
+| occurrences that are bypasses | 357 |
 
 ## What the guard does not find
 
@@ -92,7 +92,7 @@ row of either class counts as a bypass while its state is `bypass`.
 
 | Class | Direction rows |
 | --- | ---: |
-| `format` | 59 |
+| `format` | 58 |
 | `invariant` | 0 |
 
 ## Limits
@@ -125,7 +125,7 @@ and a refusal that an outside package raises.
 
 | Kind | Bypass rows | Annotation rows | Definition rows |
 | --- | ---: | ---: | ---: |
-| `table` | 24 | 0 | 7 |
+| `table` | 15 | 0 | 7 |
 | `dispatch` | 4 | 0 | 6 |
 | `default` | 2 | 0 | 4 |
 | `entry` | 7 | 13 | 5 |
@@ -182,7 +182,6 @@ octets and has no row.
 | `direction:isotrip-json:json-describe` | `JSON` | `RFC 8259` | `describe` | graph | `crates/isotrip-json/src/project.rs` |  | `definition` |
 | `direction:isotrip-json:json-edit` | `JSON` | `RFC 8259` | `edit` | ordered tree | `crates/isotrip-tree/src/edit.rs` |  | `definition` |
 | `direction:isotrip-json:json-read` | `JSON` | `RFC 8259` | `read` | ordered tree | `crates/isotrip-json/src/lib.rs` |  | `definition` |
-| `direction:isotrip-ledger:gts-loss-matrix-json-write` | `RDF and GTS loss matrix JSON` | not stated | `write` | typed records | `crates/isotrip-ledger/src/lib.rs` | `format` | `definition` |
 | `direction:isotrip-ledger:loss-ledger-json-write` | `loss ledger JSON` | not stated | `write` | typed records | `crates/isotrip-ledger/src/lib.rs` | `format` | `definition` |
 | `direction:isotrip-ledger:loss-matrix-json-write` | `loss matrix JSON` | not stated | `write` | typed records | `crates/isotrip-ledger/src/lib.rs` | `format` | `definition` |
 | `direction:isotrip-markdown:markdown-author` | `Markdown` | not stated | `author` | ordered tree | `crates/isotrip-outline/src/syntax/authoring.rs` |  | `definition` |

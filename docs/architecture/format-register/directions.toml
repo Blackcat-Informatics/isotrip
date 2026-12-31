@@ -531,20 +531,6 @@ model = 'ordered tree'
 note = 'The selected traversal retains ordered occurrences under the declared extent and local ceilings.'
 
 [[direction]]
-id = 'direction:isotrip-ledger:gts-loss-matrix-json-write'
-path = 'crates/isotrip-ledger/src/lib.rs'
-anchor = 'pub fn rdf_gts_loss_matrix('
-count = 1
-state = 'definition'
-case = 'case:events:member-layout'
-format = 'RDF and GTS loss matrix JSON'
-edition = ''
-direction = 'write'
-model = 'typed records'
-own = 'format'
-note = 'The fixed RDF and GTS loss contracts are typed rows. The installed definition of the loss matrix writes them.'
-
-[[direction]]
 id = 'direction:isotrip-ledger:loss-ledger-json-write'
 path = 'crates/isotrip-ledger/src/lib.rs'
 anchor = 'pub fn document_in('

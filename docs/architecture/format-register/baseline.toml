@@ -288,13 +288,6 @@ anchor = "pub fn analyze<'a>("
 count = 1
 
 [[row]]
-id = 'direction:isotrip-ledger:gts-loss-matrix-json-write'
-state = 'definition'
-path = 'crates/isotrip-ledger/src/lib.rs'
-anchor = 'pub fn rdf_gts_loss_matrix('
-count = 1
-
-[[row]]
 id = 'direction:isotrip-ledger:loss-ledger-json-write'
 state = 'definition'
 path = 'crates/isotrip-ledger/src/lib.rs'
@@ -1947,41 +1940,6 @@ anchor = '!matches!(profile, 1 | 2)'
 count = 1
 
 [[row]]
-id = 'selector:isotrip-ledger:canonical-codec'
-state = 'bypass'
-path = 'crates/isotrip-ledger/src/lib.rs'
-anchor = "pub fn canonical_codec_name(name: &str) -> &'static str {"
-count = 1
-
-[[row]]
-id = 'selector:isotrip-ledger:capabilities'
-state = 'bypass'
-path = 'crates/isotrip-ledger/src/lib.rs'
-anchor = 'fn capabilities(name: &str) -> Capabilities {'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-ledger:pair-loss'
-state = 'bypass'
-path = 'crates/isotrip-ledger/src/lib.rs'
-anchor = 'pub fn pair_loss_ledger(from: &str, to: &str) -> LossLedger {'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-ledger:projection-codecs'
-state = 'bypass'
-path = 'crates/isotrip-ledger/src/lib.rs'
-anchor = 'pub const PROJECTION_CODECS: &[&str] = &['
-count = 1
-
-[[row]]
-id = 'selector:isotrip-ledger:registry-entries'
-state = 'bypass'
-path = 'crates/isotrip-ledger/src/lib.rs'
-anchor = 'fn registry_entries() -> Vec<LossEntry> {'
-count = 1
-
-[[row]]
 id = 'selector:isotrip-ledger:registry-unit-rdf'
 state = 'definition'
 path = 'crates/isotrip-ledger/src/lib.rs'
@@ -1993,34 +1951,6 @@ id = 'selector:isotrip-ledger:registry-unit-tabular'
 state = 'definition'
 path = 'crates/isotrip-ledger/src/lib.rs'
 anchor = 'LossTarget::of(&spec.storage)?'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-ledger:research-object-codecs'
-state = 'bypass'
-path = 'crates/isotrip-ledger/src/lib.rs'
-anchor = 'pub const RESEARCH_OBJECT_CODECS: &[&str] = &['
-count = 1
-
-[[row]]
-id = 'selector:isotrip-ledger:schema-import-codecs'
-state = 'bypass'
-path = 'crates/isotrip-ledger/src/lib.rs'
-anchor = 'pub const SCHEMA_IMPORT_CODECS: &[&str] = &['
-count = 1
-
-[[row]]
-id = 'selector:isotrip-ledger:syntax-codecs'
-state = 'bypass'
-path = 'crates/isotrip-ledger/src/lib.rs'
-anchor = 'const SYNTAX_CODECS: &[&str] = &['
-count = 1
-
-[[row]]
-id = 'selector:isotrip-ledger:transcode-entries'
-state = 'bypass'
-path = 'crates/isotrip-ledger/src/lib.rs'
-anchor = 'fn transcode_and_shapes_entries() -> Vec<LossEntry> {'
 count = 1
 
 [[row]]
@@ -2509,81 +2439,6 @@ bypass = 4
 id = 'name:crates/isotrip-gpd/src/value.rs:json'
 count = 33
 bypass = 33
-
-[[name]]
-id = 'name:crates/isotrip-ledger/src/lib.rs:gts'
-count = 21
-bypass = 21
-
-[[name]]
-id = 'name:crates/isotrip-ledger/src/lib.rs:itp'
-count = 2
-bypass = 2
-
-[[name]]
-id = 'name:crates/isotrip-ledger/src/lib.rs:json'
-count = 135
-bypass = 135
-
-[[name]]
-id = 'name:crates/isotrip-ledger/src/lib.rs:jsonld'
-count = 7
-bypass = 7
-
-[[name]]
-id = 'name:crates/isotrip-ledger/src/lib.rs:markdown'
-count = 4
-bypass = 4
-
-[[name]]
-id = 'name:crates/isotrip-ledger/src/lib.rs:md'
-count = 1
-bypass = 1
-
-[[name]]
-id = 'name:crates/isotrip-ledger/src/lib.rs:n3'
-count = 4
-bypass = 4
-
-[[name]]
-id = 'name:crates/isotrip-ledger/src/lib.rs:notation3'
-count = 1
-bypass = 1
-
-[[name]]
-id = 'name:crates/isotrip-ledger/src/lib.rs:nquads'
-count = 2
-bypass = 2
-
-[[name]]
-id = 'name:crates/isotrip-ledger/src/lib.rs:ntriples'
-count = 2
-bypass = 2
-
-[[name]]
-id = 'name:crates/isotrip-ledger/src/lib.rs:rdfxml'
-count = 3
-bypass = 3
-
-[[name]]
-id = 'name:crates/isotrip-ledger/src/lib.rs:trig'
-count = 2
-bypass = 2
-
-[[name]]
-id = 'name:crates/isotrip-ledger/src/lib.rs:turtle'
-count = 2
-bypass = 2
-
-[[name]]
-id = 'name:crates/isotrip-ledger/src/lib.rs:xml'
-count = 3
-bypass = 3
-
-[[name]]
-id = 'name:crates/isotrip-ledger/src/lib.rs:yaml'
-count = 3
-bypass = 3
 
 [[name]]
 id = 'name:crates/isotrip-ledger/src/occurrence.rs:gts'

@@ -18,10 +18,8 @@ workspace = true
 [dependencies]
 isotrip-format.workspace = true
 isotrip-value.workspace = true
-purrdf-core.workspace = true
 purrdf-events.workspace = true
 purrdf-hash.workspace = true
-purrdf-iri.workspace = true
 purrdf-lex.workspace = true
 thin-rust-error.workspace = true
 thin-rust-hex.workspace = true

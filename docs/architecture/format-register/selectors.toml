@@ -429,51 +429,6 @@ kind = 'policy'
 note = 'A binding is written only for the asset profiles 1 and 2.'
 
 [[selector]]
-id = 'selector:isotrip-ledger:canonical-codec'
-path = 'crates/isotrip-ledger/src/lib.rs'
-anchor = "pub fn canonical_codec_name(name: &str) -> &'static str {"
-count = 1
-state = 'bypass'
-kind = 'table'
-note = 'The canonical spelling of each codec name is a closed match.'
-
-[[selector]]
-id = 'selector:isotrip-ledger:capabilities'
-path = 'crates/isotrip-ledger/src/lib.rs'
-anchor = 'fn capabilities(name: &str) -> Capabilities {'
-count = 1
-state = 'bypass'
-kind = 'table'
-note = 'The capabilities of each codec are a closed match on its name.'
-
-[[selector]]
-id = 'selector:isotrip-ledger:pair-loss'
-path = 'crates/isotrip-ledger/src/lib.rs'
-anchor = 'pub fn pair_loss_ledger(from: &str, to: &str) -> LossLedger {'
-count = 1
-state = 'bypass'
-kind = 'table'
-note = 'The registry matches the target name of a pair to its losses.'
-
-[[selector]]
-id = 'selector:isotrip-ledger:projection-codecs'
-path = 'crates/isotrip-ledger/src/lib.rs'
-anchor = 'pub const PROJECTION_CODECS: &[&str] = &['
-count = 1
-state = 'bypass'
-kind = 'table'
-note = 'The registry names the projection codecs in a fixed list.'
-
-[[selector]]
-id = 'selector:isotrip-ledger:registry-entries'
-path = 'crates/isotrip-ledger/src/lib.rs'
-anchor = 'fn registry_entries() -> Vec<LossEntry> {'
-count = 1
-state = 'bypass'
-kind = 'table'
-note = 'The registry assembles its built-in pairs from the lists of codec names.'
-
-[[selector]]
 id = 'selector:isotrip-ledger:registry-unit-rdf'
 path = 'crates/isotrip-ledger/src/lib.rs'
 anchor = '[("rdf-1.2-dataset", LossTarget::Dataset)]'
@@ -492,42 +447,6 @@ state = 'definition'
 case = 'case:losses:target-admission'
 kind = 'table'
 note = 'The registry lists the losses that the installed definition states for the model of each carrier. No reply of the command holds that list, so a unit test compares it with its saved bytes.'
-
-[[selector]]
-id = 'selector:isotrip-ledger:research-object-codecs'
-path = 'crates/isotrip-ledger/src/lib.rs'
-anchor = 'pub const RESEARCH_OBJECT_CODECS: &[&str] = &['
-count = 1
-state = 'bypass'
-kind = 'table'
-note = 'The registry names the research object codecs in a fixed list.'
-
-[[selector]]
-id = 'selector:isotrip-ledger:schema-import-codecs'
-path = 'crates/isotrip-ledger/src/lib.rs'
-anchor = 'pub const SCHEMA_IMPORT_CODECS: &[&str] = &['
-count = 1
-state = 'bypass'
-kind = 'table'
-note = 'The registry names the schema import codecs in a fixed list.'
-
-[[selector]]
-id = 'selector:isotrip-ledger:syntax-codecs'
-path = 'crates/isotrip-ledger/src/lib.rs'
-anchor = 'const SYNTAX_CODECS: &[&str] = &['
-count = 1
-state = 'bypass'
-kind = 'table'
-note = 'The registry names the RDF syntax codecs and the wire format in a fixed list.'
-
-[[selector]]
-id = 'selector:isotrip-ledger:transcode-entries'
-path = 'crates/isotrip-ledger/src/lib.rs'
-anchor = 'fn transcode_and_shapes_entries() -> Vec<LossEntry> {'
-count = 1
-state = 'bypass'
-kind = 'table'
-note = 'The registry lists the transcode pairs of the codecs by name.'
 
 [[selector]]
 id = 'selector:isotrip-model:asset-media'

@@ -19,7 +19,8 @@ Account for the entries’ owned fields separately.
 ## Maximum throughput
 
 Build an extended profile once when custom directions apply to many
-conversions. Inspect `entries()` directly for counts and filters. Render the
+conversions. Call `contract` once for each pair, since it copies the
+names of the pair. Inspect `entries()` directly for counts and filters. Render the
 versioned report once per destination format.
 
 ## Minimum memory

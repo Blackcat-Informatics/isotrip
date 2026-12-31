@@ -362,9 +362,18 @@ source and the `itp` codec. The registry needs no loss row of
 installed definition of the
 [loss matrix](../spec/formats/README.md#single-root-event-mappings) writes
 the published rows, and a test compares them with the
-[saved bytes](../crates/isotrip-ledger/tests/loss-matrix.json). When a
-release removes a pair, change the saved bytes in the same pull request and
-name each removed row.
+[saved bytes](../crates/isotrip-ledger/tests/loss-matrix.json). Those bytes
+are also the source of the registry. To change a row, change the saved bytes
+and pack them again into a new file:
+
+```sh
+cargo run --locked -p isotrip-ledger --example pairs -- "$work/pairs.bin"
+```
+
+Replace `crates/isotrip-ledger/pairs.bin` with that file. A test compares
+the two. The rows of the `unit` source follow the installed loss definition
+instead. When a release removes a pair, name each removed row in the pull
+request.
 
 The [identity comparison](../conformance/README.md#compare-document-identities)
 runs the same inputs through isotrip crates and through PurRDF 5.1.5 crates

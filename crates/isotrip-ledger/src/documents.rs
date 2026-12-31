@@ -39,22 +39,6 @@ impl LossMatrix<'_> {
     pub const DEFINITION: &'static str = "https://isotrip.dev/format/loss-matrix-1";
 }
 
-impl LossMatrix<'static> {
-    pub(crate) fn of(entries: Vec<LossEntry>, profile: &LossProfile) -> Self {
-        let losses = entries
-            .into_iter()
-            .map(|entry| ContractLoss {
-                intentional: intentional(&entry, profile),
-                code: entry.code,
-                from: entry.from,
-                to: entry.to,
-                note: entry.note,
-            })
-            .collect();
-        Self { losses }
-    }
-}
-
 /// One loss that a conversion recorded or forecast, with its occurrence.
 #[derive(Debug, Clone, PartialEq, Eq, Model)]
 pub struct ObservedLoss<'a> {

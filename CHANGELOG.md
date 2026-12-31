@@ -19,6 +19,16 @@
   the engine joins `isotrip_wire::registry()` before it writes a witness. The
   catalog root changes.
 
+- A declaration states the losses between pairs of representations.
+  `PairSpec::read` reads one, `LossProfile::declared` selects it, and
+  `LossProfile::contract` and `LossProfile::matrix` give the losses of one
+  pair and of all. The builtin registry is such a declaration and keeps the
+  bytes of its matrix. The functions `*_loss_ledger`, `rdf_gts_loss_matrix_json`,
+  `canonical_codec_name`, `supports_quads`, `supports_stars` and
+  `is_projection`, the constants `LOSS_*` and the lists `*_CODECS` of
+  `isotrip-ledger` are removed. `contract` also lists
+  `empty-named-graph-dropped`, which `pair_loss_ledger` left out.
+
 - A loss definition states each loss of a conversion: its code, its meaning,
   its distinction and the targets that can realize it. A receiver supplies
   one as `authority.losses` or with `Registry::select_losses`, and
@@ -132,8 +142,7 @@
   `E_CAPABILITY`.
 
 - `isotrip-ledger` states its documents as typed values, and the installed
-  definitions write them. `loss_matrix` and `rdf_gts_loss_matrix` replace
-  `loss_matrix_json` and `rdf_gts_loss_matrix_json`, and
+  definitions write them. `loss_matrix` replaces `loss_matrix_json`, and
   `LossLedger::document` and `document_in` replace `render_json` and
   `render_json_in`. The bytes stay the same. The variants of `LossTerm`,
   `LossGraphName`, `LossSubject` and `LossValue` that held one unnamed value
