@@ -258,7 +258,12 @@ framed stream and changes the climate projection on the same binary.
 The climate case checks the ledger and both recovery methods. Two definitions
 of gzip members decide whether a file of two members converts, and two
 definitions of lines decide whether an archive whose last line has no
-separator is admitted. The [public example](examples/format-exchange.md) shows how
+separator is admitted. One case runs the `prepared_mapping` example of the
+`isotrip` package. To run the script alone, first
+build that example with
+`cargo build --locked --release -p isotrip --example prepared_mapping`
+and the command with `cargo build --locked --release -p isotrip-cli` in
+`bindings/`, with one target directory for both. The [public example](examples/format-exchange.md) shows how
 to publish and supply the definitions.
 
 ### Duplicate code

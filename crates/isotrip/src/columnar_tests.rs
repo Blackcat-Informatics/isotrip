@@ -1684,6 +1684,43 @@ fn a_supplied_plan_that_reads_a_list_runs_under_its_table_definition_alone() -> 
     Ok(())
 }
 
+/// A mapping without a list has one identity and one product under a table
+/// definition that reads lists and under the installed one, and each engine
+/// runs the plan of the other.
+#[test]
+fn a_mapping_without_a_list_runs_alike_under_a_definition_that_reads_lists() -> Outcome {
+    let stop = Arc::new(Cancellation::default());
+    let pin = include_bytes!("../../../examples/definitions/table-unit-spelled.pin");
+    let pin: Pin = isotrip_format::unpack(pin, pin.len())?;
+    let data = include_bytes!("../../../examples/definitions/table-unit-spelled.cbor");
+    let store = Store::from([(pin.clone(), data.to_vec())]);
+    let mut registry = crate::host::operations();
+    registry.select_table(&pin, &store, &mut Amounts::PORTABLE.clone(), &stop)?;
+    let flat = bound("parquet-1", FLAT);
+    let installed = shared_engine(&stop, Amounts::PORTABLE).with_binding(&flat)?;
+    let host = crate::physical(registry, Amounts::PORTABLE)?;
+    let stated = Engine::shared(&stop)
+        .with_physical(host)
+        .with_binding(&flat)?;
+    let unit = mapped_unit(&installed, TRIG)?;
+    let input = Carrier::unit(&unit, View::Expanded);
+    let (columns, schema) = (flat_columns(), flat_schema());
+    let (scope, bytes) = ((View::Expanded, Preset::Useful), portable_limits().0.bytes);
+    for target in ["parquet", "csv"] {
+        let plan = |engine| direct_plan(engine, (&columns, &schema), target, scope, bytes);
+        let plans = [plan(&installed)?, plan(&stated)?];
+        assert_eq!(plans[0].identity(), plans[1].identity(), "{target}");
+        let expected = installed.execute(&plans[0], &input, Preset::Useful)?;
+        for plan in &plans {
+            for engine in [&installed, &stated] {
+                let run = engine.execute(plan, &input, Preset::Useful)?;
+                assert_eq!(run.product.primary, expected.product.primary, "{target}");
+            }
+        }
+    }
+    Ok(())
+}
+
 /// A declaration member that is `null` counts as absent, as every optional
 /// member of a command does: two nulls declare nothing, and one member
 /// beside a null is one member without the other.
