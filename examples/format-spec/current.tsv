@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 edition	https://isotrip.dev/editions/gts-v2	2	GTS v2	Graph Transport Substrate · Registry 3	58ba62db7c71b7c71524b1b1dea11e3d0c025b18	LICENSING.md
 authoring	.md	application/n-quads
-inventory	50ef6b5d23d7616d88620b29f913e2733d2dcf41f6b933f595f9c1b5c1043bbf
+inventory	ab3218ee730d1ec0d672923904abc4571ae4c94c34e0a8eedc39867dcd1ba714
 document	docs/v2/P1.md	Normative	P1
 document	docs/v2/P2.md	Normative	P2	registry
 document	docs/v2/P3.md	Normative	P3
@@ -23,6 +23,7 @@ document	docs/v2/PF-container.md	Profile	PF-container
 document	docs/v2/PF-bundle.md	Profile	PF-bundle
 document	docs/v2/PF-evidence.md	Profile	PF-evidence
 document	docs/v2/PF-rollset.md	Profile	PF-rollset	3-the-checks
+document	archive/	Archive
 document	docs/GTS-SPEC.md	Overview
 document	docs/GTS-ENGINE-MATRIX.md	Observations
 document	docs/i18n/	Localized

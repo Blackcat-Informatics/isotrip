@@ -73,3 +73,47 @@ const pair = await book.query(book.pages.find(p => p.id.startsWith('profiles/'))
 assert.equal(pair.total, 2)
 for (const p of pair.entries) assert.ok(p.links.some(l => l.relation === 'check'))
 console.log('Verified examples, case evidence, comparisons, limits, cancellation and damaged inputs')
+
+if (process.argv.includes('--full')) {
+  for (const [item, reader] of [[current, book], [draft, old], [unit, peer]]) {
+    const folder = root + '/' + item.path + '/objects/'
+    async function objectSize(hash) {
+      const data = await readFile(folder + hash)
+      assert.equal(digest(data), hash)
+      return String(data.length)
+    }
+    let assets = 0
+    let entries = 0
+    for (const page of reader.pages) {
+      const { total } = await reader.query(page.id, { take: 1 })
+      assert.equal(String(total), page.body, page.id)
+      entries += total
+      await objectSize(page.parent)
+      if (page.id === 'assets') {
+        for (let skip = 0; skip < total; skip += 512) {
+          const batch = await reader.query(page.id, { take: 512, skip })
+          for (const asset of batch.entries) {
+            assert.equal(await objectSize(asset.body), asset.end, asset.label)
+            assets++
+          }
+        }
+      }
+    }
+    console.log(item.path + ' · ' + reader.pages.length + ' pages · ' + entries + ' entries · ' + assets + ' assets')
+  }
+  const assignments = await book.lookup("coverage#assignment")
+  for (const [key, expected] of [
+    ['documents-Normative', 13], ['documents-Profile', 7], ['requirement', 874],
+    ['check', 54], ['fixture', 124], ['description', 2204], ['case', 5034],
+    ['corpus-file', 6532], ['discrepancy', 66]
+  ]) {
+    const count = await book.lookup('coverage#' + key)
+    assert.equal(count.body, String(expected), key)
+  }
+  assert.ok(Number(assignments.body) > 0)
+  assert.ok((await book.query('docs/v2/P11.md', { kind: 'obligation' })).total > 0)
+  assert.ok((await book.query('docs/v2/PF-rollset.md', { kind: 'obligation' })).total > 0)
+  const { entries: unresolved, total } = await book.query('unresolved-links', { take: 512 })
+  assert.equal(unresolved.length, total)
+  assert.ok(unresolved.every(entry => entry.source.startsWith('archive/')))
+}

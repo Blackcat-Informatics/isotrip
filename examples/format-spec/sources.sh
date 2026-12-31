@@ -12,8 +12,16 @@ mkdir "$input"
 mkdir "$input"/{current,draft,isotrip}
 common=(README.md LICENSES LICENSE-APACHE LICENSE-MIT LICENSE-MULAN LICENSING.md)
 material=(docs ietf "${common[@]}" REUSE.toml LICENSING-BACKTRANSLATION.md vectors/v2)
+support=(
+    CHANGELOG.md CODE_OF_CONDUCT.md CONTRIBUTING.md SECURITY.md archive
+    go/{README,STATE,FROZEN,SNAPSHOT}.md kotlin/README.md python/{README,STATE}.md
+    rust/README.md smalltalk/README.md ts/README.md quality/quality-budget-baseline.json
+    python/scripts/{_snapshot_publication,_snapshot_transport,gen_native_snapshot_vectors,gen_signed_vectors,gen_site_conflict,gen_snapshot_recipient_vectors,measure_snapshot_graph_orders,site_admission_reference}.py
+    python/tests/{test_snapshot_authority,test_snapshot_recipient,test_snapshot_release_card,test_v2_site_admission}.py
+    scripts/{check-versions.sh,check_v2_locator.py,wrapper_smoke_matrix.sh}
+)
 git -C "$gts" archive 58ba62db7c71b7c71524b1b1dea11e3d0c025b18 \
-    "${material[@]}" DIFFERENCES_IN_v2.md blood/{README.md,author_lines.json,editorial_lines.json,line_witnesses.json,unresolved_jobs.json,evidence,conformance} \
+    "${material[@]}" "${support[@]}" DIFFERENCES_IN_v2.md blood/{README.md,author_lines.json,editorial_lines.json,line_witnesses.json,unresolved_jobs.json,evidence,conformance} \
     scripts/{v2_locator.toml,check_v2_conformance.py,v2_cases.py,v2_inputs.py} | tar -xf - -C "$input/current"
 git -C "$gts" archive 1cfbe35212468b85325416e8179c3ec97b23e0e3 \
     "${material[@]}" | tar -xf - -C "$input/draft"

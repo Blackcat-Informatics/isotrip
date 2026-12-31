@@ -51,6 +51,8 @@ The current export contains all Markdown under the selected documents,
 the IETF material, localized guides, proposals, companions, normative
 parts, profiles, worked examples, supplemental collections, packed and
 expanded corpus files, schedule, implementation evidence and licenses.
+Cited support files and the archived specifications are also included.
+Unresolved relative links in the archive appear in the evidence index.
 The [source selection](sources.sh) pins the exact commits. The
 [schedule export](schedule.py) uses the upstream comparison plan to
 obtain per-job expected values and authenticated derived inputs. Source
@@ -95,3 +97,11 @@ pin belong together. Rebuild peer editions before updating comparisons.
 Run `cargo test --release --locked -p isotrip-format-spec` for the small
 publication and refusal cases. The full verification commands above cover
 the edition pins, linked examples, comparisons and both reader targets.
+
+Use `node examples/format-spec/verify.mjs .stage/explorer --full` to
+check every page, graph and asset digest and reconcile the GTS inventory.
+With the local server running, use `node examples/format-spec/browser.mjs`
+from an environment with Playwright and Chromium. To use an existing
+installation, pass the server URL, the path to Playwright’s `index.mjs`,
+and the Chromium executable path. The browser test blocks requests outside
+the local server and checks both views.

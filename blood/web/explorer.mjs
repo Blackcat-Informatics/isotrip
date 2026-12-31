@@ -187,13 +187,31 @@ async function walkthrough(key, id, signal) {
 
 async function diagram(page, id, signal) {
   const { entries } = await book.query(page.id, {}, signal)
-  const focus = id ? entries.find(e => e.id === id) : entries[0]
-  const map = el('div', null, 'map')
+  const focus = id ? entries.find(entry => entry.id === id) : entries[0]
+  if (!focus) throw Error("Missing concept")
+  const concepts = el("nav", null, "map")
+  concepts.setAttribute("aria-label", "Concepts")
+  const byId = new Map(entries.map(entry => [entry.id, entry]))
   for (const item of entries) {
-    if (map.childElementCount) map.append(' → ')
-    map.append(link(item.label, { id: item.id }, item === focus ? 'active' : ''))
+    const tab = link(item.label, { id: item.id }, item === focus ? "active" : "")
+    if (item === focus) tab.setAttribute("aria-current", "true")
+    concepts.append(tab)
   }
-  view.append(eyebrow('Concept map'), el('h1', page.label), map, el('h2', focus.label), el('p', focus.body, 'lead'))
+  view.append(eyebrow("Concept map"), el("h1", page.label), concepts,
+    el("h2", focus.label), el("p", focus.body, "lead"))
+  const relationships = el("ul", null, "relationships")
+  for (const edge of focus.links) {
+    const target = byId.get(edge.target)
+    if (!target) continue
+    const item = el("li")
+    if (edge.relation.startsWith("~")) {
+      item.append(link(target.label, { id: target.id }), " → " + edge.relation.slice(1) + " → " + focus.label)
+    } else {
+      item.append(focus.label + " → " + edge.relation + " → ", link(target.label, { id: target.id }))
+    }
+    relationships.append(item)
+  }
+  if (relationships.childElementCount) view.append(relationships)
   for (const edge of focus.links.filter(l => l.relation === 'defined-by')) {
     const rule = await book.lookup(edge.target, signal)
     view.append(row(rule.label, { id: rule.id }, rule.body))
