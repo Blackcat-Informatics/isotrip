@@ -1184,6 +1184,39 @@ mod events {
     }
 
     #[test]
+    fn cancelled_records_leave_the_transport_untouched() -> Outcome<()> {
+        let alias = Alias::lookup("record-lines")?;
+        let spec = definition(&alias).ok_or("missing stream definition")?;
+        let binding = compile(alias, spec)?;
+        let wire = &b"1\n2\n"[..];
+        let (mut records, mut source) = (binding.records()?, wire);
+        let cancelled = Cancellation::default();
+        cancelled.cancel();
+        let refusal = records.read::<u8>(&mut source, &cancelled);
+        assert_eq!(refusal.expect_err("cancelled").code(), Code::Cancel);
+        assert_eq!(source, wire);
+        {
+            let next = std::pin::pin!(records.read_async::<u8>(
+                async |_: &mut [u8]| panic!("cancelled transport read"),
+                &cancelled
+            ));
+            let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+            let std::task::Poll::Ready(Err(error)) = next.poll(&mut context) else {
+                return Err("a cancelled async read".into());
+            };
+            assert_eq!(error.code(), Code::Cancel);
+        }
+        assert_eq!(
+            binding
+                .rewrite(&[], &cancelled)
+                .expect_err("cancelled")
+                .code(),
+            Code::Cancel
+        );
+        Ok(())
+    }
+
+    #[test]
     fn a_stream_definition_frames_each_record_and_bounds_it() -> Outcome<()> {
         #[derive(Model, Debug, PartialEq)]
         struct Row<'a> {

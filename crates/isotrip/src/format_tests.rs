@@ -800,6 +800,143 @@ fn octets_catalog(entries: &[(&str, &FormatSpec)], store: &mut Store) -> Result<
     Ok(root)
 }
 
+#[test]
+fn image_operations_require_the_selected_layout_and_source_terms() -> Check {
+    use isotrip_tree::image::Binding;
+    use isotrip_value::layout::{Epoch, InstanceId};
+    let stop = Cancellation::default();
+    let data = include_bytes!("../../../examples/definitions/reading.cbor");
+    let mut source: FormatSpec = unpack(data, data.len())?;
+    let data = include_bytes!("../../../examples/definitions/reading-wide.cbor");
+    let target: FormatSpec = unpack(data, data.len())?;
+    let mut store = Store::new();
+    let catalog = |spec: &FormatSpec, store: &mut Store| {
+        octets_catalog(&[("reading", spec), ("wide", &target)], store)
+    };
+    let root = catalog(&source, &mut store)?;
+    let library = Library::open(&root, &store, &mut Amounts::PORTABLE.clone(), &stop)?;
+    let registry = crate::host::operations();
+    let bind = |name| -> Result<Binding, Code> {
+        let (alias, spec) = library
+            .carriers()
+            .find(|(a, _)| a.recognizes(name))
+            .ok_or(Code::Bind)?;
+        Binding::compile(
+            &registry,
+            alias.clone(),
+            std::sync::Arc::clone(spec),
+            Amounts::PORTABLE,
+        )
+    };
+    let (reading, wide) = (bind("reading")?, bind("wide")?);
+    let epoch = Epoch {
+        instance: InstanceId([0; 16]),
+        sequence: 0,
+    };
+    let bytes = [0xd8, 0xff, 0, 0, 0x55, 0xf8];
+    let mut image = reading.open(bytes, epoch, &stop)?;
+    let field = reading.field("temperature")?;
+    for result in [
+        wide.write(&mut image, field, 0, None),
+        wide.read(&image, field, 0).map(drop),
+        wide.present(&image, &stop),
+        wide.relayout(&image, &reading, &stop).map(drop),
+    ] {
+        assert_eq!(result.expect_err("foreign image").code(), Code::Type);
+    }
+    assert_eq!(image.as_bytes(), bytes);
+
+    // Moving a read-only source needs no source writer. Its presence map
+    // must still have no term of its own.
+    for (field, expected) in [(1, "image"), (2, "error")] {
+        let Storage::Image(declaration) = &mut source.storage else {
+            return Err("missing image definition".into());
+        };
+        declaration.write.clear();
+        declaration.terms[0].field = field;
+        let root = catalog(&source, &mut store)?;
+        let supplied = command("describe", &root, &store);
+        let request = Object::new()
+            .with("op", "image")
+            .with("carrier", "reading")
+            .with("source", hex::encode(&bytes))
+            .with("to", "wide")
+            .with(
+                "authority",
+                Object::new()
+                    .with("catalog", supplied["root"].clone())
+                    .with("store", supplied["store"].clone()),
+            );
+        let reply = run(&request.into());
+        assert_eq!(reply["status"], expected, "{reply}");
+        if expected == "error" {
+            assert_eq!(reply["error"]["code"], "E_SCHEMA", "{reply}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn discovery_requires_the_assets_of_an_indirect_table_route() -> Check {
+    let mut spec = definition(&Alias::lookup("itp")?).ok_or("unit definition")?;
+    let indirect = include_bytes!("../../../examples/definitions/table-unit-indirect.pin");
+    let table: Pin = unpack(indirect, indirect.len())?;
+    let data = include_bytes!("../../../examples/definitions/table-unit-indirect.cbor");
+    let discover = |spec: &FormatSpec, direct: bool| {
+        let mut store = Store::from([(table.clone(), data.to_vec())]);
+        let pin = add(spec, &mut store);
+        let supplied = command("describe", &pin, &store);
+        let mut authority = Object::new()
+            .with(
+                "storage",
+                Object::new().with("itp", supplied["root"].clone()),
+            )
+            .with("store", supplied["store"].clone());
+        if !direct {
+            authority = authority.with("table", hex::encode(indirect));
+        }
+        run(&Object::new()
+            .with("op", "discover")
+            .with("authority", authority)
+            .into())
+    };
+    let Storage::Unit(unit) = &mut spec.storage else {
+        return Err("unit storage".into());
+    };
+    let opaque = unit
+        .assets
+        .iter_mut()
+        .find(|rule| rule.content == AssetContent::Opaque)
+        .ok_or("source")?;
+    opaque.media = Some(vec![Alias::lookup("parquet")?.media.clone()]);
+    let reply = discover(&spec, false);
+    let listed = reply["columnar"].as_array().ok_or("table directions")?;
+    assert_eq!(listed.len(), 2, "{reply}");
+    for route in listed {
+        assert_eq!(route["direction"] == "read", route["format"] == "parquet");
+    }
+    let Storage::Unit(unit) = &mut spec.storage else {
+        return Err("unit storage".into());
+    };
+    unit.assets
+        .retain(|rule| rule.content != AssetContent::Rows);
+    assert_eq!(
+        discover(&spec, false)["columnar"]
+            .as_array()
+            .ok_or("indirect directions")?
+            .as_slice(),
+        [] as [Value; 0]
+    );
+    assert_eq!(
+        discover(&spec, true)["columnar"]
+            .as_array()
+            .ok_or("direct directions")?
+            .len(),
+        4
+    );
+    Ok(())
+}
+
 /// Text beside a typed file is no spelling of its rows where a registration of
 /// this receiver has its media type, whatever the model of that registration.
 #[test]

@@ -362,6 +362,8 @@ distinction lost beyond recovery as `authorizedLoss`. A refused report adds
 its refusal code (`refusalLoss` for `E_LOSS`, `refusalEvidence` for
 `E_EVIDENCE`) and the refused step as `reportSubject`. The loss, the
 occurrence and the reason of a refusal are in the JSON report only.
+When a rule is missing, the variant named in that refusal has no registered
+code and creates no RDF loss entry.
 
 Each record of each step has one `FidelityLossEntry` for each code, with
 `ledgerStage`, `countKnowledge`, `lossCount`, the registered code as
@@ -970,7 +972,10 @@ and missing operations with the [format codes](../../examples/format-exchange.md
 None of these returns a product. The `columnar` member of
 discovery lists each direction in which a whole table converts and whether
 it needs a binding, which a command supplies through these members. It lists
-the writer of a file only while another file can be read. It is empty when
+the writer of a file only while another file can be read. A route through
+a unit requires admission of the source profile and media type, and of
+the companion records when the table declares them. A direct transfer
+between files needs neither asset. Discovery is empty when
 the receiver withdraws the definition of the report or its operation, since
 every conversion states its report. It is also empty when the table
 definition permits no direct transfer and its text has no writer, or when

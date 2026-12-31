@@ -265,7 +265,7 @@ impl Binding {
         }
         let (mut records, mut writer) = (self.records()?, self.record_writer()?);
         let (mut source, mut product) = (bytes, Vec::new());
-        while let Some(record) = records.next_bytes(&mut source)? {
+        while let Some(record) = records.next_bytes(&mut source, stop)? {
             let record = self.rewrite_root(record, stop)?;
             writer.stage_bytes(&record)?;
             let frame = writer.pending();
@@ -521,7 +521,7 @@ impl Records<'_> {
         stop: &Cancellation,
     ) -> Result<Option<T>, Error> {
         let binding = self.binding;
-        self.next_bytes(source)?
+        self.next_bytes(source, stop)?
             .map(|record| binding.decode_root(record, stop))
             .transpose()
     }
@@ -536,6 +536,7 @@ impl Records<'_> {
         stop: &Cancellation,
     ) -> Result<Option<T>, Error> {
         let binding = self.binding;
+        stop.check().map_err(|_stop| Code::Cancel)?;
         let plan = binding.plan(Direction::Read)?;
         self.frames
             .next_bytes_async(read)
@@ -548,7 +549,9 @@ impl Records<'_> {
     fn next_bytes(
         &mut self,
         source: &mut (impl io::Read + ?Sized),
+        stop: &Cancellation,
     ) -> Result<Option<&[u8]>, Error> {
+        stop.check().map_err(|_stop| Code::Cancel)?;
         let plan = self.binding.plan(Direction::Read)?;
         self.frames
             .next_bytes(source)

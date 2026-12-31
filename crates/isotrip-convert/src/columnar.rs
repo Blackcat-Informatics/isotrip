@@ -1297,26 +1297,36 @@ impl<'a> Engine<'a> {
             Err(Code::Capability | Code::Excluded) => return Ok(Vec::new()),
             Err(code) => return Err(code.into()),
         };
-        let mut assets = table.unit.rules().assets.iter();
-        let profile = assets.find_map(|asset| match asset {
-            TableAsset::Records { profile, .. } => Some(*profile),
-            TableAsset::Source { .. } => None,
+        let rules = table.unit.rules();
+        let assets = self.asset_rules();
+        let (mut source, mut companion) = (None, None);
+        for asset in &rules.assets {
+            match asset {
+                TableAsset::Source { profile } => source = Some(*profile),
+                TableAsset::Records { profile, .. } => companion = Some(*profile),
+            }
+        }
+        let profile = source.ok_or(Code::Schema)?;
+        let records = companion.is_none_or(|id| {
+            self.companion(id).is_ok_and(|(asset, matrix, _)| {
+                asset.content(assets).is_some() && matrix.plan(Direction::Write).is_ok()
+            })
         });
-        let through = profile.is_none_or(|profile| {
-            self.companion(profile)
-                .and_then(|(_, matrix, _)| Ok(matrix.plan(Direction::Write)?))
-                .is_ok()
-        });
-        let routes = self.routes();
-        let paired = |route: &Route| {
-            routes
-                .iter()
-                .any(|other| other.format != route.format && other.direction != route.direction)
+        let through = |route: &Route| {
+            records
+                && isotrip_format::AssetRule::admitting(assets, profile, route.format.media())
+                    .is_some()
         };
-        let direct = table.unit.rules().direct;
-        let kept = |route: &&Route| match route.direction {
-            Direction::Write => (through || direct) && paired(route),
-            _ => through || (direct && paired(route)),
+        let routes = self.routes();
+        let kept = |route: &&Route| {
+            if route.direction == Direction::Read && through(route) {
+                return true;
+            }
+            routes.iter().any(|other| {
+                other.format != route.format
+                    && other.direction != route.direction
+                    && (rules.direct || (other.direction == Direction::Read && through(other)))
+            })
         };
         Ok(routes.iter().filter(kept).cloned().collect())
     }

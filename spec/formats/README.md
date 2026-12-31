@@ -485,13 +485,15 @@ without a term.
 The receiver's `Work` ceiling bounds the proof that no two fields share a
 bit, over all pairs of fields together, and the image fits the `Input` and `Product` ceilings. A layout has a
 schema pin and a layout pin, independent of the definition that carries it.
+Both pins must match the selected binding on every field access, presence
+check and move. A move validates the source terms even when no field changes.
 
 The installed catalog registers no image. A receiver catalog names one, and
 `image` reads and writes it: the command opens the `source` octets under
 `carrier`, applies each change in `set`, checks the elements that the
 definition requires, moves the image to the layout of `to` where that is
 present, and replies with the octets and the term of
-every element. A move names the fields that it carried, initialized,
+every element with a term. A move names the fields that it carried, initialized,
 dropped and truncated. The command admits at most `Values` elements, whose
 terms hold at most `Text` bytes.
 

@@ -110,19 +110,27 @@ impl Context<'_> {
         let mut image = binding
             .draft(decode(&source)?, epoch, self.stop)
             .map_err(|e| Failure::from(&e))?;
-        self.set(&binding, &mut image, changes)?;
-        binding
-            .present(&image, self.stop)
-            .map_err(|e| Failure::from(&e))?;
+        let declaration = binding.declaration()?;
+        let layout = image.layout().try_clone().map_err(|_count| Code::Limit)?;
+        let terms = LayoutBinding::new(&declaration.terms, declaration.spelling, &layout)?;
+        self.set(&binding, &mut image, &terms, changes)?;
         let mut report = None;
-        if let Some(target) = target {
+        let values = if let Some(target) = target {
             let next = local.image(&target)?;
             let (moved_image, lost) = binding
                 .relayout(&image, &next, self.stop)
                 .map_err(|e| Failure::from(&e))?;
             (binding, image, report) = (next, moved_image, Some(lost));
-        }
-        let values = self.values(&binding, &image)?;
+            let declaration = binding.declaration()?;
+            let target_terms =
+                LayoutBinding::new(&declaration.terms, declaration.spelling, image.layout())?;
+            self.values(&binding, &image, &target_terms)?
+        } else {
+            binding
+                .present(&image, self.stop)
+                .map_err(|e| Failure::from(&e))?;
+            self.values(&binding, &image, &terms)?
+        };
         let mut members = vec![
             ("fields", Field::Value(&values)),
             ("primary", Field::Hex(image.as_bytes())),
@@ -135,14 +143,18 @@ impl Context<'_> {
         self.reply(&members)
     }
 
-    fn set(&self, binding: &Binding, image: &mut StateImage, changes: Vec<Value>) -> Result<()> {
+    fn set(
+        &self,
+        binding: &Binding,
+        image: &mut StateImage,
+        terms: &LayoutBinding<'_>,
+        changes: Vec<Value>,
+    ) -> Result<()> {
         if changes.is_empty() {
             return Ok(());
         }
         binding.plan(Direction::Write)?;
         let declaration = binding.declaration()?;
-        let layout = image.layout().try_clone().map_err(|_count| Code::Limit)?;
-        let terms = LayoutBinding::new(&declaration.terms, declaration.spelling, &layout)?;
         for change in changes {
             self.check()?;
             let mut fields = Fields::of(change).ok_or(Code::Route)?;
@@ -171,10 +183,14 @@ impl Context<'_> {
     /// Every element of the fields that have a term, in the declared order.
     /// Each term is charged as it is built: its text to `Text`, and the text of
     /// its record to the bytes that the reply may hold.
-    fn values(&self, binding: &Binding, image: &StateImage) -> Result<Value> {
+    fn values(
+        &self,
+        binding: &Binding,
+        image: &StateImage,
+        terms: &LayoutBinding<'_>,
+    ) -> Result<Value> {
         let declaration = binding.declaration()?;
         let layout = image.layout();
-        let terms = LayoutBinding::new(&declaration.terms, declaration.spelling, layout)?;
         let limits = binding.limits();
         let mut left = limits[Quantity::Values];
         let mut text = limits[Quantity::Text];

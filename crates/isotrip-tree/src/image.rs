@@ -112,16 +112,31 @@ impl Binding {
         StateImage::open(self.extent.clone(), epoch, bytes).map_err(|e| accessed(&e).into())
     }
 
+    fn check_layout<B: AsRef<[u8]>>(&self, image: &StateImage<B>) -> Result<(), Error> {
+        if image.layout().pins() != self.extent.pins() {
+            return Err(Code::Type.into());
+        }
+        Ok(())
+    }
+
     /// Check every element that a presence map governs against the exclusions
     /// of the definition, whether or not its field has a term.
     /// # Errors
-    /// Refuse an absent element that the definition excludes.
+    /// Refuse another layout or an absent element that the definition excludes.
     pub fn present<B: AsRef<[u8]>>(
         &self,
         image: &StateImage<B>,
         stop: &Cancellation,
     ) -> Result<(), Error> {
-        if self.optional(false).is_ok() {
+        self.check_layout(image)?;
+        stop.check().map_err(|_stop| Code::Cancel)?;
+        if !self
+            .plan(Direction::Read)?
+            .definition()
+            .storage
+            .exclusions()
+            .contains(&Feature::OptionalValue)
+        {
             return Ok(());
         }
         let layout = image.layout();
@@ -151,6 +166,7 @@ impl Binding {
         index: u64,
     ) -> Result<Option<Value<'a>>, Error> {
         self.plan(Direction::Read)?;
+        self.check_layout(image)?;
         let value = image.read(field, index).map_err(|e| accessed(&e))?;
         self.optional(value.is_some())?;
         Ok(value)
@@ -168,6 +184,7 @@ impl Binding {
         value: Option<Value<'_>>,
     ) -> Result<(), Error> {
         self.plan(Direction::Write)?;
+        self.check_layout(image)?;
         self.optional(value.is_some())?;
         image
             .write(field, index, value)
@@ -194,15 +211,15 @@ impl Binding {
 
     /// Copy an image of this layout into the layout of `target`.
     /// # Errors
-    /// Refuse a withdrawn direction, a field whose domain differs and an absent
-    /// element that the definition of `target` excludes.
+    /// Refuse a withdrawn direction, another source layout, a field whose
+    /// domain differs or an absent element excluded by either definition.
     pub fn relayout<B: AsRef<[u8]>>(
         &self,
         image: &StateImage<B>,
         target: &Self,
         stop: &Cancellation,
     ) -> Result<(StateImage<Vec<u8>>, RelayoutReport), Error> {
-        self.plan(Direction::Read)?;
+        self.present(image, stop)?;
         target.plan(Direction::Write)?;
         let (moved, report) = image.relayout(&target.extent).map_err(|e| accessed(&e))?;
         target.present(&moved, stop)?;

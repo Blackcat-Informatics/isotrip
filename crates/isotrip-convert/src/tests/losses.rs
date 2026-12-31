@@ -486,6 +486,20 @@ fn irreversible_losses_survive_gzip_and_a_later_repack() -> Result<()> {
     );
     assert_eq!(sidecar.ledger.standing(2), []);
     agree(&engine, &sidecar.ledger)?;
+    check_witness_identity(&engine, &sidecar.ledger)
+}
+
+fn check_witness_identity(engine: &Engine<'_>, ledger: &Ledger) -> Result<()> {
+    let mut renamed = ledger.clone();
+    let (name, _) = renamed
+        .steps
+        .iter_mut()
+        .find_map(|step| step.witness_file.as_mut())
+        .ok_or("missing witness registration")?;
+    name.push_str("-other");
+    let original = statements(engine, &ledger.trig()?)?;
+    let changed = statements(engine, &renamed.trig()?)?;
+    assert_ne!(report_node(&original)?, report_node(&changed)?);
     Ok(())
 }
 
@@ -843,6 +857,55 @@ fn a_changed_dataset_is_an_evidence_refusal_and_other_errors_pass_through() -> R
     assert!(written.projected.is_some());
     let other = report::refused_by_writer("a failed view".into(), &step);
     assert_eq!(other.to_string(), "a failed view");
+    Ok(())
+}
+
+#[test]
+fn rdf_entries_follow_declared_distinctions_and_omit_unregistered_losses() -> Result<()> {
+    use isotrip_format::{Amounts, Distinction, Registry, Store, artifact};
+    let stop = Cancellation::default();
+    let mut rules = Registry::default().losses().rules().clone();
+    let mut names = BTreeSet::new();
+    for kind in [
+        Some(Distinction::Physical),
+        Some(Distinction::Contextual),
+        None,
+    ] {
+        if let Some(kind) = kind {
+            rules
+                .losses
+                .iter_mut()
+                .find(|r| r.loss == Loss::Asset)
+                .ok_or("asset rule")?
+                .distinction = kind;
+        } else {
+            rules.losses.retain(|r| r.loss != Loss::Asset);
+        }
+        let (pin, bytes) = artifact("urn:example:losses", "1", &rules)?;
+        let files = Store::from([(pin.clone(), bytes)]);
+        let mut registry = Registry::default();
+        registry.select_losses(&pin, &files, &mut Amounts::PORTABLE.clone(), &stop)?;
+        let engine = Engine::new(&stop)
+            .with_physical(Physical::portable_documents().losses(registry.losses()));
+        let result = engine.convert(
+            &Format::matrix().into(),
+            b"a,b\r\n1,2\r\n",
+            &trig_source(),
+            Preset::Useful,
+        );
+        if kind.is_some() {
+            let rdf = statements(&engine, &result?.ledger.trig()?)?;
+            assert!(names.insert(report_node(&rdf)?.to_owned()));
+        } else {
+            let refused = refusal(result.expect_err("missing asset rule"))?;
+            assert_eq!(refused.loss, "Asset");
+            assert_eq!(scalars(&refused.json()?)?["/refusal/loss"], "Asset");
+            let rdf = statements(&engine, &refused.trig()?)?;
+            assert!(rdf.iter().any(|(_, p, _)| p.ends_with("reportSubject")));
+            assert!(rdf.iter().any(|(_, _, o)| o.ends_with("refusalLoss")));
+            assert!(!rdf.iter().any(|(_, _, o)| o == "Asset"));
+        }
+    }
     Ok(())
 }
 

@@ -21,7 +21,9 @@
 
 - The definition of a unit file states the assets that a unit admits. Each
   `AssetRule` gives a profile octet, its media types, how the unit reads the
-  source and whether a byte order mark can start it. `UnitOptions::profiles`
+  source and whether a byte order mark can start it. For revision `00 02`
+  a definition may restrict admission. A new profile code or a change to the
+  meaning of a code fails with `E_BIND`. `UnitOptions::profiles`
   holds the rules, and `UnitFile::asset_rules` gives those of a registration.
   `Unit::profiles` gives the rules that admitted a unit. A file whose rules
   read an asset of the unit in another way refuses the unit.
@@ -53,8 +55,10 @@
   target is refused with `E_LOSS`. The module `isotrip_ledger::conversion`
   and the items `SCALE`, `TYPED_FILE`, `isotrip_profile`, `typed_profile`,
   `dataset_profile` and `record_profile` are removed. `LossProfile::of`
-  builds a profile from its definitions alone. The installed reports keep
-  their bytes. `TablePlan::unit` holds the table definition as a
+  builds a profile from its definitions alone. RDF report identifiers
+  include the declared distinctions and the witness registration name.
+  A refusal for a missing rule names the loss in JSON and emits no RDF
+  entry for that unregistered loss. `TablePlan::unit` holds the table definition as a
   `RecordChoice`, which has the methods `rules` and `explicit_pin`.
 
 - A table definition states how a unit holds a physical table: its assets,

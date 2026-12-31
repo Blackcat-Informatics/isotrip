@@ -216,7 +216,8 @@ fn codes(step: &report::Step) -> Vec<&str> {
         .iter()
         .chain(step.realized.iter().flat_map(|ledger| ledger.entries()));
     for entry in named {
-        if !codes.contains(&entry.code.as_ref()) {
+        // The variant of a missing rule names the refusal in JSON alone.
+        if step.distinction(&entry.code).is_some() && !codes.contains(&entry.code.as_ref()) {
             codes.push(&entry.code);
         }
     }
@@ -332,7 +333,7 @@ impl Writer {
 }
 
 /// The identity of a report: the SHA-256 of what it states. Its steps count
-/// by pair, policy, digests and the occurrences of each code in each record,
+/// by pair, policy, digests, witness format, distinctions and occurrences,
 /// with the first step of the operation and the refusal. Reports that state
 /// different things have different identities, so their nodes never meet in
 /// one store.
@@ -349,6 +350,11 @@ fn identity(ledger: &Ledger, refusal: Option<&Refusal>) -> Result<String> {
             step.witness.as_deref().unwrap_or_default()
         )?;
         let named = codes(step);
+        let format = step.witness_file.as_ref().map(|(name, _)| name);
+        write!(text, "\t{format:?}")?;
+        for code in &named {
+            write!(text, "\t{code}={:?}", step.distinction(code).map(feature))?;
+        }
         for record in [&step.projected, &step.realized, &step.returned] {
             let Some(record) = record else {
                 text.push_str("\t-");
