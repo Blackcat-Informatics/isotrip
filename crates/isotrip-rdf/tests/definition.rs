@@ -828,7 +828,9 @@ fn holds<T: for<'de> Decode<'de> + Encode>(bytes: &[u8]) -> bool {
 /// of any encodable type, and a file does not state its type. The table below
 /// therefore lists them. Each committed file must decode as exactly one of
 /// them, so a file of a missing root type fails this test. A listed type that
-/// no file holds reaches names that the files do not, which fails it too.
+/// no file holds and no other listed type contains reaches a name that the
+/// files do not, which fails it too. The test does not find a listed type
+/// without a file that another listed type contains.
 #[test]
 fn every_stored_type_has_a_name_of_its_own() {
     let stored: [Root; 7] = [

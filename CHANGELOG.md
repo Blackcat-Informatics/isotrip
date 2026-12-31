@@ -5,6 +5,16 @@
 
 ## Unreleased
 
+- The module `isotrip_rdf::definition` reads a stored definition from an RDF
+  1.2 graph in a vocabulary namespace that the caller supplies. `read` returns
+  the value, and `accept` also requires it to regenerate the committed bytes.
+  The feature `definition` of `isotrip-rdf` enables the module and is off by
+  default.
+
+- The model name of `TableSpec`, the unit of a table, is `TableUnitSpec`, so
+  that no two stored types share a name. The Rust type keeps its name, and no
+  stored byte or pin changes.
+
 - A language 1 profile admits a scaled type of up to nine fractional digits
   and any interval of a signed 32-bit coefficient. The storage definition
   decides which columns and coefficients a file holds: a scale above its
