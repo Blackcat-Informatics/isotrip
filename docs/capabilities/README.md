@@ -519,7 +519,10 @@ thread. `Prepared::identity` is the SHA-256 of everything that the plan
 binds. It encodes the declared property of each column of a direct plan
 beside the predicate that the property resolves to, and the notes of each supplied
 binding under the identity of the binding, so two plans that differ in
-either have different identities.
+either have different identities. A plan states the pin of the table
+definition only where that definition reads a text as a list for a list
+column of the mapping. The identity of every other plan states no table
+definition.
 
 `Engine::execute` runs a plan over a carrier. It admits and freezes the
 view, reads the schema of the selected dataset and compares the input with
@@ -550,7 +553,10 @@ with a `Mismatch` that names the difference:
 | Authorization | Ask for the preset of the plan |
 
 A plan for a typed target also refuses an engine whose binding for that
-target differs from the binding that the plan was prepared with. A plan
+target differs from the binding that the plan was prepared with. A plan for
+any target refuses an engine that reads the lists of the mapping under
+another table definition, or that reads none where the plan does. Each
+refusal is a `Mismatch::Binding` that names the target. A plan
 never adapts to a changed input. Prepare one plan for each schema.
 
 A column reads the objects of a property (`Column::forward`), the subjects

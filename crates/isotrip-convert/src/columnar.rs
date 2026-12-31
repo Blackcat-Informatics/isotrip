@@ -7,6 +7,7 @@
 //! under a declared physical binding. Two typed ends exchange rows without an
 //! intermediate CSV or JSON document.
 
+use super::prepared::Body;
 use super::records::Charges;
 use super::{
     Asset, Cancellation, Column as Declared, Definitions, Engine, Error, Format, Ledger,
@@ -1684,6 +1685,29 @@ impl<'a> Engine<'a> {
             Some(text) if text.list.read => Ok(Some(&text.list)),
             Some(_) => Err(excluded(&unit.plan.pin, "a list read from text")),
         }
+    }
+
+    /// The pin of the table definition where it decides how a mapping to
+    /// `target` reads a text as a list. `None` where no column of the mapping is
+    /// a list and under a definition that reads none, since no value then
+    /// depends on the text that it states.
+    pub(super) fn list_table(&self, target: &Format, body: &Body) -> Option<Pin> {
+        let list = |kind: &Kind| matches!(kind, Kind::List);
+        let reads = match (target.codec(), body) {
+            // The writer of a typed target reads each value as its column.
+            (Some(codec), _) => self
+                .binding(&codec)
+                .is_some_and(|profile| profile.fields().iter().any(|f| list(&f.kind))),
+            (None, Body::Direct(direct)) => direct
+                .columns
+                .iter()
+                .any(|c| c.convert.as_ref().is_some_and(|f| list(&f.kind))),
+            (None, Body::Select(_)) => false,
+        };
+        // A definition that does not resolve is refused where a run needs it.
+        let unit = &self.physical.table().ok().filter(|_| reads)?.unit;
+        let text = unit.rules().text.as_ref()?;
+        text.list.read.then(|| unit.plan.pin.clone())
     }
 
     /// The pins of the binding that the engine holds for a typed format, in

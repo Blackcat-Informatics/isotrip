@@ -948,3 +948,7 @@ fn an_rdf_report_names_the_distinction_of_the_selected_definition() -> Result<()
     }
     Ok(())
 }
+
+/// The tests whose mappings [`identities`] holds to their identities.
+pub(super) const MAPPED: &[fn() -> Result<()>] =
+    &[losses_are_partitioned_by_cause_once_per_occurrence];

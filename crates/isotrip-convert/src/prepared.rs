@@ -280,9 +280,10 @@ pub enum Mismatch {
         /// The authorization that the run asks for.
         presented: Preset,
     },
-    /// The engine holds another binding for the typed target than the plan.
+    /// The engine holds another binding for the target than the plan, or reads
+    /// the lists of the mapping under another table definition.
     Binding {
-        /// The typed target.
+        /// The target.
         format: Format,
     },
 }
@@ -329,7 +330,8 @@ impl std::fmt::Display for Mismatch {
             ),
             Self::Binding { format } => write!(
                 f,
-                "the {} binding of the engine is not the one the plan was prepared with; \
+                "the {} binding of the engine, or its table definition, is not the one the plan \
+                 was prepared with; \
                  prepare the plan again with this engine",
                 format.name()
             ),
@@ -588,6 +590,9 @@ pub(super) struct Bound {
     pub(super) target: Endpoint,
     /// The pins of the binding of a typed target, in postorder.
     pub(super) pins: Option<Vec<Pin>>,
+    /// The pin of the table definition, where it decides how the mapping reads
+    /// a text as a list.
+    pub(super) table: Option<Pin>,
 }
 
 /// The notes that one supplied binding declares. A run returns them unchanged.
@@ -670,6 +675,8 @@ impl Prepared {
             query_bytes,
         } = parts;
         let identity = identity(&body, &bound, limits, &notes, stop)?;
+        #[cfg(test)]
+        super::tests::identities::note(identity);
         let mut plan = Self {
             body,
             bound,
@@ -690,7 +697,9 @@ impl Prepared {
     /// columns and their resolution, the schema, the selection, the
     /// dependencies, the authorization, the target and its binding, the
     /// limits, the direction, and the notes of supplied bindings. A typed
-    /// target enters with the pins of its binding. Each layer of the target
+    /// target enters with the pins of its binding. The table definition enters
+    /// with its pin only where it decides how the mapping reads a text as a
+    /// list. Each layer of the target
     /// enters by the name of its registration alone: the definition that an
     /// engine holds for that name is no part of the identity.
     #[must_use]
@@ -864,6 +873,7 @@ fn binding_bytes(binding: &Binding) -> usize {
 /// The other fields of the shared registration belong to the catalog.
 fn bound_bytes(bound: &Bound) -> usize {
     let pins = bound.pins.as_deref().unwrap_or_default().iter();
+    let pins = pins.chain(&bound.table);
     list_bytes(bound.schema.predicates())
         + bound.dependencies.len() * size_of::<[u8; 32]>()
         + bound
@@ -879,6 +889,13 @@ fn bound_bytes(bound: &Bound) -> usize {
 
 fn count(out: &mut Encoder<'_>, n: usize) -> Result<()> {
     out.u(u64::try_from(n)?)?;
+    Ok(())
+}
+
+fn pin(out: &mut Encoder<'_>, pin: &Pin) -> Result<()> {
+    out.t(&pin.id)?;
+    out.t(&pin.revision)?;
+    out.b(&pin.digest)?;
     Ok(())
 }
 
@@ -1017,10 +1034,8 @@ fn identity(
         Some(pins) => {
             out.u(1)?;
             count(&mut out, pins.len())?;
-            for pin in pins {
-                out.t(&pin.id)?;
-                out.t(&pin.revision)?;
-                out.b(&pin.digest)?;
+            for one in pins {
+                pin(&mut out, one)?;
             }
         }
         None => out.u(0)?,
@@ -1039,6 +1054,12 @@ fn identity(
         texts(&mut out, &note.proofs)?;
         texts(&mut out, &note.diagnostics)?;
         texts(&mut out, &note.drops)?;
+    }
+    // Every item above states its length, so the tag cannot continue one. A
+    // mapping whose values do not depend on the definition states nothing.
+    if let Some(table) = &bound.table {
+        out.t("table definition")?;
+        pin(&mut out, table)?;
     }
     let bytes = out.finish()?;
     Ok(isotrip_wire::hash(&[&bytes], stop)?)

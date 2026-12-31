@@ -104,9 +104,11 @@ impl Engine<'_> {
         let format = &mapping.target.format;
         let pins = Some(self.record_pins(format, mapping.columns)?);
         let (direct, overlaps) = self.direct(mapping)?;
+        let body = Body::Direct(direct);
+        let table = self.list_table(format, &body);
         let plan = Prepared::seal(
             Parts {
-                body: Body::Direct(direct),
+                body,
                 bound: Bound {
                     schema: mapping.schema.clone(),
                     selection: mapping.selection,
@@ -114,6 +116,7 @@ impl Engine<'_> {
                     preset: mapping.preset,
                     target: mapping.target.clone(),
                     pins,
+                    table,
                 },
                 limits: mapping.limits,
                 notes: Vec::new(),
@@ -212,7 +215,8 @@ impl Engine<'_> {
     /// Refuse a failed or inadmissible view and an exhausted limit as
     /// [`Engine::freeze`] states. Refuse an input that differs from the plan
     /// with a [`Mismatch`](super::Mismatch), and an engine whose typed binding
-    /// differs from the plan's in the same way. Refuse a record with two
+    /// or whose reading of a text as a list differs from the plan's in the same
+    /// way. Refuse a record with two
     /// values for one field, a reversed field over an object that cannot be a
     /// subject and a value that a declared conversion cannot hold, each as a
     /// [`MapRefusal`]. A plan of supplied bindings also refuses an exhausted
@@ -399,11 +403,14 @@ impl Engine<'_> {
         Ok(groups.into_iter().collect())
     }
 
-    /// Refuse a plan whose typed target was bound to other pins than this
-    /// engine's binding of that target.
+    /// Refuse a plan whose target was bound to other pins than this engine's
+    /// binding of that target, and one whose lists this engine reads under
+    /// another table definition than the plan was prepared with.
     pub(super) fn check_binding(&self, plan: &Prepared) -> Result<()> {
         let format = plan.bound.target.format.clone();
-        if plan.bound.pins != self.pins(&format) {
+        if plan.bound.pins != self.pins(&format)
+            || plan.bound.table != self.list_table(&format, &plan.body)
+        {
             return Err(super::Mismatch::Binding { format }.into());
         }
         Ok(())
