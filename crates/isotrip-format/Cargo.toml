@@ -16,6 +16,10 @@ exclude = ["/examples", "/tests"]
 name = "distribute"
 test = true
 
+[[example]]
+name = "publish"
+test = true
+
 [lints]
 workspace = true
 
