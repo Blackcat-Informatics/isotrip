@@ -238,10 +238,10 @@
   value beyond the ceiling is copied. `Step` gains the public field
   `operation`, and each step of version 2 of the JSON report gains the member
   `operation`: `exact`, `original`, `projection` or `typed`. A strict typed
-  conversion returns a `Refusal` with its evidence. A typed file has the
-  loss `decimal-spelling-normalized` beside those of a named record.
-  `ParquetReader`, `ParquetCell`, `with_parquet_reader`
-  and `parquet_records` are removed.
+  conversion returns a `Refusal` with its evidence. A mapping into a typed
+  file records the loss `decimal-spelling-normalized` at each cell whose
+  decimal spelling differs from its column's declared scale, beside the
+  losses of a named record.
 
 ## Packages 0.2.0
 
