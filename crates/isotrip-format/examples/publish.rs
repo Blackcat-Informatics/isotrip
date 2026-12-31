@@ -686,6 +686,13 @@ fn losses(path: &Path) -> Result<()> {
     let mut spec = installed.clone();
     spec.losses.retain(|rule| rule.loss != ConversionLoss::Null);
     publish(path, "losses-present", id, "2", &spec)?;
+    // The code of another loss is the plain name of the one that is left out.
+    for rule in &mut spec.losses {
+        if rule.loss == ConversionLoss::List {
+            rule.code = "null".into();
+        }
+    }
+    publish(path, "losses-misnamed", id, "4", &spec)?;
     let mut spec = installed;
     for rule in &mut spec.losses {
         rule.targets.remove(&LossTarget::Dataset);

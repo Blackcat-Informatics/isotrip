@@ -726,6 +726,14 @@ def observe_stated(root, binary, pages, work):
     if any(bool(step["contract"]["losses"]) != (pin in [entry["pin"] for entry in step["pins"]])
            for step in steps):
         raise ValueError("the steps that can lose something name their definition")
+    # A dataset and a typed file are targets of the same definition.
+    for source, target in ((b"a,b\r\n1,2\r\n", ("csv", "nq+sidecar")),
+                           (pages, ("parquet", "arrow+sidecar"))):
+        made = run(source, target, "losses-renamed")
+        expect(made, {"status": "converted"})
+        last = json.loads(bytes.fromhex(made["report"]))["steps"][-1]
+        if pin not in [entry["pin"] for entry in last["pins"]]:
+            raise ValueError("a step does not name the definition of its losses")
     back = {"op": "recover_transcode", "from": route[0], "to": route[1],
             **{key: other[key] for key in ("primary", "witness", "report")}}
     expect(ask(back, "losses-renamed"), {"status": "recovered", "source": pages.hex()})
@@ -735,7 +743,8 @@ def observe_stated(root, binary, pages, work):
     # The refusal has its evidence and names the loss, by its code if it has one.
     text = b"a,b\r\n1,2\r\n"
     for source, target, name, lost in (
-        (pages, ("parquet", "csv"), "losses-present", "null"),
+        (pages, ("parquet", "csv"), "losses-present", "Null"),
+        (pages, ("parquet", "csv"), "losses-misnamed", "Null"),
         (pages, ("parquet", "arrow"), "losses-present", None),
         (text, ("csv", "json"), "losses-present", None),
         (text, ("csv", "nq"), "losses-records", "source-cover-omitted"),

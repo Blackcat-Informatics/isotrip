@@ -169,8 +169,9 @@ pub type Definitions = Vec<(super::Direction, Arc<super::Pin>)>;
 ///
 /// A step holds four records, each written at its own moment:
 ///
-/// 1. `contract` is what the registry allows for the pair, written before the
-///    input is read.
+/// 1. `contract` is what the selected loss definition states for the target,
+///    of the losses that the route can cause, written before the input is
+///    read.
 /// 2. `projected` is what inspection of the admitted input predicts, one entry
 ///    for each code with the number of occurrences, written before the target
 ///    exists.
@@ -290,8 +291,10 @@ impl Step {
         self.stated.as_deref().map_or(&NONE, |s| &s.profile)
     }
 
-    /// The code and the note of `loss`. A loss without a rule has its own name,
-    /// so that its refusal can state it.
+    /// The code and the note of `loss`. A loss without a rule has the name of
+    /// its variant, so that its refusal can state it. That name starts with a
+    /// capital letter, which no code of a definition can hold, so no other rule
+    /// admits the loss.
     pub(super) fn spelled(&self, loss: Loss) -> (Cow<'static, str>, Cow<'static, str>) {
         fn rule(plan: &LossPlan, loss: Loss) -> Option<&LossRule> {
             plan.rules().losses.iter().find(|rule| rule.loss == loss)
@@ -307,7 +310,7 @@ impl Step {
         match plan.and_then(|plan| rule(plan, loss)) {
             Some(rule) => (rule.code.clone().into(), rule.note.clone().into()),
             None => (
-                format!("{loss:?}").to_ascii_lowercase().into(),
+                format!("{loss:?}").into(),
                 "The loss definition has no rule for this loss.".into(),
             ),
         }
@@ -1020,10 +1023,10 @@ impl Ledger {
     /// Render the ordered report: the operation and the four records of each
     /// step, the losses that stand from earlier steps and the count view. A
     /// `returned` record with the same entries as `realized` is the string
-    /// `"realized"`. Each step is checked and rendered in the isotrip loss
-    /// profile.
+    /// `"realized"`. Each step is checked and rendered in the losses that its
+    /// own definition states.
     /// # Errors
-    /// Reject occurrences outside the isotrip loss profile.
+    /// Reject occurrences that the definition of their step does not state.
     pub fn json(&self) -> Result<String> {
         render(installed()?, self, None)
     }
@@ -1032,8 +1035,8 @@ impl Ledger {
     /// receiver selected in place of the installed one. A recovery needs the
     /// same definition, since it compares the exact bytes.
     /// # Errors
-    /// Reject occurrences outside the isotrip loss profile and a withdrawn
-    /// writer.
+    /// Reject occurrences that the definition of their step does not state and
+    /// a withdrawn writer.
     pub fn records_under(&self, definition: &events::Binding) -> Result<String> {
         render(definition, self, None)
     }

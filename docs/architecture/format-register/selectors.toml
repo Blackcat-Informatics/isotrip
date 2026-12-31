@@ -436,7 +436,7 @@ count = 1
 state = 'definition'
 case = 'case:datasets:direction-admission'
 kind = 'table'
-note = 'The registry adds the dataset itself to the carriers of the installed catalog.'
+note = 'The registry adds the dataset itself to the carriers of the installed catalog, since the dataset is a model and no carrier. The definition states the losses of that target. No reply of the command holds the list, so a unit test compares it with its saved bytes.'
 
 [[selector]]
 id = 'selector:isotrip-ledger:registry-unit-tabular'

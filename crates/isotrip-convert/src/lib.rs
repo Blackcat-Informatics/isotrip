@@ -306,7 +306,8 @@ impl<'a> Engine<'a> {
 
     /// Select the expanded RDF dataset and account for omitted source covers.
     /// A dataset holds no asset, so the ledger states one occurrence of
-    /// `source-cover-omitted` for each asset of the unit.
+    /// `source-cover-omitted` for each asset of the unit. It uses the installed
+    /// loss definition, since no engine selects another one here.
     #[must_use]
     pub fn expanded(unit: &Unit) -> (Arc<RdfDataset>, loss::LossLedger) {
         let mut step = Step::new("unit", "rdf-1.2-dataset", Preset::Useful);

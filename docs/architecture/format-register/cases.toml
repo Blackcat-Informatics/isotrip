@@ -151,4 +151,4 @@ note = 'Hold rows as an asset under another profile octet and media type, return
 id = 'case:losses:target-admission'
 state = 'met'
 fixture = 'crates/isotrip/tests/list-v2.parquet'
-note = 'Write one table as text under two definitions of the losses and compare every code and note of the reports. Recover the source under the supplied one alone. Leave out the loss of a null, or the losses to a dataset, and refuse that conversion while others proceed.'
+note = 'Write one table as text under two definitions of the losses and compare every code and note of the reports. Recover the source under the supplied one alone. Name the definition in the step to a text, a dataset and a typed file. Leave out the loss of a null, also where another loss has its name as a code, or the losses to a dataset, and refuse that conversion while others proceed.'

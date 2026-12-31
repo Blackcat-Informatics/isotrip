@@ -209,7 +209,7 @@ each written at its own moment:
 
 | Record | Written | Content |
 | --- | --- | --- |
-| `contract` | Before the input is read | The registered losses that the route permits. An empty contract claims that the step is exact. |
+| `contract` | Before the input is read | The losses that the route can cause and the selected definition states for the target. An empty contract claims that the step is exact. |
 | `projected` | Before the target exists | One entry for each predicted code, with its count. |
 | `realized` | After the target is written and reopened | One entry for each observed occurrence, with its subject, graph and permission. |
 | `returned` | After recovery is decided | The occurrences that remain lost. A witness that the archive writer reopened and compared with the unit returns every occurrence. Without a witness nothing returns, and `returned` shares the entries of `realized`. |
@@ -384,8 +384,8 @@ written and an empty record for an exact step. A step that its writer
 refused has a contract entry, a projected entry and a realized entry with an
 unknown count.
 
-The registry names losses, not distinctions, so the report assigns each
-code a distinction:
+The loss definition states the distinction of each loss. The installed one
+states these:
 
 | Distinction | Codes |
 | --- | --- |
