@@ -5,13 +5,18 @@
 //! Each artifact comes with its exact, canonical CBOR pin.
 use isotrip_core as _;
 use isotrip_format::{
-    Algorithm, Alias, Code, Column, Dialect, Epoch, Feature, FieldBinding, FormatSpec, Inverse,
-    Kind, Loss, MappingSpec, Pin, Scalar, Storage, StorageBinding, Width, artifact, canonical,
+    Algorithm, Alias, Catalog, Code, Column, Dialect, Epoch, Feature, FieldBinding, FieldTerm,
+    FormatSpec, IMAGE, ImageBinding, Inverse, Kind, Loss, MappingSpec, Pin, Registration, Scalar,
+    Storage, StorageBinding, TermForm, TermSpelling, TimeDisplay, Width, artifact, canonical,
     definition, records,
 };
 use isotrip_value::Encode;
+use isotrip_value::layout::{
+    DictionarySpec, EntrySpec, FieldSpec, KindSpec, LayoutSpec, PhysicalSpec, PlacementSpec,
+    SchemaSpec,
+};
 use purrdf_lex as _;
-use std::{env, fs, path::Path};
+use std::{collections::BTreeSet, env, fs, path::Path};
 use thin_rust_sha2 as _;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -278,6 +283,138 @@ fn record_stream(path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// The layout of a reading with `samples` temperatures and their presence.
+fn reading_layout(samples: u64) -> LayoutSpec {
+    let kinds = [
+        ("temperature", KindSpec::Signed { bits: 16 }, Some(samples)),
+        (
+            "temperature-present",
+            KindSpec::Presence { of: 1 },
+            Some(samples),
+        ),
+        (
+            "level",
+            KindSpec::Enum {
+                bits: 2,
+                dictionary: 1,
+            },
+            None,
+        ),
+        (
+            "load",
+            KindSpec::Scaled {
+                bits: 12,
+                signed: true,
+                exponent: -1,
+                unit: "urn:example:unit:percent".into(),
+            },
+            None,
+        ),
+    ];
+    let offsets = [0, 16 * samples, 17 * samples, 17 * samples + 2];
+    let fields = (1..)
+        .zip(kinds)
+        .map(|(id, (name, kind, count))| FieldSpec::new(id, name.into(), kind, count));
+    let placements = (1..).zip(offsets).map(|(field, bit_offset)| PlacementSpec {
+        field,
+        bit_offset,
+        stride_bits: 0,
+        big_endian: false,
+    });
+    let entries = (0..).zip(["low", "high"]).map(|(code, name)| EntrySpec {
+        code,
+        name: format!("urn:example:level:{name}"),
+    });
+    LayoutSpec {
+        schema: SchemaSpec {
+            fields: fields.collect(),
+            records: Vec::new(),
+            dictionaries: vec![DictionarySpec {
+                id: 1,
+                name: "level".into(),
+                entries: entries.collect(),
+            }],
+            tables: Vec::new(),
+        },
+        physical: PhysicalSpec {
+            size: (17 * samples + 14).div_ceil(8),
+            placements: placements.collect(),
+            reserved: Vec::new(),
+        },
+    }
+}
+
+/// Two layouts of one reading, the catalog that names them and two other
+/// definitions of the first one.
+fn layouts(path: &Path) -> Result<()> {
+    let term = |field, datatype: Option<&str>| FieldTerm {
+        field,
+        form: datatype.map_or(TermForm::Reference, |name| TermForm::Literal {
+            datatype: format!("http://www.w3.org/2001/XMLSchema#{name}"),
+        }),
+    };
+    let steps = vec![Algorithm::PlacedFields, Algorithm::FieldTerms];
+    let binding = ImageBinding {
+        layout: reading_layout(2),
+        terms: vec![
+            term(1, Some("short")),
+            term(3, None),
+            term(4, Some("decimal")),
+        ],
+        spelling: TermSpelling::Exact,
+        read: steps.clone(),
+        write: steps,
+        exclusions: BTreeSet::new(),
+    };
+    let mut spec = definition(&Alias::lookup("record-lines")?).ok_or(Code::Capability)?;
+    spec.model = IMAGE.into();
+    let define = |name: &str, binding: ImageBinding| {
+        let mut spec = spec.clone();
+        spec.id = format!("urn:example:{name}");
+        // A definition that replaces a registered one keeps its edition.
+        let layout = if name == "reading-wide" {
+            name
+        } else {
+            "reading"
+        };
+        spec.edition = format!("{layout}-1");
+        spec.storage = Storage::Image(binding);
+        store(path, name, &spec)
+    };
+    let mut carriers = Vec::new();
+    for (name, samples) in [("reading", 2), ("reading-wide", 3)] {
+        let mut binding = binding.clone();
+        binding.layout = reading_layout(samples);
+        carriers.push(Registration {
+            name: name.into(),
+            alternate: None,
+            token: name.into(),
+            media: format!("application/vnd.example.{name}"),
+            time: TimeDisplay::Rfc3339,
+            pin: define(name, binding)?,
+        });
+    }
+    let mut value = binding.clone();
+    value.spelling = TermSpelling::Value;
+    define("reading-value", value)?;
+    let mut required = binding;
+    required.exclusions.insert(Feature::OptionalValue);
+    define("reading-required", required)?;
+    let catalog = Catalog {
+        language: 1,
+        carriers,
+        imports: Vec::new(),
+    };
+    publish(
+        path,
+        "layouts-catalog",
+        "urn:example:layouts",
+        "1",
+        &catalog,
+    )?;
+    Ok(())
+}
+
 fn event_mappings(path: &Path) -> Result<()> {
     use isotrip_events::elements::Element;
     for (name, feature) in [
@@ -379,6 +516,7 @@ fn documents(path: &Path) -> Result<()> {
     datasets(path)?;
     event_mappings(path)?;
     record_stream(path)?;
+    layouts(path)?;
     member_layouts(path)?;
     let mut request = isotrip_format::ContractSpec::rows();
     request.fields.input = "sourceDigest".into();

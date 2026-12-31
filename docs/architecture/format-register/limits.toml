@@ -574,17 +574,6 @@ value = 'the model bytes of the profile divided by the size of a span plus 64'
 note = 'The selection derives its count from the model ceiling of the profile with a fixed charge for each subject.'
 
 [[limit]]
-id = 'limit:isotrip-value:layout-candidates'
-path = 'crates/isotrip-value/src/layout/compile.rs'
-anchor = 'const CANDIDATE_LIMIT: u64 = 1 << 22'
-count = 1
-state = 'bypass'
-class = 'policy'
-quantity = 'candidate start differences of one pair of interleaved arrays'
-value = '4,194,304'
-note = 'The compiler fixes the work of the overlap proof and the caller cannot set it.'
-
-[[limit]]
 id = 'limit:isotrip-value:layout-width'
 path = 'crates/isotrip-value/src/layout/compile.rs'
 anchor = 'if (1..=64).contains(&bits) {'

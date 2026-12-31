@@ -138,7 +138,7 @@ fn store(fields: &mut Fields, limits: Amounts) -> Result<Store> {
 }
 
 pub(super) fn local(doc: &mut Value, stop: &crate::Cancellation) -> Result<crate::host::Local> {
-    let editing = doc["op"] == "edit" || doc["op"] == "rewrite";
+    let editing = matches!(doc["op"].as_str(), Some("edit" | "rewrite" | "image"));
     let Some(value) = doc.as_object_mut().and_then(|obj| obj.remove("authority")) else {
         return Ok(crate::host::Local {
             tree_limits: isotrip_tree::ceilings(),

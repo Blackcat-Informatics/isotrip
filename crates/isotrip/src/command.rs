@@ -3,6 +3,7 @@
 
 //! Stable byte-oriented boundary shared by file and foreign hosts.
 mod formats;
+mod images;
 mod outlines;
 use super::control::methods;
 use super::{
@@ -791,6 +792,7 @@ fn authority(doc: &mut Value, stop: &Cancellation) -> Result<crate::host::Local>
                 | "recover_transcode"
                 | "edit"
                 | "rewrite"
+                | "image"
                 | "outline"
                 | "author"
                 | "mask"
@@ -852,6 +854,9 @@ fn run(command: &[u8], stop: &Cancellation, limits: &super::CommandLimits<'_>) -
     }
     if doc["op"] == "rewrite" {
         return parser.rewrite(doc, &local);
+    }
+    if doc["op"] == "image" {
+        return parser.image(doc, &local);
     }
     if doc["op"] == "edit" {
         return parser.edit(doc, &local);

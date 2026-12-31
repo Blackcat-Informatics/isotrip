@@ -485,14 +485,14 @@ count = 1
 
 [[row]]
 id = 'direction:isotrip-rdf:layout-binding-read'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-rdf/src/resource/layout.rs'
 anchor = 'pub fn read<B: AsRef<[u8]>>('
 count = 1
 
 [[row]]
 id = 'direction:isotrip-rdf:layout-binding-write'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-rdf/src/resource/layout.rs'
 anchor = 'pub fn write<B: AsRef<[u8]> + AsMut<[u8]>>('
 count = 1
@@ -632,28 +632,28 @@ count = 1
 
 [[row]]
 id = 'direction:isotrip-value:layout-open'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-value/src/layout/image.rs'
 anchor = 'pub fn open(layout: SharedLayout'
 count = 1
 
 [[row]]
 id = 'direction:isotrip-value:layout-read'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-value/src/layout/image.rs'
 anchor = 'pub fn read(&self, field: FieldRef'
 count = 1
 
 [[row]]
 id = 'direction:isotrip-value:layout-relayout'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-value/src/layout/image.rs'
 anchor = 'pub fn relayout('
 count = 1
 
 [[row]]
 id = 'direction:isotrip-value:layout-write'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-value/src/layout/image.rs'
 anchor = 'pub fn write('
 count = 1
@@ -1314,13 +1314,6 @@ id = 'limit:isotrip-toml:selected-bound'
 state = 'annotation'
 path = 'crates/isotrip-toml/src/codec.rs'
 anchor = "(size_of::<VerbatimSpan<'_>>() + 64) as u64"
-count = 1
-
-[[row]]
-id = 'limit:isotrip-value:layout-candidates'
-state = 'bypass'
-path = 'crates/isotrip-value/src/layout/compile.rs'
-anchor = 'const CANDIDATE_LIMIT: u64 = 1 << 22'
 count = 1
 
 [[row]]

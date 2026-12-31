@@ -13,13 +13,13 @@ apart from the row of a place that the register missed.
 
 | Kind | Bypass rows | Annotation rows | Definition rows |
 | --- | ---: | ---: | ---: |
-| direction | 34 | 0 | 101 |
-| limit | 26 | 49 | 0 |
+| direction | 28 | 0 | 107 |
+| limit | 25 | 49 | 0 |
 | route | 23 | 0 | 1 |
 | selector | 86 | 13 | 9 |
-| total | 169 | 62 | 111 |
+| total | 162 | 62 | 117 |
 
-The figure of the register is 169 bypass rows. Name rows are counted
+The figure of the register is 162 bypass rows. Name rows are counted
 apart. Each states how often one source file names one format:
 
 | Name rows | Count |
@@ -109,7 +109,7 @@ bounds it.
 
 | Class | Rows | State |
 | --- | ---: | --- |
-| `policy` | 26 | `bypass` |
+| `policy` | 25 | `bypass` |
 | `invariant` | 26 | `annotation` |
 | `accounting` | 23 | `annotation` |
 
@@ -210,8 +210,8 @@ octets and has no row.
 | `direction:isotrip-profile:projection-graph-write` | `isotrip-profile-1 projection graph` | `1` | `write` | graph | `crates/isotrip-profile/src/rdf.rs` | `format` | `bypass` |
 | `direction:isotrip-radio:radio-read` | `Radio-1` | `0.3` | `read` | typed records | `crates/isotrip-radio/src/lib.rs` | `format` | `bypass` |
 | `direction:isotrip-radio:radio-write` | `Radio-1` | `0.3` | `write` | typed records | `crates/isotrip-radio/src/lib.rs` | `format` | `bypass` |
-| `direction:isotrip-rdf:layout-binding-read` | `pinned fixed layout` | not stated | `read` | graph | `crates/isotrip-rdf/src/resource/layout.rs` | `format` | `bypass` |
-| `direction:isotrip-rdf:layout-binding-write` | `pinned fixed layout` | not stated | `write` | graph | `crates/isotrip-rdf/src/resource/layout.rs` | `format` | `bypass` |
+| `direction:isotrip-rdf:layout-binding-read` | `pinned fixed layout` | not stated | `read` | graph | `crates/isotrip-rdf/src/resource/layout.rs` | `format` | `definition` |
+| `direction:isotrip-rdf:layout-binding-write` | `pinned fixed layout` | not stated | `write` | graph | `crates/isotrip-rdf/src/resource/layout.rs` | `format` | `definition` |
 | `direction:isotrip-rdf:nquads-read` | `N-Quads` | `1.2` | `read` | graph | `crates/isotrip-rdf/src/read.rs` |  | `definition` |
 | `direction:isotrip-rdf:nquads-write` | `N-Quads` | `1.2` | `write` | graph | `crates/isotrip-rdf/src/write.rs` |  | `definition` |
 | `direction:isotrip-rdf:ntriples-read` | `N-Triples` | `1.2` | `read` | graph | `crates/isotrip-rdf/src/read.rs` |  | `definition` |
@@ -231,10 +231,10 @@ octets and has no row.
 | `direction:isotrip-value:frame-write` | `framed model stream` | not stated | `write` | typed values | `crates/isotrip-tree/src/events.rs` | `format` | `definition` |
 | `direction:isotrip-value:json-typed-read` | `JSON` | `RFC 8259` | `read` | typed values | `crates/isotrip-value/src/json.rs` |  | `definition` |
 | `direction:isotrip-value:json-typed-write` | `JSON` | `RFC 8259` | `write` | typed values | `crates/isotrip-value/src/json.rs` |  | `definition` |
-| `direction:isotrip-value:layout-open` | `pinned fixed layout` | not stated | `open` | typed records | `crates/isotrip-value/src/layout/image.rs` | `format` | `bypass` |
-| `direction:isotrip-value:layout-read` | `pinned fixed layout` | not stated | `read` | typed records | `crates/isotrip-value/src/layout/image.rs` | `format` | `bypass` |
-| `direction:isotrip-value:layout-relayout` | `pinned fixed layout` | not stated | `relayout` | typed records | `crates/isotrip-value/src/layout/image.rs` | `format` | `bypass` |
-| `direction:isotrip-value:layout-write` | `pinned fixed layout` | not stated | `write` | typed records | `crates/isotrip-value/src/layout/image.rs` | `format` | `bypass` |
+| `direction:isotrip-value:layout-open` | `pinned fixed layout` | not stated | `open` | typed records | `crates/isotrip-value/src/layout/image.rs` | `format` | `definition` |
+| `direction:isotrip-value:layout-read` | `pinned fixed layout` | not stated | `read` | typed records | `crates/isotrip-value/src/layout/image.rs` | `format` | `definition` |
+| `direction:isotrip-value:layout-relayout` | `pinned fixed layout` | not stated | `relayout` | typed records | `crates/isotrip-value/src/layout/image.rs` | `format` | `definition` |
+| `direction:isotrip-value:layout-write` | `pinned fixed layout` | not stated | `write` | typed records | `crates/isotrip-value/src/layout/image.rs` | `format` | `definition` |
 | `direction:isotrip-value:toml-parse` | `TOML` | `1.1` | `parse` | ordered tree | `crates/isotrip-tree/src/operation/assignment/parse.rs` |  | `definition` |
 | `direction:isotrip-value:toml-typed-read` | `TOML` | `1.1` | `read` | typed values | `crates/isotrip-tree/src/documents/typed.rs` |  | `definition` |
 | `direction:isotrip-value:toml-typed-write` | `TOML` | `1.1` | `write` | typed values | `crates/isotrip-tree/src/documents/typed.rs` |  | `definition` |

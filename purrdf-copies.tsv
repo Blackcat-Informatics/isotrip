@@ -857,13 +857,8 @@ crates/isotrip-rdf/src/resource/error.rs	isotrip_rdf::resource::error::ReadError
 crates/isotrip-rdf/src/resource/error.rs	isotrip_rdf::resource::error::ReadError::visit_outer	body/c4e56d30a95e5fbc993fb5e1ee297bf7fb29d2ecd9af61e8deb4d82baa162706	purrdf_rdf::resource::error::ReadError::visit_outer
 crates/isotrip-rdf/src/resource/error.rs	isotrip_rdf::resource::error::ReadError::visit_with_cause	body/e6e62d42c96ada263c9259382bf5ee70674c1f0a06ac7de33af587e374180c12	purrdf_rdf::resource::error::ReadError::visit_with_cause
 crates/isotrip-rdf/src/resource/error.rs	isotrip_rdf::resource::error::ValueError::fmt	body/39e37bd76862f858e58546a76b93d2a8826892e6b77a8b312d1de05a699cc30d	purrdf_rdf::resource::error::ValueError::fmt
-crates/isotrip-rdf/src/resource/layout.rs	isotrip_rdf::resource::layout::Bound::unadmitted	body/a133400f4e91fd4f5d6faa73ffcc5cfec0963699ce18562319106319b1543e45	purrdf_rdf::resource::layout::Bound::unadmitted
-crates/isotrip-rdf/src/resource/layout.rs	isotrip_rdf::resource::layout::Bound::value_error	body/a96674fbdbf727deeb62a8c37c4437e698098475a5dea3320d3d306413733142	purrdf_rdf::resource::layout::Bound::value_error
-crates/isotrip-rdf/src/resource/layout.rs	isotrip_rdf::resource::layout::LayoutBinding::bound	body/50fed335d346e946036a9479d27a28ebb1e49149292366e3d6b66cc85368a234	purrdf_rdf::resource::layout::LayoutBinding::bound
 crates/isotrip-rdf/src/resource/layout.rs	isotrip_rdf::resource::layout::LayoutBinding::read	body/1030a450c291b3640357c8fb6782b902f1847c62091eeab70d7f5d7055ebc518	purrdf_rdf::resource::layout::LayoutBinding::read
-crates/isotrip-rdf/src/resource/layout.rs	isotrip_rdf::resource::layout::LayoutBinding::write	body/640c6d571a6e5f1e8f4291c1cfe6654d73e813bbb49972943d39ae8fc724c725	purrdf_rdf::resource::layout::LayoutBinding::write
 crates/isotrip-rdf/src/resource/layout.rs	isotrip_rdf::resource::layout::LayoutTermError::source	body/f1e2607681eaa200404537249fa1fb8f4856b1b2982078f0fc0fd732ffcba907	purrdf_rdf::resource::layout::LayoutTermError::source
-crates/isotrip-rdf/src/resource/layout.rs	isotrip_rdf::resource::layout::binding_form	body/ab00f2a1ab8b8e6223875e1275ad6ef34961bfb22a26ffd4e908019ba009b104	purrdf_rdf::resource::layout::binding_form
 crates/isotrip-rdf/src/resource/layout.rs	isotrip_rdf::resource::layout::decimal_text	body/d23b725926a831899f164e910bd0ce442ea93cd273929d9a0fc8d29bead96f2d	purrdf_rdf::resource::layout::decimal_text
 crates/isotrip-rdf/src/resource/layout.rs	isotrip_rdf::resource::layout::is_canonical_decimal	body/9985ac3be4d0748d51706245153ad317dd6d34b004ebe0927f858d5cd55c6898	purrdf_rdf::resource::layout::is_canonical_decimal
 crates/isotrip-rdf/src/resource/literal.rs	isotrip_rdf::resource::literal::LiteralReader::read	body/b64ca299efa629b1935012983c7cd09cba7ffe716723f4e218336a62f73b0c36	purrdf_rdf::resource::literal::LiteralReader::read
@@ -1492,7 +1487,6 @@ crates/isotrip-value/src/layout/compile.rs	isotrip_value::layout::compile::Kind:
 crates/isotrip-value/src/layout/compile.rs	isotrip_value::layout::compile::Kind::width	body/ad217538a9d8d3802f517cf5c31b72b0ac33e704e7f9f049d748feaeca0f691c	purrdf_model::layout::compile::Kind::width
 crates/isotrip-value/src/layout/compile.rs	isotrip_value::layout::compile::Layout::access	body/c3102b4f7dd2a831d1d58a68afdc6438045975fc7a477b16544258c75083fcb2	purrdf_model::layout::compile::Layout::access
 crates/isotrip-value/src/layout/compile.rs	isotrip_value::layout::compile::Layout::check	body/2831a8701b108ab5ddfbcabc770197cafe96d026466f6e8b3b554653ad2fba7b	purrdf_model::layout::compile::Layout::check
-crates/isotrip-value/src/layout/compile.rs	isotrip_value::layout::compile::Layout::compile_pinned	body/cff7f3d84e08446f7b6ed1a04b89643dcd075bb2a562d1e0712e4b9e9a8cdbe1	purrdf_model::layout::compile::Layout::compile_pinned
 crates/isotrip-value/src/layout/compile.rs	isotrip_value::layout::compile::Layout::describe	body/9d2a1712eb66baf17da8beca323e9253b78204f0f5b2284159fb0994bd5963ff	purrdf_model::layout::compile::Layout::describe
 crates/isotrip-value/src/layout/compile.rs	isotrip_value::layout::compile::Layout::entries	body/eccd7787207832d6c3a7de7e0325267d3b3d48dfab3d2929e9d6a9f8e555cde8	purrdf_model::layout::compile::Layout::entries
 crates/isotrip-value/src/layout/compile.rs	isotrip_value::layout::compile::Layout::pins	body/8d0144d671767410d7dd555c8aa1b1bcf4a7d4efa6c843c76b27a6e180978e54	purrdf_model::layout::compile::Layout::pins
@@ -1518,8 +1512,6 @@ crates/isotrip-value/src/layout/compile.rs	isotrip_value::layout::compile::check
 crates/isotrip-value/src/layout/compile.rs	isotrip_value::layout::compile::check_names	body/2dfea6fcfe9288170c38f46851df619fde56c2b8103d6b3b21c313c46a01b437	purrdf_model::layout::compile::check_names
 crates/isotrip-value/src/layout/compile.rs	isotrip_value::layout::compile::compile_dictionaries	body/a2aff5bee42aaeb09365171c7695eae04f598df7d1b0f7650f7521f5fabf3e5e	purrdf_model::layout::compile::compile_dictionaries
 crates/isotrip-value/src/layout/compile.rs	isotrip_value::layout::compile::compile_runs	body/302cf757f1403276bb64fd6333239a0bd92bd2e9475931accd31612475813fc7	purrdf_model::layout::compile::compile_runs
-crates/isotrip-value/src/layout/compile.rs	isotrip_value::layout::compile::first_overlap	body/2471ee0967b4587b7b33e382c67da0bf1c76f5ae742e26452a1a9b2ddbcae6fd	purrdf_model::layout::compile::first_overlap
-crates/isotrip-value/src/layout/compile.rs	isotrip_value::layout::compile::first_shared_bit	body/eafb41d5fd3f6e0466dd6725d1f6f1b434116c983c4e8cfd28646bf627c94bac	purrdf_model::layout::compile::first_shared_bit
 crates/isotrip-value/src/layout/compile.rs	isotrip_value::layout::compile::fits	body/5bbe9cfd1cc95e748294d9355887c702ef5535320d8c422ddd2e2a41bd88e22a	purrdf_model::layout::compile::fits
 crates/isotrip-value/src/layout/compile.rs	isotrip_value::layout::compile::floor_div	body/14700b3cf2af36a1635843d5931b5c151e9de32d578baea70f8dc7cae245f6dc	purrdf_model::layout::compile::floor_div
 crates/isotrip-value/src/layout/compile.rs	isotrip_value::layout::compile::floor_div	shim/14700b3cf2af36a1635843d5931b5c151e9de32d578baea70f8dc7cae245f6dc	purrdf_model::layout::compile::floor_div
@@ -1527,7 +1519,6 @@ crates/isotrip-value/src/layout/compile.rs	isotrip_value::layout::compile::for_e
 crates/isotrip-value/src/layout/compile.rs	isotrip_value::layout::compile::modinv	body/6fd78024c258dee8d695ec62f7d90700d571536e9fe4f0f04e7c24fcc99df48e	purrdf_model::layout::compile::modinv
 crates/isotrip-value/src/layout/compile.rs	isotrip_value::layout::compile::pin_layout	body/8d41ce070385fa170c92dae98890552e01c426d3580d81b7aef366989bb2617e	purrdf_model::layout::compile::pin_layout
 crates/isotrip-value/src/layout/compile.rs	isotrip_value::layout::compile::pin_schema	body/119a3249e1948a9f7817c00971a4f242856c5f66ae2876588d16d91800126efb	purrdf_model::layout::compile::pin_schema
-crates/isotrip-value/src/layout/compile.rs	isotrip_value::layout::compile::progressions_share	body/e9fac650df61274c6e0060f43433bd907f7cb6d9ab74bf1a2d52ee78174a7dd2	purrdf_model::layout::compile::progressions_share
 crates/isotrip-value/src/layout/compile.rs	isotrip_value::layout::compile::single_against_run	body/73c7d17721efe83b929b5c16d9dca6fac005cb374c0b0bcadc4a15c647157b12	purrdf_model::layout::compile::single_against_run
 crates/isotrip-value/src/layout/compile.rs	isotrip_value::layout::compile::slot_number	body/207e33bbfdafe5febdcc5c25c8c7976021de5598587adc84cc58b887be697fca	purrdf_model::layout::compile::slot_number
 crates/isotrip-value/src/layout/compile.rs	isotrip_value::layout::compile::slot_number	shim/207e33bbfdafe5febdcc5c25c8c7976021de5598587adc84cc58b887be697fca	purrdf_model::layout::compile::slot_number

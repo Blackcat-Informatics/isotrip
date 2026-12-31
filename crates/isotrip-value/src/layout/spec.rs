@@ -5,7 +5,8 @@
 //! [`Layout::compile`](super::Layout::compile) validates it as a whole.
 
 /// A logical schema and the physical placement of each of its fields.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, crate::Model)]
+#[model(crate = crate)]
 pub struct LayoutSpec {
     /// The fields, records, enum dictionaries and reference tables.
     pub schema: SchemaSpec,
@@ -14,7 +15,8 @@ pub struct LayoutSpec {
 }
 
 /// The logical fields of a state image and the vocabularies they use.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, crate::Model)]
+#[model(crate = crate)]
 pub struct SchemaSpec {
     /// Every field, in any order. Identifiers and names are unique.
     pub fields: Vec<FieldSpec>,
@@ -27,7 +29,8 @@ pub struct SchemaSpec {
 }
 
 /// One logical field.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, crate::Model)]
+#[model(crate = crate)]
 pub struct FieldSpec {
     /// The stable field identifier.
     pub id: u32,
@@ -54,7 +57,8 @@ impl FieldSpec {
 }
 
 /// The value domain of one field element.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, crate::Model)]
+#[model(crate = crate)]
 pub enum KindSpec {
     /// An unsigned integer of `bits` bits.
     Unsigned {
@@ -144,7 +148,8 @@ pub struct EntrySpec {
 }
 
 /// Immutable variable-size values that reference fields address by position.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, crate::Model)]
+#[model(crate = crate)]
 pub struct TableSpec {
     /// The stable table identifier.
     pub id: u32,
@@ -155,7 +160,8 @@ pub struct TableSpec {
 }
 
 /// The size of an image and the placement of every field in it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, crate::Model)]
+#[model(crate = crate)]
 pub struct PhysicalSpec {
     /// The image size in bytes.
     pub size: u64,
@@ -166,7 +172,8 @@ pub struct PhysicalSpec {
 }
 
 /// The bit position of one field.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, crate::Model)]
+#[model(crate = crate)]
 pub struct PlacementSpec {
     /// The placed field identifier.
     pub field: u32,

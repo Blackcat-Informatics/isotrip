@@ -94,6 +94,12 @@ fixture = 'crates/isotrip/tests/loss-ledger.json'
 note = 'A supplied definition removes the white space of a loss ledger, and the installed one restores the exact source. Rewrite the registered loss matrix and the report of a conversion without a change. Withdraw the traversal and check the output limit.'
 
 [[case]]
+id = 'case:images:layout-admission'
+state = 'met'
+fixture = 'crates/isotrip/tests/image-reading.json'
+note = 'Write and read the RDF terms of an image under a supplied catalog, and move it to another layout with its losses. Change the term rules by definition, withdraw each operation and check the ceilings.'
+
+[[case]]
 id = 'case:events:record-framing'
 state = 'met'
 fixture = 'crates/isotrip/tests/event-records.jsonl'

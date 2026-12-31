@@ -39,12 +39,13 @@ ELEMENTS = "case:events:element-admission"
 ITEMS = "case:events:item-admission"
 LOSSES = "case:events:member-layout"
 RECORDS = "case:events:record-framing"
+IMAGES = "case:images:layout-admission"
 # The registered matrix of losses, in the layout of its definition.
 LOSS_MATRIX = "crates/isotrip-ledger/tests/loss-matrix.json"
 DATASETS = "case:datasets:direction-admission"
 CONTRACT = "case:exchange:contract-admission"
 PROTOCOL = "case:exchange:protocol-admission"
-REQUIRED = (PROTOCOL, CONTRACT, DATASETS, ELEMENTS, ITEMS, LOSSES, RECORDS, ASSIGNMENTS, STREAM, OUTLINE, PAGE_VERSIONS, TABLES, CLIMATE, MEMBERS, LINES, EDIT, TREE, MATRIX, PARTS)
+REQUIRED = (PROTOCOL, CONTRACT, DATASETS, ELEMENTS, ITEMS, LOSSES, RECORDS, IMAGES, ASSIGNMENTS, STREAM, OUTLINE, PAGE_VERSIONS, TABLES, CLIMATE, MEMBERS, LINES, EDIT, TREE, MATRIX, PARTS)
 JOINED = b"first member\nsecond member\n"
 PRODUCT = {"primary": b"AB\n\n~~\n".hex()}
 EXCLUDED = {
@@ -801,6 +802,62 @@ def observe_records(root, binary, source, work):
                    {"directions": [] if withdrawn else ["read", "write"]})
 
 
+def observe_images(root, binary, request, work):
+    """Change the layout and the term rules of an image and keep its command."""
+    defined = ("reading", "reading-wide", "reading-value", "reading-required", "layouts-catalog")
+    supplied = {
+        "catalog": artifact(root, "layouts-catalog", "pin"),
+        "store": {artifact(root, name, "pin"): artifact(root, name, "cbor") for name in defined},
+    }
+
+    def run(command, override=None, **authority):
+        scope = dict(supplied, **authority)
+        if override:
+            scope["storage"] = {"reading": artifact(root, override, "pin")}
+        return invoke(binary, work, dict(command, authority=scope))
+
+    def terms(temperatures, level, load):
+        def literal(text, datatype):
+            return {"datatype": "http://www.w3.org/2001/XMLSchema#" + datatype, "literal": text}
+
+        values = [("temperature", index, None if text is None else literal(text, "short"))
+                  for index, text in enumerate(temperatures)]
+        values.append(("level", 0, {"reference": "urn:example:level:" + level}))
+        values.append(("load", 0, literal(load, "decimal")))
+        return [{"field": field, "index": str(index), "term": term}
+                for field, index, term in values]
+
+    command = json.loads(request)
+    written = bytes.fromhex("d8ff000055f8").hex()
+    stored = terms(["-40", None], "high", "-12.3")
+    expect(run(command), {"status": "image", "primary": written, "fields": stored})
+    read = dict(command, source=written, set=[])
+    expect(run(read), {"status": "image", "primary": written, "fields": stored})
+
+    plus = dict(read, set=[{"field": "temperature", "index": "1", "term": {
+        "datatype": "http://www.w3.org/2001/XMLSchema#short", "literal": "+2"}}])
+    wrong = {"status": "error", "error": {"code": "E_TYPE", "record": None, "offset": None}}
+    expect(run(plus), wrong)
+    expect(run(plus, "reading-value"),
+           {"status": "image", "fields": terms(["-40", "2"], "high", "-12.3")})
+    expect(run(read, "reading-required"), {"status": "error", "error": {
+        "code": "E_EXCLUDED", "record": "urn:example:reading-required", "offset": None}})
+
+    wider = run(dict(read, to="reading-wide"))
+    expect(wider, {"status": "image", "fields": terms(["-40", None, None], "high", "-12.3"),
+                   "relayout": {"carried": ["1", "3", "4"], "dropped": [], "initialized": [],
+                                "truncated": []}})
+    narrow = run(dict(read, carrier="reading-wide", source=wider["primary"], to="reading"))
+    expect(narrow, {"status": "image", "primary": written, "relayout": {
+        "carried": ["1", "3", "4"], "dropped": [], "initialized": [],
+        "truncated": [{"elements": "1", "field": "1"}]}})
+
+    for operation in ("PlacedFields", "FieldTerms"):
+        expect(run(command, without=[operation]), WITHDRAWN)
+    for quantity, ceiling in (("Input", "5"), ("Product", "5"), ("Values", "3")):
+        expect(run(read, limits={quantity: ceiling}), OVER_CEILING)
+
+
 def check(root: Path, binary: Path) -> list[str]:
     """Require the registered behaviour on the public command."""
     try:
@@ -837,6 +894,7 @@ def check(root: Path, binary: Path) -> list[str]:
             observe_losses(root, binary, fixtures[LOSSES].read_bytes(),
                            (root / LOSS_MATRIX).read_bytes(), Path(work))
             observe_records(root, binary, fixtures[RECORDS].read_bytes(), Path(work))
+            observe_images(root, binary, fixtures[IMAGES].read_bytes(), Path(work))
             observe_documents(root, binary, fixtures[ASSIGNMENTS].read_bytes(), Path(work),
                               "toml", "TableAssignments", "TemporalAssignment", "InsertAssignment")
             observe_documents(root, binary, fixtures[STREAM].read_bytes(), Path(work),

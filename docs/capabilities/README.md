@@ -890,7 +890,7 @@ graph.
 | `read_resource` | The typed value and its `StatementLayer`, or no resource when the graph does not assert the class for the subject |
 | `write_resource` | A new frozen dataset. A refusal publishes no dataset and changes no existing one |
 | `open_resource_edit` | A `ResourceEdit` bound to the facts that it read. `ResourceEditPlan::apply` takes explicit snapshot limits and refuses when the class assertion is gone or when a field that the edit changes no longer has the facts that were read. It does not refuse a change to another field, and a plan without a change checks nothing |
-| `LayoutBinding` | The canonical term of a field in an [`isotrip_value::layout`](../../crates/isotrip-value/src/layout.rs) image, and the stored value of a term |
+| `LayoutBinding` | The canonical term of a field in an [`isotrip_value::layout`](../../crates/isotrip-value/src/layout.rs) image, and the stored value of a term, under the [terms that a definition declares](../../spec/formats/README.md#placed-fields) |
 
 Only ordinary assertions in the selected graph feed the fields and the RDF
 list spines. A reference keeps its graph and its class, and only

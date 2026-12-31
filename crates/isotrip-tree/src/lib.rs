@@ -6,6 +6,7 @@ pub mod assignment;
 pub mod documents;
 mod edit;
 pub mod events;
+pub mod image;
 mod operation;
 pub mod stream;
 pub use operation::Form;
@@ -35,6 +36,7 @@ pub fn registry() -> Registry {
         Algorithm::OrderedText,
         Algorithm::NamedMembers,
         Algorithm::FramedRecords,
+        Algorithm::PlacedFields,
         Algorithm::TableAssignments,
         Algorithm::TemporalAssignment,
         Algorithm::WideAssignment,

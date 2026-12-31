@@ -243,6 +243,9 @@ fn every_published_definition_decodes_reencodes_and_matches_its_pin() {
         let written = if pin.id.starts_with("urn:example:mapping:") {
             let spec: MappingSpec = unpack(&bytes, bytes.len()).expect("a mapping");
             canonical(&spec)
+        } else if pin.id == "urn:example:layouts" {
+            let catalog: crate::Catalog = unpack(&bytes, bytes.len()).expect("a catalog");
+            canonical(&catalog)
         } else if matches!(
             pin.id.as_str(),
             "urn:example:preservation-request" | "urn:example:exchange-protocol"

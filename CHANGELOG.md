@@ -5,6 +5,16 @@
 
 ## Packages 0.2.0
 
+- A definition can declare a fixed image: the layout of its fields and the
+  RDF term of each one. A receiver catalog registers it and the `image`
+  command reads, writes and moves it. `isotrip-tree` compiles it as
+  `image::Binding`. `Layout::compile`, `compile_shared` and `compile_pinned`
+  now take the ceiling of the overlap proof from the caller, which replaces a
+  fixed ceiling of 4,194,304. `isotrip_rdf::resource::LayoutBinding` is built
+  from declared `FieldTerm`s instead of a `Mapping`, and its methods and
+  errors name a field by its identifier. `TermFidelity` is now
+  `isotrip_format::TermSpelling`, stated when the binding is built.
+
 - An event definition can declare the framing of a stream of records, as
   lines or after a length. The catalog registers `record-lines` and
   `record-frames`, and `rewrite` accepts both names. In `isotrip-tree`,

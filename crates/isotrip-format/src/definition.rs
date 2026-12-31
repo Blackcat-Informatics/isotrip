@@ -7,9 +7,9 @@
 
 use super::{
     Amounts, Cancellation, Code, Column, DATASET, DOCUMENTS, DatasetBinding, Direction,
-    DocumentBinding, EVENTS, EventBinding, Kind, LINES, LinesBinding, MATRIX, MatrixBinding,
-    OCTETS, OUTLINE, OctetsBinding, OutlineBinding, PARTS, PartBinding, Pin, Quantity, ROWS, Store,
-    TREE,
+    DocumentBinding, EVENTS, EventBinding, IMAGE, ImageBinding, Kind, LINES, LinesBinding, MATRIX,
+    MatrixBinding, OCTETS, OUTLINE, OctetsBinding, OutlineBinding, PARTS, PartBinding, Pin,
+    Quantity, ROWS, Store, TREE,
 };
 use super::{canonical, unpack_with};
 use isotrip_value::Model;
@@ -54,6 +54,8 @@ pub enum Port {
     Dataset,
     /// A checked assignment of roles to named values.
     Record,
+    /// The typed values of the fields of one image.
+    Image,
 }
 
 /// An algorithm identity. Operand values belong to individual uses.
@@ -185,6 +187,10 @@ pub enum Algorithm {
     NamedMembers,
     /// Cut a stream into records at declared boundaries.
     FramedRecords,
+    /// Read and write the fields of an image at their declared positions.
+    PlacedFields,
+    /// Carry the value of a placed field as its declared RDF term.
+    FieldTerms,
 }
 
 /// Versioned operation interface. Bounds refer to the caller's account.
@@ -215,6 +221,8 @@ impl Algorithm {
             Self::Prefix | Self::Suffix | Self::WholeExtent | Self::FramedRecords => {
                 (Bytes, Bytes, Quantity::Input)
             }
+            Self::PlacedFields => (Bytes, Port::Image, Quantity::Fields),
+            Self::FieldTerms => (Port::Image, Port::Image, Quantity::Values),
             Self::CompactFooter => (Bytes, Chunks, Quantity::Fields),
             Self::UncompressedChunks => (Chunks, Pages, Quantity::Rows),
             Self::LevelsV1 | Self::LevelsV2 => (Pages, Values, Quantity::Cells),
@@ -809,6 +817,8 @@ pub enum Storage {
     Events(EventBinding),
     /// A native dataset document.
     Dataset(DatasetBinding),
+    /// A fixed image with a field at each pinned position.
+    Image(ImageBinding),
 }
 
 impl Storage {
@@ -826,6 +836,7 @@ impl Storage {
             Self::Documents(_) => DOCUMENTS,
             Self::Dataset(_) => DATASET,
             Self::Events(_) => EVENTS,
+            Self::Image(_) => IMAGE,
         }
     }
 
@@ -843,6 +854,7 @@ impl Storage {
             Self::Documents(binding) => &binding.read,
             Self::Dataset(binding) => &binding.read,
             Self::Events(binding) => &binding.read,
+            Self::Image(binding) => &binding.read,
         }
     }
 
@@ -860,6 +872,7 @@ impl Storage {
             Self::Documents(binding) => &binding.write,
             Self::Dataset(binding) => &binding.write,
             Self::Events(binding) => &binding.write,
+            Self::Image(binding) => &binding.write,
         }
     }
 
@@ -872,6 +885,7 @@ impl Storage {
             Self::Documents(binding) => &binding.edit,
             Self::Dataset(_)
             | Self::Events(_)
+            | Self::Image(_)
             | Self::Rows(_)
             | Self::Octets(_)
             | Self::Lines(_)
@@ -902,6 +916,7 @@ impl Storage {
             Self::Documents(binding) => &binding.exclusions,
             Self::Dataset(binding) => &binding.exclusions,
             Self::Events(binding) => &binding.exclusions,
+            Self::Image(binding) => &binding.exclusions,
         }
     }
 
@@ -917,6 +932,7 @@ impl Storage {
             | Self::Parts(_)
             | Self::Dataset(_)
             | Self::Events(_)
+            | Self::Image(_)
             | Self::Documents(_)
             | Self::Outline(_) => &[],
         }
@@ -934,6 +950,7 @@ impl Storage {
             | Self::Parts(_)
             | Self::Dataset(_)
             | Self::Events(_)
+            | Self::Image(_)
             | Self::Documents(_)
             | Self::Outline(_) => None,
         }
@@ -1212,6 +1229,7 @@ impl Registry {
             Storage::Documents(binding) => binding.check(),
             Storage::Dataset(binding) => binding.check(),
             Storage::Events(binding) => binding.check(),
+            Storage::Image(binding) => binding.check(),
             Storage::Outline(binding) => binding.check(),
             Storage::Tree(binding) => {
                 let extent = binding.extent;
@@ -1330,9 +1348,11 @@ impl Registry {
             Storage::Outline(binding) if binding.admits(direction, steps) => Port::Outline,
             Storage::Documents(binding) if binding.admits(direction, steps) => Port::Tree,
             Storage::Events(binding) if binding.admits(steps) => Port::Events,
+            Storage::Image(binding) if binding.admits(steps) => Port::Image,
             Storage::Dataset(_) if steps == [Algorithm::DatasetText] => Port::Dataset,
             Storage::Dataset(_)
             | Storage::Events(_)
+            | Storage::Image(_)
             | Storage::Documents(_)
             | Storage::Outline(_)
             | Storage::Parts(_)
@@ -1406,7 +1426,7 @@ impl Registry {
         // A model that this language edition does not state is one that the
         // receiver lacks, and the stored member list of its storage is unknown.
         if ![
-            ROWS, OCTETS, LINES, TREE, MATRIX, PARTS, OUTLINE, DOCUMENTS, EVENTS, DATASET,
+            ROWS, OCTETS, LINES, TREE, MATRIX, PARTS, OUTLINE, DOCUMENTS, EVENTS, DATASET, IMAGE,
         ]
         .contains(&spec.model.as_str())
         {
@@ -1610,6 +1630,7 @@ impl Plan {
             | Storage::Matrix(_)
             | Storage::Dataset(_)
             | Storage::Events(_)
+            | Storage::Image(_)
             | Storage::Documents(_)
             | Storage::Outline(_)
             | Storage::Parts(_) => written == read,

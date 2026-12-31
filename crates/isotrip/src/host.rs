@@ -83,6 +83,23 @@ impl Local {
             .map_or_else(|| Arc::clone(spec), |(_, reader)| reader.definition())
     }
 
+    pub(crate) fn image(&self, name: &str) -> Result<isotrip_tree::image::Binding, Code> {
+        let (alias, spec) = self
+            .registry
+            .carriers()
+            .find(|(a, _)| a.recognizes(name))
+            .ok_or(Code::Bind)?;
+        if !matches!(spec.storage, Storage::Image(_)) {
+            return Err(Code::Capability);
+        }
+        isotrip_tree::image::Binding::compile(
+            &self.registry,
+            alias.clone(),
+            self.selected(alias, spec),
+            self.limits,
+        )
+    }
+
     pub(crate) fn events(&self, name: &str) -> Result<isotrip_tree::events::Binding, Code> {
         let (alias, spec) = self
             .registry
@@ -235,7 +252,7 @@ impl Local {
             let selected = self.selected(alias, spec);
             match &selected.storage {
                 // Event-only registrations expose typed rewriting without a source cover.
-                Storage::Dataset(_) | Storage::Events(_) => (),
+                Storage::Dataset(_) | Storage::Events(_) | Storage::Image(_) => (),
                 Storage::Rows(_) => host = self.install_rows(host, alias, selected)?,
                 Storage::Documents(_) => {
                     document_trees.push(self.compile_document_tree(alias, selected)?);
@@ -373,6 +390,7 @@ fn profile_framing() -> Result<LineFraming, Code> {
         | Storage::Matrix(_)
         | Storage::Dataset(_)
         | Storage::Events(_)
+        | Storage::Image(_)
         | Storage::Documents(_)
         | Storage::Outline(_)
         | Storage::Parts(_) => Err(Code::Capability),

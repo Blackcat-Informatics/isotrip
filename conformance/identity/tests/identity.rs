@@ -7,6 +7,9 @@
 use purrdf_core::ir::RdfDataset;
 use purrdf_rdf::{SerializeGraph, serialize_dataset};
 
+/// The candidate ceiling of the overlap proof that these layouts need.
+const CANDIDATES: u64 = 1 << 22;
+
 const SOURCE: &str = "https://example.org/source";
 
 /// Every statement of a projection, so equal text means equal node identities.
@@ -202,7 +205,7 @@ fn layout_schema_and_physical_pins() {
                     placements: vec![place(1, 0), place(2, 128)],
                     reserved: vec![],
                 },
-            })
+            }, CANDIDATES)
             .unwrap();
             let pins = layout.pins();
             (pins.schema.to_string(), pins.layout.to_string())
