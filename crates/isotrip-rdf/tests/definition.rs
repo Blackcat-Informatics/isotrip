@@ -668,21 +668,48 @@ fn name_types(describe: DescriptionFn, seen: &mut BTreeMap<&'static str, Vec<&'s
     }
 }
 
+/// The description of one root type, and whether bytes hold a value of it.
+type Root = (DescriptionFn, fn(&[u8]) -> bool);
+
+/// Whether committed bytes hold a value of type `T`.
+fn holds<T: for<'de> Decode<'de> + Encode>(bytes: &[u8]) -> bool {
+    unpack::<T>(bytes, bytes.len()).is_ok()
+}
+
 /// The class of a type comes from its name alone, so every stored type that
-/// one vocabulary covers needs a name of its own.
+/// one vocabulary covers needs a name of its own. The committed files select
+/// the roots: a file of a further root type decodes as no type of this table,
+/// and a type that no file holds reaches names that the files do not.
 #[test]
 fn every_stored_type_has_a_name_of_its_own() {
+    let stored: [Root; 7] = [
+        (FormatSpec::describe, holds::<FormatSpec>),
+        (MappingSpec::describe, holds::<MappingSpec>),
+        (Catalog::describe, holds::<Catalog>),
+        (ContractSpec::describe, holds::<ContractSpec>),
+        (ProtocolSpec::describe, holds::<ProtocolSpec>),
+        (TableSpec::describe, holds::<TableSpec>),
+        (LossSpec::describe, holds::<LossSpec>),
+    ];
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/definitions");
+    let mut published = BTreeMap::new();
+    for entry in fs::read_dir(folder).expect("committed definitions") {
+        let path = entry.expect("entry").path();
+        if path.extension().is_none_or(|extension| extension != "cbor") {
+            continue;
+        }
+        let bytes = fs::read(&path).expect("committed definition");
+        let roots: Vec<_> = stored.iter().filter(|(_, holds)| holds(&bytes)).collect();
+        let [(root, _)] = roots[..] else {
+            panic!("{} has {} stored types", path.display(), roots.len());
+        };
+        name_types(*root, &mut published);
+    }
     let mut seen = BTreeMap::new();
-    for root in [
-        FormatSpec::describe,
-        MappingSpec::describe,
-        Catalog::describe,
-        ContractSpec::describe,
-        ProtocolSpec::describe,
-        TableSpec::describe,
-        LossSpec::describe,
-    ] {
+    for (root, _) in stored {
         name_types(root, &mut seen);
     }
+    assert_eq!(seen, published, "the types that the committed files reach");
+    assert_eq!(seen.len(), 97, "the types of the vocabulary");
     assert!(seen.keys().all(|name| !name.contains('-')));
 }
