@@ -1106,6 +1106,73 @@ fn a_second_name_for_one_definition_is_no_second_candidate() -> Result<(), crate
     Ok(())
 }
 
+/// The first unit file of a receiver carries each witness, and the RDF report
+/// states its registered name.
+#[test]
+fn a_witness_takes_the_name_of_its_registration() -> Result<(), crate::convert::Error> {
+    let mut spec = definition(&Alias::lookup("itp")?).ok_or("missing definition")?;
+    spec.id = "urn:example:bundle".into();
+    let mut store = Store::new();
+    let root = octets_catalog(&[("bundle", &spec)], &mut store)?;
+    let stop = Cancellation::default();
+    let mut registry = isotrip_wire::registry();
+    registry.extend(Library::open(
+        &root,
+        &store,
+        &mut Amounts::PORTABLE.clone(),
+        &stop,
+    )?)?;
+    let (alias, spec) = registry
+        .carriers()
+        .find(|(alias, _)| alias.name == "bundle")
+        .ok_or("no registration")?;
+    let file = isotrip_wire::UnitFile::compile(&registry, alias.clone(), spec.clone())?;
+    let host = crate::convert::Physical::new(Amounts::PORTABLE)
+        .datasets(isotrip_rdf::installed().to_vec())
+        .matrices(vec![isotrip_matrix::installed().clone()])
+        .units(vec![file]);
+    let engine = crate::convert::Engine::new(&stop).with_physical(host);
+    let bundle = engine.endpoint("bundle")?;
+    let text = engine.endpoint("trig")?;
+    let source = engine
+        .convert(
+            &text,
+            b"<urn:a> <urn:b> <urn:c> .\n",
+            &bundle,
+            crate::convert::Preset::Useful,
+        )?
+        .primary;
+    let product = engine.convert(&bundle, &source, &text, crate::convert::Preset::Archive)?;
+    let trig = product.ledger.trig()?;
+    assert!(trig.contains("\"bundle\""), "{trig}");
+    assert!(!trig.contains("\"itp\""), "{trig}");
+    let report = product.ledger.json()?;
+    let recovered = engine.recover_delivered(&crate::convert::Delivered {
+        source: &bundle,
+        target: &text,
+        preset: crate::convert::Preset::Archive,
+        primary: &product.primary,
+        witness: product.witness.as_deref().ok_or("a witness")?,
+        report: report.as_bytes(),
+    })?;
+    assert_eq!(recovered.media, alias.media);
+
+    // The product names the definition of its witness, so a receiver with
+    // another first unit file does not recover it.
+    let other = crate::convert::Engine::new(&stop);
+    let rows = other.endpoint("csv")?;
+    let table = engine.convert(&rows, b"a\nb\n", &rows, crate::convert::Preset::Archive)?;
+    engine.recover(&table, &rows)?;
+    let refused = other
+        .recover(&table, &rows)
+        .expect_err("another definition");
+    assert!(
+        refused.to_string().contains("evidence mismatch"),
+        "{refused}"
+    );
+    Ok(())
+}
+
 /// The archive of octets holds the media type of a registration. The order in
 /// which a supplied catalog lists two names of one definition selects neither.
 #[test]

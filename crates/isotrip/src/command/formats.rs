@@ -320,16 +320,26 @@ impl Context<'_> {
         for (alias, spec) in host.carriers() {
             let (pin, data) = isotrip_format::artifact(&spec.id, &spec.revision, spec.as_ref())?;
             let mut directions = Vec::new();
+            // The headers of a unit file also decide its directions.
+            let unit = match &spec.storage {
+                isotrip_format::Storage::Unit(_) => Some(isotrip_wire::UnitFile::compile(
+                    host,
+                    alias.clone(),
+                    spec.clone(),
+                )?),
+                _ => None,
+            };
             for (direction, name) in [
                 (Direction::Read, "read"),
                 (Direction::Write, "write"),
                 (Direction::Edit, "edit"),
             ] {
-                let available = match direction {
-                    Direction::Read | Direction::Edit => {
+                let available = match (&unit, direction) {
+                    (Some(file), _) => file.plan(direction).map(drop),
+                    (None, Direction::Read | Direction::Edit) => {
                         host.compile(spec.clone(), direction).map(drop)
                     }
-                    Direction::Write => {
+                    (None, Direction::Write) => {
                         isotrip_format::Directions::compile(host, spec.clone()).map(drop)
                     }
                 };

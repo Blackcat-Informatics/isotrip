@@ -596,6 +596,35 @@ fn unit_files(path: &Path) -> Result<()> {
     }
     spec.revision = "3".into();
     store(path, "itp-edition", &spec)?;
+
+    // The same envelopes under a registration with a name of its own.
+    let mut spec = definition(&Alias::lookup("itp")?).ok_or(Code::Capability)?;
+    spec.id = "urn:example:bundle".into();
+    let pin = store(path, "bundle", &spec)?;
+    named(path, "bundle", "application/vnd.example.bundle", pin)?;
+
+    // A second name for the installed octets, with a media type of its own.
+    let spec = definition(&Alias::lookup("bytes")?).ok_or(Code::Capability)?;
+    let pin = store(path, "opaque", &spec)?;
+    named(path, "opaque", "application/vnd.example.opaque", pin)
+}
+
+/// A catalog that registers one definition as `name`.
+fn named(path: &Path, name: &str, media: &str, pin: Pin) -> Result<()> {
+    let catalog = Catalog {
+        language: 1,
+        carriers: vec![Registration {
+            name: name.into(),
+            alternate: None,
+            token: name.into(),
+            media: media.into(),
+            time: TimeDisplay::Rfc3339,
+            pin,
+        }],
+        imports: Vec::new(),
+    };
+    let file = format!("{name}-catalog");
+    publish(path, &file, &format!("urn:example:{file}"), "1", &catalog)?;
     Ok(())
 }
 
@@ -641,26 +670,8 @@ fn tables(path: &Path) -> Result<()> {
         return Err(Code::Schema.into());
     };
     binding.delimiter = b'\t';
-    let carriers = vec![Registration {
-        name: "tabbed".into(),
-        alternate: None,
-        token: "tabbed".into(),
-        media: "text/tab-separated-values".into(),
-        time: TimeDisplay::Rfc3339,
-        pin: store(path, "tabbed", &spec)?,
-    }];
-    let catalog = Catalog {
-        language: 1,
-        carriers,
-        imports: Vec::new(),
-    };
-    publish(
-        path,
-        "tabbed-catalog",
-        "urn:example:tabbed-catalog",
-        "1",
-        &catalog,
-    )?;
+    let pin = store(path, "tabbed", &spec)?;
+    named(path, "tabbed", "text/tab-separated-values", pin)?;
     let mut unit = installed;
     for asset in &mut unit.assets {
         if let isotrip_format::TableAsset::Records { profile, writer } = asset {

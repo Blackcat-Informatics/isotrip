@@ -9,7 +9,12 @@
   it as `itp`. A receiver can supply another definition or withdraw an
   envelope. `convert::Format::Unit` replaces `Format::Itp`, and
   `Format::unit` gives the installed registration. A step that reads or
-  writes an archive names its definition in `pins`. A header that no envelope
+  writes an archive, its witness included, names its definition in `pins`. A
+  report with such a step has other bytes, so recover an older one with the
+  release that wrote it. `Step::witness_file` holds the name and the pin.
+  `Recovered::media` gives the registered media type of an archive and of
+  an RDF syntax, where it gave `application/octet-stream` before, and
+  `Endpoint::reserved` no longer holds `itp`. A header that no envelope
   has is refused with `E_TYPE`. A program that builds its own registry for
   the engine joins `isotrip_wire::registry()` before it writes a witness. The
   catalog root changes.

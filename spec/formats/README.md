@@ -500,9 +500,10 @@ their operations and the definition does not exclude them.
 
 The [binary specification](../../reference/isotrip-0.3/isotrip-specification-0.3.md) fixes the octets inside
 an envelope. The catalog registers `itp`. The first registration of a unit
-file also carries the witness of each conversion. Headers that the receiver
-does not implement leave the registration without a reader. A conversion
-that needs no witness still runs.
+file also carries the witness of each conversion. A registration whose
+headers the receiver does not implement keeps its name and its place, and
+each use of it is refused with `E_CAPABILITY`. A conversion that needs no
+witness still runs.
 
 ### Dataset documents
 

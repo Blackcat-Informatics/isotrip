@@ -25,26 +25,29 @@ pub struct UnitFile {
 }
 
 impl UnitFile {
-    /// Compile the registered directions.
+    /// Compile the registered directions. A definition with headers that this
+    /// package does not implement keeps its registration and has no direction.
     /// # Errors
-    /// Refuse another model, invalid headers and, as [`Code::Capability`],
-    /// headers of an edition that this package does not implement.
+    /// Refuse another model and an invalid definition.
     pub fn compile(registry: &Registry, alias: Alias, spec: Arc<FormatSpec>) -> Result<Self, Code> {
         let Storage::Unit(binding) = &spec.storage else {
             return Err(Code::Bind);
         };
         let headers = &binding.headers;
-        for (header, mode) in [
+        let implemented = [
             (&headers.directory, Mode::Archive),
             (&headers.chain, Mode::Stream),
             (&headers.single, Mode::Compact),
-        ] {
-            if *header != mode.header() {
-                return Err(Code::Capability);
-            }
-        }
+        ]
+        .into_iter()
+        .all(|(header, mode)| *header == mode.header());
+        let traversals = if implemented {
+            Traversals::compile(registry, alias, spec)?
+        } else {
+            Traversals::compile(&Registry::new([]), alias, spec)?
+        };
         Ok(Self {
-            traversals: Arc::new(Traversals::compile(registry, alias, spec)?),
+            traversals: Arc::new(traversals),
         })
     }
 

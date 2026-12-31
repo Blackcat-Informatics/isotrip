@@ -274,17 +274,11 @@ impl Local {
             match &selected.storage {
                 // Event-only registrations expose typed rewriting without a source cover.
                 Storage::Dataset(_) | Storage::Events(_) | Storage::Image(_) => (),
-                Storage::Unit(_) => {
-                    // Headers of another edition leave this registration without
-                    // a reader and take no other operation with it.
-                    let file =
-                        isotrip_wire::UnitFile::compile(&self.registry, alias.clone(), selected);
-                    match file {
-                        Ok(file) => units.push(file),
-                        Err(Code::Capability) => (),
-                        Err(code) => return Err(code),
-                    }
-                }
+                Storage::Unit(_) => units.push(isotrip_wire::UnitFile::compile(
+                    &self.registry,
+                    alias.clone(),
+                    selected,
+                )?),
                 Storage::Rows(_) => host = self.install_rows(host, alias, selected)?,
                 Storage::Documents(_) => {
                     document_trees.push(self.compile_document_tree(alias, selected)?);

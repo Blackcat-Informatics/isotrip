@@ -404,7 +404,7 @@ pub(super) fn dataset(ledger: &Ledger, refusal: Option<&Refusal>) -> Result<Stri
         formats: ledger
             .steps
             .iter()
-            .map(|s| s.witness_format.clone())
+            .map(|s| s.witness_file.as_ref().map(|(name, _)| name.clone()))
             .collect(),
     };
     w.class(report, "ExchangeReport")?;

@@ -189,8 +189,9 @@ pub struct Step {
     pub primary: String,
     /// SHA-256 of the recovery archive, if any.
     pub witness: Option<String>,
-    /// The registration that reads the recovery archive, if any.
-    pub witness_format: Option<String>,
+    /// The name of the registration that writes the recovery archive and the
+    /// pin of its definition, if there is an archive.
+    pub witness_file: Option<(String, Arc<super::Pin>)>,
 }
 
 impl Step {
@@ -208,7 +209,7 @@ impl Step {
             returned: None,
             primary: String::new(),
             witness: None,
-            witness_format: None,
+            witness_file: None,
         }
     }
 
@@ -994,8 +995,16 @@ fn digest_text(text: &str) -> bool {
 /// The records of the definitions that select a step, each with its direction
 /// and canonical pin.
 fn pin_records(step: &Step) -> Result<Vec<PinRecord>> {
+    // A target that is an archive already names the definition of its witness.
+    let witness = step
+        .witness_file
+        .iter()
+        .map(|(_, pin)| (super::Direction::Write, Arc::clone(pin)))
+        .filter(|written| !step.definitions.contains(written));
     step.definitions
         .iter()
+        .cloned()
+        .chain(witness)
         .map(|(direction, pin)| {
             let direction = match direction {
                 super::Direction::Read => "read",

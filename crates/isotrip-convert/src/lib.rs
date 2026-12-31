@@ -509,11 +509,13 @@ impl<'a> Engine<'a> {
     }
 
     /// Record the digests of the artifacts of a step and the registration that
-    /// reads its witness.
+    /// writes its witness.
     fn seal(&self, step: &mut Step, primary: &[u8], witness: Option<&[u8]>) -> Result<()> {
         step.seal(primary, witness);
         if witness.is_some() {
-            step.witness_format = Some(self.witness_file()?.alias().name.clone());
+            let file = self.witness_file()?;
+            let pin = file.plan(Direction::Write)?.pin().clone();
+            step.witness_file = Some((file.alias().name.clone(), Arc::new(pin)));
         }
         Ok(())
     }

@@ -162,7 +162,7 @@ count = 1
 state = 'definition'
 case = 'case:units:envelope-admission'
 kind = 'table'
-note = 'Every endpoint takes its media type from its registration.'
+note = 'Every endpoint takes its media type from its registration. The case shows it in an asset. The unit test of a named witness shows it for the file of a unit, whose media type no command reply states.'
 
 [[selector]]
 id = 'selector:isotrip-convert:format-name'
@@ -250,7 +250,7 @@ count = 1
 state = 'definition'
 case = 'case:units:envelope-admission'
 kind = 'default'
-note = 'The report names the registration that carried the witness.'
+note = 'The report names the registration that carried the witness. The case shows its pin. The unit test of a named witness shows its name, which only the RDF form of the report states.'
 
 [[selector]]
 id = 'selector:isotrip-convert:typed-assets'

@@ -728,6 +728,51 @@ def observe_unit_files(root, binary, directory, work):
     for name, authority in ((None, {"without": ["DirectoryRecords"]}), ("itp-edition", {})):
         expect(run(table, witnessed, name, **authority), WITHDRAWN)
         expect(run(table, plain, name, **authority), converted)
+        for source, route in ((directory, read), (chain, read), (table, ("csv", "itp"))):
+            expect(run(source, route, name, **authority), WITHDRAWN)
+
+    # The definition that writes a witness is a part of its evidence, and the
+    # reader of a witness follows its registration.
+    made = run(table, witnessed, "itp")
+    if pin not in [entry["pin"] for entry in made["ledger"]["steps"][-1]["pins"]]:
+        raise ValueError("the step does not name the definition of its witness")
+    back = {"op": "recover_transcode", "from": "csv", "to": "json+archive",
+            **{key: made[key] for key in ("primary", "witness", "report")}}
+    expect(ask(back, "itp"), {"status": "recovered", "source": table.hex()})
+    other = {"status": "error", "error": {"code": "E_EVIDENCE", "record": None, "offset": None}}
+    for name in (None, "itp-narrow"):
+        expect(ask(back, name), other)
+    expect(ask(dict(back, witness=chain.hex()), "itp-narrow"), {"status": "error", "error": {
+        "code": "E_EXCLUDED", "record": "urn:example:unit-file", "offset": None}})
+
+    # Another registration has its own name and never replaces the first one.
+    def named(catalog, *others):
+        store = {artifact(root, name, "pin"): artifact(root, name, "cbor")
+                 for name in (catalog, catalog + "-catalog", *others)}
+        return {"catalog": artifact(root, catalog + "-catalog", "pin"), "store": store}
+
+    bundle = named("bundle")
+    made = ask({"op": "transcode", "from": "csv", "to": "bundle", "source": table.hex()}, **bundle)
+    expect(made, converted)
+    returned = ask({"op": "transcode", "from": "bundle", "to": "csv", "source": made["primary"]},
+                   **bundle)
+    expect(returned, {**converted, "primary": table.hex()})
+    written, admitted = made["ledger"]["steps"][-1], returned["ledger"]["steps"][0]
+    if (written["to"], admitted["from"]) != ("bundle", "bundle"):
+        raise ValueError("a step does not state the registered name of a unit file")
+    # Nothing compares the reading of a unit with its octets.
+    if admitted["projected"] is not None or admitted["realized"] is not None:
+        raise ValueError("the admission of a unit file states an observation")
+    lost = named("bundle", "itp-edition")
+    lost["storage"] = {"itp": artifact(root, "itp-edition", "pin")}
+    expect(ask({"op": "transcode", "from": "csv", "to": "json+archive", "source": table.hex()},
+               **lost), WITHDRAWN)
+    # An asset takes the media type of the registration that read it.
+    held = ask({"op": "transcode", "from": "opaque", "to": "bytes.gz+archive",
+                "source": table.hex()}, **named("opaque"))
+    expect(held, converted)
+    if b"application/vnd.example.opaque" not in bytes.fromhex(held["witness"]):
+        raise ValueError("the archive does not hold the registered media type")
 
 
 def observe_parts(root, binary, source, work):

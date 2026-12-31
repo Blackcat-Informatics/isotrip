@@ -267,7 +267,10 @@ fn every_published_definition_decodes_reencodes_and_matches_its_pin() {
             canonical(&spec)
         } else if matches!(
             pin.id.as_str(),
-            "urn:example:layouts" | "urn:example:tabbed-catalog"
+            "urn:example:layouts"
+                | "urn:example:tabbed-catalog"
+                | "urn:example:bundle-catalog"
+                | "urn:example:opaque-catalog"
         ) {
             let catalog: crate::Catalog = unpack(&bytes, bytes.len()).expect("a catalog");
             canonical(&catalog)

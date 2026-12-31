@@ -65,8 +65,9 @@ first step.
 A refused recovery is an error with no product: `E_EVIDENCE` for a difference
 in the primary, the witness, the report or the reader, and the code of the
 failed read when the witness does not parse as an archive (`E_TYPE` for a
-witness without the header of an envelope, an empty one included, and
-`E_LIMIT` for one that ends early or has trailing bytes). A recovery takes
+witness without the header of an envelope, an empty one included, `E_LIMIT`
+for trailing bytes, and `E_ROUTE` or `E_LIMIT` for a witness that ends
+early, by the part that is incomplete). A recovery takes
 no prior data, so a request that names `priors` is refused with `E_EVIDENCE`.
 The reply claims no edit law.
 
@@ -325,7 +326,7 @@ them. A record that was never written is `null`, and an unknown count has no
 step. Each entry has a `direction`, `read` or `write`, and the canonical
 `pin` in lowercase hexadecimal, which holds the identifier, revision and
 digest of the definition. A step that reads or writes an archive lists the
-definition of its unit file. A step that reads or writes a typed file, or
+definition of its unit file, for the archive of its witness too. A step that reads or writes a typed file, or
 writes a matrix or an ordered document, also lists a supplied [table definition](../../spec/formats/README.md#8-structural-language-1).
 The list is empty for a typed file without a binding under
 the installed table definition. The steps stand in execution
