@@ -639,6 +639,11 @@ def observe_tables(root, binary, pages, rows, work):
         expect(run(pages, move, without=without), {"status": "error"})
         if ask({"op": "discover"}, without=without)["columnar"]:
             raise ValueError("discovery lists a table without a counterpart")
+    # A file that is still read to text is no target without a readable source.
+    for operation, name in (("Batches", "parquet"), ("Prefix", "arrow")):
+        listed = ask({"op": "discover"}, without=[operation])["columnar"]
+        if [(route["format"], route["direction"]) for route in listed] != [(name, "read")]:
+            raise ValueError("discovery lists a target that no table reaches")
     # The text follows a registration that another receiver does not know.
     names = ("tabbed", "tabbed-catalog", "table-unit-tabbed")
     scope = {"catalog": artifact(root, "tabbed-catalog", "pin"),

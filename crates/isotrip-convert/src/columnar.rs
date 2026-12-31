@@ -1281,9 +1281,9 @@ impl<'a> Engine<'a> {
         routes
     }
 
-    /// The directions of [`Self::routes`] in which a whole table converts:
-    /// through a unit whose text has a writer, or straight between two files
-    /// of which one is read and the other written.
+    /// The directions of [`Self::routes`] in which a whole table converts.
+    /// A file is read to a unit whose text has a writer, or straight to
+    /// another file. It is written only from another file that can be read.
     /// # Errors
     /// Refuse a table definition that does not resolve.
     pub fn table_routes(&self) -> Result<Vec<Route>> {
@@ -1308,7 +1308,11 @@ impl<'a> Engine<'a> {
                 .iter()
                 .any(|other| other.format != route.format && other.direction != route.direction)
         };
-        let kept = |route: &&Route| through || (table.unit.rules().direct && paired(route));
+        let direct = table.unit.rules().direct;
+        let kept = |route: &&Route| match route.direction {
+            Direction::Write => (through || direct) && paired(route),
+            _ => through || (direct && paired(route)),
+        };
         Ok(routes.iter().filter(kept).cloned().collect())
     }
 

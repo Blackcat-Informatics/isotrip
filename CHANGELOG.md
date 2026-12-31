@@ -38,7 +38,10 @@
   `canonical_codec_name`, `supports_quads`, `supports_stars` and
   `is_projection`, the constants `LOSS_*` and the lists `*_CODECS` of
   `isotrip-ledger` are removed. `contract` also lists
-  `empty-named-graph-dropped`, which `pair_loss_ledger` left out.
+  `empty-named-graph-dropped`, which `pair_loss_ledger` left out. For a name
+  or a pair that the registry does not hold, `contract` gives an empty
+  ledger where `pair_loss_ledger` panicked, so check a name with
+  `LossProfile::registered_pairs`.
 
 - A loss definition states each loss of a conversion: its code, its meaning,
   its distinction and the targets that can realize it. A receiver supplies

@@ -26,10 +26,10 @@ pub use profile::{LossDefinition, LossProfile, LossProfileError, LossSoundnessEr
 ///
 /// Two construction disciplines share this type:
 ///
-/// - **contract** (compile-time): built via [`LossLedger::contract`] from
-///   `&'static str` literals wrapped in [`Cow::Borrowed`] — zero-alloc. Every
-///   `code` in a contract ledger is unique (a duplicate panics at
-///   construction). [`LossProfile::contract`] gives the one of a pair.
+/// - **contract**: built via [`LossLedger::contract`] and states what a
+///   conversion can lose. Every `code` in a contract ledger is unique (a
+///   duplicate panics at construction). [`LossProfile::contract`] gives the
+///   one of a pair and copies both names into each entry.
 /// - **record** (runtime): built via [`LossLedger::record`] while an actual
 ///   conversion runs, using owned (`Cow::Owned`) strings. Duplicates are
 ///   expected — the same code can fire many times over one input — and each

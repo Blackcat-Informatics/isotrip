@@ -968,11 +968,13 @@ profile command gives it. A second binding for one codec answers
 `E_ROUTE`. The receiver reports physical exclusions, exhausted ceilings
 and missing operations with the [format codes](../../examples/format-exchange.md).
 None of these returns a product. The `columnar` member of
-discovery lists each direction of the build and whether it needs a
-binding, which a command supplies through these members. It is empty when
+discovery lists each direction in which a whole table converts and whether
+it needs a binding, which a command supplies through these members. It lists
+the writer of a file only while another file can be read. It is empty when
 the receiver withdraws the definition of the report or its operation, since
 every conversion states its report. It is also empty when the table
-definition permits no direct transfer and its text has no writer. A table
+definition permits no direct transfer and its text has no writer, or when
+that text has no writer and no file has a counterpart to convert with. A table
 definition that names an unknown writer refuses discovery with `E_BIND`.
 
 | Request | Ledger operation | Result |

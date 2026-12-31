@@ -92,7 +92,8 @@ impl LossProfile {
         Self::default().extend(definitions)
     }
 
-    /// Select the pairs that a caller declares, alone.
+    /// Select the pairs that a caller declares, alone. One code can have
+    /// another meaning for another pair, which [`Self::extend`] refuses.
     /// # Errors
     /// Refuse a pair that has one code twice with [`Code::Conflict`].
     pub fn declared(pairs: &PairSpec<'_>) -> Result<Self, Code> {
@@ -425,6 +426,8 @@ mod tests {
             rule("", &["a"], &["b"]),
             rule("lost", &[], &["b"]),
             rule("lost", &["a"], &[]),
+            rule("lost", &["a"], &["a"]),
+            rule("lost", &["a", ""], &["b"]),
         ] {
             assert_eq!(
                 read(vec![bad], &mut Amounts::PORTABLE.clone()),
@@ -436,5 +439,17 @@ mod tests {
         left.set(isotrip_format::Quantity::Fields, 3);
         let wide = vec![rule("lost", &["a", "b"], &["c", "d"])];
         assert_eq!(read(wide, &mut left), Err(Code::Limit));
+        // A profile holds the note for each pair, so a short declaration of
+        // many pairs costs what they hold.
+        let names: Vec<String> = (0..60).map(|index| format!("name-{index}")).collect();
+        let names = || names.iter().map(|name| name.clone().into()).collect();
+        let long = PairRule {
+            code: "lost".into(),
+            note: "x".repeat(60_000).into(),
+            from: names(),
+            to: names(),
+        };
+        let left = &mut Amounts::PORTABLE.clone();
+        assert_eq!(read(vec![long], left), Err(Code::Limit));
     }
 }

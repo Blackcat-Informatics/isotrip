@@ -35,8 +35,9 @@ impl<'a> PairSpec<'a> {
     /// Read a declaration in its canonical form.
     /// # Errors
     /// Refuse a malformed declaration, an unknown language, a rule with an
-    /// empty member, an exhausted account and cancellation. Each pair of a rule
-    /// costs one field.
+    /// empty text or without a pair, an exhausted account and cancellation.
+    /// Each pair of a rule costs one field and the declaration bytes of its two
+    /// names, its code and its note, since a profile holds them for each pair.
     pub fn read(bytes: &'a [u8], left: &mut Amounts, stop: &Cancellation) -> Result<Self, Code> {
         left.spend(Quantity::DeclarationBytes, bytes.len())
             .map_err(|_quantity| Code::Limit)?;
@@ -45,11 +46,28 @@ impl<'a> PairSpec<'a> {
             return Err(Code::Schema);
         }
         for rule in &spec.rules {
-            let pairs = rule.from.len().saturating_mul(rule.to.len());
-            if pairs == 0 || rule.code.is_empty() || rule.note.is_empty() {
+            let (from, to) = (rule.from.len(), rule.to.len());
+            let pairs = from.saturating_mul(to);
+            let unnamed = rule.from.iter().chain(&rule.to).any(|name| name.is_empty());
+            if pairs == 0
+                || (from == 1 && rule.from == rule.to)
+                || unnamed
+                || rule.code.is_empty()
+                || rule.note.is_empty()
+            {
                 return Err(Code::Schema);
             }
+            let length = |names: &BTreeSet<Cow<'_, str>>| {
+                names
+                    .iter()
+                    .fold(0_usize, |sum, name| sum.saturating_add(name.len()))
+            };
+            let texts = pairs
+                .saturating_mul(rule.code.len().saturating_add(rule.note.len()))
+                .saturating_add(to.saturating_mul(length(&rule.from)))
+                .saturating_add(from.saturating_mul(length(&rule.to)));
             left.spend(Quantity::Fields, pairs)
+                .and_then(|()| left.spend(Quantity::DeclarationBytes, texts))
                 .map_err(|_quantity| Code::Limit)?;
         }
         Ok(spec)

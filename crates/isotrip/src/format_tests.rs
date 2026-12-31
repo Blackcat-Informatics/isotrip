@@ -391,9 +391,17 @@ fn receiver_choices_apply_to_discovery_and_transcode() -> Check {
         .with("op", "discover")
         .with("authority", without)
         .into());
+    // The file that is left converts to text and has no table to be written from.
+    let [only] = discovery["columnar"]
+        .as_array()
+        .ok_or("directions")?
+        .as_slice()
+    else {
+        return Err("one direction".into());
+    };
     assert_eq!(
-        discovery["columnar"].as_array().ok_or("directions")?.len(),
-        2
+        (&only["format"], &only["direction"]),
+        (&"parquet".into(), &"read".into())
     );
     assert!(
         discovery["profile"]["directions"]
@@ -790,6 +798,44 @@ fn octets_catalog(entries: &[(&str, &FormatSpec)], store: &mut Store) -> Result<
     let (root, data) = artifact("urn:example:catalog", "1", &publication)?;
     store.insert(root.clone(), data);
     Ok(root)
+}
+
+/// Text beside a typed file is no spelling of its rows where a registration of
+/// this receiver has its media type, whatever the model of that registration.
+#[test]
+fn the_registrations_of_a_command_name_the_text_beside_a_typed_file()
+-> Result<(), crate::convert::Error> {
+    use crate::convert::{Format, Preset, Unit, portable_limits};
+    use isotrip_model::Asset;
+    let stop = Cancellation::default();
+    let asset = |media: &str, source: &[u8]| Asset {
+        profile: 0,
+        media: media.into(),
+        source: source.to_vec(),
+    };
+    let assets = vec![
+        asset(&Alias::lookup("parquet")?.media, DATA),
+        asset("application/x-reading", b"a b"),
+    ];
+    let empty = purrdf_core::RdfDatasetBuilder::new().freeze()?;
+    let unit = Unit::attach(empty, assets, portable_limits().2.unit, &stop)?;
+    let engine = crate::engine(&stop, Amounts::PORTABLE);
+    let archive = engine.export(&unit, &Format::unit().into(), Preset::Useful)?;
+    let mut request = transcode("itp", "csv", &archive.primary);
+    assert_eq!(run(&request)["error"]["code"], "E_EXCLUDED");
+
+    let data = include_bytes!("../../../examples/definitions/reading.cbor");
+    let spec: FormatSpec = unpack(data, data.len())?;
+    let mut store = Store::new();
+    let root = octets_catalog(&[("reading", &spec)], &mut store)?;
+    let supplied = command("describe", &root, &store);
+    request["authority"] = Object::new()
+        .with("catalog", supplied["root"].clone())
+        .with("store", supplied["store"].clone())
+        .into();
+    let reply = run(&request);
+    assert_eq!(reply["status"], "converted", "{reply}");
+    Ok(())
 }
 
 #[test]
