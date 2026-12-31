@@ -251,15 +251,18 @@ A table definition states how a unit holds a physical table. `assets` lists
 the assets in order: the source file once, and the rows as text at most
 once. Each has its asset profile, and the text names the registration that
 writes it. A unit holds a table only if every asset has the stated place,
-profile and media type. `columns` is the fewest columns of an admitted
-table. `exact` lists the column properties that a source shares with a
-declared target binding. Name, kind and scale are always among them, since
-a cell would otherwise change its meaning. `losses` names a registered loss
-for each distinction that the text omits: the schema, a null and a list.
-`direct` permits a transfer between two tables without a unit. The
-installed definition is implicit. A step that reads or writes a table under
-a supplied one names its pin, and a replay under another definition is
-refused.
+profile and media type. A unit that holds a table in the form of another
+definition is refused, since an export would pass its rows over. `columns`
+is the fewest columns of an admitted table. `exact` lists the column
+properties that a source shares with a declared target binding. Name, kind
+and scale are always among them, since a cell would otherwise change its
+meaning. `omissions` lists the distinctions that the text of a table may
+omit, a null and the structure of a list. Each one that a text omits is a
+loss at its cell, and a table that holds another one has no text. `direct`
+permits a transfer between two tables without a unit. `E_EXCLUDED` names
+the definition that excludes a table. The installed definition is implicit.
+A step that reads or writes a typed file, or writes text, under a supplied
+one names its pin, and a replay under another definition is refused.
 
 The matrix mapping names the text, sequence and batch endpoints, their
 directions, the two compared features and the spelling witness. It orders

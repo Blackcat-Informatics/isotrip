@@ -72,22 +72,22 @@ note = 'The declared type, coefficient width, precision, epoch, list names and l
 [[selector]]
 id = 'selector:isotrip-convert:columnar-list'
 path = 'crates/isotrip-format/src/table.rs'
-anchor = 'Cell::List(_) => Some(&self.list),'
+anchor = 'Cell::List(_) => Some(Self::List),'
 count = 1
 state = 'definition'
 case = 'case:columnar:unit-admission'
 kind = 'policy'
-note = 'The definition names the registered loss of a list in the text of a table.'
+note = 'The definition decides whether the text of a table may omit the structure of a list.'
 
 [[selector]]
 id = 'selector:isotrip-convert:columnar-null'
 path = 'crates/isotrip-format/src/table.rs'
-anchor = 'Cell::Null => Some(&self.null),'
+anchor = 'Cell::Null => Some(Self::Null),'
 count = 1
 state = 'definition'
 case = 'case:columnar:unit-admission'
 kind = 'policy'
-note = 'The definition names the registered loss of a null in the text of a table.'
+note = 'The definition decides whether the text of a table may omit a null.'
 
 [[selector]]
 id = 'selector:isotrip-convert:convert-value'
@@ -212,7 +212,7 @@ note = 'The registered tree binding supplies the named records accepted by the s
 [[selector]]
 id = 'selector:isotrip-convert:records-typed-original'
 path = 'crates/isotrip-convert/src/records.rs'
-anchor = 'if let Some(table) = self.table_unit(unit) {'
+anchor = 'if let Some(table) = self.table_unit(unit)? {'
 count = 1
 state = 'definition'
 case = 'case:columnar:unit-admission'
@@ -231,12 +231,12 @@ note = 'The writer refuses every document format but CSV and JSON without a matc
 [[selector]]
 id = 'selector:isotrip-convert:refuse-empty-schema'
 path = 'crates/isotrip-convert/src/columnar.rs'
-anchor = 'fn admit_columns('
+anchor = '|count| count < table.rules().columns)'
 count = 1
 state = 'definition'
 case = 'case:columnar:unit-admission'
 kind = 'refusal'
-note = 'The definition states the fewest columns of a table that a unit holds.'
+note = 'The definition states the fewest columns of an admitted table.'
 
 [[selector]]
 id = 'selector:isotrip-convert:report-witness-format'

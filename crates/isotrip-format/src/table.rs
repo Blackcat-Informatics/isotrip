@@ -81,25 +81,22 @@ impl ColumnProperty {
     }
 }
 
-/// The registered losses of the text spelling of a table. The spelling omits
-/// all three distinctions, so a definition names a loss for each of them.
-#[derive(Debug, Clone, PartialEq, Eq, Model)]
-pub struct TableLosses {
-    /// The types and the nullability of the columns.
-    pub schema: String,
-    /// A null cell.
-    pub null: String,
-    /// The boundaries and the nulls of a list.
-    pub list: String,
+/// A distinction that the text of a table does not state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Model)]
+pub enum Omission {
+    /// A null, which reads as empty text.
+    Null,
+    /// The boundaries and the nulls of a list, which reads as joined text.
+    List,
 }
 
-impl TableLosses {
-    /// The loss of one cell, or `None` for a cell that its text states.
+impl Omission {
+    /// What the text of `cell` omits, if anything.
     #[must_use]
-    pub fn cell(&self, cell: &Cell) -> Option<&str> {
+    pub const fn of(cell: &Cell) -> Option<Self> {
         match cell {
-            Cell::Null => Some(&self.null),
-            Cell::List(_) => Some(&self.list),
+            Cell::Null => Some(Self::Null),
+            Cell::List(_) => Some(Self::List),
             Cell::Text(_) | Cell::Scaled(_) | Cell::Utc(_) => None,
         }
     }
@@ -113,12 +110,13 @@ pub struct TableSpec {
     /// The assets of the unit in order: the source once, and its records at
     /// most once.
     pub assets: Vec<TableAsset>,
-    /// Fewest columns of a table that a unit holds.
+    /// Fewest columns of an admitted table.
     pub columns: u32,
     /// Column properties that a source and its target binding must share.
     pub exact: BTreeSet<ColumnProperty>,
-    /// Losses of the text spelling.
-    pub losses: TableLosses,
+    /// The distinctions that the text of a table may omit. A table that holds
+    /// another one has no text.
+    pub omissions: BTreeSet<Omission>,
     /// Whether two tables convert by their rows, without a unit between them.
     pub direct: bool,
 }
@@ -155,16 +153,12 @@ impl Record for TableSpec {
             .iter()
             .filter(|asset| matches!(asset, TableAsset::Source { .. }))
             .count();
-        let losses = &self.losses;
         if self.language != 1
             || sources != 1
             || self.assets.len() > 2
             || !ColumnProperty::REQUIRED
                 .iter()
                 .all(|property| self.exact.contains(property))
-            || losses.schema == losses.null
-            || losses.schema == losses.list
-            || losses.null == losses.list
         {
             return Err(Code::Schema);
         }

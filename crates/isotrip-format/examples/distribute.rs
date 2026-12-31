@@ -270,7 +270,7 @@ fn parts() -> FormatSpec {
 
 /// A unit that holds a table by its source file and its rows as text.
 fn table(writer: String) -> isotrip_format::TableSpec {
-    use isotrip_format::{ColumnProperty, TableAsset, TableLosses, TableSpec};
+    use isotrip_format::{ColumnProperty, Omission, TableAsset, TableSpec};
     TableSpec {
         language: 1,
         assets: vec![
@@ -284,11 +284,7 @@ fn table(writer: String) -> isotrip_format::TableSpec {
             ColumnProperty::Scale,
         ]
         .into(),
-        losses: TableLosses {
-            schema: "record-schema-omitted".into(),
-            null: "null-cell-empty".into(),
-            list: "list-cell-joined".into(),
-        },
+        omissions: [Omission::Null, Omission::List].into(),
         direct: true,
     }
 }

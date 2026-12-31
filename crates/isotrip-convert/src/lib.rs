@@ -122,6 +122,8 @@ pub enum Restored {
 pub struct Recovered {
     /// The unit that the witness archives.
     pub unit: Unit,
+    /// The place of the source document among the assets of the unit.
+    position: usize,
     /// What the unit restores.
     pub restored: Restored,
     /// The media of the source format, without its layers.
@@ -134,6 +136,12 @@ pub struct Recovered {
 }
 
 impl Recovered {
+    /// The source document that the unit carries, if it has an asset.
+    #[must_use]
+    pub fn original(&self) -> Option<&Asset> {
+        self.unit.assets().get(self.position)
+    }
+
     /// Whether the delivered outputs bind every claim of the report.
     #[must_use]
     pub fn verified(&self) -> bool {
@@ -630,7 +638,7 @@ impl<'a> Engine<'a> {
                 selection: View::Expanded,
             });
         }
-        if self.transfers(&source.format, &target.format) {
+        if self.transfers(&source.format, &target.format)? {
             return self.transfer(ledger, &bytes, &source.format, target, preset);
         }
         let unit = self.read(source.format.clone(), &bytes)?;
@@ -736,9 +744,14 @@ impl<'a> Engine<'a> {
         }
         // An archive can carry raw bytes under the media of a dataset source,
         // and they are not its document.
+        let position = if source.codec().is_some() {
+            self.table_unit(&unit)?.map_or(0, |table| table.position)
+        } else {
+            0
+        };
         let original = unit
             .assets()
-            .first()
+            .get(position)
             .filter(|asset| source.has_documents() && asset.media == source.media());
         let (restored, expected) = if let Some(original) = original {
             ledger.continues(&original.source)?;
@@ -783,6 +796,7 @@ impl<'a> Engine<'a> {
             .map(|(alias, pin)| (alias.clone(), pin.clone()));
         Ok(Recovered {
             unit,
+            position,
             restored,
             media: source.media().to_owned(),
             reader,

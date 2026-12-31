@@ -455,7 +455,7 @@ impl Context<'_> {
             Field::Text("withheld")
         };
         let media = ("media", Field::Text(&recovered.media));
-        let original = recovered.unit.assets().first();
+        let original = recovered.original();
         let mut fields = Vec::with_capacity(6);
         match (recovered.restored, original) {
             (crate::convert::Restored::Source, Some(asset)) => fields.extend([

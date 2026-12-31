@@ -565,16 +565,35 @@ fn documents(path: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Units that hold a table by its source file alone.
+/// Two units that hold a table by its source file alone, one with its records
+/// first, and two whose text may omit one distinction.
 fn tables(path: &Path) -> Result<()> {
     let id = "urn:example:table-unit";
-    let mut unit = isotrip_format::Registry::default().table()?.rules().clone();
+    let installed = isotrip_format::Registry::default().table()?.rules().clone();
+    let mut unit = installed.clone();
     unit.assets
         .retain(|asset| matches!(asset, isotrip_format::TableAsset::Source { .. }));
     unit.direct = false;
     publish(path, "table-unit", id, "1", &unit)?;
     unit.columns = 3;
     publish(path, "table-unit-narrow", id, "2", &unit)?;
+    let mut unit = installed.clone();
+    unit.assets.reverse();
+    for asset in &mut unit.assets {
+        if let isotrip_format::TableAsset::Records { profile, .. } = asset {
+            *profile = 0;
+        }
+    }
+    unit.exact.insert(isotrip_format::ColumnProperty::Interval);
+    publish(path, "table-unit-records", id, "3", &unit)?;
+    for (name, revision, omission) in [
+        ("table-unit-nulls", "4", isotrip_format::Omission::Null),
+        ("table-unit-lists", "5", isotrip_format::Omission::List),
+    ] {
+        let mut unit = installed.clone();
+        unit.omissions = [omission].into();
+        publish(path, name, id, revision, &unit)?;
+    }
     Ok(())
 }
 

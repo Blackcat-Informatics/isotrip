@@ -18,7 +18,7 @@ use thin_rust_sha2::Sha256;
 
 pub(super) use isotrip_ledger::conversion::{
     ASSET, DATATYPE, DIRECTION, EMPTY, IDENTITY, LANGUAGE, LIST, MISSING, NULL, SCHEMA, TERM,
-    TRIPLE, UNMAPPED, registered,
+    TRIPLE, UNMAPPED,
 };
 pub(super) use isotrip_ledger::{SCALE, TYPED_FILE};
 

@@ -1691,14 +1691,14 @@ count = 1
 id = 'selector:isotrip-convert:columnar-list'
 state = 'definition'
 path = 'crates/isotrip-format/src/table.rs'
-anchor = 'Cell::List(_) => Some(&self.list),'
+anchor = 'Cell::List(_) => Some(Self::List),'
 count = 1
 
 [[row]]
 id = 'selector:isotrip-convert:columnar-null'
 state = 'definition'
 path = 'crates/isotrip-format/src/table.rs'
-anchor = 'Cell::Null => Some(&self.null),'
+anchor = 'Cell::Null => Some(Self::Null),'
 count = 1
 
 [[row]]
@@ -1796,7 +1796,7 @@ count = 1
 id = 'selector:isotrip-convert:records-typed-original'
 state = 'definition'
 path = 'crates/isotrip-convert/src/records.rs'
-anchor = 'if let Some(table) = self.table_unit(unit) {'
+anchor = 'if let Some(table) = self.table_unit(unit)? {'
 count = 1
 
 [[row]]
@@ -1810,7 +1810,7 @@ count = 1
 id = 'selector:isotrip-convert:refuse-empty-schema'
 state = 'definition'
 path = 'crates/isotrip-convert/src/columnar.rs'
-anchor = 'fn admit_columns('
+anchor = '|count| count < table.rules().columns)'
 count = 1
 
 [[row]]

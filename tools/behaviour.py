@@ -32,6 +32,13 @@ EDIT = "case:tree:edit-admission"
 TREE = "case:tree:document-admission"
 MATRIX = "case:matrix:spelling-admission"
 UNITS = "case:columnar:unit-admission"
+EVENT_ROWS = "crates/isotrip/tests/events-row-groups.parquet"
+EVENT_FIELDS = [
+    ["id", ["text"], "urn:test:id", "Semantic"],
+    ["value", ["scaled", "2", "-999", "999"], "urn:test:value", "Datatype"],
+    ["when", ["utc"], "urn:test:when", "Contextual"],
+    ["names", ["nullable", ["sequence", ["nullable", ["text"]]]], "urn:test:names", "Structural"],
+]
 PARTS = "case:parts:transfer-admission"
 OUTLINE = "case:outline:heading-admission"
 ASSIGNMENTS = "case:documents:assignment-admission"
@@ -573,57 +580,85 @@ def observe_matrix(root, binary, source, pages, work):
             raise ValueError(f"advertised {route} after withdrawal of {operation}")
 
 
-def observe_tables(root, binary, pages, work):
-    """Hold one physical table under two supplied definitions of its unit."""
-    def run(source, route, name=None, **authority):
+def observe_tables(root, binary, pages, rows, work):
+    """Hold physical tables under supplied definitions of their unit."""
+    def ask(request, name=None, **authority):
         if name:
             pin = artifact(root, name, "pin")
             authority.update(table=pin, store={pin: artifact(root, name, "cbor")})
-        return invoke(binary, work, {
-            "op": "transcode", "from": route[0], "to": route[1], "source": source.hex(),
-            "authority": authority})
+        return invoke(binary, work, dict(request, authority=authority))
+
+    def run(source, route, name=None, **authority):
+        return ask({"op": "transcode", "from": route[0], "to": route[1],
+                    "source": source.hex()}, name, **authority)
 
     def product(reply):
         expect(reply, {"status": "converted"})
         return bytes.fromhex(reply["primary"])
 
-    wide, narrow = "table-unit", "table-unit-narrow"
-    hold, spell = ("parquet", "itp"), ("itp", "csv")
-    alone = product(run(pages, hold, wide))
-    installed = product(run(pages, hold))
-    if len(alone) >= len(installed):
+    def excluded(record="urn:example:table-unit"):
+        return {"status": "error", "error": {"code": "E_EXCLUDED", "record": record, "offset": None}}
+
+    installed_id = "https://isotrip.dev/unit/table"
+    wide, narrow, ordered = "table-unit", "table-unit-narrow", "table-unit-records"
+    hold, spell, move = ("parquet", "itp"), ("itp", "csv"), ("parquet", "arrow")
+    alone, both, first = (product(run(pages, hold, name)) for name in (wide, None, ordered))
+    if len(alone) >= len(both):
         raise ValueError("the unit of the source alone still holds its records")
     # A unit without records needs no writer of text.
     expect(run(pages, hold, wide, without=["TextRecords"]), {"status": "converted"})
     expect(run(pages, hold, without=["TextRecords"]), WITHDRAWN)
-    if product(run(alone, ("itp", "parquet"), wide)) != pages:
-        raise ValueError("the unit does not return its source file")
-    if product(run(alone, spell, wide)) != product(run(installed, spell)):
-        raise ValueError("the two units spell different rows")
+    text = product(run(both, spell))
+    for unit, name in ((alone, wide), (first, ordered)):
+        if product(run(unit, ("itp", "parquet"), name)) != pages:
+            raise ValueError("the unit does not return its source file")
+        if product(run(unit, spell, name)) != text:
+            raise ValueError("two units of one table spell different rows")
+        # Another definition refuses the unit and never passes its rows over.
+        for target in ("csv", "json", "arrow"):
+            expect(run(unit, ("itp", target)), excluded(installed_id))
+            expect(run(both, ("itp", target), name), excluded())
     # The rows go through a unit, so the definition decides this transfer too.
-    expect(run(pages, ("parquet", "arrow"), wide), {"status": "converted"})
-    excluded = {"status": "error", "error": {
-        "code": "E_EXCLUDED", "record": "urn:example:table-unit", "offset": None}}
-    for route in (hold, ("parquet", "arrow")):
-        expect(run(pages, route, narrow), excluded)
+    expect(run(pages, move, wide), {"status": "converted"})
+    for source, route in ((pages, hold), (pages, move), (alone, spell), (alone, ("itp", "arrow"))):
+        expect(run(source, route, narrow), excluded())
+    # The table holds a null and a list. Its text may omit both or neither.
+    for name in ("table-unit-nulls", "table-unit-lists"):
+        for route in (hold, ("parquet", "csv")):
+            expect(run(pages, route, name), excluded())
+        expect(run(pages, move, name), {"status": "converted"})
 
-    def recovered(made, name=None):
-        request = {"op": "recover_transcode", "from": "parquet", "to": "arrow+sidecar",
-                   **{key: made[key] for key in ("primary", "witness", "report")}}
-        if name:
+    # Each step that the definition decides names it, and only it replays them.
+    for name in (wide, ordered):
+        for target in ("arrow+sidecar", "csv+sidecar"):
+            made = run(pages, ("parquet", target), name)
             pin = artifact(root, name, "pin")
-            request["authority"] = {"table": pin, "store": {pin: artifact(root, name, "cbor")}}
-        return invoke(binary, work, request)
+            for step in json.loads(bytes.fromhex(made["report"]))["steps"]:
+                if pin not in [entry["pin"] for entry in step["pins"]]:
+                    raise ValueError("a step does not name the supplied table definition")
+            back = {"op": "recover_transcode", "from": "parquet", "to": target,
+                    **{key: made[key] for key in ("primary", "witness", "report")}}
+            expect(ask(back, name), {"status": "recovered", "restored": "source",
+                                     "source": pages.hex(), "verification": "complete"})
+            expect(ask(back), excluded(installed_id))
 
-    # A report names a supplied definition, and only that one replays it.
-    made = run(pages, ("parquet", "arrow+sidecar"), wide)
-    steps = json.loads(bytes.fromhex(made["report"]))["steps"]
-    if any(artifact(root, wide, "pin") not in [p["pin"] for p in step["pins"]] for step in steps):
-        raise ValueError("a step does not name the supplied table definition")
-    expect(recovered(made, wide), {"status": "recovered", "source": pages.hex()})
-    expect(recovered(made), {"status": "error", "error": {
-        "code": "E_EVIDENCE", "record": None, "offset": None}})
-    expect(recovered(made, narrow), excluded)
+    # The source declares eight digits. A narrower interval of the target is
+    # refused only where the definition requires the same one.
+    def bound(limit):
+        fields = [[name, [*kind[:2], f"-{limit}", limit] if kind[0] == "scaled" else kind, *rest]
+                  for name, kind, *rest in EVENT_FIELDS]
+        declaration = json.dumps({
+            "language": "isotrip-profile-1", "id": "urn:example:events", "revision": "1",
+            "imports": [], "base": "https://example.org/table/", "key": "id",
+            "codec": "arrow-ipc-1", "fields": fields}).encode()
+        pin = ["urn:example:events", "1", hashlib.sha256(declaration).hexdigest()]
+        return {"op": "transcode", "from": "parquet", "to": "arrow", "source": rows.hex(),
+                "roots": [pin], "store": [[pin, declaration.hex()]]}
+
+    for name, limit in ((None, "999"), (None, "99999999"), (ordered, "99999999")):
+        expect(ask(bound(limit), name), {"status": "converted"})
+    expect(ask(bound("999"), ordered),
+           {"status": "error", "error": {"code": "E_ROUTE", "record": None, "offset": None}})
 
 
 def observe_parts(root, binary, source, work):
@@ -998,7 +1033,8 @@ def check(root: Path, binary: Path) -> list[str]:
             observe_commands(root, binary, fixtures[COMMANDS].read_bytes(), Path(work))
             observe_tree(root, binary, fixtures[TREE].read_bytes(), Path(work))
             observe_matrix(root, binary, fixtures[MATRIX].read_bytes(), pages, Path(work))
-            observe_tables(root, binary, fixtures[UNITS].read_bytes(), Path(work))
+            observe_tables(root, binary, fixtures[UNITS].read_bytes(),
+                           (root / EVENT_ROWS).read_bytes(), Path(work))
             observe_parts(root, binary, fixtures[PARTS].read_bytes(), Path(work))
             observe_outline(root, binary, fixtures[OUTLINE].read_bytes(), Path(work))
             observe_events(root, binary, fixtures[ITEMS].read_bytes(), Path(work),

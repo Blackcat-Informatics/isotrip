@@ -15,7 +15,7 @@ impl Engine<'_> {
         let Format::Matrix(alias) = format else {
             return Ok(false);
         };
-        Ok(self.records_writer() == Some(alias)
+        Ok(self.records_writer()? == Some(alias)
             && self.matrix(alias)?.controls().quote_empty
                 == isotrip_matrix::installed().controls().quote_empty)
     }
@@ -29,7 +29,7 @@ impl Engine<'_> {
         rows: &[Vec<impl AsRef<str>>],
     ) -> Result<Asset> {
         let writer = self
-            .records_writer()
+            .records_writer()?
             .ok_or(isotrip_format::Code::Capability)?;
         let mut asset = Asset {
             profile,
@@ -411,15 +411,14 @@ impl Engine<'_> {
             charges.assets(1);
             return charges.write(self, step, &rows, format, self.document.bytes);
         }
-        if let Some(table) = self.table_unit(unit) {
-            let [schema, null, list] = self.table_losses();
+        if let Some(table) = self.table_unit(unit)? {
             step.permit(&[
                 report::ASSET,
-                schema,
+                report::SCHEMA,
                 report::UNMAPPED,
                 report::EMPTY,
-                null,
-                list,
+                report::NULL,
+                report::LIST,
             ]);
             self.overlay_losses(unit.explicit(), &mut charges)?;
             let checked = self.reread(table.original, &mut charges)?;

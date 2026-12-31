@@ -7,10 +7,11 @@
 
 - A table definition states how a unit holds a physical table: its assets,
   their profiles and the writer of its records, the fewest columns, the
-  column properties that a target shares and the losses of the text. A
-  receiver supplies one as `authority.table` or with
+  column properties that a target shares and the distinctions that the text
+  may omit. A receiver supplies one as `authority.table` or with
   `Registry::select_table`. A table without a column is refused with
-  `E_EXCLUDED`.
+  `E_EXCLUDED`. So is a unit of one or two assets that holds a table in
+  another form, which an export passed over before.
 
 - Definitions own the bytes of a command, a control, an exchange command and
   an exchange contract: `host-command`, `host-control`, `exchange-command`

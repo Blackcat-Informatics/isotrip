@@ -58,12 +58,6 @@ pub const LIST: (&str, &str) = (
     "A list becomes comma-separated display text.",
 );
 
-/// The registered loss of an export that `code` names.
-#[must_use]
-pub fn registered(code: &str) -> Option<(&'static str, &'static str)> {
-    EXPORT.iter().copied().find(|(name, _)| *name == code)
-}
-
 pub(super) const EXPORT: &[(&str, &str)] = &[
     ASSET, TERM, DATATYPE, LANGUAGE, DIRECTION, EMPTY, TRIPLE, UNMAPPED, IDENTITY, MISSING, SCHEMA,
     NULL, LIST,
