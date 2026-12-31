@@ -14,7 +14,7 @@ time. The example site serves static files.
 Use Blood 0.0.23 from this directory. The lockfile pins the CBOR package.
 
 ```sh
-blood pkg lock
+blood pkg fetch
 blood check
 blood lint
 blood test
