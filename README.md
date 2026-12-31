@@ -80,17 +80,22 @@ on the search path.
 
 ```sh
 git config core.hooksPath .githooks
-cargo install cargo-raf-census --locked --version '=0.10.1'
+cargo install cargo-raf-census --locked --version '=0.12.0'
 python3 -m pip install --only-binary=:all: -r conformance/requirements.txt
 make build
 make check
 make test
 ```
 
+`make policy` and the commit hook import the pinned observers, so they need the
+requirements above installed in the Python that runs them. A host without an
+active virtual environment must install them into one and put its `bin`
+directory first on `PATH`. `make census` requires the gate's pinned Census
+release, which `tools/census.py` names; a different installed release fails.
+
 Dependency guidance is reviewed in each workspace's `raf-skills.ttl`. Trusted
-setup installs the approved copies for both clients with Census 0.12.0, the
-release that provides `discovery-skills` and was used for that setup. The
-pinned 0.10.1 check gate does not provide the command.
+setup installs the approved copies for both clients with the same Census
+release that `make census` pins, which provides `discovery-skills`.
 Run `cargo raf-census discovery-skills --sync` in the root, `bindings` and
 `conformance/identity` workspaces, passing a `--local` grant for each
 path-dependent isotrip crate that the workspace uses. The copies under
