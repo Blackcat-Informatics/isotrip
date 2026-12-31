@@ -118,7 +118,9 @@ a closed coefficient interval contains high minus low plus one values.
 The storage definition that the token selects declares the physical
 representation of each type, which includes the decimal precision and
 width, the unit and zone of an instant and the names of a list. See
-[structural language 1](../formats/README.md#8-structural-language-1).
+[structural language 1](../formats/README.md#8-structural-language-1) and
+the [columnar adapter](../../adapters/columnar.md), which states the decimal,
+zone and list details of each shipped binding.
 
 Allow one outer `["nullable",T]` around any table entry. A nullable field
 is an optional physical field. Preserve null lists, empty lists, null
@@ -139,8 +141,8 @@ The storage tokens select independently pinned
 include its exact pin in the [ledger context](../loss-ledger/README.md).
 Require the same physical authority on the return path.
 
-The shipped `parquet-1` and `arrow-ipc-1` bindings each admit one carrier, an unencrypted, self-contained
-[Parquet file](https://github.com/apache/parquet-format/blob/apache-parquet-format-2.10.0/LogicalTypes.md)
+The shipped `parquet-1` and `arrow-ipc-1` bindings each admit one carrier,
+an unencrypted, self-contained [Parquet file](https://github.com/apache/parquet-format/blob/apache-parquet-format-2.10.0/LogicalTypes.md)
 or one non-dictionary [Arrow IPC stream](https://arrow.apache.org/docs/20.0/format/Columnar.html)
 with metadata version V5 and an explicit end marker. Require exact column
 names, order, types, parameters and nullability throughout. Reject schema

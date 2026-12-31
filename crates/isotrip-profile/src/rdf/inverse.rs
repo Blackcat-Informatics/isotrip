@@ -56,12 +56,17 @@ fn decimal(raw: &str, scale: u8, text: &mut String, m: &mut Meter<'_>) -> Result
     if frac.len() != usize::from(scale.max(1)) {
         return Err(invalid(m));
     }
-    text.clear();
-    text.push_str(whole);
-    if scale > 0 {
-        text.push_str(frac);
-    }
-    let n = text.parse::<i32>().map_err(|e| invalid(m).caused(e))?;
+    // Fold the digits in place: a copy would hold as much as the evidence supplies.
+    let (sign, whole) = whole.strip_prefix('-').map_or((1, whole), |s| (-1, s));
+    let frac = if scale > 0 { frac } else { "" };
+    let n = whole
+        .bytes()
+        .chain(frac.bytes())
+        .try_fold(0_i32, |n, b| {
+            let digit = char::from(b).to_digit(10)?.cast_signed();
+            n.checked_mul(10)?.checked_add(sign * digit)
+        })
+        .ok_or_else(|| invalid(m))?;
     text.clear();
     value::push_decimal(text, n, scale);
     if raw != text {
