@@ -102,6 +102,91 @@ impl Omission {
     }
 }
 
+/// How one text states a list.
+#[derive(Debug, Clone, PartialEq, Eq, Model)]
+pub struct ListText {
+    /// Text between two elements.
+    pub separator: String,
+    /// Text of a null element.
+    pub null: String,
+    /// Whether a field mapping reads a text as a list, as [`Self::elements`]
+    /// divides it.
+    pub read: bool,
+}
+
+impl ListText {
+    /// The elements of a text. Each separator ends an element, an element
+    /// equal to the text of a null is a null and an empty text is a list
+    /// without elements. [`CellText::spell`] gives the same text back.
+    #[must_use]
+    pub fn elements(&self, text: &str) -> Vec<Option<String>> {
+        self.divide(text)
+            .map(|item| item.map(str::to_owned))
+            .collect()
+    }
+
+    /// The number of [`Self::elements`] of a text and the octets of those that
+    /// are not null, without a copy of any.
+    #[must_use]
+    pub fn measure(&self, text: &str) -> (usize, usize) {
+        self.divide(text).fold((0, 0), |(count, octets), item| {
+            (count + 1, octets + item.map_or(0, str::len))
+        })
+    }
+
+    fn divide<'a>(&'a self, text: &'a str) -> impl Iterator<Item = Option<&'a str>> {
+        let items = (!text.is_empty()).then(|| text.split(&self.separator));
+        items
+            .into_iter()
+            .flatten()
+            .map(|item| (item != self.null).then_some(item))
+    }
+}
+
+/// The text that a definition states for a null and for a list.
+#[derive(Debug, Clone, PartialEq, Eq, Model)]
+pub struct CellText {
+    /// Text of a null.
+    pub null: String,
+    /// Text of a list.
+    pub list: ListText,
+}
+
+impl CellText {
+    /// The text of a null or a list, or `None` for a cell with a text of its
+    /// own. The octets that this text adds to the values are taken from `left`
+    /// before the text is built.
+    /// # Errors
+    /// Refuse text beyond `left` with [`Code::Limit`].
+    pub fn spell(&self, cell: &Cell, left: &mut usize) -> Result<Option<String>, Code> {
+        let mut spend = |count: usize, text: &str| {
+            let added = count.checked_mul(text.len()).ok_or(Code::Limit)?;
+            *left = left.checked_sub(added).ok_or(Code::Limit)?;
+            Ok(())
+        };
+        match cell {
+            Cell::Null => {
+                spend(1, &self.null)?;
+                Ok(Some(self.null.clone()))
+            }
+            Cell::List(items) => {
+                let list = &self.list;
+                spend(items.len().saturating_sub(1), &list.separator)?;
+                spend(
+                    items.iter().filter(|item| item.is_none()).count(),
+                    &list.null,
+                )?;
+                let items: Vec<&str> = items
+                    .iter()
+                    .map(|item| item.as_deref().unwrap_or(&list.null))
+                    .collect();
+                Ok(Some(items.join(&list.separator)))
+            }
+            Cell::Text(_) | Cell::Scaled(_) | Cell::Utc(_) => Ok(None),
+        }
+    }
+}
+
 /// The unit of a physical table and the transfer between two tables.
 #[derive(Debug, Clone, PartialEq, Eq, Model)]
 pub struct TableSpec {
@@ -117,6 +202,10 @@ pub struct TableSpec {
     /// The distinctions that the text of a table may omit. A table that holds
     /// another one has no text.
     pub omissions: BTreeSet<Omission>,
+    /// The text of a null and of a list. A definition that states none keeps
+    /// the spelling of the readable records of a profile.
+    #[model(default, skip_if = Option::is_none)]
+    pub text: Option<CellText>,
     /// Whether two tables convert by their rows, without a unit between them.
     pub direct: bool,
 }
@@ -153,7 +242,13 @@ impl Record for TableSpec {
             .iter()
             .filter(|asset| matches!(asset, TableAsset::Source { .. }))
             .count();
+        // A text is read as a list only where its elements can be told apart.
+        let ambiguous = self
+            .text
+            .as_ref()
+            .is_some_and(|text| text.list.read && text.list.null.contains(&text.list.separator));
         if self.language != 1
+            || ambiguous
             || sources != 1
             || self.assets.len() > 2
             || !ColumnProperty::REQUIRED

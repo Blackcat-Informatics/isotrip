@@ -104,9 +104,11 @@ impl Engine<'_> {
         let format = &mapping.target.format;
         let pins = Some(self.record_pins(format, mapping.columns)?);
         let (direct, overlaps) = self.direct(mapping)?;
+        let body = Body::Direct(direct);
+        let table = self.list_table(format, &body);
         let plan = Prepared::seal(
             Parts {
-                body: Body::Direct(direct),
+                body,
                 bound: Bound {
                     schema: mapping.schema.clone(),
                     selection: mapping.selection,
@@ -114,6 +116,7 @@ impl Engine<'_> {
                     preset: mapping.preset,
                     target: mapping.target.clone(),
                     pins,
+                    table,
                 },
                 limits: mapping.limits,
                 notes: Vec::new(),
@@ -175,20 +178,28 @@ impl Engine<'_> {
             let planned = planned(column, source);
             // A fixed value has one spelling for every run, so a readable
             // target judges it here.
-            if mapping.target.format.codec().is_none()
-                && let (Source::Fixed(value), Some(convert)) = (&planned.source, &planned.convert)
-            {
-                exact(convert, value).map_err(|reason| {
-                    MapRefusal::Declaration(format!(
-                        "field {}: the declared conversion refuses the fixed value: {reason}",
-                        planned.name
-                    ))
-                })?;
+            if mapping.target.format.codec().is_none() {
+                self.fixed(&planned)?;
             }
             columns.push(planned);
         }
         let (lookup, overlaps) = tables(&columns);
         Ok((Direct { columns, lookup }, overlaps))
+    }
+
+    /// Judge a fixed value under the declared conversion of its column.
+    fn fixed(&self, planned: &Planned) -> Result<()> {
+        if let (Source::Fixed(value), Some(convert)) = (&planned.source, &planned.convert)
+            && self.stated_list(convert)?.is_none()
+        {
+            exact(convert, value).map_err(|reason| {
+                MapRefusal::Declaration(format!(
+                    "field {}: the declared conversion refuses the fixed value: {reason}",
+                    planned.name
+                ))
+            })?;
+        }
+        Ok(())
     }
 
     /// Run a prepared mapping over one input. The input is admitted as
@@ -204,7 +215,8 @@ impl Engine<'_> {
     /// Refuse a failed or inadmissible view and an exhausted limit as
     /// [`Engine::freeze`] states. Refuse an input that differs from the plan
     /// with a [`Mismatch`](super::Mismatch), and an engine whose typed binding
-    /// differs from the plan's in the same way. Refuse a record with two
+    /// or whose reading of a text as a list differs from the plan's in the same
+    /// way. Refuse a record with two
     /// values for one field, a reversed field over an object that cannot be a
     /// subject and a value that a declared conversion cannot hold, each as a
     /// [`MapRefusal`]. A plan of supplied bindings also refuses an exhausted
@@ -267,6 +279,12 @@ impl Engine<'_> {
         let data = super::carrier::selected(unit, carrier.selection);
         let target = &plan.bound.target;
         let typed = target.format.codec().is_some();
+        if !typed {
+            // The engine that prepared the plan can hold another table definition.
+            for planned in &direct.columns {
+                self.fixed(planned)?;
+            }
+        }
         let mut step = self.target_step(&target.format, preset)?;
         step.permit(if typed {
             report::TYPED_FILE
@@ -360,7 +378,7 @@ impl Engine<'_> {
                     charges.charge(report::Loss::Identity, "record", groups.len() + 1, None);
                 }
                 let cells = groups.entry(at).or_insert_with(|| fresh(direct));
-                let text = converted(planned, value, index, typed)?;
+                let text = converted(self, planned, value, index, typed)?;
                 let cell = Cell {
                     text,
                     origin: Some(index),
@@ -385,11 +403,14 @@ impl Engine<'_> {
         Ok(groups.into_iter().collect())
     }
 
-    /// Refuse a plan whose typed target was bound to other pins than this
-    /// engine's binding of that target.
+    /// Refuse a plan whose target was bound to other pins than this engine's
+    /// binding of that target, and one whose lists this engine reads under
+    /// another table definition than the plan was prepared with.
     pub(super) fn check_binding(&self, plan: &Prepared) -> Result<()> {
         let format = plan.bound.target.format.clone();
-        if plan.bound.pins != self.pins(&format) {
+        if plan.bound.pins != self.pins(&format)
+            || plan.bound.table != self.list_table(&format, &plan.body)
+        {
             return Err(super::Mismatch::Binding { format }.into());
         }
         Ok(())
@@ -611,6 +632,7 @@ fn exact(column: &isotrip_profile::Field, value: &str) -> std::result::Result<()
 /// [`exact`] judges for a readable target. A typed target applies the type of
 /// its column when it writes the file.
 fn converted<'r>(
+    engine: &Engine<'_>,
     planned: &Planned,
     value: &'r str,
     assertion: usize,
@@ -619,6 +641,9 @@ fn converted<'r>(
     let Some(column) = planned.convert.as_ref().filter(|_| !typed) else {
         return Ok(Cow::Borrowed(value));
     };
+    if engine.stated_list(column)?.is_some() {
+        return Ok(Cow::Borrowed(value));
+    }
     exact(column, value).map_err(|reason| MapRefusal::Conversion {
         field: planned.name.clone(),
         assertion,

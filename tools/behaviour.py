@@ -4,7 +4,9 @@
 """Exercise registered definitions and projections through one built command."""
 
 import argparse
+import csv
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -32,6 +34,12 @@ EDIT = "case:tree:edit-admission"
 TREE = "case:tree:document-admission"
 MATRIX = "case:matrix:spelling-admission"
 UNITS = "case:columnar:unit-admission"
+MAPPINGS = "case:columnar:mapping-table"
+# The list of that case as each supplied definition reads it.
+MAPPED_LISTS = {"|": '[Some("a"), None, Some("b/c")]', "/": '[Some("a|-|b"), Some("c")]'}
+# The rows of that case as text under the installed and a supplied definition.
+TABLE_TEXT = [["region", "comment"], ["AB", "a, b"], ["", ""], ["", "y, "]]
+TABLE_SPELLED = [["region", "comment"], ["AB", "a|b"], ["NA", ""], ["", "y|-"]]
 EVENT_ROWS = "crates/isotrip/tests/events-row-groups.parquet"
 EVENT_FIELDS = [
     ["id", ["text"], "urn:test:id", "Semantic"],
@@ -58,7 +66,7 @@ DATASETS = "case:datasets:direction-admission"
 CONTRACT = "case:exchange:contract-admission"
 PROTOCOL = "case:exchange:protocol-admission"
 COMMANDS = "case:host:command-admission"
-REQUIRED = (COMMANDS, PROTOCOL, CONTRACT, DATASETS, ELEMENTS, ITEMS, LOSSES, RECORDS, IMAGES, ASSIGNMENTS, STREAM, OUTLINE, PAGE_VERSIONS, TABLES, CLIMATE, MEMBERS, LINES, EDIT, TREE, MATRIX, UNITS, PARTS, UNIT_FILES, ASSETS, STATED)
+REQUIRED = (COMMANDS, PROTOCOL, CONTRACT, DATASETS, ELEMENTS, ITEMS, LOSSES, RECORDS, IMAGES, ASSIGNMENTS, STREAM, OUTLINE, PAGE_VERSIONS, TABLES, CLIMATE, MEMBERS, LINES, EDIT, TREE, MATRIX, UNITS, MAPPINGS, PARTS, UNIT_FILES, ASSETS, STATED)
 JOINED = b"first member\nsecond member\n"
 PRODUCT = {"primary": b"AB\n\n~~\n".hex()}
 EXCLUDED = {
@@ -686,8 +694,23 @@ def observe_tables(root, binary, pages, rows, work):
             expect(run(pages, route, name), excluded())
         expect(run(pages, move, name), {"status": "converted"})
 
+    # The same cells have the text that each definition states.
+    spelled = "table-unit-spelled"
+    plain, other = (list(csv.reader(io.StringIO(product(run(pages, ("parquet", "csv"), name)).decode())))
+                    for name in (None, spelled))
+    if (plain, other) != (TABLE_TEXT, TABLE_SPELLED):
+        raise ValueError("the text of a null or a list does not follow its definition")
+    held = product(run(pages, hold, spelled))
+    if list(csv.reader(io.StringIO(product(run(held, spell, spelled)).decode()))) != other:
+        raise ValueError("a unit does not keep the text that its definition states")
+    expect(run(held, spell), {"status": "error"})
+
     # Each step that the definition decides names it, and only it replays them.
-    for name in (wide, ordered):
+    # The installed definition excludes a unit of another form. It holds a unit
+    # of the same form with other text, whose evidence names another definition.
+    evidence = {"status": "error", "error": {"code": "E_EVIDENCE", "record": None, "offset": None}}
+    for name, foreign in ((wide, excluded(installed_id)), (ordered, excluded(installed_id)),
+                          (spelled, evidence)):
         for target in ("arrow+sidecar", "csv+sidecar"):
             made = run(pages, ("parquet", target), name)
             pin = artifact(root, name, "pin")
@@ -698,7 +721,7 @@ def observe_tables(root, binary, pages, rows, work):
                     **{key: made[key] for key in ("primary", "witness", "report")}}
             expect(ask(back, name), {"status": "recovered", "restored": "source",
                                      "source": pages.hex(), "verification": "complete"})
-            expect(ask(back), excluded(installed_id))
+            expect(ask(back), foreign)
 
     # The source declares eight digits. A narrower interval of the target is
     # refused only where the definition requires the same one.
@@ -717,6 +740,56 @@ def observe_tables(root, binary, pages, rows, work):
         expect(ask(bound(limit), name), {"status": "converted"})
     expect(ask(bound("999"), ordered),
            {"status": "error", "error": {"code": "E_ROUTE", "record": None, "offset": None}})
+
+
+def observe_mappings(root, binary, source, work):
+    """Require a plan that reads a list from text to run under its own table definition alone.
+
+    No command prepares a mapping apart from its run, so an example of the same
+    build does. The second definition states another separator.
+    """
+    name = "table-unit-spelled"
+    pin, data = (bytes.fromhex(artifact(root, name, suffix)) for suffix in ("pin", "cbor"))
+    member = b"iseparatora"
+    other = data.replace(member + b"|", member + b"/")
+    if other == data:
+        raise ValueError("the definition states no separator to change")
+    renamed = pin.replace(b"table-unit", b"table-path")
+    # A pin holds its digest as an array of numbers.
+    renamed = renamed.replace(numbers(hashlib.sha256(data).digest()),
+                              numbers(hashlib.sha256(other).digest()))
+    supplied = []
+    for index, held in enumerate((pin, data, renamed, other)):
+        supplied.append(work / f"mapping-{index}")
+        supplied[-1].write_bytes(held)
+    outcomes = work / "mappings"
+    subprocess.run([binary.parent / "examples" / "prepared_mapping", source, outcomes, *supplied],
+                   timeout=120, check=True)
+    engines = {"installed": None, "urn:example:table-unit": "|", "urn:example:table-path": "/"}
+    expected = []
+    for target in ("parquet", "csv"):
+        for prepared, stated in engines.items():
+            for ran in engines:
+                if ran != prepared:
+                    outcome = f"another binding of {target}"
+                elif stated is None:
+                    where = ("column names, record 0" if target == "parquet" else
+                             "field names, assertion 2: the declared conversion refuses the value")
+                    outcome = f"refused: {where}: a list needs one spelling for each element"
+                elif target == "parquet":
+                    outcome = f"mapped List({MAPPED_LISTS[stated]})"
+                else:
+                    outcome = 'mapped "id,names\\r\\nA,a|-|b/c\\r\\n"'
+                expected.append("\t".join((target, prepared, ran, outcome)))
+    found = outcomes.read_text(encoding="utf-8").splitlines()
+    if found != expected:
+        differ = [pair for pair in zip(found, expected) if pair[0] != pair[1]]
+        raise ValueError(f"a plan ran under another table definition: {differ or found}")
+
+
+def numbers(digest):
+    """The deterministic CBOR items of the octets of `digest`."""
+    return b"".join(bytes([n]) if n < 24 else bytes([24, n]) for n in digest)
 
 
 def observe_stated(root, binary, pages, work):
@@ -1454,6 +1527,7 @@ def check(root: Path, binary: Path) -> list[str]:
             observe_matrix(root, binary, fixtures[MATRIX].read_bytes(), pages, Path(work))
             observe_tables(root, binary, fixtures[UNITS].read_bytes(),
                            (root / EVENT_ROWS).read_bytes(), Path(work))
+            observe_mappings(root, binary, fixtures[MAPPINGS], Path(work))
             observe_stated(root, binary, fixtures[STATED].read_bytes(), Path(work))
             observe_parts(root, binary, fixtures[PARTS].read_bytes(), Path(work))
             observe_unit_files(root, binary, fixtures[UNIT_FILES].read_bytes(), Path(work))

@@ -742,6 +742,7 @@ fn rust_values_retain_fields_through_json_and_itp() -> Result<()> {
 }
 
 mod blanks;
+pub(crate) mod identities;
 mod losses;
 mod prepared;
 mod supplied;
@@ -850,3 +851,10 @@ fn an_original_of_another_model_beside_records_is_no_typed_source() -> Result<()
     }
     Ok(())
 }
+
+/// The tests whose mappings [`identities`] holds to their identities.
+const MAPPED: &[fn() -> Result<()>] = &[
+    both_spellings_of_a_layer_give_one_ledger_and_one_plan,
+    declared_mappings_run_without_inference_and_replay,
+    mapped_rows_follow_subject_and_graph,
+];

@@ -581,3 +581,20 @@ fn a_fixed_value_is_judged_by_its_conversion_at_preparation() -> Result<()> {
     );
     Ok(())
 }
+
+/// The tests whose mappings [`identities`] holds to their identities.
+pub(super) const MAPPED: &[fn() -> Result<()>] = &[
+    a_changed_schema_scope_dependency_or_authorization_is_refused,
+    a_declared_conversion_refuses_a_change_of_precision_or_spelling,
+    a_fixed_value_is_judged_by_its_conversion_at_preparation,
+    a_repeated_value_names_the_field_the_record_and_both_assertions,
+    a_reversed_column_names_the_object_record_and_a_missing_value_is_reported,
+    inference_runs_once_at_preparation,
+    literal_spelling_is_kept_and_its_other_parts_are_reported,
+    one_plan_over_two_inputs_equals_a_fresh_plan_for_each,
+    overlapping_columns_both_fill_and_are_reported,
+    retained_bytes_grow_with_fixed_values_and_registered_layer_names,
+    reversing_a_literal_object_is_refused,
+    selected_locations_and_unmapped_losses_cover_each_assertion,
+    the_identity_holds_the_declared_property_beside_its_resolution,
+];

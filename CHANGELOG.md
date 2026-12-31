@@ -11,6 +11,14 @@
   precision is refused with `E_EXCLUDED`, and a coefficient beyond it with
   `E_TYPE`.
 
+- A table definition can state the text of a null and of a list in the
+  optional member `text`, and whether a field mapping reads a text as a list.
+  `TableSpec::text` holds it as a `CellText`. A definition without the member
+  keeps its bytes, its pin and its behaviour. A prepared mapping that reads a
+  list under such a definition states its pin in its identity and refuses an
+  engine of another one with `Mismatch::Binding`. Every other identity keeps
+  its value.
+
 ## Packages 0.3.0
 
 - `UnitBinding::endpoints` names the three explicit file endpoints.

@@ -695,6 +695,11 @@ fn supplied_bindings_run_forward_and_a_reverse_request_is_refused()
     let execution = engine.execute(&plan, &carrier, Preset::Useful)?;
     assert_eq!(execution.product.primary, b"title\r\nAlpha\r\nBeta\r\n");
     assert_eq!(execution.notes[0].proofs, ["proof"]);
+    // The plan reads no list, so its identity states no table definition.
+    assert_eq!(
+        thin_rust_hex::encode(&execution.plan),
+        "a2e90af7bb9f3cc6a9bbe3508d7b58f1039d6d85a05207628edb865c3735de09"
+    );
     supplied.flow = Flow::Reverse;
     let refused = engine.prepare_supplied(&supplied).expect_err("reverse");
     assert_eq!(

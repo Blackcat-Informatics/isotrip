@@ -7,6 +7,7 @@
 //! under a declared physical binding. Two typed ends exchange rows without an
 //! intermediate CSV or JSON document.
 
+use super::prepared::Body;
 use super::records::Charges;
 use super::{
     Asset, Cancellation, Column as Declared, Definitions, Engine, Error, Format, Ledger,
@@ -14,8 +15,8 @@ use super::{
     units_equal,
 };
 use isotrip_format::{
-    Amounts, Cell, Code, Column, Interpretation, Kind, LossTarget, Omission, Plan, Registry, Row,
-    Table, TableAsset, TablePlan,
+    Amounts, Cell, Code, Column, Interpretation, Kind, ListText, LossTarget, Omission, Plan,
+    Registry, Row, Table, TableAsset, TablePlan,
 };
 pub use isotrip_profile::{Alias, Direction, Pin, Profile, Quantity};
 use purrdf_core::RdfDataset;
@@ -1658,12 +1659,55 @@ impl<'a> Engine<'a> {
                 return Err(refuse("a declared conversion differs from the column type").into());
             }
             if let Read::Fixed { value } = &declared.read
+                && self.stated_list(column)?.is_none()
                 && column.parse_cell(value).is_err()
             {
                 return Err(refuse("a fixed value that the column type cannot hold").into());
             }
         }
         Ok(closure_pins(profile))
+    }
+
+    /// The text by which the table definition reads a value as a list `column`.
+    /// `None` for another type and under a definition that states no text,
+    /// where the column itself reads or refuses the value. A text that this
+    /// reads always spells back to itself.
+    /// # Errors
+    /// Refuse a list where the definition states a text and reads none from
+    /// it, and an unusable definition.
+    pub(super) fn stated_list(&self, column: &isotrip_profile::Field) -> Result<Option<&ListText>> {
+        if !matches!(column.kind, Kind::List) {
+            return Ok(None);
+        }
+        let unit = &self.physical.table()?.unit;
+        match &unit.rules().text {
+            None => Ok(None),
+            Some(text) if text.list.read => Ok(Some(&text.list)),
+            Some(_) => Err(excluded(&unit.plan.pin, "a list read from text")),
+        }
+    }
+
+    /// The pin of the table definition where it decides how a mapping to
+    /// `target` reads a text as a list. `None` where no column of the mapping is
+    /// a list and under a definition that reads none, since no value then
+    /// depends on the text that it states.
+    pub(super) fn list_table(&self, target: &Format, body: &Body) -> Option<Pin> {
+        let list = |kind: &Kind| matches!(kind, Kind::List);
+        let reads = match (target.codec(), body) {
+            // The writer of a typed target reads each value as its column.
+            (Some(codec), _) => self
+                .binding(&codec)
+                .is_some_and(|profile| profile.fields().iter().any(|f| list(&f.kind))),
+            (None, Body::Direct(direct)) => direct
+                .columns
+                .iter()
+                .any(|c| c.convert.as_ref().is_some_and(|f| list(&f.kind))),
+            (None, Body::Select(_)) => false,
+        };
+        // A definition that does not resolve is refused where a run needs it.
+        let unit = &self.physical.table().ok().filter(|_| reads)?.unit;
+        let text = unit.rules().text.as_ref()?;
+        text.list.read.then(|| unit.plan.pin.clone())
     }
 
     /// The pins of the binding that the engine holds for a typed format, in
@@ -1726,22 +1770,35 @@ impl<'a> Engine<'a> {
                         );
                     }
                     Some(text) => {
-                        if matches!(column.kind, Kind::Text | Kind::Enum(_)) {
-                            text_bytes = text_bytes.saturating_add(text.len());
-                            if text_bytes > limits[Quantity::Text] {
-                                return Err(beyond(Quantity::Text).into());
+                        let list = self.stated_list(column)?;
+                        // The amounts that the binding charges for the cell.
+                        let (items, octets) = match (list, &column.kind) {
+                            (Some(list), _) => list.measure(text),
+                            (None, Kind::Text | Kind::Enum(_)) => (0, text.len()),
+                            (None, _) => (0, 0),
+                        };
+                        cells = cells.saturating_add(items);
+                        if cells > limits[Quantity::Cells] {
+                            return Err(beyond(Quantity::Cells).into());
+                        }
+                        text_bytes = text_bytes.saturating_add(octets);
+                        if text_bytes > limits[Quantity::Text] {
+                            return Err(beyond(Quantity::Text).into());
+                        }
+                        if let Some(list) = list {
+                            Cell::List(list.elements(text))
+                        } else {
+                            let cell = column.parse_cell(text).map_err(refuse)?;
+                            if column.display_cell(&cell).as_deref() != Ok(*text) {
+                                charges.charge(
+                                    report::Loss::Scale,
+                                    "cell",
+                                    r * columns.len() + c + 1,
+                                    None,
+                                );
                             }
+                            cell
                         }
-                        let cell = column.parse_cell(text).map_err(refuse)?;
-                        if column.display_cell(&cell).as_deref() != Ok(*text) {
-                            charges.charge(
-                                report::Loss::Scale,
-                                "cell",
-                                r * columns.len() + c + 1,
-                                None,
-                            );
-                        }
-                        cell
                     }
                 });
             }
@@ -1775,7 +1832,9 @@ impl Engine<'_> {
     /// Spell a header and the rows as text. Charge the omitted schema once and
     /// each cell whose text omits a distinction at its one-based number in row
     /// order, excluding the header. The definition of the unit decides which
-    /// distinctions the text may omit.
+    /// distinctions the text may omit. The text of a null and of a list is the
+    /// one that the definition states, if any. The octets that it adds to the
+    /// values count toward the scratch ceiling of the receiver.
     fn readable(
         &self,
         format: &Format,
@@ -1786,6 +1845,7 @@ impl Engine<'_> {
             return Err("expected a typed registration".into());
         };
         let table = self.physical.table()?;
+        let mut scratch = self.physical.limits[Quantity::Scratch];
         let Typed { fields, rows, .. } = typed;
         if let Some(charges) = evidence.as_deref_mut() {
             charges.charge(report::Loss::Schema, "schema", 1, None);
@@ -1816,7 +1876,13 @@ impl Engine<'_> {
                         charges.charge(loss, "cell", index, None);
                     }
                 }
-                cells.push(isotrip_profile::display_column(field, cell, alias.time)?);
+                // The column admits the cell before a stated text replaces its own.
+                let own = isotrip_profile::display_column(field, cell, alias.time)?;
+                let stated = match &table.unit.rules().text {
+                    Some(text) => text.spell(cell, &mut scratch)?,
+                    None => None,
+                };
+                cells.push(stated.unwrap_or(own));
             }
             spelled.push(cells);
         }

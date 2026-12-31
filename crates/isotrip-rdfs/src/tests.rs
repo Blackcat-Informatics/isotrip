@@ -3,7 +3,8 @@
 
 use super::*;
 use isotrip_convert::{
-    Engine, Error, Field, Format, Preset, Resolution, Semantics, Unit, correspond,
+    Column, Engine, Error, Field, Flow, Format, Mapping, Preset, Resolution, Schema, Semantics,
+    Unit, View, correspond, portable_limits,
 };
 
 const PREFIX: &str = "@prefix r: <http://www.w3.org/2000/01/rdf-schema#> .\n";
@@ -63,6 +64,26 @@ fn mapped_names_follow_transitive_property_declarations() -> Result<(), Error> {
         Preset::Sidecar,
     )?;
     assert_eq!(result.primary, b"label\r\nTitle\r\n");
+    // The plan reads no list, so its identity states no table definition.
+    let plan = engine.prepare(&Mapping {
+        columns: &label().each_ref().map(Column::from),
+        resolution: semantics(&rdfs, schema.explicit()),
+        schema: &Schema::of(unit.expanded()),
+        selection: View::Expanded,
+        dependencies: &[],
+        target: &target,
+        preset: Preset::Sidecar,
+        limits: portable_limits().0,
+        flow: Flow::Forward,
+    })?;
+    let identity = plan
+        .identity()
+        .iter()
+        .fold(String::new(), |text, byte| text + &format!("{byte:02x}"));
+    assert_eq!(
+        identity,
+        "05cb2c9615190ffd4959313e17d65867d925d9778e6159f87b8db5e2dae7c95f"
+    );
     let fresh = token();
     let verifier = Rdfs::new(Arc::clone(&fresh));
     Engine::new(&fresh).recover_mapped(
