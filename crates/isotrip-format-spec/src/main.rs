@@ -1,0 +1,27 @@
+// SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
+// SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
+
+//! Publish a recipe into a fresh directory.
+use isotrip_format_spec::{Result, publish};
+use {
+    evidence_events as _, isotrip_format as _, isotrip_outline as _, purrdf_core as _,
+    purrdf_rdf as _, thin_rust_hex as _, thin_rust_sha2 as _,
+};
+
+fn main() -> Result<()> {
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    let [recipe, input, out, limit, ..] = args.as_slice() else {
+        return Err("usage: isotrip-format-spec RECIPE INPUT OUTPUT MAX_PART_BYTES [PEERS]".into());
+    };
+    if args.len() > 5 {
+        return Err("unexpected arguments".into());
+    }
+    publish(
+        recipe.as_ref(),
+        input.as_ref(),
+        out.as_ref(),
+        limit.to_str().ok_or("bad limit")?.parse()?,
+        args.get(4).map(AsRef::as_ref),
+    )?;
+    Ok(())
+}

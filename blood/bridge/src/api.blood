@@ -1,0 +1,33 @@
+// SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
+// SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
+
+namespace bridge
+
+@derive(std.Json)
+priv struct Request {
+    pin: str, page: str, query: format_spec.Query, bytes: u64, rows: u64, hits: u64, asset: bool
+}
+
+priv fn execute(data: [u8], request: [u8]) -> str fails { format_spec.Refusal, std.Malformed, std.json.Bad } {
+    let req = std.json.decode<Request>(std.bytes.to_str(request)?)?
+    let limits = format_spec.Limits { bytes: req.bytes, rows: req.rows, hits: req.hits }
+    if req.asset {
+        format_spec.verify(data, req.pin, limits)?
+        return "true"
+    }
+    std.json.encode(format_spec.query(data, req.pin, req.page, req.query, limits, false)?)
+}
+
+/// A zero result denotes insufficient output capacity. All other replies are
+/// JSON, with a string for failure and an object or true for success.
+@export("spec_query")
+pub fn run(data: [u8], request: [u8], mut out: [u8]) -> u32 {
+    let reply = execute(data, request) catch {
+        format_spec.Refusal { reason } => std.json.encode(reason)
+        std.Malformed { .. } => std.json.encode("request encoding")
+        std.json.Bad { .. } => std.json.encode("request")
+    }
+    if reply.len() > out.len() { return 0 }
+    for i in 0..reply.len() { out[i] = reply.byte(i) }
+    reply.len().to_u32()
+}

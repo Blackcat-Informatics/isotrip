@@ -25,6 +25,7 @@ members = [
     "crates/isotrip-octets",
     "crates/isotrip-core",
     "crates/isotrip-format",
+    "crates/isotrip-format-spec",
     "crates/isotrip-exchange",
     "crates/isotrip-gpd",
     "crates/isotrip-model",

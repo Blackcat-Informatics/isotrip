@@ -140,6 +140,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "isotrip-format-spec"
+version = "0.3.0"
+dependencies = [
+ "isotrip-format",
+ "isotrip-outline",
+ "purrdf-core",
+ "purrdf-rdf",
+ "thin-rust-hex",
+ "thin-rust-json",
+ "thin-rust-sha2",
+]
+
+[[package]]
 name = "isotrip-gpd"
 version = "0.3.0"
 dependencies = [
