@@ -22,7 +22,7 @@ defaults:
 
 env:
   DENY_VERSION: 0.20.2
-  CENSUS_VERSION: 0.10.1
+  CENSUS_VERSION: 0.12.0
   # No job reuses the state of an incremental build, and the build cache stays smaller without it.
   CARGO_INCREMENTAL: 0
 
