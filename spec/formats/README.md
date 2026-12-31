@@ -481,6 +481,26 @@ every element. A move names the fields that it carried, initialized,
 dropped and truncated. The command admits at most `Values` elements, whose
 terms hold at most `Text` bytes.
 
+### Unit files
+
+A [unit file definition](../../crates/isotrip-format/src/unit.rs) states how
+a file carries one complete unit. `headers` holds the first octets of each
+envelope, which state its edition. Both directions name `DirectoryRecords`.
+A reader also admits the two other envelopes while the receiver registers
+their operations and the definition does not exclude them.
+
+| Envelope | Operation | Exclusion |
+| --- | --- | --- |
+| Records and a closing directory, which a writer emits | `DirectoryRecords` | none |
+| Records that each commit to the one before | `ChainedRecords` | `RecordChain` |
+| One payload without records | `SinglePayload` | `SinglePayload` |
+
+The [binary specification](../../reference/isotrip-0.3/isotrip-specification-0.3.md) fixes the octets inside
+an envelope. The catalog registers `itp`. The first registration of a unit
+file also carries the witness of each conversion. Headers that the receiver
+does not implement leave the registration without a reader. A conversion
+that needs no witness still runs.
+
 ### Dataset documents
 
 A `DatasetBinding` names a native grammar by canonical media type and a

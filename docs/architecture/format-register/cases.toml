@@ -134,3 +134,9 @@ id = 'case:exchange:protocol-admission'
 state = 'met'
 fixture = 'profiles/climate/rows.json'
 note = 'Change the operation name, the delivery verb and the payload names. Withdraw delivery on the same input and verify and recover existing products under the narrower declaration.'
+
+[[case]]
+id = 'case:units:envelope-admission'
+state = 'met'
+fixture = 'crates/isotrip/tests/unterminated-line.itp'
+note = 'Read a unit from a directory, a chain and a single payload under a supplied definition that each step names. Exclude the last two by definition and withdraw each operation. Write and recover a unit file under one definition alone. Without its writer, or with headers of another edition, refuse a witness and still convert text.'

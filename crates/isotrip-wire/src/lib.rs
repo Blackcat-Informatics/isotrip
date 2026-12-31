@@ -5,6 +5,7 @@
 //! Framing success alone makes no claim about the logical unit.
 
 pub mod assets;
+mod definition;
 mod fields;
 mod file;
 mod frame;
@@ -13,6 +14,7 @@ mod rdf;
 mod read;
 mod write;
 
+pub use definition::{UnitFile, registry};
 pub use fields::{Decoder, Encoder};
 pub use file::{FileLimits, Opened, Reader, output::write_unit};
 pub use frame::{Envelope, FrameLimits, Mode, Record};

@@ -436,7 +436,7 @@ fn irreversible_losses_survive_gzip_and_a_later_repack() -> Result<()> {
         &first.ledger,
         &packed,
         &first.primary,
-        &Format::Itp.into(),
+        &Format::unit().into(),
         Preset::Useful,
     )?;
     assert_eq!(
@@ -458,7 +458,7 @@ fn irreversible_losses_survive_gzip_and_a_later_repack() -> Result<()> {
                 &first.ledger,
                 &packed,
                 &repacked.primary,
-                &Format::Itp.into(),
+                &Format::unit().into(),
                 Preset::Useful,
             )
             .expect_err("a product of another ledger"),
@@ -508,7 +508,7 @@ fn a_repack_names_the_archive_of_the_earlier_operation() -> Result<()> {
         &sidecar.ledger,
         &packed,
         &sidecar.primary,
-        &Format::Itp.into(),
+        &Format::unit().into(),
         Preset::Useful,
     )?;
     assert!(again.witness.is_none());
@@ -530,7 +530,7 @@ fn a_repack_names_the_archive_of_the_earlier_operation() -> Result<()> {
     );
     agree(&engine, &again.ledger)?;
     let missing = engine
-        .recover(&again, &Format::Itp.into())
+        .recover(&again, &Format::unit().into())
         .expect_err("a product without the archive of its own operation");
     assert!(missing.to_string().contains("missing recovery archive"));
     engine.recover(&sidecar, &packed)?;
@@ -749,7 +749,7 @@ fn exact_routes_keep_the_full_report_and_refusals_deliver_nothing() -> Result<()
     let archived = engine.convert(
         &Format::tree().into(),
         br#"{"a":"1"}"#,
-        &Format::Itp.into(),
+        &Format::unit().into(),
         Preset::Strict,
     )?;
     assert_eq!(archived.ledger.steps().len(), 2);
@@ -764,7 +764,7 @@ fn exact_routes_keep_the_full_report_and_refusals_deliver_nothing() -> Result<()
     let parsed = engine.convert(
         &trig_source(),
         PARTITION.as_bytes(),
-        &Format::Itp.into(),
+        &Format::unit().into(),
         Preset::Strict,
     )?;
     let [admitted, written] = parsed.ledger.steps() else {

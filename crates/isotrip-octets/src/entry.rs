@@ -120,6 +120,7 @@ fn octets(plan: &Plan, direction: Direction) -> Result<&OctetsBinding, Error> {
         | Storage::Dataset(_)
         | Storage::Events(_)
         | Storage::Image(_)
+        | Storage::Unit(_)
         | Storage::Documents(_)
         | Storage::Outline(_)
         | Storage::Parts(_) => Err(Error::Unsupported("plan of a model other than octets")),

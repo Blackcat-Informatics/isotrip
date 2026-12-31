@@ -1093,7 +1093,7 @@ fn a_second_name_for_one_definition_is_no_second_candidate() -> Result<(), crate
     // An archive made across names carries the source registration's media.
     let stop = Cancellation::default();
     let mut account = Amounts::PORTABLE;
-    let mut registry = isotrip_octets::registry();
+    let mut registry = isotrip_octets::registry().join(isotrip_wire::registry())?;
     registry.extend(Library::open(&root, &store, &mut account, &stop)?)?;
     let engine = crate::convert::Engine::new(&stop)
         .with_physical(crate::physical(registry, Amounts::PORTABLE)?);

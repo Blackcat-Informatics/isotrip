@@ -157,29 +157,32 @@ note = 'The closed enumeration of endpoint formats has one variant for each form
 [[selector]]
 id = 'selector:isotrip-convert:format-media'
 path = 'crates/isotrip-convert/src/plan.rs'
-anchor = '_ => "application/octet-stream",'
+anchor = '| Self::Typed(codec) => &codec.media,'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:units:envelope-admission'
 kind = 'table'
-note = 'The endpoint supplies one media type for formats without a registration.'
+note = 'Every endpoint takes its media type from its registration.'
 
 [[selector]]
 id = 'selector:isotrip-convert:format-name'
 path = 'crates/isotrip-convert/src/plan.rs'
-anchor = 'Self::Itp => "itp",'
+anchor = '| Self::Typed(codec) => &codec.name,'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:units:envelope-admission'
 kind = 'table'
-note = 'The archive endpoint name remains fixed in the conversion engine.'
+note = 'Every endpoint takes its name from its registration, the file of a unit too.'
 
 [[selector]]
 id = 'selector:isotrip-convert:format-parse'
 path = 'crates/isotrip-convert/src/plan.rs'
-anchor = 'Some("itp") => Format::Itp,'
+anchor = 'Some(Named::Unit(codec)) => Format::Unit(codec),'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:units:envelope-admission'
 kind = 'table'
-note = 'The endpoint parser maps each format name and alias to a variant of the closed enumeration.'
+note = 'The endpoint parser finds each name and alias in the registrations of the receiver.'
 
 [[selector]]
 id = 'selector:isotrip-convert:loss-profile'
@@ -193,11 +196,12 @@ note = 'The report checks and renders every ledger against the one fixed loss pr
 [[selector]]
 id = 'selector:isotrip-convert:observe-itp'
 path = 'crates/isotrip-convert/src/lib.rs'
-anchor = 'Format::Itp => step.exact(),'
+anchor = 'Format::Unit(_) => step.exact(),'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:units:envelope-admission'
 kind = 'dispatch'
-note = 'A write to the archive format is exact by name because the writer reopened and compared it.'
+note = 'The operation that the definition of the unit file selects reopens and compares each product, so its write is exact.'
 
 [[selector]]
 id = 'selector:isotrip-convert:records-csv-source'
@@ -241,11 +245,12 @@ note = 'The definition states the fewest columns of an admitted table.'
 [[selector]]
 id = 'selector:isotrip-convert:report-witness-format'
 path = 'crates/isotrip-convert/src/rdf_report.rs'
-anchor = '"witnessFormat", "itp".to_owned()'
+anchor = 'self.literal(witness, "witnessFormat", format, None)?;'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:units:envelope-admission'
 kind = 'default'
-note = 'The report names the archive format as the format of every witness.'
+note = 'The report names the registration that carried the witness.'
 
 [[selector]]
 id = 'selector:isotrip-convert:typed-assets'
@@ -309,11 +314,12 @@ note = 'The definition states the place and the profile of the source file.'
 [[selector]]
 id = 'selector:isotrip-convert:unobserved-names'
 path = 'crates/isotrip-convert/src/lib.rs'
-anchor = 'Format::Itp => ledger.unobserved(name, "unit", &bytes),'
+anchor = 'Format::Rdf(_) | Format::Unit(_) => ledger.unobserved(name, "unit", &bytes),'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:units:envelope-admission'
 kind = 'dispatch'
-note = 'The ledger of a transfer marks archive admission as unobserved and records the selected reader for dataset admission.'
+note = 'The ledger of a transfer marks the admission of a dataset or a unit file as unobserved and records the selected reader.'
 
 [[selector]]
 id = 'selector:isotrip-convert:value'
@@ -328,20 +334,22 @@ note = 'The installed or supplied binding of a document controls the typed write
 [[selector]]
 id = 'selector:isotrip-convert:witness-itp'
 path = 'crates/isotrip-convert/src/lib.rs'
-anchor = 'self.read(Format::Itp, witness)?'
+anchor = 'self.read(Format::Unit(self.witness_file()?.alias().clone()), witness)'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:units:envelope-admission'
 kind = 'default'
-note = 'The witness of every conversion is an archive.'
+note = 'The first registration of a unit file carries the witness of every conversion.'
 
 [[selector]]
 id = 'selector:isotrip-convert:write-itp'
 path = 'crates/isotrip-convert/src/lib.rs'
-anchor = 'Format::Itp => self.archive(self.freeze(carrier)?)?,'
+anchor = 'self.write_file(self.unit_file(&alias)?, self.freeze(carrier)?)?'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:units:envelope-admission'
 kind = 'dispatch'
-note = 'The writer sends the archive format to its own path by name.'
+note = 'The writer of a unit file follows its registration.'
 
 [[selector]]
 id = 'selector:isotrip-convert:write-rdf-permit'

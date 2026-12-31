@@ -189,6 +189,8 @@ pub struct Step {
     pub primary: String,
     /// SHA-256 of the recovery archive, if any.
     pub witness: Option<String>,
+    /// The registration that reads the recovery archive, if any.
+    pub witness_format: Option<String>,
 }
 
 impl Step {
@@ -206,6 +208,7 @@ impl Step {
             returned: None,
             primary: String::new(),
             witness: None,
+            witness_format: None,
         }
     }
 

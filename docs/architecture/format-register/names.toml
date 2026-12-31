@@ -76,24 +76,6 @@ count = 2
 bypass = 2
 
 [[name]]
-path = 'crates/isotrip-convert/src/lib.rs'
-token = 'itp'
-count = 5
-bypass = 5
-
-[[name]]
-path = 'crates/isotrip-convert/src/plan.rs'
-token = 'itp'
-count = 5
-bypass = 5
-
-[[name]]
-path = 'crates/isotrip-convert/src/rdf_report.rs'
-token = 'itp'
-count = 1
-bypass = 1
-
-[[name]]
 path = 'crates/isotrip-convert/src/rdf_report.rs'
 token = 'xml'
 count = 1

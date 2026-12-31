@@ -358,7 +358,7 @@ fn a_unit_with_an_asset_read_from_an_archive_keeps_its_text() -> Result<()> {
         portable_limits().2.unit,
         &stop,
     )?;
-    let unit = engine.read(Format::Itp, &engine.archive(&unit)?)?;
+    let unit = engine.read(Format::unit(), &engine.archive(&unit)?)?;
     for (to, pinned) in [
         (
             "nq",
@@ -489,7 +489,7 @@ fn an_archive_with_other_numbers_writes_ranks() -> Result<()> {
     let stop = Cancellation::default();
     let engine = octets_engine(&stop)?;
     let unit = engine.read(
-        Format::Itp,
+        Format::unit(),
         include_bytes!("../../../../reference/isotrip-0.3/wire-00-02/vectors/a-rdf12.itp"),
     )?;
     let target: Endpoint = engine.endpoint("trig")?;

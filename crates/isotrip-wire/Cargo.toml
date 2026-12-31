@@ -17,11 +17,11 @@ workspace = true
 
 [dev-dependencies]
 isotrip-tree.workspace = true
-isotrip-format.workspace = true
 isotrip-octets.workspace = true
 purrdf-rdf.workspace = true
 
 [dependencies]
+isotrip-format.workspace = true
 isotrip-matrix.workspace = true
 isotrip-model.workspace = true
 purrdf-core.workspace = true

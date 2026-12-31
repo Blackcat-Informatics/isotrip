@@ -28,6 +28,8 @@ mod limits;
 mod matrix;
 pub use matrix::{MATRIX, MatrixBinding, MatrixMapping, Recovery};
 mod octets;
+mod unit;
+pub use unit::{EnvelopeHeaders, UNIT, UnitBinding};
 mod outline;
 pub use outline::{BlockRules, HeadingRules, OUTLINE, OutlineBinding, OutlineRules};
 mod parts;

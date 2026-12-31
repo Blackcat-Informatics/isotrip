@@ -33,7 +33,7 @@ pub use isotrip_profile::Kind;
 use isotrip_rdf::Source;
 pub use isotrip_rdf::{Exclusion, View};
 pub use isotrip_value as value;
-use isotrip_wire::{Mode, PriorStore, Reader, write_unit};
+use isotrip_wire::{PriorStore, Reader, UnitFile, write_unit};
 pub use limits::{ArchiveLimits, portable_limits};
 pub use lines::LineReader;
 pub use plan::{Endpoint, Format, Preset};
@@ -236,8 +236,8 @@ impl<'a> Engine<'a> {
         limits.unit.matrix = self.asset_matrix();
         match format {
             Format::Typed(alias) => self.admit_file(alias, bytes),
-            Format::Itp => Ok(Reader {
-                mode: Mode::from_header(bytes).ok_or("invalid isotrip header")?,
+            Format::Unit(alias) => Ok(Reader {
+                mode: self.envelope(self.unit_file(&alias)?, bytes)?,
                 expected: None,
                 store: &PriorStore::new(),
                 predicate: false,
@@ -314,16 +314,22 @@ impl<'a> Engine<'a> {
         )
     }
 
-    /// Encode the entire unit with a checked archive round trip.
+    /// Encode the entire unit with a checked round trip, in the registration
+    /// that a witness takes.
     /// # Errors
-    /// Reject invalid units, cancellation and resource exhaustion.
+    /// Reject invalid units, a withdrawn writer, cancellation and resource
+    /// exhaustion.
     pub fn archive(&self, unit: &Unit) -> Result<Vec<u8>> {
+        self.write_file(self.witness_file()?, unit)
+    }
+
+    fn write_file(&self, file: &UnitFile, unit: &Unit) -> Result<Vec<u8>> {
         let mut limits = self.file.wire();
         let lines = self.line_reader(limits.unit.input);
         limits.unit.lines = Some(&lines);
         limits.unit.tree = self.tree_media(&isotrip_format::tree_definition().0.media);
         limits.unit.matrix = self.asset_matrix();
-        Ok(write_unit(unit, Mode::Archive, limits, self.stop)?)
+        Ok(write_unit(unit, file.written()?, limits, self.stop)?)
     }
 
     /// Convert a decoded intermediate, applying layers from inside out.
@@ -388,7 +394,9 @@ impl<'a> Engine<'a> {
         }
         let mut exclusions = Vec::new();
         let primary = match target.format.clone() {
-            Format::Itp => self.archive(self.freeze(carrier)?)?,
+            Format::Unit(alias) => {
+                self.write_file(self.unit_file(&alias)?, self.freeze(carrier)?)?
+            }
             Format::Typed(_) => self.typed_export(self.freeze(carrier)?, &target.format, step)?,
             Format::Rdf(syntax) => {
                 if !carrier.assets.is_empty() {
@@ -424,9 +432,9 @@ impl<'a> Engine<'a> {
             // Native documents carry the selected dataset alone. The adapter
             // has already reopened it and checked the complete graph inventory.
             Format::Rdf(_) => step.observe(report::omitted(carrier.assets.len())),
-            // The archive writer reopened the target and compared it with the
-            // unit. A typed export states its own observation.
-            Format::Itp => step.exact(),
+            // The writer of a unit file reopened the target and compared it
+            // with the unit. A typed export states its own observation.
+            Format::Unit(_) => step.exact(),
             _ => {}
         }
         let mut product = self.publish(carrier, target, preset, step.clone(), primary)?;
@@ -500,6 +508,16 @@ impl<'a> Engine<'a> {
         Ok(product)
     }
 
+    /// Record the digests of the artifacts of a step and the registration that
+    /// reads its witness.
+    fn seal(&self, step: &mut Step, primary: &[u8], witness: Option<&[u8]>) -> Result<()> {
+        step.seal(primary, witness);
+        if witness.is_some() {
+            step.witness_format = Some(self.witness_file()?.alias().name.clone());
+        }
+        Ok(())
+    }
+
     /// Finish a step. `archive` builds the recovery archive and runs only when
     /// the preset and the realized losses call for one. The product is that of
     /// a source with no dependencies under the expanded selection.
@@ -526,7 +544,7 @@ impl<'a> Engine<'a> {
         // The archive writer reopened the witness and compared it with the
         // unit, so every observed occurrence is recoverable from it.
         step.recover(witness.is_some());
-        step.seal(&primary, witness.as_deref());
+        self.seal(&mut step, &primary, witness.as_deref())?;
         ledger.steps.push(step);
         let primary = self.encode_layers(target, primary, &mut ledger)?;
         Ok(Product {
@@ -625,7 +643,7 @@ impl<'a> Engine<'a> {
                 .extend(self.definitions(&target.format, Direction::Write)?);
             step.exact();
             ledger.check(&step)?;
-            step.seal(&bytes, witness.as_deref());
+            self.seal(&mut step, &bytes, witness.as_deref())?;
             ledger.steps.push(step);
             return Ok(Product {
                 primary: self.encode_layers(target, bytes, &mut ledger)?,
@@ -661,7 +679,7 @@ impl<'a> Engine<'a> {
         match format {
             // The dataset that RDF text or an archive yields is not compared
             // with the input, so the step states no observation.
-            Format::Rdf(_) | Format::Itp => ledger.unobserved(name, "unit", &bytes),
+            Format::Rdf(_) | Format::Unit(_) => ledger.unobserved(name, "unit", &bytes),
             // A document is exact when the unit carries it as an asset.
             _ => ledger.exact(name, "unit", &bytes, carried)?,
         }
@@ -826,8 +844,7 @@ impl<'a> Engine<'a> {
 
     /// Read the archive of a recovery witness.
     fn witness_unit(&self, witness: &[u8]) -> Result<Unit> {
-        let unit = self.read(Format::Itp, witness)?;
-        Ok(unit)
+        self.read(Format::Unit(self.witness_file()?.alias().clone()), witness)
     }
 
     fn recover_with(

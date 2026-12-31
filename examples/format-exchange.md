@@ -242,12 +242,12 @@ The narrow definitions return `E_EXCLUDED` with their identifier in
 wide definition returns `E_CAPABILITY`, as does withdrawing `NamedMembers`
 from either ledger definition.
 
-## Supply a layer or lines
+## Supply a layer, lines or a unit file
 
-The installed catalog holds the definitions `bytes`, `gzip` and `lines`. A
+The installed catalog holds the definitions `bytes`, `gzip`, `lines` and `itp`. A
 `transcode` request narrows or replaces one of them with `authority.storage`,
 which maps the short name to the exact pin of a definition, and with the
-definition in `authority.store`. The publisher writes five such definitions
+definition in `authority.store`. The publisher writes eight such definitions
 beside the others.
 
 | Definitions | Identity | Request | Result |
@@ -255,6 +255,7 @@ beside the others.
 | `members` and `single-member` | `urn:example:members` | `from` `gzip`, `to` `bytes`, with the file [`two-members.gz`](../crates/isotrip/tests/two-members.gz) as `source` | `members` converts both members. `single-member` excludes a further member and refuses with `E_EXCLUDED` and its identity in `record`. |
 | `stored-members` and `members` | `urn:example:members` | `from` `bytes`, `to` `bytes.gz`, with any octets as `source`, then `from` `bytes.gz`, `to` `bytes` with the product | `stored-members` states level 0, and its layer holds the source octets verbatim. `members` states level 6 and codes them. Each layer reads back to the source. |
 | `text-lines` and `ended-lines` | `urn:example:lines` | `from` `itp`, `to` `nq`, with the archive [`unterminated-line.itp`](../crates/isotrip/tests/unterminated-line.itp) as `source` | `text-lines` admits the last line without a separator. `ended-lines` excludes it and refuses with `E_EXCLUDED` and its identity in `record`. |
+| `itp`, `itp-narrow` and `itp-edition` | `urn:example:unit-file` | `from` `itp`, `to` `nq`, with the archive [`unterminated-line.itp`](../crates/isotrip/tests/unterminated-line.itp) or [`s-one.itp`](../reference/isotrip-0.3/wire-00-02/vectors/s-one.itp) as `source` | `itp` admits both. `itp-narrow` admits the first and refuses the second, a chain, with `E_EXCLUDED`. `itp-edition` states headers that no reader implements, so both are refused with `E_CAPABILITY`. |
 
 `without` set to `["Members"]` or `["Lines"]` withdraws the operation and
 gives `E_CAPABILITY`. `limits` with `Decoded` below the decoded size of the

@@ -24,6 +24,7 @@ pub(crate) fn operations() -> Registry {
         .and_then(|r| r.join(isotrip_matrix::registry()))
         .and_then(|r| r.join(isotrip_parts::registry()))
         .and_then(|r| r.join(isotrip_outline::registry()))
+        .and_then(|r| r.join(isotrip_wire::registry()))
         .expect("INVARIANT: no operation belongs to two packages")
 }
 
@@ -267,11 +268,23 @@ impl Local {
         let mut parts = Vec::new();
         let mut document_trees = Vec::new();
         let mut outlines = Vec::new();
+        let mut units = Vec::new();
         for (alias, spec) in self.registry.carriers() {
             let selected = self.selected(alias, spec);
             match &selected.storage {
                 // Event-only registrations expose typed rewriting without a source cover.
                 Storage::Dataset(_) | Storage::Events(_) | Storage::Image(_) => (),
+                Storage::Unit(_) => {
+                    // Headers of another edition leave this registration without
+                    // a reader and take no other operation with it.
+                    let file =
+                        isotrip_wire::UnitFile::compile(&self.registry, alias.clone(), selected);
+                    match file {
+                        Ok(file) => units.push(file),
+                        Err(Code::Capability) => (),
+                        Err(code) => return Err(code),
+                    }
+                }
                 Storage::Rows(_) => host = self.install_rows(host, alias, selected)?,
                 Storage::Documents(_) => {
                     document_trees.push(self.compile_document_tree(alias, selected)?);
@@ -329,6 +342,7 @@ impl Local {
             .trees(trees)
             .document_trees(document_trees)
             .outlines(outlines)
+            .units(units)
             .parts(parts)
             .matrices(matrices)
             .whole_extent(octets_name(&whole)))
@@ -413,6 +427,7 @@ fn profile_framing() -> Result<LineFraming, Code> {
         | Storage::Dataset(_)
         | Storage::Events(_)
         | Storage::Image(_)
+        | Storage::Unit(_)
         | Storage::Documents(_)
         | Storage::Outline(_)
         | Storage::Parts(_) => Err(Code::Capability),

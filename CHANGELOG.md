@@ -5,6 +5,15 @@
 
 ## Packages 0.2.0
 
+- A definition states the envelopes of a unit file, and the catalog registers
+  it as `itp`. A receiver can supply another definition or withdraw an
+  envelope. `convert::Format::Unit` replaces `Format::Itp`, and
+  `Format::unit` gives the installed registration. A step that reads or
+  writes an archive names its definition in `pins`. A header that no envelope
+  has is refused with `E_TYPE`. A program that builds its own registry for
+  the engine joins `isotrip_wire::registry()` before it writes a witness. The
+  catalog root changes.
+
 - A table definition states how a unit holds a physical table: its assets,
   their profiles and the writer of its records, the fewest columns, the
   column properties that a target shares and the distinctions that the text

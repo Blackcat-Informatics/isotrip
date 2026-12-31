@@ -12,7 +12,7 @@ use super::{
     Code, Column, DATASET, DOCUMENTS, DatasetBinding, DocumentBinding, EVENTS, EventBinding,
     FormatSpec, IMAGE, ImageBinding, LINES, LinesBinding, MATRIX, MatrixBinding, OCTETS, OUTLINE,
     OctetsBinding, OutlineBinding, PARTS, Part, PartBinding, ROWS, Storage, StorageBinding, TREE,
-    TreeBinding,
+    TreeBinding, UNIT, UnitBinding,
 };
 use isotrip_value::{
     Compound, Decode, Describe, Description, Encode, EnumTag, Event, FieldDescription, ModelError,
@@ -71,6 +71,7 @@ impl Encode for FormatSpec {
             Storage::Dataset(binding) => member(path, writer, "storage", binding)?,
             Storage::Events(binding) => member(path, writer, "storage", binding)?,
             Storage::Image(binding) => member(path, writer, "storage", binding)?,
+            Storage::Unit(binding) => member(path, writer, "storage", binding)?,
             Storage::Documents(binding) => member(path, writer, "storage", binding)?,
             Storage::Outline(binding) => member(path, writer, "storage", binding)?,
             Storage::Parts(binding) => member(path, writer, "storage", binding)?,
@@ -193,6 +194,9 @@ impl Members {
             IMAGE => read_field(&mut self.storage, at, reader, |path, reader| {
                 ImageBinding::decode(path, reader).map(Storage::Image)
             }),
+            UNIT => read_field(&mut self.storage, at, reader, |path, reader| {
+                UnitBinding::decode(path, reader).map(Storage::Unit)
+            }),
             _ => skip_value(at, reader),
         }
     }
@@ -204,6 +208,7 @@ impl Members {
         // The receiver lacks this model. Say so, and never that it is malformed.
         if ![
             ROWS, OCTETS, LINES, TREE, MATRIX, PARTS, OUTLINE, DOCUMENTS, EVENTS, DATASET, IMAGE,
+            UNIT,
         ]
         .contains(&model.as_str())
         {

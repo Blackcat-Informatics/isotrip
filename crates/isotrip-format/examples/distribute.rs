@@ -144,6 +144,26 @@ fn part() -> Vec<Part> {
     }]
 }
 
+/// A complete unit in one of three envelopes. A writer emits the directory.
+fn unit() -> FormatSpec {
+    let header = |envelope| [b"ISOT".as_slice(), &[0, 2, envelope, 0]].concat();
+    let mut spec = octets();
+    spec.id = "https://isotrip.dev/format/unit-file-1".into();
+    spec.edition = "isotrip-0.3".into();
+    spec.model = isotrip_format::UNIT.into();
+    spec.storage = Storage::Unit(isotrip_format::UnitBinding {
+        headers: isotrip_format::EnvelopeHeaders {
+            directory: header(0),
+            chain: header(1),
+            single: header(2),
+        },
+        read: vec![A::DirectoryRecords],
+        write: vec![A::DirectoryRecords],
+        exclusions: BTreeSet::new(),
+    });
+    spec
+}
+
 /// Opaque octets: the whole extent in both directions.
 fn octets() -> FormatSpec {
     FormatSpec {
@@ -879,6 +899,7 @@ fn publication() -> Result<Vec<u8>> {
         ),
         ("bytes", None, "application/octet-stream", octets()),
         ("gzip", Some("gz"), "application/gzip", members()),
+        ("itp", None, "application/vnd.isotrip.unit", unit()),
         ("lines", None, "text/plain", lines()),
         ("json", None, "application/json", tree()),
         ("csv", None, "text/csv", matrix()),
@@ -946,7 +967,7 @@ fn publication() -> Result<Vec<u8>> {
         .find(|entry| entry.pin.id == text)
         .map(|entry| entry.name.clone())
         .ok_or("the catalog registers no text matrix")?;
-    let (root, data) = artifact("https://isotrip.dev/catalog/tables", "8", &catalog)?;
+    let (root, data) = artifact("https://isotrip.dev/catalog/tables", "9", &catalog)?;
     store.insert(root.clone(), data);
     let (unit, data) = artifact("https://isotrip.dev/unit/table", "1", &table(writer))?;
     store.insert(unit.clone(), data);

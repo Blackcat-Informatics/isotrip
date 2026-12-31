@@ -565,6 +565,37 @@ fn documents(path: &Path) -> Result<()> {
         .retain(|(_, a)| *a != isotrip_format::ExchangeAction::Convert);
     publish(path, "protocol-narrow", id, "2", &protocol)?;
     tables(path)?;
+    unit_files(path)?;
+    Ok(())
+}
+
+/// The file of a unit under another identity, one that holds a directory alone
+/// and one with the headers of an edition that no receiver implements.
+fn unit_files(path: &Path) -> Result<()> {
+    let mut spec = definition(&Alias::lookup("itp")?).ok_or(Code::Capability)?;
+    spec.id = "urn:example:unit-file".into();
+    store(path, "itp", &spec)?;
+    let wide = spec.clone();
+    let Storage::Unit(binding) = &mut spec.storage else {
+        return Err(Code::Schema.into());
+    };
+    binding.exclusions = [Feature::RecordChain, Feature::SinglePayload].into();
+    spec.revision = "2".into();
+    store(path, "itp-narrow", &spec)?;
+    let mut spec = wide;
+    let Storage::Unit(binding) = &mut spec.storage else {
+        return Err(Code::Schema.into());
+    };
+    let headers = &mut binding.headers;
+    for header in [
+        &mut headers.directory,
+        &mut headers.chain,
+        &mut headers.single,
+    ] {
+        header[5] += 1;
+    }
+    spec.revision = "3".into();
+    store(path, "itp-edition", &spec)?;
     Ok(())
 }
 

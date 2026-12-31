@@ -396,7 +396,7 @@ fn host_dataset_ceilings_control_documents_and_both_archive_directions() -> Resu
     assert!(engine.read(grammar, text).is_err());
     engine.file.rdf.rows = 0;
     assert!(engine.archive(&unit).is_err());
-    assert!(engine.read(Format::Itp, &archive).is_err());
+    assert!(engine.read(Format::unit(), &archive).is_err());
     Ok(())
 }
 
@@ -417,7 +417,12 @@ fn documents_reopen_after_wire_transfer() -> Result<()> {
         (Format::matrix(), "a,b\r\n1,2\r\n"),
     ] {
         let bytes = engine.archive(&engine.read(format.clone(), source.as_bytes())?)?;
-        let output = engine.convert(&Format::Itp.into(), &bytes, &format.into(), Preset::Strict)?;
+        let output = engine.convert(
+            &Format::unit().into(),
+            &bytes,
+            &format.into(),
+            Preset::Strict,
+        )?;
         assert_eq!(output.primary, source.as_bytes());
         assert_eq!(output.ledger.count(), 0);
         // The document returns from its verified cover.
@@ -658,7 +663,7 @@ fn rust_values_retain_fields_through_json_and_itp() -> Result<()> {
     )?;
     let archived = engine.archive(&unit)?;
     let output = engine.convert(
-        &Format::Itp.into(),
+        &Format::unit().into(),
         &archived,
         &Format::matrix().into(),
         Preset::Useful,

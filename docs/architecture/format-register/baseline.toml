@@ -1752,23 +1752,23 @@ count = 1
 
 [[row]]
 id = 'selector:isotrip-convert:format-media'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-convert/src/plan.rs'
-anchor = '_ => "application/octet-stream",'
+anchor = '| Self::Typed(codec) => &codec.media,'
 count = 1
 
 [[row]]
 id = 'selector:isotrip-convert:format-name'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-convert/src/plan.rs'
-anchor = 'Self::Itp => "itp",'
+anchor = '| Self::Typed(codec) => &codec.name,'
 count = 1
 
 [[row]]
 id = 'selector:isotrip-convert:format-parse'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-convert/src/plan.rs'
-anchor = 'Some("itp") => Format::Itp,'
+anchor = 'Some(Named::Unit(codec)) => Format::Unit(codec),'
 count = 1
 
 [[row]]
@@ -1780,9 +1780,9 @@ count = 2
 
 [[row]]
 id = 'selector:isotrip-convert:observe-itp'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-convert/src/lib.rs'
-anchor = 'Format::Itp => step.exact(),'
+anchor = 'Format::Unit(_) => step.exact(),'
 count = 1
 
 [[row]]
@@ -1815,9 +1815,9 @@ count = 1
 
 [[row]]
 id = 'selector:isotrip-convert:report-witness-format'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-convert/src/rdf_report.rs'
-anchor = '"witnessFormat", "itp".to_owned()'
+anchor = 'self.literal(witness, "witnessFormat", format, None)?;'
 count = 1
 
 [[row]]
@@ -1864,9 +1864,9 @@ count = 1
 
 [[row]]
 id = 'selector:isotrip-convert:unobserved-names'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-convert/src/lib.rs'
-anchor = 'Format::Itp => ledger.unobserved(name, "unit", &bytes),'
+anchor = 'Format::Rdf(_) | Format::Unit(_) => ledger.unobserved(name, "unit", &bytes),'
 count = 1
 
 [[row]]
@@ -1878,16 +1878,16 @@ count = 1
 
 [[row]]
 id = 'selector:isotrip-convert:witness-itp'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-convert/src/lib.rs'
-anchor = 'self.read(Format::Itp, witness)?'
+anchor = 'self.read(Format::Unit(self.witness_file()?.alias().clone()), witness)'
 count = 1
 
 [[row]]
 id = 'selector:isotrip-convert:write-itp'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-convert/src/lib.rs'
-anchor = 'Format::Itp => self.archive(self.freeze(carrier)?)?,'
+anchor = 'self.write_file(self.unit_file(&alias)?, self.freeze(carrier)?)?'
 count = 1
 
 [[row]]
@@ -2441,21 +2441,6 @@ bypass = 1
 id = 'name:crates/isotrip-convert/src/documents.rs:yaml'
 count = 2
 bypass = 2
-
-[[name]]
-id = 'name:crates/isotrip-convert/src/lib.rs:itp'
-count = 5
-bypass = 5
-
-[[name]]
-id = 'name:crates/isotrip-convert/src/plan.rs:itp'
-count = 5
-bypass = 5
-
-[[name]]
-id = 'name:crates/isotrip-convert/src/rdf_report.rs:itp'
-count = 1
-bypass = 1
 
 [[name]]
 id = 'name:crates/isotrip-convert/src/rdf_report.rs:xml'

@@ -74,6 +74,8 @@ struct Writer {
     authorized: BTreeSet<&'static str>,
     /// The steps whose archive is already stated.
     witnesses: BTreeSet<usize>,
+    /// The registration that reads the archive of each step, if it has one.
+    formats: Vec<Option<String>>,
 }
 
 impl Writer {
@@ -145,7 +147,9 @@ impl Writer {
         let witness = self.iri(&format!("{}:step:{step}:witness", self.base))?;
         if self.witnesses.insert(step) {
             self.class(witness, "RecoveryWitness")?;
-            self.literal(witness, "witnessFormat", "itp".to_owned(), None)?;
+            if let Some(format) = self.formats.get(step).cloned().flatten() {
+                self.literal(witness, "witnessFormat", format, None)?;
+            }
             self.digest(witness, "witnessDigest", digest)?;
         }
         Ok(witness)
@@ -397,6 +401,11 @@ pub(super) fn dataset(ledger: &Ledger, refusal: Option<&Refusal>) -> Result<Stri
         report,
         authorized: BTreeSet::new(),
         witnesses: BTreeSet::new(),
+        formats: ledger
+            .steps
+            .iter()
+            .map(|s| s.witness_format.clone())
+            .collect(),
     };
     w.class(report, "ExchangeReport")?;
     for i in 0..ledger.steps.len() {

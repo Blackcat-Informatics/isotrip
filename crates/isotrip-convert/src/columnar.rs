@@ -97,6 +97,7 @@ pub struct Physical {
     dataset_limits: Amounts,
     whole_extent: std::result::Result<Alias, Code>,
     lines: std::result::Result<Arc<Plan>, Code>,
+    units: Option<Vec<isotrip_wire::UnitFile>>,
     tables: Option<std::result::Result<Arc<TablePlan>, Code>>,
     report: Option<std::result::Result<isotrip_tree::events::Binding, Code>>,
     limits: Amounts,
@@ -131,6 +132,7 @@ impl std::fmt::Debug for Physical {
             .field("dataset_limits", &self.dataset_limits)
             .field("whole_extent", &self.whole_extent)
             .field("lines", &self.lines.as_ref().map(|plan| plan.pin()))
+            .field("units", &self.units)
             .field("tables", &self.tables)
             .field("report", &self.report)
             .field("limits", &self.limits)
@@ -165,6 +167,7 @@ impl Physical {
             dataset_limits: limits,
             whole_extent: Err(Code::Capability),
             lines: Err(Code::Capability),
+            units: None,
             tables: None,
             report: None,
             limits,
@@ -233,6 +236,20 @@ impl Physical {
     pub fn document_trees(mut self, sources: Vec<isotrip_tree::documents::Binding>) -> Self {
         self.document_trees = Some(sources);
         self
+    }
+
+    /// Set the authorized files of a complete unit. The first one also carries
+    /// each recovery witness. A receiver that sets none uses the installed one.
+    #[must_use]
+    pub fn units(mut self, files: Vec<isotrip_wire::UnitFile>) -> Self {
+        self.units = Some(files);
+        self
+    }
+
+    fn unit_files(&self) -> &[isotrip_wire::UnitFile] {
+        self.units
+            .as_deref()
+            .unwrap_or_else(|| std::slice::from_ref(isotrip_wire::UnitFile::installed()))
     }
 
     fn configured_trees(&self) -> &[isotrip_tree::documents::Binding] {
@@ -637,6 +654,13 @@ impl Engine<'_> {
             octets
                 .or_else(|| {
                     self.physical
+                        .unit_files()
+                        .iter()
+                        .find(|file| file.alias().recognizes(token))
+                        .map(|file| Named::Unit(file.alias().clone()))
+                })
+                .or_else(|| {
+                    self.physical
                         .grammars()
                         .iter()
                         .find(|b| b.alias().recognizes(token))
@@ -698,6 +722,35 @@ impl Engine<'_> {
         Ok(endpoint)
     }
 
+    /// The registered file of a complete unit with this name.
+    pub(super) fn unit_file(&self, alias: &Alias) -> Result<&isotrip_wire::UnitFile> {
+        let mut files = self.physical.unit_files().iter();
+        Ok(files
+            .find(|file| file.alias() == alias)
+            .ok_or(Code::Capability)?)
+    }
+
+    /// The registration that carries a recovery witness.
+    pub(super) fn witness_file(&self) -> Result<&isotrip_wire::UnitFile> {
+        Ok(self.physical.unit_files().first().ok_or(Code::Capability)?)
+    }
+
+    /// The envelope of a file, as its registration admits it.
+    pub(super) fn envelope(
+        &self,
+        file: &isotrip_wire::UnitFile,
+        bytes: &[u8],
+    ) -> Result<isotrip_wire::Mode> {
+        self.stop.check()?;
+        file.admit(bytes).map_err(|code| match code {
+            Code::Excluded => match file.plan(Direction::Read) {
+                Ok(plan) => excluded(plan.pin(), "this envelope of a unit"),
+                Err(code) => code.into(),
+            },
+            code => code.into(),
+        })
+    }
+
     pub(super) fn grammar(&self, alias: &Alias) -> Result<&isotrip_rdf::Binding> {
         let mut found = self
             .physical
@@ -750,9 +803,8 @@ impl Engine<'_> {
     }
 
     /// The pins of the definitions that select what this engine does with
-    /// `format` in one direction. An archive has no definition, and a typed
-    /// file that is read without a binding has none either. A supplied
-    /// definition of the unit of a table follows them where it decides the
+    /// `format` in one direction. A typed file that is read without a binding
+    /// has none. A supplied definition of the unit of a table follows them where it decides the
     /// step: for a typed file, and for text, which is written from a table in
     /// the form that the definition states.
     pub(super) fn definitions(&self, format: &Format, direction: Direction) -> Result<Definitions> {
@@ -770,7 +822,7 @@ impl Engine<'_> {
             Format::Matrix(alias) => self.matrix(alias)?.plan(direction)?,
             Format::Tree(alias) => self.tree(alias)?.plan(direction)?,
             Format::Octets(codec) => self.octets_plan(codec, direction)?,
-            // No definition selects the archive.
+            Format::Unit(alias) => self.unit_file(alias)?.plan(direction)?,
             _ => match self.source_plan(format, direction)? {
                 Some((_, plan)) => plan,
                 None => return Ok(Vec::new()),
@@ -885,7 +937,7 @@ impl Engine<'_> {
             _ => false,
         };
         if foreign {
-            return Err(excluded(plan, "this form of a unit"));
+            return Err(excluded(&plan.plan.pin, "this form of a unit"));
         }
         Ok(None)
     }
@@ -1221,7 +1273,7 @@ impl<'a> Engine<'a> {
         self.stop.check()?;
         let table = self.physical.table()?;
         if u32::try_from(typed.fields.len()).is_ok_and(|count| count < table.rules().columns) {
-            return Err(excluded(table, "a table with so few columns"));
+            return Err(excluded(&table.plan.pin, "a table with so few columns"));
         }
         Ok(typed)
     }
@@ -1531,10 +1583,10 @@ impl<'a> Engine<'a> {
     }
 }
 
-/// The refusal of a table that the definition of its unit excludes.
-fn excluded(table: &TablePlan, reason: &'static str) -> Error {
+/// The refusal of a source that the definition `pin` excludes.
+fn excluded(pin: &Pin, reason: &'static str) -> Error {
     TypedRefusal::Excluded {
-        definition: Box::new(table.plan.pin.clone()),
+        definition: Box::new(pin.clone()),
         reason,
     }
     .into()
@@ -1572,7 +1624,7 @@ impl Engine<'_> {
                 index += 1;
                 if let Some(omission) = Omission::of(cell) {
                     if !table.rules().omissions.contains(&omission) {
-                        return Err(excluded(table, "the text of a null or a list"));
+                        return Err(excluded(&table.plan.pin, "the text of a null or a list"));
                     }
                     if let Some(charges) = evidence.as_deref_mut() {
                         let loss = match omission {

@@ -9,7 +9,7 @@ use super::{
     Amounts, Cancellation, Code, Column, DATASET, DOCUMENTS, DatasetBinding, Direction,
     DocumentBinding, EVENTS, EventBinding, IMAGE, ImageBinding, Kind, LINES, LinesBinding, MATRIX,
     MatrixBinding, OCTETS, OUTLINE, OctetsBinding, OutlineBinding, PARTS, PartBinding, Pin,
-    Quantity, ROWS, Store, TREE,
+    Quantity, ROWS, Store, TREE, UNIT, UnitBinding,
 };
 use super::{canonical, unpack_with};
 use isotrip_value::Model;
@@ -56,6 +56,8 @@ pub enum Port {
     Record,
     /// The typed values of the fields of one image.
     Image,
+    /// One complete unit with its datasets and assets.
+    Unit,
 }
 
 /// An algorithm identity. Operand values belong to individual uses.
@@ -191,6 +193,12 @@ pub enum Algorithm {
     PlacedFields,
     /// Carry the value of a placed field as its declared RDF term.
     FieldTerms,
+    /// Verify a directory of records and open the unit that they hold.
+    DirectoryRecords,
+    /// Verify records that each commit to the one before.
+    ChainedRecords,
+    /// Verify one payload without records.
+    SinglePayload,
 }
 
 /// Versioned operation interface. Bounds refer to the caller's account.
@@ -223,6 +231,9 @@ impl Algorithm {
             }
             Self::PlacedFields => (Bytes, Port::Image, Quantity::Fields),
             Self::FieldTerms => (Port::Image, Port::Image, Quantity::Values),
+            Self::DirectoryRecords | Self::ChainedRecords | Self::SinglePayload => {
+                (Bytes, Port::Unit, Quantity::Input)
+            }
             Self::CompactFooter => (Bytes, Chunks, Quantity::Fields),
             Self::UncompressedChunks => (Chunks, Pages, Quantity::Rows),
             Self::LevelsV1 | Self::LevelsV2 => (Pages, Values, Quantity::Cells),
@@ -305,6 +316,8 @@ impl Algorithm {
             Self::BinaryScalar => Some((Self::TypedItems, Feature::ByteString)),
             Self::OrderedText => Some((Self::NamedElements, Feature::CharacterRun)),
             Self::BoundaryEnd => Some((Self::Batches, Feature::ImplicitEnd)),
+            Self::ChainedRecords => Some((Self::DirectoryRecords, Feature::RecordChain)),
+            Self::SinglePayload => Some((Self::DirectoryRecords, Feature::SinglePayload)),
             Self::FurtherMembers => Some((Self::Members, Feature::FurtherMember)),
             Self::FinalLine => Some((Self::Lines, Feature::UnterminatedLine)),
             Self::LeadingMark => Some((Self::Lines, Feature::ByteOrderMark)),
@@ -646,6 +659,10 @@ pub enum Feature {
     Authoring,
     /// Mask code in a text scalar.
     CodeSpans,
+    /// Records that each commit to the one before.
+    RecordChain,
+    /// One payload without records.
+    SinglePayload,
     /// Author fresh lines.
     Draft,
     /// An alias of an earlier occurrence.
@@ -819,6 +836,8 @@ pub enum Storage {
     Dataset(DatasetBinding),
     /// A fixed image with a field at each pinned position.
     Image(ImageBinding),
+    /// One complete unit in an envelope.
+    Unit(UnitBinding),
 }
 
 impl Storage {
@@ -837,6 +856,7 @@ impl Storage {
             Self::Dataset(_) => DATASET,
             Self::Events(_) => EVENTS,
             Self::Image(_) => IMAGE,
+            Self::Unit(_) => UNIT,
         }
     }
 
@@ -855,6 +875,7 @@ impl Storage {
             Self::Dataset(binding) => &binding.read,
             Self::Events(binding) => &binding.read,
             Self::Image(binding) => &binding.read,
+            Self::Unit(binding) => &binding.read,
         }
     }
 
@@ -873,6 +894,7 @@ impl Storage {
             Self::Dataset(binding) => &binding.write,
             Self::Events(binding) => &binding.write,
             Self::Image(binding) => &binding.write,
+            Self::Unit(binding) => &binding.write,
         }
     }
 
@@ -886,6 +908,7 @@ impl Storage {
             Self::Dataset(_)
             | Self::Events(_)
             | Self::Image(_)
+            | Self::Unit(_)
             | Self::Rows(_)
             | Self::Octets(_)
             | Self::Lines(_)
@@ -917,6 +940,7 @@ impl Storage {
             Self::Dataset(binding) => &binding.exclusions,
             Self::Events(binding) => &binding.exclusions,
             Self::Image(binding) => &binding.exclusions,
+            Self::Unit(binding) => &binding.exclusions,
         }
     }
 
@@ -933,6 +957,7 @@ impl Storage {
             | Self::Dataset(_)
             | Self::Events(_)
             | Self::Image(_)
+            | Self::Unit(_)
             | Self::Documents(_)
             | Self::Outline(_) => &[],
         }
@@ -951,6 +976,7 @@ impl Storage {
             | Self::Dataset(_)
             | Self::Events(_)
             | Self::Image(_)
+            | Self::Unit(_)
             | Self::Documents(_)
             | Self::Outline(_) => None,
         }
@@ -1234,6 +1260,7 @@ impl Registry {
             Storage::Dataset(binding) => binding.check(),
             Storage::Events(binding) => binding.check(),
             Storage::Image(binding) => binding.check(),
+            Storage::Unit(binding) => binding.check(),
             Storage::Outline(binding) => binding.check(),
             Storage::Tree(binding) => {
                 let extent = binding.extent;
@@ -1353,10 +1380,12 @@ impl Registry {
             Storage::Documents(binding) if binding.admits(direction, steps) => Port::Tree,
             Storage::Events(binding) if binding.admits(steps) => Port::Events,
             Storage::Image(binding) if binding.admits(steps) => Port::Image,
+            Storage::Unit(_) if steps == [Algorithm::DirectoryRecords] => Port::Unit,
             Storage::Dataset(_) if steps == [Algorithm::DatasetText] => Port::Dataset,
             Storage::Dataset(_)
             | Storage::Events(_)
             | Storage::Image(_)
+            | Storage::Unit(_)
             | Storage::Documents(_)
             | Storage::Outline(_)
             | Storage::Parts(_)
@@ -1431,6 +1460,7 @@ impl Registry {
         // receiver lacks, and the stored member list of its storage is unknown.
         if ![
             ROWS, OCTETS, LINES, TREE, MATRIX, PARTS, OUTLINE, DOCUMENTS, EVENTS, DATASET, IMAGE,
+            UNIT,
         ]
         .contains(&spec.model.as_str())
         {
@@ -1635,6 +1665,7 @@ impl Plan {
             | Storage::Dataset(_)
             | Storage::Events(_)
             | Storage::Image(_)
+            | Storage::Unit(_)
             | Storage::Documents(_)
             | Storage::Outline(_)
             | Storage::Parts(_) => written == read,

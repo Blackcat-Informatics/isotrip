@@ -40,6 +40,8 @@ EVENT_FIELDS = [
     ["names", ["nullable", ["sequence", ["nullable", ["text"]]]], "urn:test:names", "Structural"],
 ]
 PARTS = "case:parts:transfer-admission"
+UNIT_FILES = "case:units:envelope-admission"
+VECTORS = "reference/isotrip-0.3/wire-00-02/"
 OUTLINE = "case:outline:heading-admission"
 ASSIGNMENTS = "case:documents:assignment-admission"
 STREAM = "case:documents:stream-admission"
@@ -54,7 +56,7 @@ DATASETS = "case:datasets:direction-admission"
 CONTRACT = "case:exchange:contract-admission"
 PROTOCOL = "case:exchange:protocol-admission"
 COMMANDS = "case:host:command-admission"
-REQUIRED = (COMMANDS, PROTOCOL, CONTRACT, DATASETS, ELEMENTS, ITEMS, LOSSES, RECORDS, IMAGES, ASSIGNMENTS, STREAM, OUTLINE, PAGE_VERSIONS, TABLES, CLIMATE, MEMBERS, LINES, EDIT, TREE, MATRIX, UNITS, PARTS)
+REQUIRED = (COMMANDS, PROTOCOL, CONTRACT, DATASETS, ELEMENTS, ITEMS, LOSSES, RECORDS, IMAGES, ASSIGNMENTS, STREAM, OUTLINE, PAGE_VERSIONS, TABLES, CLIMATE, MEMBERS, LINES, EDIT, TREE, MATRIX, UNITS, PARTS, UNIT_FILES)
 JOINED = b"first member\nsecond member\n"
 PRODUCT = {"primary": b"AB\n\n~~\n".hex()}
 EXCLUDED = {
@@ -661,6 +663,52 @@ def observe_tables(root, binary, pages, rows, work):
            {"status": "error", "error": {"code": "E_ROUTE", "record": None, "offset": None}})
 
 
+def observe_unit_files(root, binary, directory, work):
+    """Read the three envelopes of a unit and carry each witness by definition."""
+    def ask(request, name=None, **authority):
+        if name:
+            pin = artifact(root, name, "pin")
+            authority.update(storage={"itp": pin}, store={pin: artifact(root, name, "cbor")})
+        return invoke(binary, work, dict(request, authority=authority))
+
+    def run(source, route, name=None, **authority):
+        return ask({"op": "transcode", "from": route[0], "to": route[1],
+                    "source": source.hex()}, name, **authority)
+
+    chain = (root / VECTORS / "vectors/s-one.itp").read_bytes()
+    single = (root / VECTORS / "compact/unique-1.itp").read_bytes()
+    optional = {"ChainedRecords": chain, "SinglePayload": single}
+    read, table = ("itp", "nq"), b"name\nvalue\n"
+    converted = {"status": "converted"}
+    pin = artifact(root, "itp", "pin")
+    for source in (directory, chain, single):
+        installed, supplied = run(source, read), run(source, read, "itp")
+        expect(supplied, {**converted, "primary": installed["primary"]})
+        if pin not in [entry["pin"] for entry in supplied["ledger"]["steps"][0]["pins"]]:
+            raise ValueError("the step does not name the supplied definition of its source")
+        for operation, needs in optional.items():
+            expect(run(source, read, without=[operation]),
+                   WITHDRAWN if source == needs else converted)
+        expect(run(source, read, "itp-narrow"), converted if source == directory else {
+            "status": "error", "error": {
+                "code": "E_EXCLUDED", "record": "urn:example:unit-file", "offset": None}})
+        expect(run(source, read, without=["DirectoryRecords"]), WITHDRAWN)
+
+    # A witness and a target take the same registration. Text needs neither.
+    witnessed, plain = ("csv", "json+archive"), ("csv", "json")
+    made = run(table, ("csv", "itp+archive"), "itp-narrow")
+    expect(made, {**converted, "witness": made["primary"]})
+    expect(run(bytes.fromhex(made["primary"]), ("itp", "csv")), {**converted, "primary": table.hex()})
+    back = {"op": "recover_transcode", "from": "csv", "to": "itp+archive",
+            **{key: made[key] for key in ("primary", "witness", "report")}}
+    expect(ask(back, "itp-narrow"), {"status": "recovered", "source": table.hex()})
+    if ask(back)["status"] != "error":
+        raise ValueError("a recovery passed under another definition of the target")
+    for name, authority in ((None, {"without": ["DirectoryRecords"]}), ("itp-edition", {})):
+        expect(run(table, witnessed, name, **authority), WITHDRAWN)
+        expect(run(table, plain, name, **authority), converted)
+
+
 def observe_parts(root, binary, source, work):
     """Exercise part admission, transfer authority and exact export on the same message."""
     request = {"op": "transcode", "from": "eml", "to": "mime+strict", "source": source.hex()}
@@ -1081,6 +1129,7 @@ def check(root: Path, binary: Path) -> list[str]:
             observe_tables(root, binary, fixtures[UNITS].read_bytes(),
                            (root / EVENT_ROWS).read_bytes(), Path(work))
             observe_parts(root, binary, fixtures[PARTS].read_bytes(), Path(work))
+            observe_unit_files(root, binary, fixtures[UNIT_FILES].read_bytes(), Path(work))
             observe_outline(root, binary, fixtures[OUTLINE].read_bytes(), Path(work))
             observe_events(root, binary, fixtures[ITEMS].read_bytes(), Path(work),
                            "cbor", "TypedItems", "BinaryScalar", bytes.fromhex("a2014200ff616182f6f5"))
