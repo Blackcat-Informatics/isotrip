@@ -118,9 +118,11 @@ The portable preset, `Amounts::PORTABLE`, is a set of ceilings that a caller
 selects by name; no type supplies it by default. Loading an installed record
 declaration and several package presets start from it. The host
 command starts its operation ceilings from it and applies each ceiling that
-the caller states. Its tree, matrix, document and part ceilings start from
-their own presets, which a caller can only lower. Each ceiling is inclusive
-and counts the quantity of its name.
+the caller states. For a command document, the tree, matrix, document and
+part ceilings start from their own presets, which the caller can only lower.
+`isotrip convert` applies the caller's ceilings to all of them. Each ceiling
+is inclusive and
+counts the quantity of its name.
 
 | Quantity | Ceiling |
 | --- | ---: |

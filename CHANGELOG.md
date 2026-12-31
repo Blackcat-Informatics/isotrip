@@ -8,7 +8,9 @@
 - A language 1 profile has the cell type `["instant"]`, which admits a UTC
   instant at any millisecond in the years 0001 through 9999. Its text has
   exactly three fractional digits. `["utc"]` keeps its meaning and admits
-  whole seconds only. `Domain::mapping` returns `None` for the new domain.
+  whole seconds only. `Domain::mapping` returns `Option<Mapping>`, which is
+  `None` for the new domain. `Domain` and `Kind` each gain an `Instant`
+  variant.
 
 - `Amounts` has no `Default`. A caller names a preset such as
   `Amounts::PORTABLE`, which holds the same values.
