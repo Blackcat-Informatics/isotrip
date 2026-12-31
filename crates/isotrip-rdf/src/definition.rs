@@ -61,9 +61,10 @@
 //! ```
 //!
 //! The graph states one definition in the default graph and nothing else. The
-//! root is the only node of the requested class. Each node and each list cell
-//! is the value of one place, so a shared node, a cycle and a triple that the
-//! definition does not use are refused.
+//! root is the only node of the requested class. Its IRI has no meaning here:
+//! [`read`] ignores it, and [`accept`] compares the value alone. Each node and
+//! each list cell is the value of one place, so a shared node, a cycle and a
+//! triple that the definition does not use are refused.
 
 use std::borrow::Cow;
 
@@ -290,6 +291,11 @@ impl From<StorageError> for Error {
 
 /// Read the one definition of type `T` that the dataset states.
 ///
+/// An optional member that the graph omits reads as absent, and a member with
+/// a default reads as that default. A forgotten one is therefore no refusal,
+/// and this function does not show that a graph is complete. [`accept`] does,
+/// against the committed bytes.
+///
 /// The account is charged one [`Quantity::Quads`] for each triple, one
 /// [`Quantity::Values`] for each value and octet, [`Quantity::Text`] for each
 /// literal and field name, and [`Quantity::Scratch`] for working storage.
@@ -439,23 +445,24 @@ impl<'a> Graph<'a, '_> {
         Ok(())
     }
 
+    /// Find the one node of the requested class. The scan needs no index, which
+    /// the dataset would build outside the account of the caller.
     fn find_root(&self, description: Description) -> Result<TermId, Error> {
         let class = self.vocabulary.class(model_name(description.name)?);
-        let nodes = self
+        let missing = || Error::refused(Fault::MissingRoot, format!("<{class}>"));
+        let (ty, of) = self
             .data
             .term_id_by_iri(rdf::TYPE)
-            .zip(self.data.term_id_by_iri(&class));
-        let mut roots = nodes.into_iter().flat_map(|(ty, class)| {
-            self.data
-                .quads_for_pattern(None, Some(ty), Some(class), GraphMatch::Default)
-        });
-        let Some(root) = roots.next() else {
-            return Err(Error::refused(Fault::MissingRoot, format!("<{class}>")));
-        };
-        match roots.next() {
-            Some(further) => Err(self.fault(Fault::FurtherRoot, further.s)),
-            None => Ok(root.s),
+            .zip(self.data.term_id_by_iri(&class))
+            .ok_or_else(missing)?;
+        let mut root = None;
+        for row in self.data.quads() {
+            self.check()?;
+            if (row.p, row.o) == (ty, of) && root.replace(row.s).is_some() {
+                return Err(self.fault(Fault::FurtherRoot, row.s));
+            }
         }
+        root.ok_or_else(missing)
     }
 
     /// Refuse the first triple of a subject that the walk did not reach.
@@ -513,9 +520,11 @@ impl<'a> Graph<'a, '_> {
             .map_err(|_refused| StorageError::AllocationFailed)?;
         self.visited.insert(node);
         let mut rows = Vec::new();
+        // The dataset has no named graph. A subject in any graph is a range of
+        // its sorted rows, and one in the default graph alone needs an index.
         for row in self
             .data
-            .quads_for_pattern(Some(node), None, None, GraphMatch::Default)
+            .quads_for_pattern(Some(node), None, None, GraphMatch::Any)
         {
             self.check()?;
             self.spend(Quantity::Scratch, ROW_SCRATCH)?;
@@ -688,8 +697,9 @@ impl<'a> Graph<'a, '_> {
     fn value(&mut self, (describe, term): Place, hint: ReadHint) -> Result<Event<'a>, Error> {
         self.spend(Quantity::Values, 1)?;
         self.spend(Quantity::Scratch, VALUE_SCRATCH)?;
-        // A model that passes a value over leaves its triples unused, so a
-        // value that no model reads never completes a definition.
+        // A node that a model passes over keeps its triples unused, which
+        // `finish` refuses. A literal or an individual has no triples of its
+        // own, so nothing reports one that is passed over.
         if matches!(hint, ReadHint::PassOver) {
             return Ok(Event::Scalar(Scalar::Unit));
         }

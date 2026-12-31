@@ -316,6 +316,7 @@ dependencies = [
  "purrdf-rdf",
  "purrdf-testkit",
  "purrdf-xsd",
+ "thin-rust-alloc-probe",
  "thin-rust-hex",
 ]
 

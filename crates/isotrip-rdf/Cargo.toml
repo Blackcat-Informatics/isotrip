@@ -33,3 +33,4 @@ thin-rust-hex.workspace = true
 
 [dev-dependencies]
 purrdf-testkit.workspace = true
+thin-rust-alloc-probe.workspace = true

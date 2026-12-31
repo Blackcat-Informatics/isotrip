@@ -13,8 +13,8 @@
 use std::{collections::BTreeMap, fmt::Write, fs, path::Path, sync::Arc};
 
 use isotrip_format::{
-    Amounts, Cancellation, Catalog, ContractSpec, FormatSpec, LossSpec, MappingSpec, ProtocolSpec,
-    Quantity, TableSpec, canonical, unpack,
+    Amounts, Cancellation, Catalog, ContractSpec, FormatSpec, Kind, LossSpec, MappingSpec,
+    ProtocolSpec, Quantity, Storage, TableSpec, canonical, unpack,
 };
 use isotrip_model::{ComparisonLimits, Limits};
 use isotrip_rdf::definition::{Error, Fault, Vocabulary, accept, read};
@@ -24,6 +24,10 @@ use isotrip_value::{
     RecordMember, Scalar, Shape, ValueWriter, VariantPayload,
 };
 use purrdf_core::RdfDataset;
+use thin_rust_alloc_probe::{CountingAllocator, CurrentThreadWindow};
+
+#[global_allocator]
+static ALLOCATOR: CountingAllocator = CountingAllocator;
 
 /// A namespace for these tests alone. No published vocabulary has it.
 const NAMESPACE: &str = "https://example.org/definition-test/";
@@ -402,8 +406,41 @@ fn graph(body: &str) -> Arc<RdfDataset> {
     parse(&format!("{PREFIXES}{body}"))
 }
 
-fn refusal(body: &str) -> (Fault, String) {
-    let refused = read::<FormatSpec>(
+/// A preservation request with a list of pairs, written by hand.
+const REQUEST: &str = r#"
+[] a :DefinitionContractSpec ;
+    :definitionContractSpec-language 1 ;
+    :definitionContractSpec-read :definitionAlgorithm-ClosedRecord ;
+    :definitionContractSpec-fields [ a :DefinitionContractFields ;
+        :definitionContractFields-language "language" ;
+        :definitionContractFields-stage "stage" ;
+        :definitionContractFields-mapping "mapping" ;
+        :definitionContractFields-input "sourceDigest" ;
+        :definitionContractFields-context "context" ;
+        :definitionContractFields-scope "scope" ;
+        :definitionContractFields-forward "forward" ;
+        :definitionContractFields-recover "recover" ;
+        :definitionContractFields-methods "methods" ;
+        :definitionContractFields-allow_loss "allowLoss" ;
+        :definitionContractFields-exclusions "exclusions" ;
+        :definitionContractFields-control "control" ] ;
+    :definitionContractSpec-discriminator "isotrip-ledger-1" ;
+    :definitionContractSpec-stage "stageContract" ;
+    :definitionContractSpec-scope "rows" ;
+    :definitionContractSpec-exclusions ( "Physical" "Lexical" ) ;
+    :definitionContractSpec-vocabulary (
+        ( "intrinsic" :definitionMethod-intrinsic )
+        ( "joinByRow" :definitionMethod-residual )
+        ( "archival" :definitionMethod-archival )
+    ) ;
+    :definitionContractSpec-methods ( :definitionMethod-intrinsic
+        :definitionMethod-residual :definitionMethod-archival ) ;
+    :definitionContractSpec-omit_empty_waivers true ;
+    :definitionContractSpec-waivers ( "Layout" ) .
+"#;
+
+fn refusal<T: for<'de> Decode<'de> + Describe + std::fmt::Debug>(body: &str) -> (Fault, String) {
+    let refused = read::<T>(
         &graph(body),
         vocabulary(),
         &mut Amounts::default(),
@@ -436,6 +473,35 @@ fn a_graph_written_by_hand_is_accepted_for_its_committed_bytes_alone() {
         ),
         Err(Error::Regenerated)
     ));
+    let request = committed("request.cbor");
+    accept::<ContractSpec>(
+        &graph(REQUEST),
+        vocabulary(),
+        &request,
+        &mut Amounts::default(),
+        &stop,
+    )
+    .expect("the committed request");
+    // The same rows with octets and with the single value of a variant.
+    let varied = ROWS
+        .replace("literals ()", "literals ( \"00FF\"^^xsd:hexBinary )")
+        .replace(
+            "kind :definitionKind-Utc",
+            "kind [ a :DefinitionKind ; :definitionVariant :definitionKind-Enum ;
+                :definitionKind-Enum-payload ( \"low\" \"high\" ) ]",
+        );
+    let spec: FormatSpec = read(
+        &graph(&varied),
+        vocabulary(),
+        &mut Amounts::default(),
+        &stop,
+    )
+    .expect("a definition with octets and a single value");
+    assert_eq!(
+        spec.columns[0].kind,
+        Kind::Enum(vec!["low".into(), "high".into()])
+    );
+    assert!(matches!(spec.storage, Storage::Rows(rows) if rows.literals == [[0x00, 0xFF]]));
 }
 
 /// Each case changes one place of the valid graph above. The refusal names
@@ -557,13 +623,19 @@ fn a_graph_outside_the_form_is_refused_at_the_offending_term() {
             Fault::Statement,
             "<urn:example:claim>".into(),
         ),
-        // A list that returns to its own cell, one with a second tail and one
-        // node in two places.
+        // A list cell without a tail, one with a second tail and one node in
+        // two places. A list that returns to its own cell follows the table.
         (
             "literals ()",
             "literals _:cell",
             Fault::List,
             "_:cell".into(),
+        ),
+        (
+            "literals ()",
+            "literals <urn:example:cell>",
+            Fault::List,
+            "<urn:example:cell>".into(),
         ),
         (
             part,
@@ -578,7 +650,10 @@ fn a_graph_outside_the_form_is_refused_at_the_offending_term() {
             "<urn:example:part>".into(),
         ),
     ];
-    assert_eq!(refusal(&format!("{ROWS}:a :b :c .")).0, Fault::Unused);
+    assert_eq!(
+        refusal::<FormatSpec>(&format!("{ROWS}:a :b :c .")).0,
+        Fault::Unused
+    );
     for (from, to, fault, offending) in cases {
         assert!(ROWS.contains(from), "{from}");
         let mut body = ROWS.replacen(from, to, 1);
@@ -593,12 +668,25 @@ fn a_graph_outside_the_form_is_refused_at_the_offending_term() {
                 "_:cell <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> \"00\"^^xsd:hexBinary .",
             );
         }
-        assert_eq!(refusal(&body), (fault, offending), "{to}");
+        if to.contains("example:cell") {
+            body.push_str(
+                "<urn:example:cell> <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> \"00\"^^xsd:hexBinary ;
+                 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> (), <urn:example:tail> .",
+            );
+        }
+        assert_eq!(refusal::<FormatSpec>(&body), (fault, offending), "{to}");
+    }
+    // A pair with one member and a pair with three.
+    let pair = "\"joinByRow\" :definitionMethod-residual";
+    assert!(REQUEST.contains(pair));
+    for wrong in ["\"joinByRow\"".to_owned(), format!("{pair} true")] {
+        let (fault, _) = refusal::<ContractSpec>(&REQUEST.replace(pair, &wrong));
+        assert_eq!(fault, Fault::List, "{wrong}");
     }
     let cycle = ROWS.replace("literals ()", "literals _:cell")
         + "_:cell <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> \"00\"^^xsd:hexBinary ;
              <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> _:cell .";
-    assert_eq!(refusal(&cycle).0, Fault::Shared);
+    assert_eq!(refusal::<FormatSpec>(&cycle).0, Fault::Shared);
     assert!(matches!(
         Vocabulary::new("definition#"),
         Err(Error::Refused {
@@ -635,24 +723,81 @@ fn an_exhausted_account_and_a_cancellation_stop_the_read() {
     ));
 }
 
-/// Record the members of each named type below `describe`. The members are the
-/// identity of a type here: one name with two member lists names two types.
-fn name_types(describe: DescriptionFn, seen: &mut BTreeMap<&'static str, Vec<&'static str>>) {
+/// The dataset builds an index of four bytes for each triple when a lookup
+/// needs one, and panics if the host refuses the storage. The read
+/// needs none: without scratch it stops before the first value, and with
+/// enough for one value and one node it stops at the first triple of the root.
+#[test]
+fn an_exhausted_scratch_account_stops_the_read_before_any_index() {
+    const TRIPLES: usize = 2048;
+    let mut body = format!("{ROWS}<urn:example:note> :note 0");
+    for number in 1..TRIPLES {
+        write!(body, ", {number}").expect("text");
+    }
+    body.push_str(" .");
+    for scratch in [0, 160] {
+        // An index stays with its dataset, so each read has its own.
+        let data = graph(&body);
+        let mut left = Amounts::default();
+        left.set(Quantity::Scratch, scratch);
+        let stop = Cancellation::default();
+        let window = CurrentThreadWindow::open();
+        let refused = read::<FormatSpec>(&data, vocabulary(), &mut left, &stop);
+        let used = window.close();
+        assert!(matches!(refused, Err(Error::Limit(Quantity::Scratch))));
+        assert!(used.requested_bytes < TRIPLES as u64, "{scratch}: {used:?}");
+    }
+}
+
+/// The type of a member: its name, or its shape down to the named types.
+fn spelled(describe: DescriptionFn) -> String {
     let Description { name, shape } = describe();
+    match (name, shape) {
+        (Some(name), _) => name.into(),
+        (None, Shape::Option(child)) => format!("optional {}", spelled(child)),
+        (None, Shape::Sequence(child)) => format!("[{}]", spelled(child)),
+        (None, Shape::Tuple(children)) => {
+            let members: Vec<_> = children.iter().map(|child| spelled(*child)).collect();
+            format!("({})", members.join(", "))
+        }
+        (None, shape) => format!("{shape:?}"),
+    }
+}
+
+/// The members of each named type, each with its own type.
+type Types = BTreeMap<&'static str, Vec<(&'static str, String)>>;
+
+/// Record the members of each named type below `describe`. The names and types
+/// of the members are the identity of a type here: one name with two member
+/// lists names two types.
+fn name_types(describe: DescriptionFn, seen: &mut Types) {
+    let Description { name, shape } = describe();
+    let typed = |fields: Vec<(&'static str, DescriptionFn)>| {
+        let members = fields.iter().map(|(name, value)| (*name, spelled(*value)));
+        (
+            members.collect::<Vec<_>>(),
+            fields.iter().map(|field| field.1).collect(),
+        )
+    };
     let (members, children): (Vec<_>, Vec<DescriptionFn>) = match shape {
         Shape::Option(child) | Shape::Sequence(child) => (Vec::new(), vec![child]),
         Shape::Tuple(children) => (Vec::new(), children.to_vec()),
-        Shape::Record(_) | Shape::MappedRecord(_) => fields(shape).into_iter().unzip(),
+        Shape::Record(_) | Shape::MappedRecord(_) => typed(fields(shape)),
         Shape::Enum(variants) | Shape::TaggedEnum { variants, .. } => {
-            let children = variants.iter().flat_map(|variant| match variant.payload {
-                VariantPayload::Newtype(payload) => vec![payload],
-                VariantPayload::Record(fields) => fields.iter().map(|f| f.value).collect(),
-                _ => Vec::new(),
-            });
-            (
-                variants.iter().map(|v| v.name).collect(),
-                children.collect(),
-            )
+            let mut all = (Vec::new(), Vec::new());
+            for variant in variants {
+                let (members, children) = typed(match variant.payload {
+                    VariantPayload::Unit => Vec::new(),
+                    VariantPayload::Newtype(payload) => vec![("payload", payload)],
+                    VariantPayload::Record(fields) => {
+                        fields.iter().map(|f| (f.name, f.value)).collect()
+                    }
+                    other => panic!("a stored definition holds {other:?}"),
+                });
+                all.0.push((variant.name, format!("{members:?}")));
+                all.1.extend(children);
+            }
+            all
         }
         _ => (Vec::new(), Vec::new()),
     };
