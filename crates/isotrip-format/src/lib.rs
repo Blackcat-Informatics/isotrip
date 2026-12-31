@@ -26,6 +26,7 @@ mod image;
 pub use events::{EVENTS, EventBinding, EventRules, MemberLayout, Presence, RecordFraming};
 pub use image::{FieldTerm, IMAGE, ImageBinding, TermForm, TermSpelling};
 mod evidence;
+mod expression;
 mod host;
 mod limits;
 mod matrix;
@@ -40,6 +41,7 @@ pub use parts::{PARTS, PartBinding, PartExtent, TransferRule};
 mod portable;
 mod stored;
 pub use evidence::{Evidence, Residual};
+pub use expression::{Domain, Expression, Integer, Refusal, Value};
 pub use host::{Directions, Tables, Traversals};
 pub use octets::{LineFraming, LinesBinding, MemberSequence, OctetsBinding};
 pub use portable::{bounded, canonical, unpack, unpack_with};
@@ -165,6 +167,9 @@ pub enum Kind {
     List,
     /// UTC time at any millisecond.
     Instant,
+    /// Any other type. The cell is [`Cell::Text`] with the canonical tree of
+    /// the value, which [`Expression::check`] reads.
+    Tree(Expression),
 }
 
 /// One cell in declaration order. A null and an empty list are distinct.
@@ -172,7 +177,7 @@ pub enum Kind {
 pub enum Cell {
     /// Null cell in a nullable field.
     Null,
-    /// Exact text or enum label.
+    /// Exact text, an enum label or the canonical tree of a value.
     Text(String),
     /// Signed coefficient at the field's scale.
     Scaled(i32),

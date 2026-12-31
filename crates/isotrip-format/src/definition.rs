@@ -205,6 +205,8 @@ pub enum Algorithm {
     RestoreColumns,
     /// Expand one bounded compressed frame.
     ExpandFrame,
+    /// Check the canonical tree of a value under its type expression.
+    ValueTree,
 }
 
 /// Versioned operation interface. Bounds refer to the caller's account.
@@ -266,7 +268,7 @@ impl Algorithm {
             Self::Batches => (Messages, Buffers, Quantity::Rows),
             Self::BoundaryEnd => (Messages, Messages, Quantity::Work),
             Self::Arrays => (Buffers, Rows, Quantity::Cells),
-            Self::Text | Self::Decimal | Self::Instant | Self::TextList => {
+            Self::Text | Self::Decimal | Self::Instant | Self::TextList | Self::ValueTree => {
                 (Values, Port::Cell, Quantity::Cells)
             }
             Self::ClosedRecord => (Bytes, Port::Record, Quantity::Values),
@@ -389,6 +391,8 @@ pub enum Scalar {
     Milliseconds,
     /// List of nullable text, with a separately nullable list.
     TextList,
+    /// Canonical tree of a value of any other type.
+    Tree,
 }
 
 impl Scalar {
@@ -399,6 +403,7 @@ impl Scalar {
             Self::Decimal => 1 << 1,
             Self::Milliseconds => 1 << 2,
             Self::TextList => 1 << 3,
+            Self::Tree => 1 << 4,
         }
     }
 
@@ -410,6 +415,7 @@ impl Scalar {
             Self::Decimal => Algorithm::Decimal,
             Self::Milliseconds => Algorithm::Instant,
             Self::TextList => Algorithm::TextList,
+            Self::Tree => Algorithm::ValueTree,
         }
     }
 }
@@ -1838,6 +1844,7 @@ impl Plan {
         let scalar = match field.kind {
             Kind::Text | Kind::Enum(_) => Scalar::Text,
             Kind::List => Scalar::TextList,
+            Kind::Tree(_) => Scalar::Tree,
             Kind::Utc | Kind::Instant => Scalar::Milliseconds,
             Kind::Scaled { scale, .. } if scale <= b.precision => Scalar::Decimal,
             Kind::Scaled { .. } => return Err(Code::Excluded),

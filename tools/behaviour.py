@@ -50,6 +50,23 @@ EVENT_FIELDS = [
 INSTANTS = "case:profiles:instant-resolution"
 # The instant of every row of that case, and one that is no whole second.
 SECOND, SUBSECOND = ((ms).to_bytes(8, "little", signed=True) for ms in (-1000, -750))
+VALUES = "case:profiles:value-types"
+# Each type of that case but the text of the key has the general kind.
+VALUE_FIELDS = [
+    ["flag", ["boolean"]], ["count", ["integer"]], ["level", ["range", "0", "9"]],
+    ["share", ["rational"]], ["data", ["octets"]],
+    ["amount", ["scaled", "6", "-9000000000000", "9000000000000"]],
+    ["parts", ["record", ["at", "!", ["instant"]], ["note", "?", ["nullable", ["text"]]],
+               ["more", "?", ["text"]]]],
+    ["state", ["choice", ["ready", ["boolean"]], ["held", ["text"]]]],
+    ["paths", ["sequence", ["sequence", ["range", "0", "9"]]]],
+]
+# The rows of that case as records: the canonical tree of each value.
+VALUE_ROWS = [
+    ["a", "true", "-123456789012345678901234567890", "7", "-1/3", "AAH/", "1234567890123",
+     '[["2026-01-02T03:04:05.006Z"],[null],[]]', '["ready",false]', '[["1"],[]]'],
+    ["b", *[""] * 9],
+]
 PARTS = "case:parts:transfer-admission"
 STATED = "case:losses:target-admission"
 UNIT_FILES = "case:units:envelope-admission"
@@ -69,7 +86,7 @@ DATASETS = "case:datasets:direction-admission"
 CONTRACT = "case:exchange:contract-admission"
 PROTOCOL = "case:exchange:protocol-admission"
 COMMANDS = "case:host:command-admission"
-REQUIRED = (COMMANDS, PROTOCOL, CONTRACT, DATASETS, ELEMENTS, ITEMS, LOSSES, RECORDS, IMAGES, ASSIGNMENTS, STREAM, OUTLINE, PAGE_VERSIONS, TABLES, CLIMATE, MEMBERS, LINES, EDIT, TREE, MATRIX, UNITS, MAPPINGS, INSTANTS, PARTS, UNIT_FILES, ASSETS, STATED)
+REQUIRED = (COMMANDS, PROTOCOL, CONTRACT, DATASETS, ELEMENTS, ITEMS, LOSSES, RECORDS, IMAGES, ASSIGNMENTS, STREAM, OUTLINE, PAGE_VERSIONS, TABLES, CLIMATE, MEMBERS, LINES, EDIT, TREE, MATRIX, UNITS, MAPPINGS, INSTANTS, VALUES, PARTS, UNIT_FILES, ASSETS, STATED)
 JOINED = b"first member\nsecond member\n"
 PRODUCT = {"primary": b"AB\n\n~~\n".hex()}
 EXCLUDED = {
@@ -785,6 +802,92 @@ def observe_instants(binary, rows, work):
         raise ValueError("a conversion changed the instant of an instant field")
     expect(run(fraction, forward, "utc"), refusal)
     expect(run(stream, back, "utc"), refusal)
+
+
+def observe_values(root, binary, graph, work):
+    """Carry every type of the general kind from records through two files and back."""
+    held = {"arrow": "value-arrays", "parquet": "value-pages"}
+    codecs = {"arrow": "arrow-ipc-1", "parquet": "parquet-1"}
+    fields = [["id", ["text"], "urn:test:id", "Semantic"]]
+    fields += [[name, ["nullable", declared], f"urn:test:{name}", "Datatype"]
+               for name, declared in VALUE_FIELDS]
+    store, roots = [], {}
+    for carrier, codec in codecs.items():
+        declaration = json.dumps({
+            "language": "isotrip-profile-1", "id": f"urn:example:values-{carrier}",
+            "revision": "1", "imports": [], "base": "https://example.org/values/", "key": "id",
+            "codec": codec, "fields": fields}).encode()
+        roots[carrier] = [f"urn:example:values-{carrier}", "1",
+                          hashlib.sha256(declaration).hexdigest()]
+        store.append([roots[carrier], declaration.hex()])
+    pins = {carrier: artifact(root, name, "pin") for carrier, name in held.items()}
+    data = {carrier: artifact(root, name, "cbor") for carrier, name in held.items()}
+    authority = {"storage": pins, "store": {pins[c]: data[c] for c in held}}
+
+    def exchange(source, route, authority=authority):
+        """Convert under a contract that names each declaration and definition."""
+        context = [roots[carrier] for carrier in route]
+        if authority:
+            context += [[f"urn:example:{held[c]}", "1",
+                         hashlib.sha256(bytes.fromhex(data[c])).hexdigest()] for c in route]
+        contract = {
+            "language": "isotrip-ledger-1", "stage": "stageContract",
+            "mapping": "-".join(route) + "-1", "scope": "rows",
+            "input": hashlib.sha256(source).hexdigest(), "context": context,
+            "methods": ["intrinsic"], "allowLoss": [], "exclusions": ["Physical", "Lexical"],
+            "control": None, "forward": ["isotrip-profile-1"], "recover": "isotrip-profile-1"}
+        return invoke(binary, work, {
+            "op": "profile", "action": "convert", "roots": [roots[c] for c in route],
+            "source": source.hex(), "methods": ["intrinsic"], "store": store,
+            "contract": json.dumps(contract, separators=(",", ":")).encode().hex(),
+            "authority": authority})
+
+    def convert(mapping, source):
+        request = command(root, mapping, "value-typed", source)
+        request["store"][artifact(root, "value-records", "pin")] = artifact(
+            root, "value-records", "cbor")
+        reply = invoke(binary, work, request)
+        expect(reply, {"status": "committed"})
+        return bytes.fromhex(reply["product"]["primary"])
+
+    def spelled(source):
+        """The one spelling of a graph, which also states an empty named graph."""
+        reply = invoke(binary, work, {"op": "transcode", "from": "trig", "to": "trig",
+                                      "source": source.hex()})
+        expect(reply, {"status": "converted"})
+        return bytes.fromhex(reply["primary"])
+
+    text = io.StringIO()
+    csv.writer(text, lineterminator="\n").writerows(VALUE_ROWS)
+    text = text.getvalue().encode()
+    stream = convert("value-read", text)
+    if convert("value-text", stream) != text:
+        raise ValueError("the records do not return through the arrays")
+    source, files = stream, {}
+    for route in (("arrow", "parquet"), ("parquet", "arrow")):
+        reply = exchange(source, route)
+        expect(reply, {"status": "committed"})
+        if spelled(bytes.fromhex(reply["rdf"])) != spelled(graph):
+            raise ValueError(f"the {route[0]} file projects another graph")
+        files[route[0]] = source
+        source = bytes.fromhex(reply["primary"])
+    if convert("value-text", source) != text:
+        raise ValueError("the records do not return through the pages")
+    for carrier, route in (("arrow", ("arrow", "parquet")), ("parquet", ("parquet", "arrow"))):
+        # The shipped definitions exclude the type, and no value passes as text.
+        expect_code(exchange(files[carrier], route, {}), "E_EXCLUDED")
+        # Every length stays the same, so the text alone is at fault.
+        for value, other in ((b"-1/3", b"-2/6"), (b"AAH/", b"AAH="), (b"true", b"True")):
+            changed = files[carrier].replace(value, other)
+            if changed == files[carrier]:
+                raise ValueError("the file does not hold the canonical text")
+            expect_code(exchange(changed, route), "E_TYPE")
+
+
+def expect_code(reply, code):
+    """Require a refusal with this code, wherever the command places it."""
+    if reply.get("status") != "error" or reply["error"]["code"] != code:
+        raise ValueError(f"expected {code} and got {reply!r:.600}")
 
 
 def observe_mappings(root, binary, source, work):
@@ -1574,6 +1677,7 @@ def check(root: Path, binary: Path) -> list[str]:
                            (root / EVENT_ROWS).read_bytes(), Path(work))
             observe_mappings(root, binary, fixtures[MAPPINGS], Path(work))
             observe_instants(binary, fixtures[INSTANTS].read_bytes(), Path(work))
+            observe_values(root, binary, fixtures[VALUES].read_bytes(), Path(work))
             observe_stated(root, binary, fixtures[STATED].read_bytes(), Path(work))
             observe_parts(root, binary, fixtures[PARTS].read_bytes(), Path(work))
             observe_unit_files(root, binary, fixtures[UNIT_FILES].read_bytes(), Path(work))

@@ -536,15 +536,6 @@ kind = 'refusal'
 note = 'The cell reader refuses a list column.'
 
 [[selector]]
-id = 'selector:isotrip-profile:refuse-subset'
-path = 'crates/isotrip-profile/src/value.rs'
-anchor = 'meter.schema("type outside registered subset")'
-count = 1
-state = 'bypass'
-kind = 'refusal'
-note = 'The compiler refuses every type expression outside the kinds of the profile language.'
-
-[[selector]]
 id = 'selector:isotrip-profile:whole-second'
 path = 'crates/isotrip-profile/src/value.rs'
 anchor = 'Kind::Utc => ms % 1000 == 0,'

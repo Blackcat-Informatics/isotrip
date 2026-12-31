@@ -1,0 +1,36 @@
+# SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
+# SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
+@prefix p: <https://isotrip.dev/profile/1/> .
+@prefix t: <urn:test:> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@base <https://example.org/values/> .
+
+<assessment> {}
+<data> {
+  <row/a> p:index 0 ; t:id "a" ;
+    t:flag true ;
+    t:count -123456789012345678901234567890 ;
+    t:level 7 ;
+    t:share "-1/3"^^owl:rational ;
+    t:data "AAH/"^^xsd:base64Binary ;
+    t:amount 1234567.890123 ;
+    t:parts <row/a/record/parts> ;
+    t:state <row/a/choice/state> ;
+    t:paths <row/a/list/paths> .
+  <row/a/record/parts> p:length 3 ; p:item <row/a/record/parts/0>, <row/a/record/parts/1> .
+  <row/a/record/parts/0> p:index 0 ; p:name "at" ;
+    p:value "2026-01-02T03:04:05.006Z"^^xsd:dateTime .
+  <row/a/record/parts/1> p:index 1 ; p:name "note" ; p:value p:null .
+  <row/a/choice/state> p:alternative "ready" ; p:value false .
+  <row/a/list/paths> p:length 2 ; p:item <row/a/list/paths/0>, <row/a/list/paths/1> .
+  <row/a/list/paths/0> p:index 0 ; p:value <row/a/list/paths/0/value> .
+  <row/a/list/paths/0/value> p:length 1 ; p:item <row/a/list/paths/0/value/0> .
+  <row/a/list/paths/0/value/0> p:index 0 ; p:value 1 .
+  <row/a/list/paths/1> p:index 1 ; p:value <row/a/list/paths/1/value> .
+  <row/a/list/paths/1/value> p:length 0 .
+
+  <row/b> p:index 1 ; t:id "b" ;
+    t:flag p:null ; t:count p:null ; t:level p:null ; t:share p:null ; t:data p:null ;
+    t:amount p:null ; t:parts p:null ; t:state p:null ; t:paths p:null .
+}

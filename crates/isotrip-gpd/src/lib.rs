@@ -6,6 +6,7 @@
 mod atom;
 mod binding;
 mod domain;
+mod tree;
 mod value;
 
 pub use atom::{instant, utc};

@@ -23,6 +23,8 @@ pub enum Value {
     Octets(Vec<u8>),
     /// Valid UTC second in canonical notation.
     Utc(String),
+    /// Valid UTC millisecond in canonical notation.
+    Instant(String),
     /// Ordered elements.
     Sequence(Vec<Self>),
     /// One slot per declaration. None means absent.
@@ -266,7 +268,7 @@ impl Engine<'_, '_> {
         Ok(json)
     }
 
-    fn interpret(&mut self, t: &Domain, v: &Json, form: Form) -> Result<Value> {
+    pub(super) fn interpret(&mut self, t: &Domain, v: &Json, form: Form) -> Result<Value> {
         self.visit()?;
         match t {
             Domain::Nullable(child) => {
@@ -336,7 +338,7 @@ impl Engine<'_, '_> {
         Ok(Value::Record(slots))
     }
 
-    fn render(&mut self, t: &Domain, value: &Value, tree: bool) -> Result<Json> {
+    pub(super) fn render(&mut self, t: &Domain, value: &Value, tree: bool) -> Result<Json> {
         self.visit()?;
         match (t, value) {
             (Domain::Nullable(_), Value::Null) => Ok(Json::Null),

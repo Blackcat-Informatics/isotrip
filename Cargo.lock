@@ -134,6 +134,7 @@ version = "0.3.0"
 dependencies = [
  "isotrip-core",
  "isotrip-events",
+ "isotrip-gpd",
  "isotrip-value",
  "purrdf-lex",
  "thin-rust-sha2",

@@ -1,0 +1,141 @@
+// SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
+// SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
+
+//! The one kind of a type expression, and the types that have no kind of their own.
+
+use super::{Cancellation, Kind};
+use isotrip_gpd::{Bounds, Engine, Limits};
+pub use isotrip_gpd::{Domain, Error as Refusal, Integer, Value};
+use isotrip_value::{
+    Decode, Describe, Description, Encode, ModelError, ModelPath, ValueReader, ValueWriter,
+};
+use std::sync::Arc;
+
+/// A type expression that has no other kind. [`Kind::of`] is the one way to
+/// build it, so a type never has two kinds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Expression(Arc<Parts>);
+
+#[derive(Debug, PartialEq, Eq)]
+struct Parts {
+    text: String,
+    domain: Domain,
+}
+
+impl Expression {
+    /// The expression in its one spelling, which is its identity.
+    #[must_use]
+    pub fn text(&self) -> &str {
+        &self.0.text
+    }
+
+    /// The type that the expression declares.
+    #[must_use]
+    pub fn domain(&self) -> &Domain {
+        &self.0.domain
+    }
+
+    /// Require `text` to be the cell text of one value of this type.
+    /// # Errors
+    /// Refuse a noncanonical text, a value outside the type, a number of more
+    /// than `digits` digits, work beyond `limits` and cancellation.
+    pub fn check(
+        &self,
+        text: &str,
+        digits: usize,
+        limits: Limits,
+        stop: &Cancellation,
+    ) -> Result<Value, Refusal> {
+        let mut budget = limits.start(stop);
+        let bounds = Bounds {
+            digits,
+            ..Bounds::default()
+        };
+        Engine::new(&mut budget, bounds).read_text(self.domain(), text)
+    }
+
+    /// Read a stored expression. Each octet of the text begins at most one
+    /// value and names at most one type, which bounds the work.
+    fn read(text: &str) -> Option<Self> {
+        let limits = Limits {
+            items: text.len().saturating_mul(4),
+            bytes: text.len(),
+        };
+        let stop = Cancellation::default();
+        let mut budget = limits.start(&stop);
+        let bounds = Bounds {
+            digits: text.len(),
+            ..Bounds::default()
+        };
+        let domain = Engine::new(&mut budget, bounds).embedded(text).ok()?;
+        match Kind::of(domain) {
+            (Kind::Tree(expression), false) if expression.text() == text => Some(expression),
+            _ => None,
+        }
+    }
+}
+
+impl Kind {
+    /// The kind of a type, and whether the type admits null. A type has a kind
+    /// of its own where a cell holds its values without a tree, and has
+    /// [`Self::Tree`] otherwise.
+    #[must_use]
+    pub fn of(domain: Domain) -> (Self, bool) {
+        let kind = match domain {
+            Domain::Nullable(inner) => return (Self::of(*inner).0, true),
+            Domain::Text => Self::Text,
+            Domain::Enum(labels) => Self::Enum(labels),
+            Domain::Utc => Self::Utc,
+            Domain::Instant => Self::Instant,
+            Domain::Sequence(ref item) if matches!(item.as_ref(), Domain::Nullable(inner) if **inner == Domain::Text) => {
+                Self::List
+            }
+            other => Self::scaled(&other).unwrap_or_else(|| {
+                Self::Tree(Expression(Arc::new(Parts {
+                    text: other.expression(),
+                    domain: other,
+                })))
+            }),
+        };
+        (kind, false)
+    }
+
+    /// The compact kind of a scaled type whose power of ten and bounds fit a
+    /// signed 32-bit coefficient.
+    fn scaled(domain: &Domain) -> Option<Self> {
+        let Domain::Scaled(scale, low, high) = domain else {
+            return None;
+        };
+        10_u32.checked_pow((*scale).into())?;
+        let bound = |n: &Integer| i32::try_from(n.as_i128()?).ok();
+        Some(Self::Scaled {
+            scale: *scale,
+            low: bound(low)?,
+            high: bound(high)?,
+        })
+    }
+}
+
+impl Describe for Expression {
+    fn describe() -> Description {
+        String::describe()
+    }
+}
+
+impl Encode for Expression {
+    fn encode(&self, path: &ModelPath<'_>, writer: &mut dyn ValueWriter) -> Result<(), ModelError> {
+        self.text().encode(path, writer)
+    }
+}
+
+impl<'de> Decode<'de> for Expression {
+    fn decode(path: &ModelPath<'_>, reader: &mut dyn ValueReader<'de>) -> Result<Self, ModelError> {
+        let text = String::decode(path, reader)?;
+        Self::read(&text).ok_or_else(|| {
+            ModelError::mismatch(
+                path,
+                "a canonical type expression without a kind of its own",
+            )
+        })
+    }
+}

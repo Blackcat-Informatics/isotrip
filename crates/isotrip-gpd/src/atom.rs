@@ -227,6 +227,7 @@ impl Engine<'_, '_> {
                 Value::State(text.to_owned())
             }
             Domain::Utc if utc(text) => Value::Utc(text.to_owned()),
+            Domain::Instant if instant(text) => Value::Instant(text.to_owned()),
             Domain::Octets => {
                 // The strict reader admits one spelling of each byte string.
                 let text = text.as_bytes();
@@ -251,15 +252,17 @@ impl Engine<'_, '_> {
             (Domain::Boolean, Value::Boolean(b)) => return Ok(Json::Bool(*b)),
             (Domain::Text, Value::Text(text))
             | (Domain::Utc, Value::Utc(text))
+            | (Domain::Instant, Value::Instant(text))
             | (Domain::Enum(_), Value::State(text)) => {
                 self.budget.charge(0, text.len())?;
-                if let Domain::Enum(labels) = t
-                    && !labels.contains(text)
-                {
-                    return Err(Error::Type("unknown state"));
-                }
-                if matches!(t, Domain::Utc) && !utc(text) {
-                    return Err(Error::Type("invalid UTC second"));
+                let (valid, refusal) = match t {
+                    Domain::Enum(labels) => (labels.contains(text), "unknown state"),
+                    Domain::Utc => (utc(text), "invalid UTC second"),
+                    Domain::Instant => (instant(text), "invalid UTC millisecond"),
+                    _ => (true, ""),
+                };
+                if !valid {
+                    return Err(Error::Type(refusal));
                 }
                 text.clone()
             }

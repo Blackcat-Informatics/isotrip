@@ -322,7 +322,8 @@ fn unrelated_profile_preserves_negative_seconds_ordered_lists_and_empty_graphs()
     );
 }
 
-/// A scaled type ends at the signed 32-bit coefficient and at nine fractional digits.
+/// The compact cell ends at the signed 32-bit coefficient and at nine
+/// fractional digits, and a wider type has the general kind.
 #[test]
 fn scaled_types_end_at_the_signed_32_bit_cell() {
     let stop = Cancellation::default();
@@ -341,7 +342,8 @@ fn scaled_types_end_at_the_signed_32_bit_cell() {
         r#"["scaled","0","-2147483649","0"]"#,
         r#"["scaled","0","0","2147483648"]"#,
     ] {
-        assert_eq!(declared(ty).expect_err(ty).code, Code::Schema, "{ty}");
+        let kind = declared(ty).expect(ty).fields()[1].kind.clone();
+        assert!(matches!(kind, Kind::Tree(_)), "{ty}");
     }
 }
 
@@ -714,7 +716,292 @@ fn a_type_nested_past_64_levels_is_refused_with_depth() {
         (refused.code, refused.location.limit),
         (Code::Limit, Some(Quantity::Depth))
     );
-    // At 63 levels the depth check passes; the refusal then comes from the type itself.
-    let within = compile(63).expect_err("the nested type is not a valid column");
-    assert_ne!(within.location.limit, Some(Quantity::Depth));
+    // The deepest admitted type also carries a value through the graph.
+    let profile = compile(63).expect("64 levels");
+    let tree = format!("{}\"x\"{}", "[".repeat(63), "]".repeat(63));
+    round_trip(&profile, &format!(r#"[["a","0",null,{tree}]]"#));
+}
+
+/// Project logical rows, recover them from the graph alone and return the view.
+fn round_trip(profile: &Profile, rows: &str) -> Projection {
+    let stop = Cancellation::default();
+    let view = project(profile, rows, false, &stop).expect(rows);
+    let inverse = profile
+        .recover(view.dataset(), false, &stop)
+        .expect("inverse");
+    assert_eq!(inverse.rows(), view.rows());
+    view
+}
+
+fn typed(ty: &str) -> Profile {
+    let text = OTHER.replace(r#"["utc"]"#, ty);
+    other(&text, &Cancellation::default()).expect(ty)
+}
+
+/// A type, a tree of it, its cell, its spelling, its literal with the datatype, and a
+/// tree that it refuses.
+const ATOMS: [[&str; 7]; 7] = [
+    [
+        r#"["boolean"]"#,
+        "true",
+        "true",
+        "true",
+        "true",
+        "http://www.w3.org/2001/XMLSchema#boolean",
+        r#""true""#,
+    ],
+    [
+        r#"["integer"]"#,
+        r#""-123456789012345678901234567890""#,
+        "-123456789012345678901234567890",
+        "-123456789012345678901234567890",
+        "-123456789012345678901234567890",
+        "http://www.w3.org/2001/XMLSchema#integer",
+        r#""+1""#,
+    ],
+    [
+        r#"["range","-5","5"]"#,
+        r#""-5""#,
+        "-5",
+        "-5",
+        "-5",
+        "http://www.w3.org/2001/XMLSchema#integer",
+        r#""6""#,
+    ],
+    [
+        r#"["scaled","12","-9000000000000","9000000000000"]"#,
+        r#""-1500000000000""#,
+        "-1500000000000",
+        "-1.500000000000",
+        "-1.500000000000",
+        "http://www.w3.org/2001/XMLSchema#decimal",
+        r#""9000000000001""#,
+    ],
+    [
+        r#"["scaled","0","0","2147483648"]"#,
+        r#""2147483648""#,
+        "2147483648",
+        "2147483648",
+        "2147483648.0",
+        "http://www.w3.org/2001/XMLSchema#decimal",
+        r#""-1""#,
+    ],
+    [
+        r#"["rational"]"#,
+        r#""-1/3""#,
+        "-1/3",
+        "-1/3",
+        "-1/3",
+        "http://www.w3.org/2002/07/owl#rational",
+        r#""2/4""#,
+    ],
+    [
+        r#"["octets"]"#,
+        r#""AAE=""#,
+        "AAE=",
+        "AAE=",
+        "AAE=",
+        "http://www.w3.org/2001/XMLSchema#base64Binary",
+        r#""AAF=""#,
+    ],
+];
+
+/// INVARIANT: each type without a kind of its own has one cell text for each
+/// value, one literal in the graph and one spelling for a person, and it
+/// refuses every other tree.
+#[test]
+fn every_atom_round_trips_and_has_one_tree() {
+    let stop = Cancellation::default();
+    for [ty, tree, cell, spelling, lexical, datatype, refused] in ATOMS {
+        for (outer, null) in [
+            (ty.to_owned(), false),
+            (format!(r#"["nullable",{ty}]"#), true),
+        ] {
+            let profile = typed(&outer);
+            let row = |value: &str| format!(r#"[["a","0",null,{value}]]"#);
+            let view = round_trip(&profile, &row(tree));
+            assert_eq!(view.rows()[0][3], Cell::Text(cell.into()), "{ty}");
+            assert!(
+                view.dataset()
+                    .term_id_by_literal(lexical, datatype, None, None)
+                    .is_some(),
+                "{ty}"
+            );
+            let field = &profile.fields()[3];
+            assert_eq!(
+                field.display_cell(&view.rows()[0][3]).as_deref(),
+                Ok(spelling)
+            );
+            assert_eq!(field.parse_cell(spelling).as_ref(), Ok(&view.rows()[0][3]));
+            let error = project(&profile, &row(refused), false, &stop).expect_err(refused);
+            assert_eq!(error.code, Code::Type, "{ty}");
+            let empty = project(&profile, &row("null"), false, &stop);
+            assert_eq!(empty.is_ok(), null, "{outer}");
+        }
+    }
+}
+
+const NESTED: &str = r#"["sequence",["record",
+    ["at","!",["instant"]],["note","?",["nullable",["text"]]],
+    ["path","!",["sequence",["sequence",["range","0","9"]]]],
+    ["state","!",["choice",["left",["boolean"]],["right",["nullable",["enum","a","b"]]]]]]]"#;
+
+/// INVARIANT: an absent member, a present null and an empty text stay apart
+/// through the graph, as do an empty sequence and a sequence that holds one.
+#[test]
+fn nested_values_round_trip_and_charge_each_value() {
+    let stop = Cancellation::default();
+    let profile = typed(NESTED);
+    let member = |note: &str, path: &str, state: &str| {
+        format!(r#"[["1970-01-01T00:00:00.001Z"],{note},[{path}],[{state}]]"#)
+    };
+    let rows = format!(
+        r#"[["a","0",null,[{},{},{}]],["b","0",null,[]]]"#,
+        member("[]", "[]", r#"["left",true]"#),
+        member("[null]", "[[]]", r#"["right",null]"#),
+        member(r#"[""]"#, r#"[["1","1"],[]]"#, r#"["right","b"]"#),
+    );
+    let view = round_trip(&profile, &rows);
+    // Eight cells, three records, and the values in each record in turn.
+    assert_eq!(view.charges()[Quantity::Cells], 8 + 3 + 4 + 6 + 9);
+    for query in ["alternative", "name", "length", "item"] {
+        let iri = format!("https://isotrip.dev/profile/1/{query}");
+        assert!(view.dataset().term_id_by_iri(&iri).is_some(), "{iri}");
+    }
+    for refused in [
+        r#"[[["1970-01-01T00:00:00Z"],[],[[]],[["left",true]]]]"#,
+        r#"[[["1970-01-01T00:00:00.001Z"],[],[[]],[["up",true]]]]"#,
+        r#"[[[],[],[[]],[["left",true]]]]"#,
+        "[{}]",
+    ] {
+        let rows = format!(r#"[["a","0",null,{refused}]]"#);
+        let error = project(&profile, &rows, false, &stop).expect_err(refused);
+        assert_eq!(error.code, Code::Type, "{refused}");
+    }
+    // A ceiling on cells also holds for the values that a graph claims.
+    let mut limits = Amounts::PORTABLE;
+    limits.set(Quantity::Cells, 29);
+    let mut store = Store::new();
+    let root = insert(
+        &mut store,
+        "urn:stock",
+        &OTHER.replace(r#"["utc"]"#, NESTED),
+    );
+    let bounded = Profile::compile(&root, &store, &bindings("arrow"), None, limits, &stop)
+        .expect("bounded profile");
+    let error = bounded
+        .recover(view.dataset(), false, &stop)
+        .expect_err("a value past the ceiling");
+    assert_eq!(
+        (error.code, error.location.limit),
+        (Code::Limit, Some(Quantity::Cells))
+    );
+}
+
+/// INVARIANT: the inverse reads a composite value only from the graph that its
+/// projection writes. A changed, missing or added statement is refused.
+#[test]
+fn the_inverse_of_a_record_requires_its_exact_statements() {
+    let stop = Cancellation::default();
+    let profile = typed(r#"["record",["n","!",["integer"]],["m","?",["text"]]]"#);
+    let graph = r#"@prefix p: <https://isotrip.dev/profile/1/> .
+        @prefix s: <https://example.org/stock/> .
+        <https://example.org/stock/assessment> {}
+        s:data {
+          <https://example.org/stock/row/a> p:index 0 ; <urn:sku> "a" ; <urn:change> 4.0 ;
+            <urn:tags> p:null ; <urn:when> <https://example.org/stock/row/a/record/when> .
+          <https://example.org/stock/row/a/record/when> p:length 2 ;
+            p:item <https://example.org/stock/row/a/record/when/0> .
+          <https://example.org/stock/row/a/record/when/0> p:index 0 ; p:name "n" ; p:value 7 .
+        }"#;
+    let view = profile
+        .recover(&trig(graph), false, &stop)
+        .expect("the documented statements");
+    assert_eq!(view.rows()[0][3], Cell::Text(r#"[["7"],[]]"#.into()));
+    for (from, to) in [
+        ("p:name \"n\" ;", ""),
+        ("p:name \"n\"", "p:name \"m\""),
+        ("p:value 7", "p:value 07"),
+        ("p:value 7", "p:value \"7\""),
+        ("p:value 7", "p:value 7 ; <urn:extra> 1"),
+        ("p:length 2", "p:length 1"),
+        ("record/when/0> p:index", "record/when/1> p:index"),
+    ] {
+        let changed = graph.replacen(from, to, 1);
+        assert_ne!(changed, graph, "{from}");
+        let error = profile
+            .recover(&trig(&changed), false, &stop)
+            .expect_err(to);
+        assert_eq!(error.code, Code::Evidence, "{from} -> {to}");
+    }
+}
+
+/// INVARIANT: bounds, equality checks and the sum rule treat a wide scaled type
+/// as the compact one, and the effective interval alone selects the kind.
+#[test]
+fn a_wide_scaled_type_takes_bounds_checks_and_the_sum_rule() {
+    let stop = Cancellation::default();
+    let wide = r#"["scaled","10","-90000000000","90000000000"]"#;
+    let declared = |members: &str, delta: &str| {
+        format!(
+            r#"{{"language":"isotrip-profile-1","revision":"1","id":"urn:stock","imports":[],
+            "base":"https://example.org/stock/","codec":"arrow-ipc-1","key":"k",{members}
+            "fields":[["k",["text"],"urn:k","Semantic"],["role",["enum","s","t"],"urn:r","Semantic"],
+              ["of",["nullable",["text"]],"urn:o","Semantic"],["ok",["boolean"],"urn:b","Semantic"],
+              ["v",{wide},"urn:v","Datatype"],["d",["nullable",{delta}],"urn:d","Datatype"]]}}"#
+        )
+    };
+    let rule = r#""rule":["sum","urn:rule",["role","t"],"of",["role","s"],"v","d","v",["ok"],[["ok",true]],[]],"#;
+    let profile = other(&declared(rule, wide), &stop).expect("wide operands");
+    for (result, state) in [
+        ("60000000001", State::Supported),
+        ("60000000002", State::Opposed),
+    ] {
+        let rows = format!(
+            r#"[["a","s",null,true,"59999999999",null],["b","t","a",true,"{result}","2"]]"#
+        );
+        let view = round_trip(&profile, &rows);
+        assert_eq!(view.assessments()[0].state, state, "{result}");
+    }
+    let rows = r#"[["a","s",null,true,"5",null],["b","t","a",true,"5",null]]"#;
+    assert_eq!(
+        round_trip(&profile, rows).assessments()[0].state,
+        State::Neither
+    );
+    let unequal = declared(rule, r#"["scaled","9","-9","9"]"#);
+    assert_eq!(
+        other(&unequal, &stop).expect_err("two scales").code,
+        Code::Schema
+    );
+    let bounded = |low: &str, high: &str| {
+        let bounds = format!(r#""bounds":[["v","{low}","{high}"]],"#);
+        other(&declared(&bounds, wide), &stop)
+    };
+    let kind = |profile: &Profile| profile.fields()[4].kind.clone();
+    let narrowed = kind(&bounded("1", "80000000000").expect("within the type"));
+    assert!(
+        matches!(&narrowed, Kind::Tree(e) if e.text() == r#"["scaled","10","1","80000000000"]"#),
+        "{narrowed:?}"
+    );
+    assert_eq!(
+        bounded("1", "90000000001").expect_err("past the type").code,
+        Code::Conflict
+    );
+    let checked = declared(r#""checks":[["eq",null,"v","70000000000"]],"#, wide);
+    let checked = other(&checked, &stop).expect("a wide constant");
+    for (value, valid) in [("70000000000", true), ("7", false)] {
+        let rows = format!(r#"[["a","s",null,false,"{value}",null]]"#);
+        assert_eq!(project(&checked, &rows, false, &stop).is_ok(), valid);
+    }
+    // A scale within the compact range, so that the interval alone decides.
+    let compact = declared(r#""bounds":[["v","1","5"]],"#, wide).replace("\"10\"", "\"2\"");
+    let compact = other(&compact, &stop).expect("a compact interval");
+    assert_eq!(
+        kind(&compact),
+        Kind::Scaled {
+            scale: 2,
+            low: 1,
+            high: 5
+        }
+    );
 }

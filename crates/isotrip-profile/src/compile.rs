@@ -10,6 +10,7 @@ use super::{
     resolve::{self, Closure},
     rule, value,
 };
+use isotrip_format::{Domain, Integer};
 
 impl Profile {
     /// Compile a selected root against an authorized offline store and registered
@@ -71,7 +72,7 @@ impl Profile {
             columns.push(isotrip_format::Column {
                 name: field.name.clone(),
                 nullable: field.nullable,
-                kind: match field.kind {
+                kind: match &field.kind {
                     Kind::Enum(_) => Kind::Text,
                     _ => field.kind.clone(),
                 },
@@ -150,13 +151,32 @@ fn vocabulary_check(
     Ok(())
 }
 
-#[derive(Clone, Copy)]
-struct Interval(i32, i32);
+#[derive(Clone)]
+struct Interval(Integer, Integer);
 
 impl Interval {
-    fn narrow(&mut self, restriction: Self, m: &Meter<'_>) -> Result<()> {
-        self.0 = self.0.max(restriction.0);
-        self.1 = self.1.min(restriction.1);
+    /// The declared interval of a scaled type of any width.
+    fn of(kind: &Kind) -> Option<Self> {
+        match kind {
+            Kind::Scaled { low, high, .. } => {
+                let [low, high] = [*low, *high].map(|n| Integer::from_i128(n.into()));
+                Some(Self(low, high))
+            }
+            Kind::Tree(expression) => match expression.domain() {
+                Domain::Scaled(_, low, high) => Some(Self(low.clone(), high.clone())),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    fn narrow(&mut self, restriction: &Self, m: &Meter<'_>) -> Result<()> {
+        if restriction.0 > self.0 {
+            self.0 = restriction.0.clone();
+        }
+        if restriction.1 < self.1 {
+            self.1 = restriction.1.clone();
+        }
         if self.0 > self.1 {
             return Err(m.error(Code::Conflict, "empty interval"));
         }
@@ -173,12 +193,15 @@ fn specialize(closure: &Closure, fields: &mut [Field], m: &mut Meter<'_>) -> Res
         m.locate(&node.pin, "/imports");
         let mut merged = Intervals::new();
         for &index in &node.imports {
-            for (&field, &parent) in &restrictions[index] {
+            for (&field, parent) in &restrictions[index] {
                 m.add(Quantity::Work, 1)?;
                 if !merged.contains_key(&field) {
                     m.reserve(1, size_of::<(usize, Interval)>())?;
                 }
-                merged.entry(field).or_insert(parent).narrow(parent, m)?;
+                merged
+                    .entry(field)
+                    .or_insert_with(|| parent.clone())
+                    .narrow(parent, m)?;
             }
         }
         let mut local = Intervals::new();
@@ -191,18 +214,9 @@ fn specialize(closure: &Closure, fields: &mut [Field], m: &mut Meter<'_>) -> Res
             let [name, low, high] = tuple(&entry.value, m)?;
             let name = text(name, m)?;
             let index = field_index(fields, name, m)?;
-            let Kind::Scaled {
-                low: lower,
-                high: upper,
-                ..
-            } = fields[index].kind
-            else {
-                return Err(m.schema("bound needs scaled field"));
-            };
-            let Interval(a, b) = merged
-                .get(&index)
-                .copied()
-                .unwrap_or(Interval(lower, upper));
+            let declared = Interval::of(&fields[index].kind)
+                .ok_or_else(|| m.schema("bound needs scaled field"))?;
+            let Interval(a, b) = merged.get(&index).cloned().unwrap_or(declared);
             let constraint = Interval(
                 value::coefficient(text(low, m)?, m, Code::Schema)?,
                 value::coefficient(text(high, m)?, m, Code::Schema)?,
@@ -212,17 +226,18 @@ fn specialize(closure: &Closure, fields: &mut [Field], m: &mut Meter<'_>) -> Res
             }
             local
                 .entry(index)
-                .or_insert(constraint)
-                .narrow(constraint, m)?;
+                .or_insert_with(|| constraint.clone())
+                .narrow(&constraint, m)?;
         }
         merged.extend(local);
         restrictions.push(merged);
     }
     if let Some(root) = restrictions.pop() {
         for (index, Interval(a, b)) in root {
-            if let Kind::Scaled { low, high, .. } = &mut fields[index].kind {
-                *low = a;
-                *high = b;
+            // The effective type selects the kind, so a narrowed interval that a
+            // compact coefficient holds gets the compact kind.
+            if let Some(scale) = value::scale(&fields[index].kind) {
+                fields[index].kind = Kind::of(Domain::Scaled(scale, a, b)).0;
             }
         }
     }

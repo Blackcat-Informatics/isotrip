@@ -1989,13 +1989,6 @@ anchor = 'Kind::List => return Err("a list needs one spelling for each element")
 count = 1
 
 [[row]]
-id = 'selector:isotrip-profile:refuse-subset'
-state = 'bypass'
-path = 'crates/isotrip-profile/src/value.rs'
-anchor = 'meter.schema("type outside registered subset")'
-count = 1
-
-[[row]]
 id = 'selector:isotrip-profile:whole-second'
 state = 'definition'
 path = 'crates/isotrip-profile/src/value.rs'

@@ -5,6 +5,17 @@
 
 ## Unreleased
 
+- A language 1 profile admits every type expression of Profile U:
+  `boolean`, `integer`, `range`, `rational`, `octets`, `record`, `choice`,
+  every `sequence` and a `scaled` type of any scale and interval. A type
+  without a compact cell has the new `Kind::Tree`, and its cell is a
+  `Cell::Text` that holds the canonical tree. `Kind`, `Scalar` and
+  `Algorithm` each gain a variant, and `Value` of `isotrip-gpd` gains
+  `Instant`. The projection gains the terms `p:name` and `p:alternative`.
+  The shipped definitions exclude these columns with `E_EXCLUDED`, and
+  their pins keep their values. The definitions `value-pages`,
+  `value-arrays` and `value-records` show how to list `Scalar::Tree`.
+
 - `isotrip-value` and `isotrip-tree` spell the body of a JSON string with
   `thin-rust-json` 0.1.4. The written bytes are unchanged.
 

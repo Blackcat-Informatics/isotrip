@@ -8,11 +8,15 @@ mod inverse;
 use super::{
     Arc, Assessment, Cell, Code, Fact, Kind, Meter, Profile, Quantity, Result, Row, State, value,
 };
-use crate::limits::Scratch;
+use crate::{engine, limits::Scratch};
 pub(super) use inverse::{recover, verify};
+use isotrip_format::{Domain, Value};
 use purrdf_core::{
     RdfDataset, RdfDatasetBuilder, TermId,
-    datatype::{XSD_DATE_TIME, XSD_DECIMAL, XSD_INTEGER, XSD_STRING},
+    datatype::{
+        OWL_RATIONAL, XSD_BASE64_BINARY, XSD_BOOLEAN, XSD_DATE_TIME, XSD_DECIMAL, XSD_INTEGER,
+        XSD_STRING,
+    },
     ir::NativeBuildError,
 };
 use purrdf_iri::vocab::rdf;
@@ -25,6 +29,8 @@ const NULL: &str = "https://isotrip.dev/profile/1/null";
 const ITEM: &str = "https://isotrip.dev/profile/1/item";
 const VALUE: &str = "https://isotrip.dev/profile/1/value";
 const RULE: &str = "https://isotrip.dev/profile/1/rule";
+const NAME: &str = "https://isotrip.dev/profile/1/name";
+const ALTERNATIVE: &str = "https://isotrip.dev/profile/1/alternative";
 const ASSESSMENT: &str = "https://blackcatinformatics.ca/gmeow/ConclusionAssessment";
 const CONCLUSION: &str = "https://blackcatinformatics.ca/gmeow/assessedConclusion";
 const OVER: &str = "https://blackcatinformatics.ca/gmeow/assessedOver";
@@ -65,6 +71,8 @@ enum Term {
     Supported,
     Opposed,
     Neither,
+    Name,
+    Alternative,
     /// The rule under assessment. A profile declares at most one.
     Applied,
 }
@@ -97,6 +105,38 @@ struct Graphs<'a, 's> {
     terms: Vec<Option<TermId>>,
     /// Spelling of the current decimal.
     text: String,
+}
+
+/// The segment that names the node of a composite value below its row, and
+/// `None` for an atom.
+fn segment(domain: &Domain) -> Option<&'static str> {
+    match domain {
+        Domain::Sequence(_) => Some("/list/"),
+        Domain::Record(_) => Some("/record/"),
+        Domain::Choice(_) => Some("/choice/"),
+        _ => None,
+    }
+}
+
+/// The type of a value that is not null.
+fn payload(domain: &Domain) -> &Domain {
+    match domain {
+        Domain::Nullable(inner) => inner,
+        other => other,
+    }
+}
+
+/// The datatype of the literal that states an atom.
+const fn datatype(domain: &Domain) -> &'static str {
+    match domain {
+        Domain::Boolean => XSD_BOOLEAN,
+        Domain::Integer | Domain::Range(..) => XSD_INTEGER,
+        Domain::Scaled(..) => XSD_DECIMAL,
+        Domain::Rational => OWL_RATIONAL,
+        Domain::Octets => XSD_BASE64_BINARY,
+        Domain::Utc | Domain::Instant => XSD_DATE_TIME,
+        _ => XSD_STRING,
+    }
 }
 
 fn storage<'m>(m: &'m Meter<'_>) -> impl FnOnce(StorageError) -> super::Error + 'm {
@@ -171,6 +211,82 @@ impl Graphs<'_, '_> {
         Ok(id)
     }
 
+    /// The object that states `value`. A composite value is the node that
+    /// `parts` names, and its content hangs from it.
+    fn object(&mut self, domain: &Domain, value: &Value, parts: &[&str]) -> Result<TermId> {
+        self.m.poll()?;
+        if *value == Value::Null {
+            return self.known(Term::Null.with(NULL));
+        }
+        let domain = payload(domain);
+        if segment(domain).is_none() {
+            let mut text = engine::run(self.m, Code::Type, |engine| {
+                engine.write_spelling(domain, value)
+            })?;
+            if matches!(domain, Domain::Scaled(0, ..)) {
+                text.push_str(".0");
+            }
+            return self.literal(&text, datatype(domain));
+        }
+        let node = path(parts, &mut self.mem, self.m)?;
+        let id = self.iri(&node)?;
+        match (domain, value) {
+            (Domain::Sequence(item), Value::Sequence(items)) => {
+                self.index(id, Term::Length.with(LENGTH), items.len())?;
+                for (i, value) in items.iter().enumerate() {
+                    self.item(id, &node, i, None, item, value)?;
+                }
+            }
+            (Domain::Record(fields), Value::Record(slots)) => {
+                self.index(id, Term::Length.with(LENGTH), fields.len())?;
+                for (i, (field, slot)) in fields.iter().zip(slots).enumerate() {
+                    if let Some(value) = slot {
+                        self.item(id, &node, i, Some(&field.name), &field.domain, value)?;
+                    }
+                }
+            }
+            (Domain::Choice(cases), Value::Choice(label, value)) => {
+                self.m.add(Quantity::Work, cases.len())?;
+                let (_, case) = cases
+                    .iter()
+                    .find(|(name, _)| name == label)
+                    .ok_or_else(|| self.m.error(Code::Type, "unknown alternative"))?;
+                let name = self.literal(label, XSD_STRING)?;
+                self.emit(self.data, id, Term::Alternative.with(ALTERNATIVE), name)?;
+                let value = self.object(case, value, &[&node, "/value"])?;
+                self.emit(self.data, id, Term::Value.with(VALUE), value)?;
+            }
+            _ => return Err(self.m.error(Code::Type, "wrong value constructor")),
+        }
+        self.mem.release_string(node).map_err(storage(self.m))?;
+        Ok(id)
+    }
+
+    /// One element of a sequence, or one present member of a record.
+    fn item(
+        &mut self,
+        parent: TermId,
+        path_of_parent: &str,
+        i: usize,
+        name: Option<&str>,
+        domain: &Domain,
+        value: &Value,
+    ) -> Result<()> {
+        let mut buffer = NumBuffer::new();
+        let ordinal = i.format_into(&mut buffer);
+        let item = path(&[path_of_parent, "/", ordinal], &mut self.mem, self.m)?;
+        let node = self.iri(&item)?;
+        self.emit(self.data, parent, Term::Item.with(ITEM), node)?;
+        self.index(node, Term::Index.with(INDEX), i)?;
+        if let Some(name) = name {
+            let name = self.literal(name, XSD_STRING)?;
+            self.emit(self.data, node, Term::Name.with(NAME), name)?;
+        }
+        let value = self.object(domain, value, &[&item, "/value"])?;
+        self.emit(self.data, node, Term::Value.with(VALUE), value)?;
+        self.mem.release_string(item).map_err(storage(self.m))
+    }
+
     fn row(&mut self, profile: &Profile, row: &Row, r: usize) -> Result<TermId> {
         self.m.poll()?;
         self.m.at.row = Some(r);
@@ -184,6 +300,13 @@ impl Graphs<'_, '_> {
             self.m.at.field = Some(i);
             let value = match (cell, &field.kind) {
                 (Cell::Null, _) => self.known(Term::Null.with(NULL))?,
+                (Cell::Text(text), Kind::Tree(expression)) => {
+                    let domain = expression.domain();
+                    let value =
+                        engine::run(self.m, Code::Type, |engine| engine.read_text(domain, text))?;
+                    let segment = segment(domain).unwrap_or_default();
+                    self.object(domain, &value, &[&subject, segment, &field.name])?
+                }
                 (Cell::Text(text), _) => self.literal(text, XSD_STRING)?,
                 (Cell::Utc(ms), kind) => {
                     let s = value::timestamp(kind, *ms)

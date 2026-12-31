@@ -1774,7 +1774,7 @@ impl<'a> Engine<'a> {
                         // The amounts that the binding charges for the cell.
                         let (items, octets) = match (list, &column.kind) {
                             (Some(list), _) => list.measure(text),
-                            (None, Kind::Text | Kind::Enum(_)) => (0, text.len()),
+                            (None, Kind::Text | Kind::Enum(_) | Kind::Tree(_)) => (0, text.len()),
                             (None, _) => (0, 0),
                         };
                         cells = cells.saturating_add(items);

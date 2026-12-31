@@ -3,12 +3,14 @@
 
 //! Storage-level cells retain the exact coefficient and signed epoch count.
 
-use super::{Code, Json, Meter, Quantity, Result, limits::digit_count};
+use super::{Code, Json, Meter, Quantity, Result, engine, limits::digit_count};
+use isotrip_format::{Integer, Value};
 use isotrip_gpd::{Bounds, Domain, Engine, Error as GpdError, Limits, instant, utc};
 use purrdf_xsd::rfc3339;
 use std::{
     fmt::{NumBuffer, Write as _},
     ops::RangeInclusive,
+    str::FromStr,
     sync::OnceLock,
     time::Duration,
 };
@@ -30,26 +32,49 @@ pub struct Field {
     pub kind: Kind,
 }
 
-fn atom(domain: Domain, meter: &mut Meter<'_>) -> Result<Kind> {
-    let fail = || meter.schema("type outside registered subset");
-    match domain {
-        Domain::Text => Ok(Kind::Text),
-        Domain::Enum(labels) => Ok(Kind::Enum(labels)),
-        // The bounds are those of the cell: a signed 32-bit coefficient and a
-        // scale whose power of ten fits. A storage definition narrows them.
-        Domain::Scaled(scale, a, b) if 10_u32.checked_pow(scale.into()).is_some() => {
-            let low = a.to_string().parse::<i32>().map_err(|e| fail().caused(e))?;
-            let high = b.to_string().parse::<i32>().map_err(|e| fail().caused(e))?;
-            meter.number(low.unsigned_abs().into())?;
-            meter.number(high.unsigned_abs().into())?;
-            Ok(Kind::Scaled { scale, low, high })
+/// Record the digits of each number, and count the values inside `value`.
+fn inside(value: &Value, meter: &mut Meter<'_>) -> Result<usize> {
+    let mut count = 0_usize;
+    let mut enter = |child: &Value| -> Result<()> {
+        meter.poll()?;
+        count = count
+            .saturating_add(1)
+            .saturating_add(inside(child, meter)?);
+        Ok(())
+    };
+    match value {
+        Value::Sequence(items) => items.iter().try_for_each(enter)?,
+        Value::Record(slots) => slots.iter().flatten().try_for_each(enter)?,
+        Value::Choice(_, payload) => enter(payload)?,
+        Value::Number(number) => {
+            for part in [number.numerator(), number.denominator()] {
+                let digits = usize::try_from(part.decimal_digits()).unwrap_or(usize::MAX);
+                meter.peak(Quantity::Digits, digits)?;
+            }
         }
-        Domain::Utc => Ok(Kind::Utc),
-        Domain::Instant => Ok(Kind::Instant),
-        Domain::Sequence(item) if matches!(item.as_ref(), Domain::Nullable(inner) if **inner == Domain::Text) => {
-            Ok(Kind::List)
-        }
-        _ => Err(fail()),
+        _ => (),
+    }
+    Ok(count)
+}
+
+/// The scale of a scaled type of any width.
+pub(super) fn scale(kind: &Kind) -> Option<u8> {
+    match kind {
+        Kind::Scaled { scale, .. } => Some(*scale),
+        Kind::Tree(expression) => match expression.domain() {
+            Domain::Scaled(scale, ..) => Some(*scale),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// The coefficient in a checked cell of a scaled type, or `None` for null.
+pub(super) fn exact(cell: &Cell) -> Option<Integer> {
+    match cell {
+        Cell::Scaled(n) => Some(Integer::from_i128((*n).into())),
+        Cell::Text(text) => text.parse().ok(),
+        _ => None,
     }
 }
 
@@ -80,11 +105,16 @@ pub(super) fn kind(value: &Json, meter: &mut Meter<'_>) -> Result<(Kind, bool)> 
         };
         err.caused(e)
     })?;
-    if let Domain::Nullable(child) = domain {
-        Ok((atom(*child, meter)?, true))
-    } else {
-        Ok((atom(domain, meter)?, false))
+    let (kind, nullable) = Kind::of(domain);
+    match &kind {
+        Kind::Scaled { low, high, .. } => {
+            meter.number(low.unsigned_abs().into())?;
+            meter.number(high.unsigned_abs().into())?;
+        }
+        Kind::Tree(expression) => meter.reserve(1, expression.text().len())?,
+        _ => (),
     }
+    Ok((kind, nullable))
 }
 
 /// Read the one spelling that `kind` gives an instant, in Unix milliseconds.
@@ -151,9 +181,10 @@ pub(super) fn canonical(text: &str) -> bool {
     )
 }
 
-pub(super) fn coefficient(text: &str, meter: &mut Meter<'_>, code: Code) -> Result<i32> {
+/// A canonical integer that `T` holds.
+pub(super) fn coefficient<T: FromStr>(text: &str, meter: &mut Meter<'_>, code: Code) -> Result<T> {
     meter.digits(text)?;
-    text.parse::<i32>()
+    text.parse()
         .ok()
         .filter(|_| canonical(text))
         .ok_or_else(|| meter.error(code, "expected canonical coefficient"))
@@ -182,6 +213,15 @@ impl Field {
         let invalid = || meter.error(code, "invalid tree cell");
         let cell = match (value, &self.kind) {
             (Json::Null, _) => Cell::Null,
+            (tree, Kind::Tree(expression)) => {
+                let domain = expression.domain();
+                let text = engine::run(meter, code, |engine| {
+                    let value = engine.read_tree(domain, tree)?;
+                    engine.write_text(domain, &value)
+                })?;
+                meter.reserve(1, text.len())?;
+                Cell::Text(text)
+            }
             (Json::String(s), Kind::Text | Kind::Enum(_)) => {
                 meter.reserve(1, s.len())?;
                 Cell::Text(std::mem::take(s))
@@ -212,8 +252,15 @@ impl Field {
         Ok(cell)
     }
 
-    pub(super) fn check(&self, cell: &Cell, meter: &mut Meter<'_>, code: Code) -> Result<()> {
+    /// Require a cell of the declared type, and count the values inside its tree.
+    pub(super) fn check(&self, cell: &Cell, meter: &mut Meter<'_>, code: Code) -> Result<usize> {
         let valid = match (cell, &self.kind) {
+            (Cell::Text(text), Kind::Tree(expression)) => {
+                let value = engine::run(meter, code, |engine| {
+                    engine.read_text(expression.domain(), text)
+                })?;
+                return inside(&value, meter);
+            }
             (Cell::Null, _) => self.nullable,
             (Cell::Text(_), Kind::Text) | (Cell::List(_), Kind::List) => true,
             (Cell::Text(label), Kind::Enum(labels)) => {
@@ -236,7 +283,7 @@ impl Field {
             _ => false,
         };
         if valid {
-            Ok(())
+            Ok(0)
         } else {
             Err(meter.error(code, "cell outside declared domain"))
         }
@@ -290,6 +337,8 @@ impl Field {
     /// field of scale 0 also takes the one zero digit that [`Self::display_cell`] writes. A list is not a single spelling. The result lies in
     /// the declared domain. Compare [`Self::display_cell`] with `text` to
     /// find a spelling that the cell does not keep.
+    /// A type of [`Kind::Tree`] takes the native spelling of an atom, such as
+    /// `true` or `1/3`, and the canonical tree of any other value.
     ///
     /// # Errors
     /// Refuses a list field, a spelling outside the field's type and a value
@@ -316,6 +365,14 @@ impl Field {
                     .ok_or("expected a UTC instant with three fractional digits")?,
             ),
             Kind::List => return Err("a list needs one spelling for each element"),
+            Kind::Tree(expression) => {
+                let domain = expression.domain();
+                let tree = engine::respell(text, |engine| {
+                    let value = engine.read_spelling(domain, text)?;
+                    engine.write_text(domain, &value)
+                });
+                Cell::Text(tree.ok_or("a value outside the declared type")?)
+            }
         };
         Ok(cell)
     }
@@ -354,6 +411,14 @@ fn display(kind: &Kind, nullable: bool, cell: &Cell) -> std::result::Result<Stri
     match (kind, cell) {
         (_, Cell::Null) if nullable => Ok(String::new()),
         (Kind::Text | Kind::Enum(_), Cell::Text(s)) => Ok(s.clone()),
+        (Kind::Tree(expression), Cell::Text(text)) => {
+            let domain = expression.domain();
+            engine::respell(text, |engine| {
+                let value = engine.read_text(domain, text)?;
+                engine.write_spelling(domain, &value)
+            })
+            .ok_or("a value outside the declared type")
+        }
         (Kind::Utc | Kind::Instant, Cell::Utc(ms)) => {
             timestamp(kind, *ms).ok_or("invalid UTC timestamp")
         }

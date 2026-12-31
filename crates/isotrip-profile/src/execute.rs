@@ -9,6 +9,7 @@ use super::{
     grammar::valid_name,
     rdf,
     rule::{Check, Sum},
+    value::exact,
 };
 use isotrip_model::{ComparisonLimits, datasets_equal};
 use purrdf_core::RdfDataset;
@@ -323,9 +324,10 @@ impl Profile {
             for (i, (cell, field)) in row.iter().zip(self.fields.iter()).enumerate() {
                 m.at.field = Some(i);
                 m.add(Quantity::Cells, 1)?;
-                field
+                let inside = field
                     .check(cell, m, Code::Type)
                     .map_err(|e| self.at_declaration(e, "fields", 0))?;
+                m.add(Quantity::Cells, inside)?;
                 match cell {
                     Cell::List(items) => {
                         m.add(Quantity::Cells, items.len())?;
@@ -554,13 +556,17 @@ impl Sum {
                 .all(|&j| row[j] != Cell::Null && row[j] == source[j])
                 && self.source_requires.iter().all(|(j, v)| source[*j] == *v)
                 && self.target_requires.iter().all(|(j, v)| row[*j] == *v)
-                && let (Cell::Scaled(value), Cell::Scaled(delta), Cell::Scaled(result)) =
-                    (&source[self.value], &row[self.delta], &row[self.result])
+                && let (Some(value), Some(delta), Some(result)) = (
+                    exact(&source[self.value]),
+                    exact(&row[self.delta]),
+                    exact(&row[self.result]),
+                )
             {
                 m.add(Quantity::Additions, 1)?;
-                let sum = i64::from(*value) + i64::from(*delta);
-                m.number(sum.unsigned_abs())?;
-                state = if sum == i64::from(*result) {
+                let sum = &value + &delta;
+                let digits = usize::try_from(sum.decimal_digits()).unwrap_or(usize::MAX);
+                m.peak(Quantity::Digits, digits)?;
+                state = if sum == result {
                     State::Supported
                 } else {
                     State::Opposed

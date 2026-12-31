@@ -10,6 +10,7 @@ use isotrip_format::{
     Storage, StorageBinding, TermForm, TermSpelling, TimeDisplay, Width, artifact, canonical,
     definition, records,
 };
+use isotrip_gpd::{Bounds, Engine, Limits};
 use isotrip_value::Encode;
 use isotrip_value::layout::{
     DictionarySpec, EntrySpec, FieldSpec, KindSpec, LayoutSpec, PhysicalSpec, PlacementSpec,
@@ -43,6 +44,99 @@ fn publish(
 
 fn store(out: &mut Output, name: &str, spec: &FormatSpec) -> Result<Pin> {
     publish(out, name, &spec.id, &spec.revision, spec)
+}
+
+/// The columns of the fixture of typed values. Each type but the first has the
+/// general kind, and a cell holds the canonical tree of its value.
+fn value_columns() -> Result<Vec<Column>> {
+    let types = [
+        ("id", r#"["text"]"#),
+        ("flag", r#"["nullable",["boolean"]]"#),
+        ("count", r#"["nullable",["integer"]]"#),
+        ("level", r#"["nullable",["range","0","9"]]"#),
+        ("share", r#"["nullable",["rational"]]"#),
+        ("data", r#"["nullable",["octets"]]"#),
+        (
+            "amount",
+            r#"["nullable",["scaled","6","-9000000000000","9000000000000"]]"#,
+        ),
+        (
+            "parts",
+            r#"["nullable",["record",["at","!",["instant"]],["note","?",["nullable",["text"]]],["more","?",["text"]]]]"#,
+        ),
+        (
+            "state",
+            r#"["nullable",["choice",["ready",["boolean"]],["held",["text"]]]]"#,
+        ),
+        (
+            "paths",
+            r#"["nullable",["sequence",["sequence",["range","0","9"]]]]"#,
+        ),
+    ];
+    let stop = isotrip_format::Cancellation::default();
+    let mut budget = Limits {
+        items: 1_000,
+        bytes: 1_000,
+    }
+    .start(&stop);
+    let mut engine = Engine::new(&mut budget, Bounds::default());
+    types
+        .into_iter()
+        .map(|(name, expression)| {
+            let (kind, nullable) = Kind::of(engine.embedded(expression)?);
+            Ok(Column {
+                name: name.into(),
+                nullable,
+                kind,
+            })
+        })
+        .collect()
+}
+
+/// Definitions that hold the canonical tree of a value as text, in pages, in
+/// arrays and in records, and the mappings between the arrays and the records.
+fn value_trees(out: &mut Output) -> Result<()> {
+    for (name, alias) in [("value-pages", "parquet"), ("value-arrays", "arrow")] {
+        let mut spec = definition(&Alias::lookup(alias)?).ok_or(Code::Capability)?;
+        spec.id = format!("urn:example:{name}");
+        rows(&mut spec)?.types.insert(Scalar::Tree);
+        store(out, name, &spec)?;
+    }
+    let mut typed = definition(&Alias::lookup("arrow")?).ok_or(Code::Capability)?;
+    typed.id = "urn:example:value-typed".into();
+    typed.columns = value_columns()?;
+    rows(&mut typed)?.types.insert(Scalar::Tree);
+    let source = store(out, "value-typed", &typed)?;
+    let mut text = records(
+        "urn:example:value-records".into(),
+        Dialect {
+            delimiter: b',',
+            quote: b'"',
+            crlf: false,
+            utc_seconds: false,
+            null: None,
+            decimal: isotrip_format::DecimalSpelling::Fixed,
+            allow_plus: false,
+        },
+    );
+    text.columns = value_columns()?;
+    rows(&mut text)?.types.insert(Scalar::Tree);
+    let target = store(out, "value-records", &text)?;
+    for (name, from, to) in [
+        ("value-read", &target, &source),
+        ("value-text", &source, &target),
+    ] {
+        mapping(
+            out,
+            name,
+            from,
+            to.clone(),
+            &[],
+            Loss::Refuse,
+            Inverse::Intrinsic,
+        )?;
+    }
+    Ok(())
 }
 
 /// The rows storage of a definition that holds the rows model.
@@ -862,6 +956,7 @@ fn generate() -> Result<Output> {
     let batches = store(&mut out, "stream", &stream)?;
     timeseries(&mut out, stream, pages)?;
     documents(&mut out)?;
+    value_trees(&mut out)?;
     mapping(
         &mut out,
         "forward",

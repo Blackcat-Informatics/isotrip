@@ -4,6 +4,7 @@
 //! The declaration grammar is closed before any combining step.
 
 use super::{Code, Field, Json, Meter, Pin, Quantity, Result, value};
+use isotrip_format::Integer;
 use std::collections::BTreeSet;
 
 pub(super) struct Declaration {
@@ -175,7 +176,9 @@ fn rule(value: &Json, m: &Meter<'_>) -> Result<()> {
         for pair in array(conditions, m)? {
             let [field, cell] = tuple(pair, m)?;
             name(field, m)?;
-            text(cell, m)?;
+            if cell.as_bool().is_none() {
+                text(cell, m)?;
+            }
         }
     }
     Ok(())
@@ -218,7 +221,7 @@ fn grammar(member: &str, value: &Json, m: &mut Meter<'_>) -> Result<()> {
             let [field, low, high] = tuple(value, m)?;
             name(field, m)?;
             for bound in [low, high] {
-                value::coefficient(text(bound, m)?, m, Code::Schema)?;
+                value::coefficient::<Integer>(text(bound, m)?, m, Code::Schema)?;
             }
         }
         "facts" => {
