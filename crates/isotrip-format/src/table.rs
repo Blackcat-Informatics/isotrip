@@ -103,7 +103,11 @@ impl Omission {
 }
 
 /// The unit of a physical table and the transfer between two tables.
+///
+/// Its model name differs from the type name, because a fixed layout names its
+/// tables of values `TableSpec` in the same vocabulary of stored types.
 #[derive(Debug, Clone, PartialEq, Eq, Model)]
+#[model(rename = "TableUnitSpec")]
 pub struct TableSpec {
     /// Declaration language edition.
     pub language: u8,

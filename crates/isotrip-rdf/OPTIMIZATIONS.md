@@ -28,6 +28,10 @@ source spelling must survive. Call `Adapter::freeze` only for an operation
 that needs a resident dataset, and keep its result for later uses of the
 same view.
 
+Enable the feature `definition` only in a program that publishes stored
+definitions from graphs. It adds no dependency. A program that reads portable
+definitions leaves it off.
+
 ## Maximum throughput
 
 Read once and reuse the snapshot for each required syntax. Select TriG when

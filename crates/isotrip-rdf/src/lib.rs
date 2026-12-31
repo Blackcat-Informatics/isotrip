@@ -5,6 +5,8 @@
 //! choose a view explicitly and verify each staged target before release.
 
 mod admit;
+#[cfg(feature = "definition")]
+pub mod definition;
 mod names;
 mod operation {
     pub(crate) mod number;

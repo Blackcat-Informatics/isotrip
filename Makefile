@@ -35,6 +35,7 @@ census-shrink:
 
 clippy-all:
 	cargo clippy --locked --workspace --all-targets -- -D warnings
+	cargo clippy --locked -p isotrip-rdf --all-targets --all-features -- -D warnings
 	cargo clippy --locked --workspace --all-targets --manifest-path bindings/Cargo.toml -- -D warnings
 
 wasm:
@@ -47,6 +48,7 @@ check: precommit portable
 test: export RUSTFLAGS = -D warnings
 test: conformance
 	cargo test --locked --workspace --release
+	cargo test --locked --release -p isotrip-rdf --features definition --test definition
 	cargo test --locked --release --manifest-path conformance/identity/Cargo.toml --target-dir target/identity
 	sh bindings/test.sh
 	python3 -B tools/behaviour.py

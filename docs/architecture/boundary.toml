@@ -66,7 +66,7 @@ binding = ['src/lib.rs', 'src/items.rs', 'src/elements.rs', 'src/elements/']
 [[package]]
 path = 'crates/isotrip-rdf'
 operation = ['src/operation/']
-binding = ['src/lib.rs', 'src/binding.rs', 'src/admit.rs', 'src/names.rs', 'src/read.rs', 'src/write.rs', 'src/resource.rs', 'src/resource/']
+binding = ['src/lib.rs', 'src/binding.rs', 'src/admit.rs', 'src/definition.rs', 'src/names.rs', 'src/read.rs', 'src/write.rs', 'src/resource.rs', 'src/resource/']
 
 [[package]]
 path = 'crates/isotrip-exchange'

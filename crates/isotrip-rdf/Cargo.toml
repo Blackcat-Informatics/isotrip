@@ -12,6 +12,10 @@ repository.workspace = true
 publish.workspace = true
 exclude = ["/examples", "/tests"]
 
+[features]
+# Read a stored definition from a graph. It adds no dependency.
+definition = []
+
 [lints]
 workspace = true
 
