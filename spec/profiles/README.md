@@ -3,8 +3,6 @@
 
 # Computable semantic profiles, language 1
 
-**Status:** `isotrip-profile-1` is normative and is not yet settled.
-
 This normative companion defines `isotrip-profile-1`. A compiler takes a
 root pin, an authorized offline store, codec capabilities and limits.
 It returns a checked declaration, two directional mappings and their
