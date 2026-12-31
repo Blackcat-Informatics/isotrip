@@ -766,16 +766,23 @@ def observe_instants(binary, rows, work):
         raise ValueError("the fixture holds no whole second to change")
     refusal = {"status": "error", "error": {"code": "E_TYPE", "record": None, "offset": None}}
     forward, back = ("parquet", "arrow"), ("arrow", "parquet")
-    for source, count, kinds in ((rows, SECOND, ("utc", "instant")),
-                                 (fraction, SUBSECOND, ("instant",))):
-        for kind in kinds:
-            stream = run(source, forward, kind)
-            expect(stream, {"status": "converted"})
-            stream = bytes.fromhex(stream["primary"])
-            pages = run(stream, back, kind)
-            expect(pages, {"status": "converted"})
-            if count not in stream or count not in bytes.fromhex(pages["primary"]):
-                raise ValueError(f"a conversion changed the instant of a {kind} field")
+    def convert(source, kind):
+        stream = run(source, forward, kind)
+        expect(stream, {"status": "converted"})
+        stream = bytes.fromhex(stream["primary"])
+        pages = run(stream, back, kind)
+        expect(pages, {"status": "converted"})
+        return stream, bytes.fromhex(pages["primary"])
+
+    whole = convert(rows, "instant")
+    if convert(rows, "utc") != whole:
+        raise ValueError("the two instant types wrote different products of one file")
+    if any(SECOND not in product for product in whole):
+        raise ValueError("a product holds no instant of the fixture")
+    # Every stored instant, in each row and statistic, changes with the source.
+    stream, pages = convert(fraction, "instant")
+    if (stream, pages) != tuple(product.replace(SECOND, SUBSECOND) for product in whole):
+        raise ValueError("a conversion changed the instant of an instant field")
     expect(run(fraction, forward, "utc"), refusal)
     expect(run(stream, back, "utc"), refusal)
 

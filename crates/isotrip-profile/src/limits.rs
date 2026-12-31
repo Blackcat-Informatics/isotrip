@@ -193,14 +193,17 @@ impl<'s> Meter<'s> {
                 err.caused(e)
             })?;
         self.peak(Quantity::Scratch, ceiling.peak)?;
-        self.charge_json(&value)?;
+        self.charge_json(&value, ceiling.peak)?;
         Ok(value)
     }
 
     /// Charge a parsed document in document order. The heap holds one child
     /// iterator for each open container, so that the space grows with the
-    /// depth that the caller admits and no nesting spends the stack.
-    fn charge_json(&mut self, value: &json::Value) -> Result<()> {
+    /// depth that the caller admits and no nesting spends the stack. The open
+    /// iterators are `Scratch` beside the `parsed` bytes of the document.
+    fn charge_json(&mut self, value: &json::Value, parsed: usize) -> Result<()> {
+        const HANDLE: usize = 2 * size_of::<usize>();
+        let mut held = 0_usize;
         // Each entry yields the members of one open container not yet charged.
         let mut open: Vec<Box<dyn Iterator<Item = (Option<&String>, _)>>> = Vec::new();
         let mut next: Option<(Option<&String>, _)> = Some((None, value));
@@ -212,13 +215,17 @@ impl<'s> Meter<'s> {
             match value {
                 json::Value::Array(items) => {
                     self.peak(Quantity::Depth, open.len() + 1)?;
-                    open.push(Box::new(items.iter().map(|item| (None, item))));
+                    let members = items.iter().map(|item| (None, item));
+                    held = held.saturating_add(HANDLE + size_of_val(&members));
+                    self.peak(Quantity::Scratch, parsed.saturating_add(held))?;
+                    open.push(Box::new(members));
                 }
                 json::Value::Object(object) => {
                     self.peak(Quantity::Depth, open.len() + 1)?;
-                    open.push(Box::new(
-                        object.iter().map(|(key, child)| (Some(key), child)),
-                    ));
+                    let members = object.iter().map(|(key, child)| (Some(key), child));
+                    held = held.saturating_add(HANDLE + size_of_val(&members));
+                    self.peak(Quantity::Scratch, parsed.saturating_add(held))?;
+                    open.push(Box::new(members));
                 }
                 json::Value::String(s) => self.add(Quantity::Text, s.len())?,
                 _ => {}
@@ -230,6 +237,7 @@ impl<'s> Meter<'s> {
                 if let Some(child) = children.next() {
                     break Some(child);
                 }
+                held -= HANDLE + size_of_val(&**children);
                 open.pop();
             };
         }
