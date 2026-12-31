@@ -17,8 +17,15 @@ fn columnar(stop: &Cancellation, local: &crate::host::Local) -> Result<Vec<Value
     if !available(&local.report())? {
         return Ok(Vec::new());
     }
-    Ok(crate::convert::Engine::new(stop)
-        .with_physical(local.physical()?)
+    let engine = crate::convert::Engine::new(stop).with_physical(local.physical()?);
+    let served = engine.serves_tables().map_err(|error| {
+        let code = error.downcast_ref::<isotrip_format::Code>();
+        code.map_or_else(|| Code::Bind.into(), |code| Failure::from(*code))
+    })?;
+    if !served {
+        return Ok(Vec::new());
+    }
+    Ok(engine
         .routes()
         .into_iter()
         .map(|route| {

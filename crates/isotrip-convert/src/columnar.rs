@@ -289,6 +289,35 @@ impl Physical {
             .unwrap_or_else(|| std::slice::from_ref(isotrip_tree::installed()))
     }
 
+    /// Whether a registration of another model than a table or its text holds
+    /// `media`.
+    fn describes(&self, media: &str) -> bool {
+        let grammars = self.grammars().iter().map(isotrip_rdf::Binding::alias);
+        let units = self.unit_files().iter().map(isotrip_wire::UnitFile::alias);
+        let streams = self
+            .configured_trees()
+            .iter()
+            .map(isotrip_tree::Registration::alias);
+        let outlines = self
+            .outline_sources()
+            .iter()
+            .map(isotrip_outline::Binding::alias);
+        let parts = self.part_trees().iter().map(isotrip_parts::Binding::alias);
+        let documents = self
+            .documents()
+            .iter()
+            .map(isotrip_tree::Registration::alias);
+        let octets = self.octets.iter().map(|entry| &entry.codec);
+        grammars
+            .chain(units)
+            .chain(streams)
+            .chain(outlines)
+            .chain(parts)
+            .chain(documents)
+            .chain(octets)
+            .any(|alias| alias.media == media)
+    }
+
     fn get(&self, codec: &Alias) -> Functions {
         self.bindings
             .iter()
@@ -927,9 +956,13 @@ impl Engine<'_> {
             return Ok(Some(table));
         }
         let sources = |asset: &&Asset| self.typed_format(&asset.media).is_some();
+        // The text can follow a registration that this receiver lacks, so text
+        // of an unknown media type counts as the rows.
         let text = |asset: &Asset| {
-            let known = self.physical.texts();
-            known.iter().any(|b| b.alias().media == asset.media)
+            let mut known = self.physical.texts().iter();
+            known.any(|b| b.alias().media == asset.media)
+                || (!self.physical.describes(&asset.media)
+                    && std::str::from_utf8(&asset.source).is_ok())
         };
         let foreign = match unit.assets() {
             [one] => sources(&one),
@@ -1137,7 +1170,8 @@ impl<'a> Engine<'a> {
 
     /// The directions this engine serves. A direction appears only when the
     /// host supplies it. Each entry reports whether it needs a declared
-    /// binding and the pins of the binding the engine holds.
+    /// binding and the pins of the binding the engine holds. A
+    /// conversion also needs [`Self::serves_tables`].
     #[must_use]
     pub fn routes(&self) -> Vec<Route> {
         let mut routes = Vec::new();
@@ -1163,6 +1197,30 @@ impl<'a> Engine<'a> {
             }
         }
         routes
+    }
+
+    /// Whether a physical table can be converted: straight to another file, or
+    /// through a unit whose text has a writer. A mapping needs neither.
+    /// # Errors
+    /// Refuse a table definition that does not resolve.
+    pub fn serves_tables(&self) -> Result<bool> {
+        let table = match self.physical.table() {
+            Ok(table) => table,
+            Err(Code::Capability | Code::Excluded) => return Ok(false),
+            Err(code) => return Err(code.into()),
+        };
+        if table.rules().direct && self.physical.bindings.len() > 1 {
+            return Ok(true);
+        }
+        let profile = table.rules().assets.iter().find_map(|asset| match asset {
+            TableAsset::Records { profile, .. } => Some(*profile),
+            TableAsset::Source { .. } => None,
+        });
+        Ok(profile.is_none_or(|profile| {
+            self.companion(profile)
+                .and_then(|(_, matrix, _)| Ok(matrix.plan(Direction::Write)?))
+                .is_ok()
+        }))
     }
 
     fn decoder(&self, format: &Format) -> Result<Decoder<'a>> {

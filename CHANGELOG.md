@@ -20,7 +20,9 @@
   may omit. A receiver supplies one as `authority.table` or with
   `Registry::select_table`. A table without a column is refused with
   `E_EXCLUDED`. So is a unit of one or two assets that holds a table in
-  another form, which an export passed over before.
+  another form, which an export passed over before. Discovery lists
+  no physical table that the definition cannot serve, which
+  `Engine::serves_tables` states.
 
 - Definitions own the bytes of a command, a control, an exchange command and
   an exchange contract: `host-command`, `host-control`, `exchange-command`

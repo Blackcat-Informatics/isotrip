@@ -600,7 +600,8 @@ fn unit_files(path: &Path) -> Result<()> {
 }
 
 /// Two units that hold a table by its source file alone, one with its records
-/// first, and two whose text may omit one distinction.
+/// first, two whose text may omit one distinction, one without a direct
+/// transfer and one whose text follows a registration of its own.
 fn tables(path: &Path) -> Result<()> {
     let id = "urn:example:table-unit";
     let installed = isotrip_format::Registry::default().table()?.rules().clone();
@@ -628,6 +629,45 @@ fn tables(path: &Path) -> Result<()> {
         unit.omissions = [omission].into();
         publish(path, name, id, revision, &unit)?;
     }
+    let mut unit = installed.clone();
+    unit.direct = false;
+    publish(path, "table-unit-indirect", id, "6", &unit)?;
+
+    // Rows under the media type of a registration that only one receiver has.
+    let mut spec = definition(&Alias::lookup("csv")?).ok_or(Code::Capability)?;
+    spec.id = "urn:example:tabbed".into();
+    spec.edition = "tabbed-1".into();
+    let Storage::Matrix(binding) = &mut spec.storage else {
+        return Err(Code::Schema.into());
+    };
+    binding.delimiter = b'\t';
+    let carriers = vec![Registration {
+        name: "tabbed".into(),
+        alternate: None,
+        token: "tabbed".into(),
+        media: "text/tab-separated-values".into(),
+        time: TimeDisplay::Rfc3339,
+        pin: store(path, "tabbed", &spec)?,
+    }];
+    let catalog = Catalog {
+        language: 1,
+        carriers,
+        imports: Vec::new(),
+    };
+    publish(
+        path,
+        "tabbed-catalog",
+        "urn:example:tabbed-catalog",
+        "1",
+        &catalog,
+    )?;
+    let mut unit = installed;
+    for asset in &mut unit.assets {
+        if let isotrip_format::TableAsset::Records { profile, writer } = asset {
+            (*profile, *writer) = (0, "tabbed".into());
+        }
+    }
+    publish(path, "table-unit-tabbed", id, "7", &unit)?;
     Ok(())
 }
 

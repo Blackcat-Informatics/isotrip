@@ -321,7 +321,7 @@ impl Context<'_> {
         definition: &isotrip_tree::events::Binding,
         text: std::result::Result<String, crate::convert::Error>,
     ) -> Result<Value> {
-        let text = text.map_err(|_conflict| Code::Evidence)?;
+        let text = text.map_err(|error| unwritten(&error))?;
         if text.len() > self.command_bytes.min(self.limits.bytes) {
             return Err(Code::Limit.into());
         }
@@ -425,7 +425,7 @@ impl Context<'_> {
         let report = converted
             .ledger
             .records_under(&definition)
-            .map_err(|_conflict| Code::Evidence)?;
+            .map_err(|error| unwritten(&error))?;
         let ledger = self.ledger_value(&definition, Ok(report.clone()))?;
         let reader = match converted.document_reader() {
             Some((alias, pin)) if converted.witness.is_some() => Value::from(
@@ -810,6 +810,15 @@ fn refusal_reply(error: &Failure) -> Vec<u8> {
     super::ReplyDefinition::installed()
         .write(&Members(&members), usize::MAX, 4, &Cancellation::default())
         .expect("INVARIANT: the installed definition writes a diagnostic")
+}
+
+/// Why a report was not written: a ceiling or an exclusion of its definition,
+/// or evidence that no report can state.
+fn unwritten(error: &crate::convert::Error) -> Failure {
+    match error.downcast_ref::<isotrip_tree::Error>() {
+        Some(refused) => refused.into(),
+        None => Code::Evidence.into(),
+    }
 }
 
 /// Remove the member `name` and decode it; absence and refusal are `E_ROUTE`.

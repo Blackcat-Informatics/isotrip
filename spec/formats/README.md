@@ -252,7 +252,9 @@ the assets in order: the source file once, and the rows as text at most
 once. Each has its asset profile, and the text names the registration that
 writes it. A unit holds a table only if every asset has the stated place,
 profile and media type. A unit that holds a table in the form of another
-definition is refused, since an export would pass its rows over. `columns`
+definition is refused, since an export would pass its rows over. Text beside
+the source file counts as its rows if a registered matrix has its media type
+or no registration of the receiver has it. `columns`
 is the fewest columns of an admitted table. `exact` lists the column
 properties that a source shares with a declared target binding. Name, kind
 and scale are always among them, since a cell would otherwise change its
@@ -475,8 +477,9 @@ schema pin and a layout pin, independent of the definition that carries it.
 
 The installed catalog registers no image. A receiver catalog names one, and
 `image` reads and writes it: the command opens the `source` octets under
-`carrier`, applies each change in `set`, moves the image to the layout of
-`to` where that is present, and replies with the octets and the term of
+`carrier`, applies each change in `set`, checks the elements that the
+definition requires, moves the image to the layout of `to` where that is
+present, and replies with the octets and the term of
 every element. A move names the fields that it carried, initialized,
 dropped and truncated. The command admits at most `Values` elements, whose
 terms hold at most `Text` bytes.

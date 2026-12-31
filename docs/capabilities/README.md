@@ -968,7 +968,9 @@ None of these returns a product. The `columnar` member of
 discovery lists each direction of the build and whether it needs a
 binding, which a command supplies through these members. It is empty when
 the receiver withdraws the definition of the report or its operation, since
-every conversion states its report.
+every conversion states its report. It is also empty when the table
+definition permits no direct transfer and its text has no writer. A table
+definition that names an unknown writer refuses discovery with `E_BIND`.
 
 | Request | Ledger operation | Result |
 | --- | --- | --- |

@@ -20,18 +20,16 @@ impl Engine<'_> {
                 == isotrip_matrix::installed().controls().quote_empty)
     }
 
-    /// Write the readable records of a typed physical source as an asset of
-    /// `profile`. The text matrix profile fixes the spelling of its assets, and
-    /// under another profile the selected writer decides it.
-    pub(super) fn write_companion(
+    /// The empty asset of `profile` for the records of a table, and the matrix
+    /// that writes it.
+    pub(super) fn companion(
         &self,
         profile: u8,
-        rows: &[Vec<impl AsRef<str>>],
-    ) -> Result<Asset> {
+    ) -> Result<(Asset, &isotrip_matrix::Binding, Render<'static>)> {
         let writer = self
             .records_writer()?
             .ok_or(isotrip_format::Code::Capability)?;
-        let mut asset = Asset {
+        let asset = Asset {
             profile,
             media: writer.media.clone(),
             source: Vec::new(),
@@ -41,6 +39,18 @@ impl Engine<'_> {
         } else {
             (self.matrix(writer)?, Render::Records)
         };
+        Ok((asset, matrix, render))
+    }
+
+    /// Write the readable records of a typed physical source as an asset of
+    /// `profile`. The text matrix profile fixes the spelling of its assets, and
+    /// under another profile the selected writer decides it.
+    pub(super) fn write_companion(
+        &self,
+        profile: u8,
+        rows: &[Vec<impl AsRef<str>>],
+    ) -> Result<Asset> {
+        let (mut asset, matrix, render) = self.companion(profile)?;
         let limits = self.document;
         asset.source = matrix
             .within(limits.bytes, limits.items)

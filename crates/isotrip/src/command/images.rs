@@ -108,9 +108,12 @@ impl Context<'_> {
             sequence: 0,
         };
         let mut image = binding
-            .open(decode(&source)?, epoch, self.stop)
+            .draft(decode(&source)?, epoch, self.stop)
             .map_err(|e| Failure::from(&e))?;
         self.set(&binding, &mut image, changes)?;
+        binding
+            .present(&image, self.stop)
+            .map_err(|e| Failure::from(&e))?;
         let mut report = None;
         if let Some(target) = target {
             let next = local.image(&target)?;

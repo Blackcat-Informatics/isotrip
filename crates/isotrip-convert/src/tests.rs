@@ -689,6 +689,20 @@ mod views;
 
 /// Export a unit that holds an original of the given media type beside records.
 fn export_beside_records(engine: &Engine<'_>, media: &str, stop: &Cancellation) -> Result<()> {
+    let records = Asset {
+        profile: 2,
+        media: Format::matrix().media().into(),
+        source: b"a,b\r\n1,2\r\n".to_vec(),
+    };
+    export_beside(engine, media, records, stop)
+}
+
+fn export_beside(
+    engine: &Engine<'_>,
+    media: &str,
+    second: Asset,
+    stop: &Cancellation,
+) -> Result<()> {
     let mut builder = RdfDatasetBuilder::new();
     let subject = builder.intern_iri("urn:subject")?;
     let predicate = builder.intern_iri("urn:predicate")?;
@@ -699,11 +713,7 @@ fn export_beside_records(engine: &Engine<'_>, media: &str, stop: &Cancellation) 
             media: media.into(),
             source: b"a b\n".to_vec(),
         },
-        Asset {
-            profile: 2,
-            media: Format::matrix().media().into(),
-            source: b"a,b\r\n1,2\r\n".to_vec(),
-        },
+        second,
     ];
     let unit = Unit::attach(builder.freeze()?, assets, portable_limits().2.unit, stop)?;
     engine.export(&unit, &Format::matrix().into(), Preset::Sidecar)?;
@@ -729,6 +739,32 @@ fn an_original_of_another_model_beside_records_is_no_typed_source() -> Result<()
     {
         Some(TypedRefusal::Unsupplied { format, .. }) => assert_eq!(format.name(), pages.name),
         other => return Err(format!("a typed source without its reader: {other:?}").into()),
+    }
+    // Text of an unknown registration can be the rows of the typed source. An
+    // image or a registered document beside it is another asset.
+    let document = Alias::lookup("json")?.media.clone();
+    for (media, source, refused) in [
+        (
+            "text/tab-separated-values",
+            b"a\tb\n1\t2\n".as_slice(),
+            true,
+        ),
+        ("image/png", b"\x89PNG\r\n".as_slice(), false),
+        (document.as_str(), b"{}".as_slice(), false),
+    ] {
+        let second = Asset {
+            profile: 0,
+            media: media.into(),
+            source: source.to_vec(),
+        };
+        let result = export_beside(&engine, &pages.media, second, &stop);
+        let excluded = result.as_ref().is_err_and(|error| {
+            matches!(
+                error.downcast_ref::<TypedRefusal>(),
+                Some(TypedRefusal::Excluded { .. })
+            )
+        });
+        assert_eq!((excluded, result.is_ok()), (refused, !refused), "{media}");
     }
     Ok(())
 }

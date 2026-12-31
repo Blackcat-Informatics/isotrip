@@ -204,6 +204,28 @@ fn joined_registries_refuse_an_operation_that_two_packages_claim() {
     assert_eq!(claimed.map(drop), Err(Code::Conflict));
 }
 
+/// Select a published table unit and give its stored form. A definition whose
+/// writer only its own catalog registers resolves nowhere else.
+fn table_unit(pin: &Pin, bytes: &[u8]) -> Result<Vec<u8>, Code> {
+    let mut registry = Registry::default();
+    let files = crate::Store::from([(pin.clone(), bytes.to_vec())]);
+    registry.select_table(
+        pin,
+        &files,
+        &mut Amounts::PORTABLE.clone(),
+        &Cancellation::default(),
+    )?;
+    let spec: crate::TableSpec = unpack(bytes, bytes.len())?;
+    let foreign = spec.assets.iter().any(
+        |asset| matches!(asset, crate::TableAsset::Records { writer, .. } if writer == "tabbed"),
+    );
+    match registry.table() {
+        Ok(plan) => assert_eq!(plan.explicit_pin(), Some(pin)),
+        Err(code) => assert_eq!((foreign, code), (true, Code::Bind)),
+    }
+    canonical(&spec)
+}
+
 /// Every published definition and mapping decodes, writes the bytes that it was
 /// read from and matches its pin. The files are fixtures that the publisher
 /// wrote, so the stored form of a definition must not change them.
@@ -243,23 +265,14 @@ fn every_published_definition_decodes_reencodes_and_matches_its_pin() {
         let written = if pin.id.starts_with("urn:example:mapping:") {
             let spec: MappingSpec = unpack(&bytes, bytes.len()).expect("a mapping");
             canonical(&spec)
-        } else if pin.id == "urn:example:layouts" {
+        } else if matches!(
+            pin.id.as_str(),
+            "urn:example:layouts" | "urn:example:tabbed-catalog"
+        ) {
             let catalog: crate::Catalog = unpack(&bytes, bytes.len()).expect("a catalog");
             canonical(&catalog)
         } else if pin.id == "urn:example:table-unit" {
-            let mut registry = Registry::default();
-            let files = crate::Store::from([(pin.clone(), bytes.clone())]);
-            registry
-                .select_table(
-                    &pin,
-                    &files,
-                    &mut Amounts::PORTABLE.clone(),
-                    &Cancellation::default(),
-                )
-                .expect("table declaration");
-            let plan = registry.table().expect("selected table");
-            assert_eq!(plan.explicit_pin(), Some(&pin));
-            canonical(plan.rules())
+            table_unit(&pin, &bytes)
         } else if matches!(
             pin.id.as_str(),
             "urn:example:preservation-request" | "urn:example:exchange-protocol"

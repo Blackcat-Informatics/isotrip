@@ -620,8 +620,29 @@ def observe_tables(root, binary, pages, rows, work):
         for target in ("csv", "json", "arrow"):
             expect(run(unit, ("itp", target)), excluded(installed_id))
             expect(run(both, ("itp", target), name), excluded())
-    # The rows go through a unit, so the definition decides this transfer too.
     expect(run(pages, move, wide), {"status": "converted"})
+    # A direct transfer needs no writer of text. Without it the rows go through
+    # a unit that holds their text, and discovery lists what still converts.
+    for name, reply in ((None, {"status": "converted"}), ("table-unit-indirect", WITHDRAWN)):
+        expect(run(pages, move, name), {"status": "converted"})
+        expect(run(pages, move, name, without=["TextRecords"]), reply)
+        listed = ask({"op": "discover"}, name, without=["TextRecords"])["columnar"]
+        if bool(listed) != (reply is not WITHDRAWN):
+            raise ValueError("discovery and conversion disagree on physical tables")
+        if not ask({"op": "discover"}, name)["columnar"]:
+            raise ValueError("discovery omits the physical tables")
+    # The text follows a registration that another receiver does not know.
+    names = ("tabbed", "tabbed-catalog", "table-unit-tabbed")
+    scope = {"catalog": artifact(root, "tabbed-catalog", "pin"),
+             "table": artifact(root, "table-unit-tabbed", "pin"),
+             "store": {artifact(root, name, "pin"): artifact(root, name, "cbor") for name in names}}
+    tabbed = product(ask({"op": "transcode", "from": "parquet", "to": "itp",
+                          "source": pages.hex()}, **scope))
+    for target in ("csv", "json", "arrow"):
+        expect(run(tabbed, ("itp", target)), excluded(installed_id))
+    # Without its catalog the definition names a writer that does not exist.
+    lost = {"code": "E_BIND", "record": None, "offset": None}
+    expect(ask({"op": "discover"}, "table-unit-tabbed"), {"status": "error", "error": lost})
     for source, route in ((pages, hold), (pages, move), (alone, spell), (alone, ("itp", "arrow"))):
         expect(run(source, route, narrow), excluded())
     # The table holds a null and a list. Its text may omit both or neither.
@@ -1077,6 +1098,10 @@ def observe_images(root, binary, request, work):
     for name in ("reading-required", "reading-unnamed"):
         expect(run(read, name), {"status": "error", "error": {
             "code": "E_EXCLUDED", "record": "urn:example:" + name, "offset": None}})
+    # A change can supply the absent element before the definition is applied.
+    supplied_term = terms(["-40"], "high", "-12.3")[0]["term"]
+    filled = dict(read, set=[{"field": "temperature", "index": "1", "term": supplied_term}])
+    expect(run(filled, "reading-required"), {"status": "image"})
     padded = dict(read, set=[{"field": "temperature", "index": "+1", "term": None}])
     expect(run(padded), {"status": "error", "error": {
         "code": "E_ROUTE", "record": None, "offset": None}})

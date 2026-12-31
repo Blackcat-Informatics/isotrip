@@ -1161,7 +1161,8 @@ fn formed(form: ReportForm, ledger: &Ledger, refusal: Option<&Refusal>) -> Resul
 }
 
 impl Ledger {
-    /// Render the report in `form`.
+    /// Render the report in `form` under the installed definition. A receiver
+    /// that selected another one uses [`Ledger::records_under`].
     /// # Errors
     /// Reject occurrences that cannot be rendered and a dataset that its writer
     /// cannot verify.
@@ -1171,7 +1172,9 @@ impl Ledger {
 }
 
 impl Refusal {
-    /// Render the evidence and the refusal in `form`.
+    /// Render the evidence and the refusal in `form` under the installed
+    /// definition. A receiver that selected another one uses
+    /// [`Refusal::records_under`].
     /// # Errors
     /// Reject occurrences that cannot be rendered and a dataset that its writer
     /// cannot verify.

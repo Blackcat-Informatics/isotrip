@@ -92,17 +92,31 @@ impl Binding {
         epoch: Epoch,
         stop: &Cancellation,
     ) -> Result<StateImage<B>, Error> {
-        self.plan(Direction::Read)?;
-        stop.check().map_err(|_stop| Code::Cancel)?;
-        let image =
-            StateImage::open(self.extent.clone(), epoch, bytes).map_err(|e| accessed(&e))?;
+        let image = self.draft(bytes, epoch, stop)?;
         self.present(&image, stop)?;
         Ok(image)
     }
 
+    /// Admit the bytes of an image that the caller completes. The caller ends
+    /// its writes with [`Self::present`].
+    /// # Errors
+    /// Refuse what [`Self::open`] refuses, except an absent element.
+    pub fn draft<B: AsRef<[u8]>>(
+        &self,
+        bytes: B,
+        epoch: Epoch,
+        stop: &Cancellation,
+    ) -> Result<StateImage<B>, Error> {
+        self.plan(Direction::Read)?;
+        stop.check().map_err(|_stop| Code::Cancel)?;
+        StateImage::open(self.extent.clone(), epoch, bytes).map_err(|e| accessed(&e).into())
+    }
+
     /// Check every element that a presence map governs against the exclusions
     /// of the definition, whether or not its field has a term.
-    fn present<B: AsRef<[u8]>>(
+    /// # Errors
+    /// Refuse an absent element that the definition excludes.
+    pub fn present<B: AsRef<[u8]>>(
         &self,
         image: &StateImage<B>,
         stop: &Cancellation,
