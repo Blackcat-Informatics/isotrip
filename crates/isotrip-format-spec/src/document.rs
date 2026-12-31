@@ -31,7 +31,7 @@ fn requirement<'a>(s: &'a str, prefixes: &[&str]) -> Option<&'a str> {
         .or(bold)?;
     let (prefix, num) = id.rsplit_once('-')?;
     let digits = num.trim_end_matches(|c: char| c.is_ascii_lowercase());
-    (prefixes.contains(&prefix)
+    ((prefixes.contains(&prefix) || prefixes.contains(&"*"))
         && !digits.is_empty()
         && digits.bytes().all(|c| c.is_ascii_digit())
         && num.len() - digits.len() <= 1)
@@ -356,11 +356,13 @@ pub(super) fn connect(book: &mut Book<'_>) {
             .or_default()
             .push(n.id.clone());
     }
-    let rules: BTreeMap<_, _> = book
-        .all()
-        .filter(|n| n.kind == "requirement")
-        .map(|n| (n.label.clone(), n.id.clone()))
-        .collect();
+    let mut rules: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
+    for n in book.all().filter(|n| n.kind == "requirement") {
+        rules
+            .entry(n.label.clone())
+            .or_default()
+            .push((n.source.clone(), n.id.clone()));
+    }
     let mut missing = Page::new("unresolved-links", "Evidence", "Unresolved source links");
     for node in book.pages.iter_mut().flat_map(|p| &mut p.nodes) {
         let raw = std::mem::take(&mut node.edges);
@@ -395,10 +397,18 @@ pub(super) fn connect(book: &mut Book<'_>) {
             }
         }
         for word in node.body.split(|c: char| !c.is_alphanumeric() && c != '-') {
-            if let Some(id) = rules.get(word)
-                && *id != node.id
-            {
-                node.edges.insert(("cites".into(), id.clone()));
+            if let Some(candidates) = rules.get(word) {
+                let mut local = candidates
+                    .iter()
+                    .filter(|(source, _)| source == &node.source);
+                let ((Some((_, id)), None, _) | (None, None, [(_, id)])) =
+                    (local.next(), local.next(), candidates.as_slice())
+                else {
+                    continue;
+                };
+                if *id != node.id {
+                    node.edges.insert(("cites".into(), id.clone()));
+                }
             }
         }
     }

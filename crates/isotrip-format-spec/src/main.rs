@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
 //! Publish a recipe into a fresh directory.
+mod author;
+mod companion;
+mod site;
 use isotrip_format_spec::{Result, publish};
 use {
     evidence_events as _, isotrip_format as _, isotrip_outline as _, purrdf_core as _,
@@ -10,6 +13,12 @@ use {
 
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
+    if let Some(
+        cmd @ ("preview" | "build" | "check" | "init" | "index" | "annotate" | "discover"),
+    ) = args.first().and_then(|s| s.to_str())
+    {
+        return author::run(cmd, &args[1..]);
+    }
     let [recipe, input, out, limit, ..] = args.as_slice() else {
         return Err("usage: isotrip-format-spec RECIPE INPUT OUTPUT MAX_PART_BYTES [PEERS]".into());
     };

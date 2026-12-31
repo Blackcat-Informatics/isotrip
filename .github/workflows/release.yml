@@ -127,9 +127,36 @@ jobs:
             target/hosts/wheels/*.whl
           if-no-files-found: error
 
-  command:
+  reader:
     if: inputs.target == 'all' || inputs.target == 'github'
     needs: source
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build the offline reader
+        working-directory: blood
+        run: |
+          curl -fsSL --retry 3 https://github.com/anomalyco/blood/releases/download/v0.0.23/blood-0.0.23-linux-x86_64.tar.gz -o "$RUNNER_TEMP/compiler.tar.gz"
+          echo "22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a  $RUNNER_TEMP/compiler.tar.gz" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/compiler" dist
+          tar -xzf "$RUNNER_TEMP/compiler.tar.gz" -C "$RUNNER_TEMP/compiler"
+          cp "$RUNNER_TEMP/compiler/"{LICENSE,THIRD-PARTY-NOTICES.md,UNICODE-LICENSE.txt} dist/
+          export PATH="$RUNNER_TEMP/compiler:$PATH"
+          blood check
+          blood test
+          blood lint
+          blood build bridge --target wasm32-unknown-unknown --emit cdylib --opt s -o dist/reader.wasm
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: specification-reader
+          path: blood/dist/
+          if-no-files-found: error
+
+  command:
+    if: inputs.target == 'all' || inputs.target == 'github'
+    needs: [source, reader]
     strategy:
       fail-fast: false
       matrix:
@@ -158,6 +185,10 @@ jobs:
           package-manager-cache: false
       - run: rustup show active-toolchain
       - run: rustup target add "$TARGET"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: specification-reader
+          path: blood/dist/
       - name: Build and archive the command
         run: python3 -B tools/release.py command --target "$TARGET" ${{ matrix.run && '--run' || '' }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

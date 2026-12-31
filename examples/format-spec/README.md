@@ -1,7 +1,103 @@
 <!-- SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc. -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-# Publish and explore three editions
+# Publish an existing specification
+
+Extract a native command archive with the publisher. Keep the adjacent
+`blood` directory. Run the following commands from the project root with
+the extracted directory on PATH. Use fresh output directories.
+
+```sh
+isotrip-format-spec preview docs/SPEC.md --standards
+isotrip-format-spec init docs
+```
+
+Open `preview/preview.html` offline in a current browser. Print
+`preview/print.html` and review its findings. The single source preview
+does not grant redistribution rights. For a public edition edit
+`docs/format-spec.tsv`. Keep literal tabs. Fill the seven edition fields
+as in this example and supply a nonempty license file inside the directory.
+
+```text
+edition	https://example.org/spec	1	Storage specification	Reader guide	v1	LICENSE
+```
+
+Review each source row. Paths are relative to the project file. The
+initializer lists visible Markdown files recursively. Select additional
+assets explicitly. The source inventory includes the license. Symlinks
+in selected paths fail the build. The default part limit is 16 MiB.
+Set `--limit BYTES` to change it. For a local build from source pass
+`--reader blood/dist/reader.wasm` with the Blood notices beside the module.
+
+```sh
+isotrip-format-spec check --project docs/format-spec.tsv --standards
+isotrip-format-spec build --project docs/format-spec.tsv --standards
+```
+
+Serve `public/` as static files. Retain each revision and its root digest.
+Use `--base previous/` on the next check to compare against a prior site.
+A broken reference fails the check and leaves the report in `check/`.
+The standards option offers lexical review prompts. Review context,
+normative scope and unmarked requirements manually. The implementation
+checklist stores progress in the browser for this edition.
+
+Call the reusable [CI job](../../.github/workflows/format-spec.yml) from
+a workflow job with `uses` pointing to
+`Blackcat-Informatics/isotrip/.github/workflows/format-spec.yml@COMMIT`.
+Pin a reviewed workflow commit and supply the released numeric
+`version` and `project` path as inputs. It requires an attested native
+release containing the publisher. It uploads static output and an editorial
+report. Deployment stays with the project.
+
+## Discover and review material
+
+A trusted tab-separated list names each provider, access mode, public
+HTTPS URL and rights statement. For example, use these rows in a local
+file named `providers`.
+
+```text
+iana	fetch	https://www.iana.org/assignments/media-types/application/json	Review reuse terms
+archive	metadata	https://www.nationalarchives.gov.uk/PRONOM/	Reference only
+```
+
+Run `isotrip-format-spec discover providers iana --out docs/review`.
+Only this command contacts named sources. It needs curl for fetched
+records. Supply exact URLs for repository revisions, registry records,
+standards, archives or scholarly results. Redirects fail. A metadata
+record requires no download. Inspect `candidates.tsv` and the bytes,
+confirm redistribution terms and copy approved rows into the project.
+Prefix the path in each pinned row with `review/`. Keep the digest.
+Build checks each digest offline and includes the selected records in
+`PROVENANCE`. Leave unapproved rows out. A digest binds bytes and
+cannot establish the right to redistribute them.
+
+## Add an independent reading
+
+Run `isotrip-format-spec annotate public/edition notes --out public/notes`.
+Use a tab-separated notes file. Substitute the exact base digest from
+`public/edition/root.sha256` and an existing target.
+
+```text
+collection	urn:example:notes	1	urn:example:group	BASE_DIGEST	CC-BY-4.0	Reader behavior
+one	semantics	interpretation	SPEC.md#top	urn:example:source	Compare the two reader roles.
+```
+
+Add a `collections` array to the trusted site catalog entry. Give each
+item a relative `path` such as `notes` and the independently verified
+`pin` of that directory. Choose Show independent annotations on a passage.
+Any change to the base requires review and a new binding.
+
+## Demonstrations
+
+Run `node examples/format-spec/author.mjs BINARY` against the extracted
+publisher. From the repository root run
+`node examples/format-spec/atlas.mjs BINARY atlas` to build the 48
+[programme assessments](../../docs/architecture/format-programme.md).
+Serve that directory and open Atlas. These design assessments leave
+implementation qualification open. The [interoperability study](study.md)
+compares whole reads from two engines.
+
+## Explore three editions
 
 The [Rust publisher](../../crates/isotrip-format-spec/) builds a
 [specification publication](../../spec/formats/publication.md) from a

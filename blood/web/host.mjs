@@ -66,8 +66,12 @@ export async function library(base = new URL('./', import.meta.url), limits = {}
     if (books.has(pin)) return books.get(pin)
     const item = catalog.find(entry => entry.pin === pin)
     if (!item) throw Error('This edition is not installed')
-    const load = (key, stop, max) => read(new URL(item.path + '/' + (key === 'root' ? 'directory' : 'objects/' + key), base), stop, max)
-    const book = await open({ load, pin, run, limits, signal })
+    function mounted(ref) {
+      const load = (key, stop, max) => read(new URL(ref.path + '/' + (key === 'root' ? 'directory' : 'objects/' + key), base), stop, max)
+      return { pin: ref.pin, load }
+    }
+    const book = await open({ ...mounted(item), run, limits, signal, index: item.index && mounted(item.index),
+      collections: (item.collections || []).map(mounted) })
     books.set(pin, book)
     return book
   }

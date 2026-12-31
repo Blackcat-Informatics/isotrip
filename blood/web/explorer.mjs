@@ -41,7 +41,21 @@ function menu(show) {
 }
 function navigation(key) {
   const list = el('div')
-  list.append(eyebrow('Library'), link('Overview', { home: 1 }), link('Search & filter', { find: '' }))
+  const modes = el('div', null, 'modes')
+  const current = new URLSearchParams(location.hash.slice(1)).get('mode')
+  for (const mode of ['Read','Learn','Implement','Inspect','Compare','Review','Research','Atlas']) {
+    const a = link(mode, { mode })
+    if (current === mode) a.setAttribute('aria-current','page')
+    modes.append(a)
+  }
+  list.append(eyebrow('Workspace'), modes, eyebrow('Library'), link('Overview', { home: 1 }), link('Search & filter', { find: '' }))
+  if (host.catalog.find(c => c.pin === pin)?.print) {
+    for (const [name, path] of [['Print & editorial report','print.html'],['Edition citation','citation.txt']]) {
+      const a = el('a', name)
+      a.href = publicationFile(path)
+      list.append(a)
+    }
+  }
   const resume = localStorage.getItem(pin)
   if (resume) list.append(link('Continue reading →', { id: resume }))
   list.append(el('br'))
@@ -72,6 +86,30 @@ function prose(node, entry) {
 }
 function inspect(e) {
   related.replaceChildren(eyebrow(e.role + ' / ' + e.kind), el('h2', e.label))
+  const citation = el('details')
+  const cite = el('a','Download citation')
+  const reference = [book.edition.label, book.edition.id, 'Revision ' + book.edition.end, pin, e.id].join('\n')
+  cite.download = 'citation.txt'
+  cite.href = 'data:text/plain;charset=utf-8,' + encodeURIComponent(reference)
+  citation.append(el('summary','Cite this passage'), el('small',reference),el('br'),cite)
+  related.append(citation)
+  if (book.annotated) {
+    const notes = el('div')
+    const enable = el('button', 'Show independent annotations')
+    related.append(enable, notes)
+    const show = async () => {
+      for await (const { collection, assertion, pin: digest } of book.claims(e.id, task.signal)) {
+        notes.append(eyebrow(assertion.kind + ' / ' + assertion.label), el('p', assertion.body),
+          el('small', [collection.label, collection.body, collection.role, assertion.role, digest].join(' · ')))
+      }
+    }
+    enable.onclick = () => {
+      enable.disabled = true
+      show().then(() => {
+        if (!notes.childElementCount) notes.append(el('p','No annotations on this passage.'))
+      }).catch(error => { if (error.name !== 'AbortError') notes.append(el('p',error.message,'tag')) })
+    }
+  }
   if (e.kind === 'field' || e.kind === 'concept') related.append(el('p', e.body))
   if (e.source) {
     related.append(el('p', 'Bytes [' + e.start + ', ' + e.end + ')', 'position'),
@@ -104,9 +142,20 @@ function inspect(e) {
     related.append(area)
   }
 }
+function publicationFile(path) {
+  const item = host.catalog.find(c => c.pin === pin)
+  return item.print === true ? path : item.print + '/' + path
+}
 function home() {
   const edition = book.edition
   view.append(eyebrow('Specification library / Revision ' + edition.end), el('h1', edition.label), el('p', edition.body, 'lead'))
+  const highlights = el('div',null,'highlights')
+  for (const [label, mode, note] of [
+    ['Read the specification','Read','Browse the text and follow references.'],
+    ['Build a checklist','Implement','Track requirements locally for this revision.'],
+    ['Review the evidence','Review','Find unresolved references and discrepancies.']
+  ]) highlights.append(row(label, { mode }, note))
+  view.append(highlights)
   related.append(eyebrow('Provenance'), el('p', 'Source revision'), el('small', edition.source), el('p', 'Publication SHA-256'), el('small', pin),
     row('License', { id: 'assets#' + edition.role }), row('Source inventory', { page: 'assets' }), row('Coverage', { page: 'coverage' }))
   for (const role of new Set(['Walkthrough', 'Map', 'Overview', 'Normative', ...roles()])) {
@@ -138,6 +187,7 @@ async function walkthrough(key, id, signal) {
   let cursor = Number(selected.start), selection = 0
   function highlight(field, offset) {
     cursor = offset
+    if (!grid.querySelector('button[value="' + cursor + '"]')) windowAt(cursor)
     for (const byte of grid.querySelectorAll('button')) {
       const i = Number(byte.value)
       byte.classList.toggle('mark', i >= field.start && i < field.end)
@@ -158,7 +208,11 @@ async function walkthrough(key, id, signal) {
   }
   const width = matchMedia('(max-width:1150px)').matches ? 8 : 16
   grid.style.setProperty('--width', width)
-  for (const [i, value] of data.entries()) {
+  function windowAt(at) {
+    grid.replaceChildren()
+    const start = Math.max(0, Math.floor(at / width) - 12) * width
+    for (let i = start; i < Math.min(data.length, start + 48 * width); i++) {
+    const value = data[i]
     if (i % width === 0) grid.append(el('small', String(i).padStart(4, '0')))
     const b = el('button', value.toString(16).padStart(2, '0'))
     b.value = i
@@ -166,11 +220,24 @@ async function walkthrough(key, id, signal) {
     b.setAttribute('aria-label', b.title)
     b.onclick = () => choose(i).catch(showError)
     grid.append(b)
+    }
   }
+  const jump = el('input')
+  jump.type = 'number'
+  jump.min = 0
+  jump.max = data.length - 1
+  jump.setAttribute('aria-label','Go to byte')
+  jump.placeholder = 'Go to byte'
+  jump.onchange = () => {
+    if (jump.value && jump.reportValidity()) choose(jump.valueAsNumber).catch(showError)
+  }
+  board.prepend(jump)
   grid.onkeydown = e => {
     const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -width, ArrowDown: width }[e.key]
     if (!step) return
     e.preventDefault()
+    if (cursor + step < 0 || cursor + step >= data.length) return
+    if (!grid.querySelector('button[value="' + (cursor + step) + '"]')) windowAt(cursor + step)
     const button = grid.querySelector('button[value="' + (cursor + step) + '"]')
     if (button) { button.focus(); button.click() }
   }
@@ -349,6 +416,17 @@ async function browse(page, id, params, signal) {
 }
 async function search(params, signal) {
   const text = params.get('find')
+  if (book.indexed && text && !params.has('full') && !params.has('role') && !params.has('kind')) {
+    const skip = Number(params.get('skip') || 0)
+    const { entries, total } = await book.exact(text, { signal, skip, take: 30 })
+    if (total) {
+      view.append(eyebrow('Exact identifier'),el('h1',text),el('p', entries.length + ' of ' + total))
+      for (const e of entries) view.append(row(e.label, { id: e.body }, e.role + ' · ' + e.body))
+      pager(total, skip, 30, { find: text })
+      view.append(link('Search full text instead', { find: text, full: 1 }))
+      return
+    }
+  }
   const scope = params.get('role') || ''
   const kind = params.get('kind') || ''
   const counts = await book.query('coverage', { take: 512 }, signal)
@@ -395,6 +473,112 @@ async function search(params, signal) {
   }
   found.textContent = total + ' results'
 }
+async function checklist(params, signal) {
+  const role = params.get('actor') || ''
+  const actor = select('Role', [['','All passages'],['reader','Reader'],['writer','Writer'],['decoder','Decoder'],['encoder','Encoder']], role)
+  const profile = select('Profile', [['','All profiles'], ...book.pages.filter(p => p.role === 'Profile').map(p => [p.id,p.label])], params.get('profile') || '')
+  profile.onchange = actor.onchange = () => { location.hash = url({ mode: 'Implement', actor: actor.value, profile: profile.value }) }
+  const progress = el('p')
+  view.append(actor, profile, progress, el('p','Role filters match words in the passage. Checkmarks are personal notes.'))
+  const items = []
+  function count() {
+    progress.textContent = items.filter(item => item.checked).length + ' of ' + items.length + ' passages reviewed'
+  }
+  for (const page of book.pages.filter(p => p.role === 'Normative' || (p.role === 'Profile' && (!profile.value || p.id === profile.value)))) {
+    let skip = 0
+    for (;;) {
+      const part = await book.query(page.id, { text: role, skip, take: 100 }, signal)
+      for (const e of part.entries) {
+        if (!['requirement','obligation','check'].includes(e.kind) && !/\b(MUST|MAY|SHALL|SHOULD|REQUIRED|RECOMMENDED|OPTIONAL)\b/.test(e.body)) continue
+        if (['grammar','diagram','table','document'].includes(e.kind)) continue
+        const key = 'read/' + pin + '/' + e.id
+        const input = el('input')
+        input.type = 'checkbox'
+        input.setAttribute('aria-label','Reviewed ' + e.id)
+        input.checked = localStorage.getItem(key) === '1'
+        input.onchange = () => { localStorage.setItem(key,input.checked ? '1' : '0'); count() }
+        items.push(input)
+        const block = el('div',null,'checkrow')
+        const entry = el('div')
+        entry.append(link(e.id, { id: e.id }),el('p',e.body))
+        block.append(input,entry)
+        view.append(block)
+      }
+      skip += part.entries.length
+      if (skip >= part.total) break
+    }
+  }
+  count()
+}
+
+async function workspace(params, signal) {
+  const mode = params.get('mode')
+  view.append(eyebrow(book.edition.label + ' / Revision ' + book.edition.end), el('h1',mode))
+  related.append(eyebrow('Edition'), el('small',pin), row('Coverage',{page:'coverage'}))
+  if (mode === 'Implement') return checklist(params, signal)
+  if (mode === 'Atlas') {
+    for (const item of host.catalog) {
+      const other = await host.edition(item.pin, signal)
+      view.append(link(other.edition.label, { mode:'Read' }, 'section',item.pin), el('p',other.edition.body))
+      for (const page of other.pages.filter(p => ['Comparison','Definitions','Registry'].includes(p.role))) {
+        view.append(link(page.label,{page:page.id},'section',item.pin))
+      }
+    }
+    return
+  }
+  if (mode === 'Research') {
+    const key = 'queries/' + pin
+    const saved = JSON.parse(localStorage.getItem(key) || '[]')
+    const form = el('form',null,'filters')
+    const field = el('input')
+    field.placeholder = 'Save a search'
+    field.setAttribute('aria-label',field.placeholder)
+    field.required = true
+    form.append(field,el('button','Save'))
+    form.onsubmit = event => {
+      event.preventDefault()
+      localStorage.setItem(key, JSON.stringify([...new Set([...saved,field.value])]))
+      render().catch(showError)
+    }
+    view.append(form)
+    for (const q of saved) view.append(row(q,{find:q}))
+    const download = el('a','Download evidence index')
+    download.href = 'data:application/json;charset=utf-8,' + encodeURIComponent(JSON.stringify({
+      pin, revision: book.edition.end, queries:saved, pages: book.pages.map(p => ({ id:p.id, digest:p.source, graph:p.parent, count:p.body }))
+    }))
+    download.download = 'evidence.json'
+    view.append(download)
+  }
+  if (mode === 'Review') {
+    const coverage = await book.query('coverage',{take:512},signal)
+    const totals = new Map(coverage.entries.map(e=>[e.label,e.body]))
+    view.append(el('p','Counts describe the published material. An expected outcome alone cannot establish conformance.','lead'))
+    for (const kind of ['unresolved-link','discrepancy','obligation','requirement','term','observation','witness','case']) {
+      if (totals.has(kind)) view.append(row(kind + ' · ' + totals.get(kind), { find:'',kind }))
+    }
+    if (host.catalog.find(c => c.pin === pin)?.print) {
+      const a = el('a','Open editorial report','section')
+      a.href = publicationFile('print.html')
+      view.prepend(a)
+    }
+  }
+  const groups = {
+    Read: ['Overview','Normative','Profile','Guide','Localized','Reference','Definitions','Registry'],
+    Learn: ['Map','Guide','Walkthrough','Fixtures','Examples','Companion'],
+    Inspect: ['Walkthrough','Corpus','Assets'],
+    Compare: ['Comparison'],
+    Review: ['Evidence','Observations','Rationale'],
+    Research: ['Corpus','Evidence','Observations','Proposal','Archive']
+  }[mode]
+  if (!groups) throw Error('Unknown workspace')
+  if (mode === 'Learn') {
+    for (const kind of ['term','example','diagram','grammar']) view.append(row('Explore ' + kind, {find:'',kind}))
+  }
+  const pages = book.pages.filter(p=>groups.includes(p.role))
+  if (!pages.length) view.append(el('p','No matching collection in this edition.'))
+  for (const p of pages) view.append(row(p.label,{page:p.id},p.role + ' · ' + p.body + ' entries'))
+}
+
 function showError(error) {
   if (error.name === 'AbortError') return
   status.textContent = ''
@@ -422,7 +606,8 @@ async function render() {
   const key = id ? pageKey(id) : params.get('page') || (!location.hash && book.pages.find(p => p.role === 'Walkthrough')?.id)
   navigation(key)
   document.title = book.edition.label + ' · isotrip'
-  if (params.has('find')) await search(params, signal)
+  if (params.has('mode')) await workspace(params, signal)
+  else if (params.has('find')) await search(params, signal)
   else if (!key) home()
   else {
     const page = book.descriptor(key)

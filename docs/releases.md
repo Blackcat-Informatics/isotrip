@@ -32,6 +32,12 @@ program, the three license texts and the
 unsigned. WASI has no interrupt signal, so that program omits the
 interrupt handler.
 
+Native archives also hold the [specification publisher](../examples/format-spec/README.md),
+the Blood reader, web assets and notices. Keep their relative paths when
+installing. The publisher stays private to the build and has no crate
+release. The workflow builds the reader once with the pinned compiler
+and exercises a local preview on runnable native targets.
+
 ## Configure trusted publishing
 
 Protect release tags and create the GitHub environment `release`.

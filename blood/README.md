@@ -83,3 +83,18 @@ only `library` from the host. The [independent example](../examples/format-spec/
 uses its own controls and styles. The standalone explorer owns
 `index.html`, `style.css` and `explorer.mjs`. Neither view parses
 the publication or computes semantic differences.
+
+## Optional supplements
+
+Supply the trusted host's `index` and `collections` to `open`.
+Each has its own pin and object loader. Use `book.exact(localName)`
+for a bounded batch of matches and `book.lookup(entry.body)` for the
+chosen target. Iterate `book.claims(fullId)` only for requested notes.
+The static host mounts paths from its catalog. Source text never selects
+an origin. See the [author example](../examples/format-spec/README.md).
+
+For a native host set `Query.supplement` and `Query.edition_pin` on
+directory and page reads. Use `partition` for local identifiers and
+`claim` on a verified header and member. Use `selector` to query a byte
+position and `related` to follow a named relation. Check the page digest
+from the authenticated directory before exposing any result.

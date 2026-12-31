@@ -17,6 +17,7 @@ from typing import Any
 # The format guard compares the generated document of the format register and counts the
 # anchor of each route row in the document that defines the route.
 GUIDE = "OPTIMIZATIONS.md"
+INPUT_NAMES = {GUIDE, "LICENSING.md", "THIRD-PARTY-NOTICES.md", "publisher.md", "study.md"}
 READ = frozenset({
     "adapters/README.md",
     "adapters/columnar.md",
@@ -31,6 +32,7 @@ READ = frozenset({
     "docs/architecture/format-register/README.md",
     "docs/capabilities/README.md",
     "examples/climate.md",
+    "examples/format-spec/README.md",
     "integrations/README.md",
     "spec/README.md",
     "spec/fidelity/isotrip-fidelity-0.3.md",
@@ -43,7 +45,7 @@ READ = frozenset({
 def document(path: str) -> bool:
     """Return whether `path` is Markdown that no job builds or reads."""
     name = PurePosixPath(path)
-    return name.suffix == ".md" and name.name != GUIDE and path not in READ
+    return name.suffix == ".md" and name.name not in INPUT_NAMES and path not in READ
 
 
 def changed(base: str, head: str = "HEAD") -> list[str]:

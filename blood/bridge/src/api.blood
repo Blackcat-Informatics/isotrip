@@ -15,6 +15,10 @@ priv fn execute(data: [u8], request: [u8]) -> str fails { format_spec.Refusal, s
         format_spec.verify(data, req.pin, limits)?
         return "true"
     }
+    if req.page == "@partition" && req.query.supplement == "isotrip-identifiers-1" {
+        let parts: Vec<str> = [format_spec.partition(req.query.identifier)]
+        return std.json.encode(parts)
+    }
     std.json.encode(format_spec.query(data, req.pin, req.page, req.query, limits, false)?)
 }
 
