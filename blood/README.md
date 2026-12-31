@@ -83,3 +83,36 @@ only `library` from the host. The [independent example](../examples/format-spec/
 uses its own controls and styles. The standalone explorer owns
 `index.html`, `style.css` and `explorer.mjs`. Neither view parses
 the publication or computes semantic differences.
+
+## Optional supplements
+
+Supply the trusted host's `index` and `collections` to `open`.
+Each has its own pin and object loader. Use `book.exact(localName)`
+for a bounded batch of matches and `book.lookup(entry.body)` for the
+chosen target. Iterate `book.claims(fullId)` only for requested notes.
+The static host mounts paths from its catalog. Source text never selects
+an origin. See the [author example](../examples/format-spec/README.md).
+
+For a native host set `Query.supplement` and `Query.edition_pin` on
+directory and page reads. Use `partition` for local identifiers and
+`claim` on a verified header and member. Use `selector` to query a byte
+position and `related` to follow a named relation. Check the page digest
+from the authenticated directory before exposing any result.
+
+## Reader qualification
+
+Use `blood run verify -- EDITION INDEX NOTES` with the GTS current edition
+and an annotation collection targeting `docs/v2/P5.md#P5-5`. The native
+consumer checks the same subject as the browser and reports each reading.
+The two companion directories are optional.
+
+Run the [accessibility check](../examples/format-spec/accessibility.mjs)
+with Node, passing the local site URL, Playwright module path, Chromium
+executable and an axe-core 4.10.3 browser script. Run the browser check
+on the same three editions. The scope covers both readers, the eight
+workspaces, guided byte selection and passage links. The checks exercise
+WCAG 2.2 A and AA rules, 320 CSS pixel reflow, text spacing, keyboard
+selection, focus return and bypass navigation. Inspect contrast, focus
+visibility, text alternatives, language and reading order on each new
+publication. A passing automated scan alone cannot establish conformance
+of arbitrary source material.

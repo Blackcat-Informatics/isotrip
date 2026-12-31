@@ -34,6 +34,9 @@ pub struct Entry {
 
 @derive(std.Json)
 pub struct Query {
+    pub supplement: str = ""
+    pub edition_pin: str = ""
+    pub identifier: str = ""
     pub id: str = ""
     pub kind: str = ""
     pub text: str = ""
@@ -104,6 +107,7 @@ priv fn lower(text: str) -> str {
 }
 
 priv fn matches(e: Entry, q: Query, needle: str, at: u64) -> bool fails { Refusal } {
+    if q.identifier != "" && e.label != q.identifier { return false }
     if q.id != "" && q.id != e.id || q.kind != "" && q.kind != e.kind { return false }
     if q.source != "" && e.source != q.source { return false }
     if q.offset != "" && (at < decimal(e.start)? || at >= decimal(e.end)?) { return false }
@@ -115,6 +119,12 @@ priv fn matches(e: Entry, q: Query, needle: str, at: u64) -> bool fails { Refusa
             (q.target == "" || link.target == q.target) { return true }
     }
     false
+}
+
+priv fn valid_claim(e: Entry) -> bool {
+    e.source.contains("#") && e.role != "" && e.kind != "" && e.body != "" &&
+        (e.label == "normative" || e.label == "interpretation" || e.label == "suggestion" ||
+        e.label == "observation" || e.label == "hypothesis" || e.label == "translation" || e.label == "dispute")
 }
 
 priv fn scan(data: [u8], page: str, q: Query, limits: Limits) -> Results fails { cbor.Error, Refusal } {
@@ -132,7 +142,17 @@ priv fn scan(data: [u8], page: str, q: Query, limits: Limits) -> Results fails {
     for i in 0..count {
         let e = entry(mut d, data)?
         if !ids.insert(e.id.clone()) { fail Refusal { reason: "duplicate" } }
-        if page == "" {
+        if page == "" && q.supplement != "" {
+            if i == 0 {
+                if e.kind != q.supplement || e.source != q.edition_pin || !hash(e.source) || decimal(e.end)? == 0 {
+                    fail Refusal { reason: "supplement" }
+                }
+            } else {
+                if e.kind != "page" || !hash(e.source) || e.id.contains("#") { fail Refusal { reason: "descriptor" } }
+                if q.supplement == "isotrip-claims-1" && !hash(e.body) { fail Refusal { reason: "graph" } }
+                let _ = decimal(e.label)?
+            }
+        } else if page == "" {
             if i == 0 {
                 if e.kind != "isotrip-format-spec-1" || decimal(e.end)? == 0 { fail Refusal { reason: "version" } }
             } else {
@@ -142,7 +162,8 @@ priv fn scan(data: [u8], page: str, q: Query, limits: Limits) -> Results fails {
                 let _ = decimal(e.body)?
             }
         } else {
-            if !e.id.starts_with("$page#") || (e.kind == "asset" && !hash(e.body)) {
+            if !e.id.starts_with("$page#") || (q.supplement == "" && e.kind == "asset" && !hash(e.body)) ||
+                (q.supplement == "isotrip-claims-1" && !valid_claim(e)) {
                 fail Refusal { reason: "identity" }
             }
             if e.parent != "" { e.links.push(Link { relation: "parent", target: e.parent.clone() }) }
@@ -150,7 +171,7 @@ priv fn scan(data: [u8], page: str, q: Query, limits: Limits) -> Results fails {
         if matches(e, q, needle, at)? {
             if result.total >= q.skip && result.entries.len() < q.take {
                 if result.entries.is_empty() { result.position = i }
-                if page != "" && e.source != "" && e.kind != "case" && e.kind != "diagram" && e.kind != "grammar" {
+                if page != "" && q.supplement == "" && e.source != "" && e.kind != "case" && e.kind != "diagram" && e.kind != "grammar" {
                     e.runs = passage(e)
                 }
                 result.entries.push(move e)
@@ -166,6 +187,9 @@ priv fn scan(data: [u8], page: str, q: Query, limits: Limits) -> Results fails {
 /// and digest. Cancel between calls or before starting a synchronous scan.
 pub fn query(data: [u8], pin: str, page: str, q: Query, limits: Limits, cancelled: bool) -> Results fails { Refusal } {
     if cancelled { fail Refusal { reason: "cancelled" } }
+    if q.supplement != "" && q.supplement != "isotrip-identifiers-1" && q.supplement != "isotrip-claims-1" {
+        fail Refusal { reason: "unsupported supplement" }
+    }
     if q.take == 0 || q.take > limits.hits || q.text.len() > limits.bytes { fail Refusal { reason: "limit" } }
     verify(data, pin, limits)?
     scan(data, page, q, limits) catch {
@@ -179,4 +203,38 @@ pub fn lookup(data: [u8], pin: str, page: str, id: str, limits: Limits) -> Entry
     let found = query(data, pin, page, Query { id: id.clone(), take: 1 }, limits, false)?
     if id == "" || found.total != 1 { fail Refusal { reason: "missing" } }
     found.entries[0].clone()
+}
+
+/// Stable partition of the exact UTF-8 local identifier.
+pub fn partition(identifier: str) -> str {
+    let bucket: u64 = 0
+    for i in 0..identifier.len() { bucket = (bucket + identifier.byte(i).to_u64()) % 256 }
+    "id-$bucket"
+}
+
+/// An attributed assertion about a subject in an exact edition.
+@derive(std.Json)
+pub struct Claim {
+    pub id: str, pub author: str, pub scope: str, pub status: str, pub module: str
+    pub subject: str, pub evidence: str, pub text: str, pub license: str, pub revision: str
+}
+
+/// Use a verified collection header and a member of its claims page.
+pub fn claim(header: Entry, row: Entry) -> Claim fails { Refusal } {
+    if header.kind != "isotrip-claims-1" || !row.id.starts_with("claims#") || !valid_claim(row) || header.label == "" || header.role == "" { fail Refusal { reason: "claim" } }
+    Claim { id: row.id.clone(), author: header.label.clone(), scope: header.body.clone(),
+        status: row.label.clone(), module: row.kind.clone(), subject: row.source.clone(), evidence: row.role.clone(),
+        text: row.body.clone(), license: header.role.clone(), revision: header.end.clone() }
+}
+
+/// Resolve a selection in an example, including overlapping occurrences.
+pub fn selector(source: str, offset: u64) -> Query {
+    Query { source: source.clone(), offset: "$offset", kind: "field" }
+}
+
+/// Follow materialized edges in their recorded direction.
+pub fn related(row: Entry, relation: str) -> Vec<str> {
+    let ids: Vec<str> = Vec.new()
+    for edge in row.links { if edge.relation == relation { ids.push(edge.target.clone()) } }
+    ids
 }

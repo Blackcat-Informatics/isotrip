@@ -99,3 +99,32 @@ and an empty search are different outcomes.
 See the [publisher example](../../examples/format-spec/README.md) and
 [reader interfaces](../../blood/README.md) for the declaration operands
 and host contracts.
+
+## Optional indexes and annotations
+
+Bind each supplement to one edition directory digest. Authenticate its
+own directory independently. Keep edition bytes and authority unchanged.
+Use the ten text fields and object digests above. Put the supplement
+version in the first row's kind and the edition digest in its source.
+In each remaining directory row store the page key, `page`, entry count,
+graph digest or empty text, page digest, zero, byte count and three empty
+fields. Check scope, digest and version before serving results.
+
+For `isotrip-identifiers-1` take the suffix after the first number sign.
+Sum its UTF-8 bytes modulo 256 and append the decimal result to `id-`.
+This selects a partition. An identifier entry carries the local label,
+the full target in its body and the original kind in its role. Keep all
+matches and resolve the selected full identifier against the edition.
+
+For `isotrip-claims-1` the first row carries the collection IRI, version,
+author IRI, scope, edition digest, zero, positive revision, graph media
+type, license and an empty field. The claims page stores identifier,
+module, status, text, exact target, two zeros, an empty parent, evidence
+IRI and an empty link field. Modules name the subject, for example
+layout, semantics, loss, history or preservation. Status is one of
+`normative`, `interpretation`, `suggestion`, `observation`, `hypothesis`,
+`translation` and `dispute`. It expresses the contributor's position.
+Even a normative assertion in a supplement cannot amend the edition.
+Preserve competing records and show their attribution, scope, license
+and digest. The graph uses Web Annotation targets and PROV attribution
+and derivation. A translation targets the corresponding source passage.
