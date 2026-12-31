@@ -131,7 +131,7 @@ pub(super) fn residual(
             .iter()
             .enumerate()
             .filter(|(i, _)| !bound.positions.contains(i));
-        let cells = omitted.map(|(_, cell)| Written::try_from(cell));
+        let cells = omitted.map(|(i, cell)| Written::of(&view.fields()[i], cell));
         Ok((r.to_string().into(), cells.collect::<Result<_>>()?))
     });
     let witness = Residual(
@@ -169,7 +169,6 @@ pub(super) fn check(
 fn reassemble(
     map: &Mapping<'_>,
     bound: &Selection,
-    width: usize,
     lines: &[Row],
     witness: &[u8],
     stop: &Cancellation,
@@ -177,16 +176,21 @@ fn reassemble(
     map.host.documents.admit(witness, stop)?;
     let Residual(format, items) = map.records.residual.decode(witness, stop)?;
     ensure(format == map.selection()?.residual && lines.len() == items.len())?;
+    let fields = map.from.fields();
     let rows = items.into_iter().zip(lines).enumerate();
     let rows = rows.map(|(r, ((written, cells), line))| {
         stop.check()?;
-        ensure(written == r.to_string() && cells.len() + line.len() == width)?;
+        ensure(written == r.to_string() && cells.len() + line.len() == fields.len())?;
         let mut omitted = cells.into_iter();
-        (0..width)
-            .map(|i| match bound.positions.iter().position(|&p| p == i) {
-                Some(j) => Written::try_from(line.get(j).ok_or(Error::Evidence)?),
-                None => omitted.next().ok_or(Error::Evidence),
-            })
+        fields
+            .iter()
+            .enumerate()
+            .map(
+                |(i, field)| match bound.positions.iter().position(|&p| p == i) {
+                    Some(j) => Written::of(field, line.get(j).ok_or(Error::Evidence)?),
+                    None => omitted.next().ok_or(Error::Evidence),
+                },
+            )
             .collect()
     });
     let rows: Rows<'_> = rows.collect::<Result<_>>()?;
@@ -209,7 +213,7 @@ pub(super) fn recover(
         ensure(sealed == input)?;
         (witness.to_vec(), *input)
     } else {
-        let bytes = reassemble(map, &bound, profile.fields().len(), &lines, witness, stop)?;
+        let bytes = reassemble(map, &bound, &lines, witness, stop)?;
         let digest = Sha256::digest(&bytes);
         (bytes, digest)
     };

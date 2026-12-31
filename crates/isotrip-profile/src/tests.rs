@@ -345,18 +345,25 @@ fn scaled_types_end_at_the_signed_32_bit_cell() {
     }
 }
 
-/// The admitted UTC range is years 0001 through 9999.
+/// The admitted range of both kinds is years 0001 through 9999, and a whole
+/// second is the resolution of one kind alone.
 #[test]
-fn utc_cells_end_at_the_registered_years() {
+fn utc_and_instant_cells_end_at_the_registered_years() {
     let stop = Cancellation::default();
-    let profile = other(OTHER, &stop).expect("profile");
-    let first = value::utc("0001-01-01T00:00:00Z").expect("first instant");
-    let last = value::utc("9999-12-31T23:59:59Z").expect("last instant");
-    for (ms, valid) in [
-        (first - 1000, false),
-        (first, true),
-        (last, true),
-        (last + 1000, false),
+    let seconds = other(OTHER, &stop).expect("profile");
+    let instants = other(&OTHER.replace("utc", "instant"), &stop).expect("profile");
+    let first = value::unix_millis(&Kind::Utc, "0001-01-01T00:00:00Z").expect("first instant");
+    let last = value::unix_millis(&Kind::Utc, "9999-12-31T23:59:59Z").expect("last second");
+    for (profile, ms, valid) in [
+        (&seconds, first - 1000, false),
+        (&seconds, first, true),
+        (&seconds, last, true),
+        (&seconds, last + 1000, false),
+        (&seconds, first + 1, false),
+        (&instants, first - 1, false),
+        (&instants, first, true),
+        (&instants, last + 999, true),
+        (&instants, last + 1000, false),
     ] {
         let row = vec![
             Cell::Text("x".into()),
@@ -366,6 +373,41 @@ fn utc_cells_end_at_the_registered_years() {
         ];
         let result = profile.validate_output(vec![row], 0, false, &stop);
         assert_eq!(result.is_ok(), valid, "{ms}");
+    }
+}
+
+/// INVARIANT: an instant keeps its milliseconds through the graph and back in
+/// the one spelling of its kind, also before the epoch.
+#[test]
+fn an_instant_keeps_its_milliseconds_and_has_one_spelling() {
+    let stop = Cancellation::default();
+    let profile = other(&OTHER.replace("utc", "instant"), &stop).expect("profile");
+    let rows = |when: &str| format!(r#"[["x","0",null,"{when}"]]"#);
+    for (text, ms) in [
+        ("1969-12-31T23:59:59.999Z", -1),
+        ("1970-01-01T00:00:00.000Z", 0),
+        ("1970-01-01T00:00:01.250Z", 1250),
+    ] {
+        let view = project(&profile, &rows(text), false, &stop).expect(text);
+        assert_eq!(view.rows()[0][3], Cell::Utc(ms));
+        assert_eq!(
+            profile.fields()[3].display_cell(&Cell::Utc(ms)).as_deref(),
+            Ok(text)
+        );
+        let inverse = profile
+            .recover(view.dataset(), false, &stop)
+            .expect("invert");
+        assert_eq!(inverse.rows(), view.rows());
+    }
+    for text in [
+        "1970-01-01T00:00:01Z",
+        "1970-01-01T00:00:01.2Z",
+        "1970-01-01T00:00:01.2500Z",
+        "1970-01-01T00:00:01.250+00:00",
+        "0000-12-31T23:59:59.999Z",
+    ] {
+        let error = project(&profile, &rows(text), false, &stop).expect_err(text);
+        assert_eq!(error.code, Code::Type, "{text}");
     }
 }
 

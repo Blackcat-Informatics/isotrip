@@ -284,8 +284,8 @@ bypass = 8
 [[name]]
 path = 'crates/isotrip-profile/src/value.rs'
 token = 'gpd'
-count = 5
-bypass = 5
+count = 4
+bypass = 4
 
 [[name]]
 path = 'crates/isotrip-profile/src/value.rs'

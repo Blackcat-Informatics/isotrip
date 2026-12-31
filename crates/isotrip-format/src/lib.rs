@@ -158,10 +158,12 @@ pub enum Kind {
         /// Largest permitted coefficient.
         high: i32,
     },
-    /// UTC time in milliseconds.
+    /// UTC time in whole seconds, held in milliseconds.
     Utc,
     /// Ordered list of nullable text.
     List,
+    /// UTC time at any millisecond.
+    Instant,
 }
 
 /// One cell in declaration order. A null and an empty list are distinct.

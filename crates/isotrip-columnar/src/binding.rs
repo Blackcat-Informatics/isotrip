@@ -323,7 +323,7 @@ impl From<&Kind> for op::Kind {
         match kind {
             Kind::Text | Kind::Enum(_) => Self::Text,
             Kind::List => Self::List,
-            Kind::Utc => Self::Utc,
+            Kind::Utc | Kind::Instant => Self::Utc,
             Kind::Scaled { scale, .. } => Self::Scaled { scale: *scale },
         }
     }
@@ -459,7 +459,7 @@ fn compare(columns: Columns<'_>, field: &ipc::Field<'_, Kind>) -> op::Result<()>
         return Err(Fault::Invalid("IPC field name or nullability"));
     }
     let agrees = match (&field.kind, col.kind) {
-        (Kind::Text, Kind::Enum(_)) => true,
+        (Kind::Text, Kind::Enum(_)) | (Kind::Utc, Kind::Instant) => true,
         (
             Kind::Scaled { scale, .. },
             Kind::Scaled {

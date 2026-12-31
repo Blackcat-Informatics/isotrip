@@ -542,16 +542,17 @@ anchor = 'meter.schema("type outside registered subset")'
 count = 1
 state = 'bypass'
 kind = 'refusal'
-note = 'The compiler refuses every type expression outside four kinds.'
+note = 'The compiler refuses every type expression outside the kinds of the profile language.'
 
 [[selector]]
 id = 'selector:isotrip-profile:whole-second'
 path = 'crates/isotrip-profile/src/value.rs'
-anchor = 'ms % 1000 == 0 && instants().is_some_and(|range| range.contains(&ms))'
+anchor = 'Kind::Utc => ms % 1000 == 0,'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:profiles:instant-resolution'
 kind = 'policy'
-note = 'An instant is admitted only as a whole second inside the years that its spelling reads back.'
+note = 'The declared type of a field decides whether an instant is a whole second or any millisecond of the years that its spelling reads back.'
 
 [[selector]]
 id = 'selector:isotrip-radio:decode'

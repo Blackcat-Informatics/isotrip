@@ -21,7 +21,7 @@ fn controls(meter: &Meter<'_>) -> Result<Dialect> {
 fn spelling<'a>(cell: &'a Cell, kind: &Kind, d: Dialect) -> Result<Cow<'a, str>> {
     Ok(match (cell, kind) {
         (Cell::Text(text), Kind::Text | Kind::Enum(_)) => Cow::Borrowed(text),
-        (Cell::Utc(ms), Kind::Utc) if d.utc_seconds => {
+        (Cell::Utc(ms), Kind::Utc | Kind::Instant) if d.utc_seconds => {
             if ms % 1000 != 0 {
                 return Err(Error::Invalid("timestamp loses milliseconds"));
             }
@@ -30,7 +30,7 @@ fn spelling<'a>(cell: &'a Cell, kind: &Kind, d: Dialect) -> Result<Cow<'a, str>>
                     .map_err(|_bad| Error::Invalid("timestamp out of range"))?,
             )
         }
-        (Cell::Utc(ms), Kind::Utc) => Cow::Owned(ms.to_string()),
+        (Cell::Utc(ms), Kind::Utc | Kind::Instant) => Cow::Owned(ms.to_string()),
         (Cell::Scaled(value), Kind::Scaled { .. }) if d.decimal == DecimalSpelling::Coefficient => {
             Cow::Owned(value.to_string())
         }
@@ -107,13 +107,14 @@ fn parse(field: &Field, value: Option<&str>, d: Dialect) -> Result<Cell> {
     if matches!(field.kind, Kind::Text | Kind::Enum(_)) {
         return Ok(Cell::Text(text.to_owned()));
     }
-    let text = if d.allow_plus && !(d.utc_seconds && field.kind == Kind::Utc) {
-        records::unsigned(text)
-    } else {
-        text
-    };
+    let text =
+        if d.allow_plus && !(d.utc_seconds && matches!(field.kind, Kind::Utc | Kind::Instant)) {
+            records::unsigned(text)
+        } else {
+            text
+        };
     let cell = match field.kind {
-        Kind::Utc if d.utc_seconds => {
+        Kind::Utc | Kind::Instant if d.utc_seconds => {
             let (seconds, _) = rfc3339::parse(
                 text,
                 rfc3339::Separator::Rfc3339Abnf,
@@ -126,7 +127,7 @@ fn parse(field: &Field, value: Option<&str>, d: Dialect) -> Result<Cell> {
                     .ok_or(Error::Invalid("timestamp out of range"))?,
             )
         }
-        Kind::Utc => Cell::Utc(
+        Kind::Utc | Kind::Instant => Cell::Utc(
             text.parse()
                 .map_err(|_invalid| Error::Invalid("invalid milliseconds"))?,
         ),

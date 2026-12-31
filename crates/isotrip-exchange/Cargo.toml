@@ -24,7 +24,6 @@ isotrip-rdf.workspace = true
 isotrip-tree.workspace = true
 isotrip-value.workspace = true
 purrdf-lex.workspace = true
-purrdf-xsd.workspace = true
 thin-rust-hex.workspace = true
 thin-rust-sha2.workspace = true
 

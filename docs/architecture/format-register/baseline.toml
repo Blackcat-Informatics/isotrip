@@ -2011,9 +2011,9 @@ count = 1
 
 [[row]]
 id = 'selector:isotrip-profile:whole-second'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-profile/src/value.rs'
-anchor = 'ms % 1000 == 0 && instants().is_some_and(|range| range.contains(&ms))'
+anchor = 'Kind::Utc => ms % 1000 == 0,'
 count = 1
 
 [[row]]
@@ -2502,8 +2502,8 @@ bypass = 8
 
 [[name]]
 id = 'name:crates/isotrip-profile/src/value.rs:gpd'
-count = 5
-bypass = 5
+count = 4
+bypass = 4
 
 [[name]]
 id = 'name:crates/isotrip-profile/src/value.rs:json'

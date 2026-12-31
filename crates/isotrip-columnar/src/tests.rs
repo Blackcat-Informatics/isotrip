@@ -408,6 +408,36 @@ fn semantic_validation_and_limits_precede_publication() {
     }
 }
 
+/// A physical file keeps the milliseconds of an instant, and the type of whole
+/// seconds refuses the same cell.
+#[test]
+fn files_keep_the_milliseconds_of_an_instant() {
+    let stop = Cancellation::default();
+    let field = |ty: &str| {
+        format!(
+            r#"["id",["text"],"urn:test:id","Semantic"],["at",["{ty}"],"urn:test:at","Contextual"]"#
+        )
+    };
+    let rows: Table = [("a", -1), ("b", 0), ("c", 1250)]
+        .map(|(id, ms)| vec![Cell::Text(id.into()), Cell::Utc(ms)])
+        .into();
+    for name in ["parquet", "arrow"] {
+        let codec = Alias::lookup(name).expect("installed carrier");
+        let instants = compiled(&codec, Amounts::default(), &field("instant"));
+        let seconds = compiled(&codec, Amounts::default(), &field("utc"));
+        let bytes = write(&instants, &rows, false, &stop).expect("complete file");
+        let source = || Source::from_bytes(codec.clone(), &bytes);
+        let opened = read(&instants, source(), false, &stop).expect("reopened");
+        assert_eq!(opened.rows(), rows);
+        for refused in [
+            write(&seconds, &rows, false, &stop).err(),
+            read(&seconds, source(), false, &stop).err(),
+        ] {
+            assert!(matches!(refused, Some(Error::Profile(e)) if e.code == Code::Type));
+        }
+    }
+}
+
 #[test]
 fn matrix_requires_one_schema_and_explicit_end_even_with_zero_rows() {
     let limits = Amounts::default();
