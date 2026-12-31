@@ -13,8 +13,8 @@ pub enum Format {
     /// Uninterpreted octets, under the registration whose definition takes
     /// the whole extent alone.
     Octets(Alias),
-    /// Self-contained isotrip Archive.
-    Itp,
+    /// A registered file of one complete unit.
+    Unit(Alias),
     /// One RDF 1.2 grammar.
     Rdf(Alias),
     /// A typed endpoint identified by a local storage binding.
@@ -48,23 +48,31 @@ impl Format {
         Self::Tree(isotrip_format::tree_definition().0.clone())
     }
 
+    /// The installed registration of a file of one complete unit.
+    /// # Panics
+    /// Panics if the embedded catalog is invalid.
+    #[must_use]
+    pub fn unit() -> Self {
+        Self::Unit(isotrip_wire::UnitFile::installed().alias().clone())
+    }
+
     /// Stable identifier for a conversion endpoint.
     #[must_use]
     pub fn name(&self) -> &str {
         match self {
             Self::Rdf(s) => &s.name,
-            Self::Itp => "itp",
             Self::Documents(codec)
             | Self::Outline(codec)
             | Self::Parts(codec)
             | Self::Octets(codec)
             | Self::Matrix(codec)
             | Self::Tree(codec)
+            | Self::Unit(codec)
             | Self::Typed(codec) => &codec.name,
         }
     }
-    /// Whether this format reads documents under a media type of its own. A
-    /// dataset source does not.
+    /// Whether a unit keeps the source of this format as an asset under its
+    /// media type. A dataset and a file of a unit yield the unit itself.
     pub(super) fn has_documents(&self) -> bool {
         matches!(
             self,
@@ -85,8 +93,9 @@ impl Format {
             | Self::Octets(codec)
             | Self::Matrix(codec)
             | Self::Tree(codec)
+            | Self::Rdf(codec)
+            | Self::Unit(codec)
             | Self::Typed(codec) => &codec.media,
-            _ => "application/octet-stream",
         }
     }
 }
@@ -139,6 +148,8 @@ impl From<Format> for Endpoint {
 /// What a registration names, by the model of its definition.
 pub(super) enum Named {
     Dataset(Alias),
+    /// A file of one complete unit.
+    Unit(Alias),
     /// A typed file of the rows model.
     Rows(Alias),
     Outline(Alias),
@@ -151,19 +162,18 @@ pub(super) enum Named {
 }
 
 impl Endpoint {
-    /// Check a carrier spelling against builtin document names and the name of
-    /// the shared unit in a loss record.
+    /// Whether a carrier spelling is the name of the shared unit in a loss record.
     #[must_use]
     pub fn reserved(name: &str) -> bool {
-        name == "unit" || Self::resolve(name, |_| None).is_ok()
+        name == "unit"
     }
 
     pub(super) fn resolve(name: &str, lookup: impl Fn(&str) -> Option<Named>) -> Result<Self> {
         let mut parts = name.split('.');
         let format = match parts.next() {
-            Some("itp") => Format::Itp,
             Some(token) => match lookup(token) {
                 Some(Named::Dataset(codec)) => Format::Rdf(codec),
+                Some(Named::Unit(codec)) => Format::Unit(codec),
                 Some(Named::Documents(codec)) => Format::Documents(codec),
                 Some(Named::Outline(codec)) => Format::Outline(codec),
                 Some(Named::Parts(codec)) => Format::Parts(codec),

@@ -65,6 +65,8 @@ pub struct ContractSpec {
     pub methods: BTreeSet<Method>,
     /// Whether the empty waiver list may be omitted.
     pub omit_empty_waivers: bool,
+    /// Losses the request may waive. Recovery stays complete under a waiver.
+    pub waivers: BTreeSet<String>,
 }
 
 impl ContractSpec {
@@ -100,6 +102,7 @@ impl ContractSpec {
                 .map(|(_, method)| method)
                 .collect(),
             omit_empty_waivers: false,
+            waivers: BTreeSet::new(),
         }
     }
 }
@@ -160,7 +163,7 @@ impl Record for ContractSpec {
 }
 
 /// A checked declaration and its exact portable identity.
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct RecordPlan<T> {
     /// Exact declaration chosen by the receiver.
@@ -172,12 +175,17 @@ pub struct RecordPlan<T> {
 /// A checked preservation request grammar.
 pub type ContractPlan = RecordPlan<ContractSpec>;
 
-trait Record: isotrip_value::Encode + for<'a> isotrip_value::Decode<'a> {
+pub(crate) trait Record: isotrip_value::Encode + for<'a> isotrip_value::Decode<'a> {
     fn validate(&self, left: &mut Amounts) -> Result<(), Code>;
 }
 
 impl<T> RecordPlan<T> {
-    fn open(pin: &Pin, store: &Store, left: &mut Amounts, stop: &Cancellation) -> Result<Self, Code>
+    pub(crate) fn open(
+        pin: &Pin,
+        store: &Store,
+        left: &mut Amounts,
+        stop: &Cancellation,
+    ) -> Result<Self, Code>
     where
         T: Record,
     {
@@ -197,6 +205,50 @@ impl<T> RecordPlan<T> {
         let store = Store::from([(pin.clone(), bytes)]);
         let mut left = Amounts::PORTABLE;
         Self::open(&pin, &store, &mut left, &Cancellation::default())
+    }
+}
+
+/// The declaration that one receiver uses: the one that it supplied, or the
+/// installed one.
+#[derive(Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct RecordChoice<T> {
+    /// The checked declaration and its pin.
+    pub plan: Arc<RecordPlan<T>>,
+    supplied: bool,
+}
+
+impl<T> Clone for RecordChoice<T> {
+    fn clone(&self) -> Self {
+        Self {
+            plan: Arc::clone(&self.plan),
+            supplied: self.supplied,
+        }
+    }
+}
+
+impl<T> RecordChoice<T> {
+    pub(crate) fn new(
+        supplied: Option<&Arc<RecordPlan<T>>>,
+        installed: fn() -> Arc<RecordPlan<T>>,
+    ) -> Self {
+        Self {
+            plan: supplied.map_or_else(installed, Arc::clone),
+            supplied: supplied.is_some(),
+        }
+    }
+
+    /// The checked declaration.
+    #[must_use]
+    pub fn rules(&self) -> &T {
+        &self.plan.rules
+    }
+
+    /// The pin of a declaration that the receiver supplied. The installed one
+    /// is implicit.
+    #[must_use]
+    pub fn explicit_pin(&self) -> Option<&Pin> {
+        self.supplied.then_some(&self.plan.pin)
     }
 }
 
@@ -269,6 +321,37 @@ pub enum ExchangeAction {
     Recover,
 }
 
+/// Registrations for the six documents of an exchange. Each carries a
+/// single root with named members.
+#[derive(Debug, Clone, PartialEq, Eq, Model)]
+pub struct ExchangeDocuments {
+    /// Request envelope.
+    pub command: String,
+    /// Preservation request.
+    pub contract: String,
+    /// Forecast of losses.
+    pub projection: String,
+    /// Observed losses.
+    pub realization: String,
+    /// Logical rows.
+    pub rows: String,
+    /// Information needed to reverse a projection.
+    pub residual: String,
+}
+
+impl ExchangeDocuments {
+    fn names(&self) -> [&str; 6] {
+        [
+            &self.command,
+            &self.contract,
+            &self.projection,
+            &self.realization,
+            &self.rows,
+            &self.residual,
+        ]
+    }
+}
+
 /// Closed exchange payload shared by commands and replies. The host owns
 /// routing, grants, status and error diagnostics.
 #[derive(Debug, Clone, PartialEq, Eq, Model)]
@@ -279,6 +362,10 @@ pub struct ProtocolSpec {
     pub read: Algorithm,
     /// Encode a successful reply.
     pub write: Algorithm,
+    /// Name of the operation that routes a command to the exchange.
+    pub operation: String,
+    /// Carrier registrations by document role.
+    pub documents: ExchangeDocuments,
     /// Action selector member.
     pub action: String,
     /// Admitted actions and their command spellings in discovery order.
@@ -314,6 +401,15 @@ impl ProtocolSpec {
             language: 1,
             read: Algorithm::ClosedRecord,
             write: Algorithm::WriteRecord,
+            operation: "profile".into(),
+            documents: ExchangeDocuments {
+                command: "exchange-command".into(),
+                contract: "exchange-contract".into(),
+                projection: "exchange-projection".into(),
+                realization: "exchange-realization".into(),
+                rows: "exchange-rows".into(),
+                residual: "exchange-residual".into(),
+            },
             action: "action".into(),
             actions: vec![
                 ("plan".into(), Plan),
@@ -350,8 +446,11 @@ impl Record for ProtocolSpec {
             &self.rows,
             &self.method,
         ];
-        left.spend(Quantity::Fields, fields.len())
-            .map_err(|_q| Code::Limit)?;
+        left.spend(
+            Quantity::Fields,
+            fields.len() + self.documents.names().len(),
+        )
+        .map_err(|_q| Code::Limit)?;
         if self.language != 1
             || self.read != Algorithm::ClosedRecord
             || self.write != Algorithm::WriteRecord
@@ -379,6 +478,7 @@ impl Record for ProtocolSpec {
             || fields
                 .into_iter()
                 .chain(self.actions.iter().map(|(k, _)| k))
+                .chain([&self.operation])
                 .any(|s| s.is_empty() || s.chars().any(char::is_control))
         {
             return Err(Code::Schema);
@@ -398,7 +498,8 @@ impl Registry {
     /// Select a pinned grammar for the exchange command and reply payload.
     /// # Errors
     /// Reject duplicate selections, invalid pins, ambiguous or reserved names,
-    /// exhausted budgets and cancellation.
+    /// exhausted budgets and cancellation. Return `E_BIND` for a document
+    /// without a registered single root of named members.
     pub fn select_protocol(
         &mut self,
         pin: &Pin,
@@ -409,18 +510,42 @@ impl Registry {
         if self.protocol.is_some() {
             return Err(Code::Conflict);
         }
-        self.protocol = Some(Arc::new(RecordPlan::open(pin, store, left, stop)?));
+        let plan = RecordPlan::<ProtocolSpec>::open(pin, store, left, stop)?;
+        for name in plan.rules.documents.names() {
+            let (_, spec) = self
+                .carriers()
+                .find(|(a, _)| a.name == name)
+                .ok_or(Code::Bind)?;
+            if !matches!(&spec.storage, super::Storage::Events(events)
+                if events.framing.is_none() && matches!(events.rules, super::EventRules::Members(_)))
+            {
+                return Err(Code::Bind);
+            }
+        }
+        self.protocol = Some(Arc::new(plan));
         Ok(())
+    }
+
+    /// The selected declaration of the exchange, also when this receiver
+    /// withdraws its operations.
+    /// # Errors
+    /// Refuse an invalid installed declaration.
+    pub fn declared_protocol(&self) -> Result<&ProtocolSpec, Code> {
+        self.selected_protocol().map(|plan| &plan.rules)
+    }
+
+    fn selected_protocol(&self) -> Result<&RecordPlan<ProtocolSpec>, Code> {
+        match &self.protocol {
+            Some(plan) => Ok(plan.as_ref()),
+            None => PROTOCOL.as_ref().map_err(|code| *code),
+        }
     }
 
     /// Resolve the command and reply payload under current permissions.
     /// # Errors
     /// Refuse an unavailable operation or an invalid installed declaration.
     pub fn exchange_protocol(&self) -> Result<&RecordPlan<ProtocolSpec>, Code> {
-        let plan = match &self.protocol {
-            Some(plan) => plan.as_ref(),
-            None => PROTOCOL.as_ref().map_err(|code| *code)?,
-        };
+        let plan = self.selected_protocol()?;
         self.require_record(plan.rules.read)?;
         self.require_record(plan.rules.write)?;
         Ok(plan)

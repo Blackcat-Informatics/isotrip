@@ -12,11 +12,13 @@ pub use map::{Location, MapIndex};
 use crate::{
     Cancellation, Code, Decoder, Encoder, Error, Limits, checkpoint, debit, frame::cursor, hash,
 };
+use isotrip_format::{AssetContent, AssetRule};
 use isotrip_matrix::{Binding, Code as Refusal};
 use isotrip_model::Asset;
 
 #[derive(Clone, Copy)]
 struct Source<'a> {
+    profiles: &'a [AssetRule],
     matrix: Option<&'a Binding>,
     key: usize,
     stop: &'a Cancellation,
@@ -91,11 +93,16 @@ pub struct DecodedAssets {
 /// # Errors
 /// Returns a profile, allocation, budget or cancellation failure. The caller
 /// must validate sources and associations as one logical unit before encoding.
-pub fn encode(asset: &Asset, limits: Limits, stop: &Cancellation) -> Result<Vec<u8>, Error> {
+pub fn encode(
+    asset: &Asset,
+    profiles: &[AssetRule],
+    limits: Limits,
+    stop: &Cancellation,
+) -> Result<Vec<u8>, Error> {
     checkpoint(stop, 0)?;
-    if !Asset::accepts_media(asset.profile, &asset.media) {
-        return Err(Code::Profile.at(0));
-    }
+    AssetRule::admitting(profiles, asset.profile, &asset.media)
+        .filter(|rule| crate::definition::compatible(rule))
+        .ok_or_else(|| Code::Profile.at(0))?;
     let mut out = Encoder::new(limits, stop);
     out.put(&[asset.profile])?;
     out.t(&asset.media)?;
@@ -123,13 +130,14 @@ pub fn decode(
         bodies,
         first_record,
         limits,
+        AssetRule::installed(),
         Some(isotrip_matrix::installed()),
         stop,
     )
 }
 
 /// Reconstruct the complete sequence as in [`decode`], using the supplied
-/// matrix binding for Profile 02. Both sets of ceilings apply. With no
+/// matrix binding for the rows asset. Both sets of ceilings apply. With no
 /// binding, a body requiring the matrix reader fails with a profile error.
 ///
 /// # Errors
@@ -139,6 +147,7 @@ pub fn decode_with(
     bodies: &[Body<'_>],
     first_record: usize,
     mut limits: AssetLimits,
+    profiles: &[AssetRule],
     matrix: Option<&Binding>,
     stop: &Cancellation,
 ) -> Result<DecodedAssets, Error> {
@@ -164,7 +173,16 @@ pub fn decode_with(
         let record = first_record + pos;
         let key = result.assets.len() + 1;
         let (asset, index) = limits
-            .read(&bodies[pos..], record, Source { matrix, key, stop })
+            .read(
+                &bodies[pos..],
+                record,
+                Source {
+                    profiles,
+                    matrix,
+                    key,
+                    stop,
+                },
+            )
             .map_err(|e| {
                 if e.record.is_some() {
                     e
@@ -273,13 +291,17 @@ impl AssetLimits {
         debit(&mut self.scratch, size_of::<Asset>(), at)?;
         let mut fields = cursor(body.bytes, at, admission.stop)?;
         let (profile, media) = if body.kind == 0x33 {
-            (2, "text/csv")
+            let rows = AssetRule::reading(admission.profiles, AssetContent::Rows);
+            let named = rows.and_then(|rule| Some((rule.profile, rule.media.as_ref()?.first()?)));
+            let (profile, media) = named.ok_or_else(|| Code::Profile.at(at))?;
+            (profile, media.as_str())
         } else {
             (fields.octet()?, fields.t(self.assets.bytes)?)
         };
-        if !Asset::accepts_media(profile, media) {
-            return Err(Code::Profile.at(at));
-        }
+        let rule = AssetRule::admitting(admission.profiles, profile, media)
+            .filter(|rule| body.kind != 0x33 || rule.content == AssetContent::Rows)
+            .filter(|rule| crate::definition::compatible(rule))
+            .ok_or_else(|| Code::Profile.at(at))?;
         debit(&mut self.assets.bytes, media.len(), at)?;
         let mut name = String::new();
         name.try_reserve_exact(media.len())
@@ -295,8 +317,14 @@ impl AssetLimits {
                 append(&mut source, bytes, at)?;
             }
             0x31 => {
-                index =
-                    Some(self.mapped(fields, bodies, profile, record, &mut source, admission)?);
+                index = Some(self.mapped(
+                    fields,
+                    bodies,
+                    rule.content,
+                    record,
+                    &mut source,
+                    admission,
+                )?);
             }
             _ => {
                 self.table(fields, None, &mut source, admission)?;
@@ -310,13 +338,13 @@ impl AssetLimits {
                 ));
             }
         }
-        if profile != 0 {
+        if rule.content != AssetContent::Opaque {
             let invalid = |byte| source_error(bodies, record, index.as_ref(), source.len(), byte);
             let text = str::from_utf8(&source).map_err(|utf8| invalid(utf8.valid_up_to()))?;
-            if profile != 3 && text.starts_with('\u{feff}') {
+            if !rule.mark && text.starts_with('\u{feff}') {
                 return Err(invalid(0));
             }
-            if profile == 2 {
+            if rule.content == AssetContent::Rows {
                 self.check_matrix(text, index.as_ref(), at, admission, invalid)?;
             }
         }

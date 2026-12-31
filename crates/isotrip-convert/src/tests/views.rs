@@ -169,7 +169,7 @@ fn frozen_pack_and_composite_views_export_alike() -> Result<()> {
     assert!(
         reference
             .losses
-            .contains(&format!("json {}", report::EMPTY.0))
+            .contains(&format!("json {}", report::code(report::Loss::EmptyGraph)))
     );
     for other in [exports(&engine, &pack)?, exports(&engine, &composite)?] {
         assert!(datasets_equal(&other.trig, &frozen, limits, &stop)?);
@@ -230,7 +230,7 @@ fn asset_bearing_selections_report_exclusions_and_keep_assets() -> Result<()> {
             else {
                 panic!("expected one asset occurrence");
             };
-            assert_eq!(asset.code, report::ASSET.0);
+            assert_eq!(asset.code, report::code(report::Loss::Asset));
             assert!(matches!(
                 &asset.subject,
                 loss::LossSubject::Resource { kind, identifier }

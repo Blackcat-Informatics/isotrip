@@ -9,12 +9,13 @@ mod contract;
 pub mod document;
 mod exchange;
 mod logical;
-mod operation;
+mod records;
 #[cfg(test)]
 mod tests;
 
 use document::Refusal;
 use isotrip_format::{Alias, Code, Directions, Registry, Tables};
+use isotrip_tree::events::Binding;
 
 /// Operations implemented by this exchange. Join them with the physical
 /// operations before discovery or execution.
@@ -247,7 +248,7 @@ impl From<isotrip_profile::Error> for Error {
     }
 }
 
-type Result<T> = std::result::Result<T, Error>;
+type Result<T, E = Error> = std::result::Result<T, E>;
 
 impl Error {
     fn physical(plans: &Directions, code: Code) -> Self {
@@ -341,14 +342,6 @@ fn canonical(mut value: Value, limit: usize) -> Result<String> {
     Ok(text)
 }
 
-/// The bytes of `text`, refused with [`Error::Limit`] past `limit`.
-fn bounded(text: String, limit: usize) -> Result<Vec<u8>> {
-    if text.len() > limit {
-        return Err(Error::Limit);
-    }
-    Ok(text.into_bytes())
-}
-
 /// The compact length of `value` when it is a string, `null` or a non-empty
 /// object of such members with nothing to escape, as every reply is; less
 /// than the length of any other value.
@@ -378,26 +371,11 @@ impl json::ReadObserver for Progress<'_> {
 }
 
 impl DocumentLimits {
-    // The command and ledger grammars require JSON objects with explicit member
-    // names, never positional arrays.
-    fn object(&self, bytes: &[u8], stop: &Cancellation) -> Result<Value> {
+    /// Hold a document to the ceilings, then read it through its definition.
+    fn parse(&self, owner: &Binding, bytes: &[u8], stop: &Cancellation) -> Result<Value> {
         stop.check()?;
-        if bytes.len() > self.bytes {
-            return Err(Error::Limit);
-        }
-        if !operation::object_start(bytes) {
-            return Err(Error::Schema);
-        }
-        self.parse(bytes, stop)
-    }
-
-    fn parse(&self, bytes: &[u8], stop: &Cancellation) -> Result<Value> {
-        stop.check()?;
-        if bytes.len() > self.bytes {
-            return Err(Error::Limit);
-        }
-        let text = str::from_utf8(bytes).map_err(|_utf8| Error::Schema)?;
-        document::read(text, self.reading(), stop).map_err(Error::from)
+        self.admit(bytes, stop)?;
+        document::read(owner, bytes, stop).map_err(Error::from)
     }
 
     fn reading(&self) -> ReaderLimits {
@@ -409,12 +387,18 @@ impl DocumentLimits {
         }
     }
 
-    fn evidence(&self, text: String, stop: &Cancellation) -> Result<Vec<u8>> {
-        if text.len() > self.bytes {
+    fn evidence(&self, bytes: Vec<u8>, stop: &Cancellation) -> Result<Vec<u8>> {
+        self.admit(&bytes, stop)?;
+        Ok(bytes)
+    }
+
+    /// Hold a document to the ceilings before it is delivered or decoded.
+    fn admit(&self, bytes: &[u8], stop: &Cancellation) -> Result<()> {
+        if bytes.len() > self.bytes {
             return Err(Error::Limit);
         }
-        document::check(&text, self.reading(), stop)?;
-        Ok(text.into_bytes())
+        let text = str::from_utf8(bytes).map_err(|_utf8| Error::Schema)?;
+        Ok(document::check(text, self.reading(), stop)?)
     }
 }
 
@@ -449,14 +433,14 @@ fn discovery(host: &Receiver<'_>) -> Value {
     let rdf = documents.rdf;
     let limits = host.limits;
     let mut directions = Object::new();
-    let amounts = advertised_limits(limits);
     let intermediate = host
         .intermediary()
         .and_then(|syntax| Ok(syntax.restrict(rdf)?));
     let protocol = host.registry.exchange_protocol();
     let contract = host.registry.row_contract();
+    let executable = contract.is_ok() && protocol.is_ok() && host.check_documents().is_ok();
     for (import, _) in host.registry.imports() {
-        let (Ok(plan), Ok(_)) = (contract, protocol) else {
+        let (Ok(plan), true) = (contract, executable) else {
             break;
         };
         let mut methods = import
@@ -487,7 +471,7 @@ fn discovery(host: &Receiver<'_>) -> Value {
     let bounds = Object::new()
         .with("file", limits[Input])
         .with("command", documents.bytes)
-        .with("profile", amounts)
+        .with("profile", advertised_limits(limits))
         .with("jsonDepth", documents.depth)
         .with("jsonValues", documents.values)
         .with("modelBytes", rdf.model.bytes)
@@ -500,15 +484,23 @@ fn discovery(host: &Receiver<'_>) -> Value {
     if let Ok(plan) = contract {
         contract::identify(&mut record, "contractDefinition", &plan.pin);
     }
-    let actions = if let Ok(plan) = protocol {
+    if let Ok(plan) = protocol {
         contract::identify(&mut record, "protocolDefinition", &plan.pin);
+    }
+    let actions = if let (Ok(plan), true) = (protocol, executable) {
         Value::array(plan.rules.actions.iter().map(|(name, _)| name.as_str()))
     } else {
         Value::array(Vec::<String>::new())
     };
     let mut reply = Value::from(
         record
-            .with("op", "profile")
+            .with(
+                "op",
+                host.registry
+                    .declared_protocol()
+                    .ok()
+                    .map(|rules| rules.operation.as_str()),
+            )
             .with("actions", actions)
             .with("directions", directions)
             .with("limits", bounds),
@@ -521,26 +513,14 @@ fn discovery(host: &Receiver<'_>) -> Value {
 /// of a command, in the shapes of the profile command. `roots` is an array of
 /// `[id, revision, digest]` pins and `store` an array of
 /// `[[id, revision, digest], declaration]` entries with each declaration in
-/// lowercase hexadecimal. Each root compiles with every registered binding
-/// direction and the supplied limits, and the profiles follow root order.
+/// lowercase hexadecimal. Each root compiles with every binding direction that
+/// `registry` admits and the supplied limits, and the profiles follow root order.
 ///
 /// # Errors
 /// Returns a [`BindingRefusal`] with the code of the profile command for a
-/// malformed member, a repeated store pin, a declaration whose digest differs
+/// malformed member, an unknown physical name, a repeated store pin, a declaration whose digest differs
 /// from its pin, an oversized declaration, a cancellation and every failure
 /// of [`Profile::compile`].
-pub fn bindings(
-    roots: Value,
-    store: Value,
-    limits: Amounts,
-    stop: &Cancellation,
-) -> std::result::Result<Vec<Profile>, BindingRefusal> {
-    bindings_in(roots, store, &Registry::default(), limits, stop)
-}
-
-/// Compile declarations using the physical names registered by the receiver.
-/// # Errors
-/// Reject an unknown name or any binding failure reported by [`bindings`].
 pub fn bindings_in(
     roots: Value,
     store: Value,

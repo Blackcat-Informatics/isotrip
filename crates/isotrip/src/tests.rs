@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
 use super::*;
+use crate::evidence::Document;
 use std::error::Error;
 use std::fs::read;
 
@@ -327,6 +328,18 @@ fn file_copy_lift_extract_and_compact_refusal() -> Check {
     Ok(())
 }
 
+/// `report` as bytes, and `realization` linked to them.
+fn relink(
+    ctx: &Context<'_>,
+    report: &Value,
+    realization: &[u8],
+) -> std::result::Result<(Vec<u8>, Vec<u8>), Box<dyn std::error::Error>> {
+    let report = ctx.written(report, true)?;
+    let mut doc = tree(realization)?;
+    doc["report"] = ctx.hash(&report)?.into();
+    Ok((report, ctx.json(doc)?))
+}
+
 #[test]
 fn repack_chain_checks_order_and_reopens_units() -> Check {
     let stop = Cancellation::default();
@@ -361,7 +374,8 @@ fn repack_chain_checks_order_and_reopens_units() -> Check {
         },
     ];
     let chain = ctx.compose(&outer, FILE, &steps)?;
-    ctx.same_document(&chain.exchange.report, &kit("chain/repack.report.json")?)?;
+    let kept = kit("chain/repack.report.json")?;
+    ctx.same_document(Document::Report, &chain.exchange.report, &kept)?;
     ctx.verify_chain(
         &outer,
         FILE,
@@ -369,6 +383,32 @@ fn repack_chain_checks_order_and_reopens_units() -> Check {
         &chain.steps,
         chain.exchange.artifacts(),
     )?;
+    // The release 0.2.0 wrote the composed report in name order. Another
+    // spelling of equal values verifies when its links hold.
+    let mut report = tree(&chain.exchange.report)?;
+    report.sort_keys();
+    let mut respelled = ctx.compose(&outer, FILE, &steps)?;
+    let realization = respelled.exchange.realization;
+    (respelled.exchange.report, respelled.exchange.realization) =
+        relink(&ctx, &report, &realization)?;
+    assert_ne!(respelled.exchange.report, chain.exchange.report);
+    let verify = |chain: &super::Chain| {
+        ctx.verify_chain(
+            &outer,
+            FILE,
+            &steps,
+            &chain.steps,
+            chain.exchange.artifacts(),
+        )
+    };
+    verify(&respelled)?;
+    report["steps"][0]["report"] = report["steps"][1]["report"].clone();
+    (respelled.exchange.report, respelled.exchange.realization) =
+        relink(&ctx, &report, &realization)?;
+    assert_eq!(
+        verify(&respelled).err().map(|e| e.code),
+        Some("E_CHAIN".into())
+    );
     let primary = chain.exchange.primary.as_deref().ok_or("missing primary")?;
     let recovered = ctx.recover(&outer, &chain.exchange.report, primary, None)?;
     let mut request = ctx.control(&outer)?;

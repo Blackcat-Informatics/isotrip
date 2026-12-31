@@ -14,6 +14,7 @@ mod prepared;
 mod rdf_report;
 mod records;
 mod report;
+mod report_document;
 mod supplied;
 
 pub use carrier::Carrier;
@@ -25,6 +26,7 @@ pub use execute::{Execution, Origin, Record};
 pub use fields::{
     Binding, Field, Inference, InferenceError, InferenceLimits, Resolution, Semantics, correspond,
 };
+use isotrip_format::{AssetContent, AssetRule};
 pub use isotrip_ledger as loss;
 use isotrip_model::{Asset, DocumentSource, units_equal};
 pub use isotrip_model::{Cancellation, Stop, Unit};
@@ -32,7 +34,7 @@ pub use isotrip_profile::Kind;
 use isotrip_rdf::Source;
 pub use isotrip_rdf::{Exclusion, View};
 pub use isotrip_value as value;
-use isotrip_wire::{Mode, PriorStore, Reader, write_unit};
+use isotrip_wire::{UnitFile, write_unit};
 pub use limits::{ArchiveLimits, portable_limits};
 pub use lines::LineReader;
 pub use plan::{Endpoint, Format, Preset};
@@ -40,7 +42,8 @@ pub use prepared::{
     Column, Flow, MapRefusal, Mapping, Mismatch, Notes, Overlap, Prepared, Presented, Read, Schema,
 };
 use purrdf_core::{FallibleDatasetView, RdfDataset};
-pub use report::{Carried, Count, Definitions, Ledger, Operation, Refusal, Step};
+pub use report::{Carried, Count, Definitions, Ledger, Operation, Refusal, ReportForm, Step};
+pub use report_document::DEFINITION as REPORT_DEFINITION;
 use std::borrow::Cow;
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
@@ -106,7 +109,7 @@ pub struct Delivered<'a> {
 /// What a recovery restored.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Restored {
-    /// The original file, which the witness carries as its first asset.
+    /// The original file, which the witness carries as a source asset.
     Source,
     /// The document inside the source layers. The encoded file is not restored.
     Content,
@@ -121,6 +124,8 @@ pub enum Restored {
 pub struct Recovered {
     /// The unit that the witness archives.
     pub unit: Unit,
+    /// The place of the source document among the assets of the unit.
+    position: usize,
     /// What the unit restores.
     pub restored: Restored,
     /// The media of the source format, without its layers.
@@ -133,6 +138,16 @@ pub struct Recovered {
 }
 
 impl Recovered {
+    /// The recovered source or inner document. Restoring only a logical unit
+    /// gives no original document, even when the unit contains assets.
+    #[must_use]
+    pub fn original(&self) -> Option<&Asset> {
+        match self.restored {
+            Restored::Unit => None,
+            Restored::Source | Restored::Content => self.unit.assets().get(self.position),
+        }
+    }
+
     /// Whether the delivered outputs bind every claim of the report.
     #[must_use]
     pub fn verified(&self) -> bool {
@@ -201,12 +216,9 @@ impl<'a> Engine<'a> {
     /// # Errors
     /// Reject invalid RDF and exhausted resource limits.
     pub fn dataset(&self, data: Arc<RdfDataset>) -> Result<Unit> {
-        Ok(Unit::attach(
-            data,
-            vec![],
-            self.file.wire().unit,
-            self.stop,
-        )?)
+        let mut options = self.file.wire().unit;
+        options.profiles = self.asset_rules();
+        Ok(Unit::attach(data, vec![], options, self.stop)?)
     }
 
     /// Read a decoded document, a typed file or a self-contained archive.
@@ -226,15 +238,10 @@ impl<'a> Engine<'a> {
         limits.unit.matrix = self.asset_matrix();
         match format {
             Format::Typed(alias) => self.admit_file(alias, bytes),
-            Format::Itp => Ok(Reader {
-                mode: Mode::from_header(bytes).ok_or("invalid isotrip header")?,
-                expected: None,
-                store: &PriorStore::new(),
-                predicate: false,
-                limits,
+            Format::Unit(alias) => {
+                let file = self.unit_file(&alias)?;
+                Ok(self.envelope(file, bytes)?.open(limits, self.stop)?.unit)
             }
-            .open(bytes, self.stop)?
-            .unit),
             Format::Rdf(syntax) => self.dataset(self.rdf.adapter(self.stop).read(Source {
                 syntax: self.grammar(&syntax)?,
                 bytes,
@@ -250,7 +257,8 @@ impl<'a> Engine<'a> {
     fn cover(&self, format: &Format, source: Vec<u8>) -> Result<Unit> {
         if let Format::Matrix(alias) = format {
             let matrix = self.matrix(alias)?.asset()?;
-            let asset = Asset::matrix(source);
+            let asset = Asset::reading(self.asset_rules(), AssetContent::Rows, source)
+                .ok_or(isotrip_format::Code::Capability)?;
             return self.attach_with_matrix(
                 purrdf_core::RdfDatasetBuilder::new().freeze()?,
                 vec![asset],
@@ -259,7 +267,7 @@ impl<'a> Engine<'a> {
         }
         let data = self.document(format, &source)?;
         let asset = Asset {
-            profile: 0,
+            profile: self.opaque_profile()?,
             media: format.media().to_owned(),
             source,
         };
@@ -285,6 +293,7 @@ impl<'a> Engine<'a> {
         matrix: Option<&isotrip_matrix::Binding>,
     ) -> Result<Unit> {
         let mut options = self.file.wire().unit;
+        options.profiles = self.asset_rules();
         options.tree = self.tree_media(&isotrip_format::tree_definition().0.media);
         options.matrix = matrix;
         Ok(Unit::attach(data, assets, options, self.stop)?)
@@ -292,11 +301,12 @@ impl<'a> Engine<'a> {
 
     /// Select the expanded RDF dataset and account for omitted source covers.
     /// A dataset holds no asset, so the ledger states one occurrence of
-    /// `source-cover-omitted` for each asset of the unit.
+    /// `source-cover-omitted` for each asset of the unit. It uses the installed
+    /// loss definition, since no engine selects another one here.
     #[must_use]
     pub fn expanded(unit: &Unit) -> (Arc<RdfDataset>, loss::LossLedger) {
         let mut step = Step::new("unit", "rdf-1.2-dataset", Preset::Useful);
-        step.permit(&[report::ASSET]);
+        step.state_installed(isotrip_format::LossTarget::Dataset);
         step.observe(report::omitted(unit.assets().len()));
         (
             Arc::clone(unit.expanded()),
@@ -304,16 +314,23 @@ impl<'a> Engine<'a> {
         )
     }
 
-    /// Encode the entire unit with a checked archive round trip.
+    /// Encode the entire unit with a checked round trip, in the registration
+    /// that a witness takes.
     /// # Errors
-    /// Reject invalid units, cancellation and resource exhaustion.
+    /// Reject invalid units, a withdrawn writer, cancellation and resource
+    /// exhaustion.
     pub fn archive(&self, unit: &Unit) -> Result<Vec<u8>> {
+        self.write_file(self.witness_file()?, unit)
+    }
+
+    fn write_file(&self, file: &UnitFile, unit: &Unit) -> Result<Vec<u8>> {
         let mut limits = self.file.wire();
         let lines = self.line_reader(limits.unit.input);
+        limits.unit.profiles = file.asset_rules();
         limits.unit.lines = Some(&lines);
         limits.unit.tree = self.tree_media(&isotrip_format::tree_definition().0.media);
         limits.unit.matrix = self.asset_matrix();
-        Ok(write_unit(unit, Mode::Archive, limits, self.stop)?)
+        Ok(write_unit(unit, file.written()?, limits, self.stop)?)
     }
 
     /// Convert a decoded intermediate, applying layers from inside out.
@@ -371,19 +388,18 @@ impl<'a> Engine<'a> {
     ) -> Result<Product> {
         self.stop.check()?;
         self.admit(carrier)?;
-        if matches!(target.format, Format::Rdf(_)) {
-            // A native RDF target may omit assets and nothing else: the writer
-            // refuses any other drop and verifies the reopened dataset.
-            step.permit(&[report::ASSET]);
-        }
         let mut exclusions = Vec::new();
         let primary = match target.format.clone() {
-            Format::Itp => self.archive(self.freeze(carrier)?)?,
+            Format::Unit(alias) => {
+                self.write_file(self.unit_file(&alias)?, self.freeze(carrier)?)?
+            }
             Format::Typed(_) => self.typed_export(self.freeze(carrier)?, &target.format, step)?,
             Format::Rdf(syntax) => {
-                if !carrier.assets.is_empty() {
-                    step.assets(carrier.assets.len());
-                }
+                // A dataset may omit assets, if the definition of the losses
+                // says so, and nothing else: the writer refuses any other drop
+                // and verifies the reopened dataset.
+                step.permit(&[report::Loss::Asset]);
+                step.predict(report::Loss::Asset, carrier.assets.len());
                 // The witness archives the explicit dataset of the unit, and the
                 // text names each blank node by its key in that Archive under
                 // either selection, so a witnessed text is written from the unit.
@@ -414,9 +430,9 @@ impl<'a> Engine<'a> {
             // Native documents carry the selected dataset alone. The adapter
             // has already reopened it and checked the complete graph inventory.
             Format::Rdf(_) => step.observe(report::omitted(carrier.assets.len())),
-            // The archive writer reopened the target and compared it with the
-            // unit. A typed export states its own observation.
-            Format::Itp => step.exact(),
+            // The writer of a unit file reopened the target and compared it
+            // with the unit. A typed export states its own observation.
+            Format::Unit(_) => step.exact(),
             _ => {}
         }
         let mut product = self.publish(carrier, target, preset, step.clone(), primary)?;
@@ -453,11 +469,30 @@ impl<'a> Engine<'a> {
         }
     }
 
+    /// The profile of an asset whose source the unit does not read. The rules
+    /// of the supplied definition state it.
+    fn opaque_profile(&self) -> Result<u8> {
+        AssetRule::reading(self.asset_rules(), AssetContent::Opaque)
+            .map(|rule| rule.profile)
+            .ok_or_else(|| isotrip_format::Code::Capability.into())
+    }
+
+    /// The media type of the asset that holds a source of `format` under the
+    /// rules that admitted the unit. The rule that reads rows gives the type of
+    /// a row asset.
+    fn asset_media<'m>(rules: &'m [AssetRule], format: &'m Format) -> Option<&'m str> {
+        if matches!(format, Format::Matrix(_)) {
+            let rule = AssetRule::reading(rules, AssetContent::Rows)?;
+            return rule.media.as_ref()?.first().map(String::as_str);
+        }
+        Some(format.media())
+    }
+
     fn matching_source<'u>(&self, unit: &'u Unit, format: &Format) -> Result<Option<&'u Asset>> {
         let [asset] = unit.assets() else {
             return Ok(None);
         };
-        if asset.media != format.media()
+        if Self::asset_media(unit.profiles(), format) != Some(&asset.media)
             || matches!(format, Format::Matrix(alias) if self.matrix(alias)?.asset().is_err())
         {
             return Ok(None);
@@ -490,6 +525,18 @@ impl<'a> Engine<'a> {
         Ok(product)
     }
 
+    /// Record the digests of the artifacts of a step and the registration that
+    /// writes its witness.
+    fn seal(&self, step: &mut Step, primary: &[u8], witness: Option<&[u8]>) -> Result<()> {
+        step.seal(primary, witness);
+        if witness.is_some() {
+            let file = self.witness_file()?;
+            let pin = file.plan(Direction::Write)?.pin().clone();
+            step.witness_file = Some((file.alias().name.clone(), Arc::new(pin)));
+        }
+        Ok(())
+    }
+
     /// Finish a step. `archive` builds the recovery archive and runs only when
     /// the preset and the realized losses call for one. The product is that of
     /// a source with no dependencies under the expanded selection.
@@ -516,7 +563,7 @@ impl<'a> Engine<'a> {
         // The archive writer reopened the witness and compared it with the
         // unit, so every observed occurrence is recoverable from it.
         step.recover(witness.is_some());
-        step.seal(&primary, witness.as_deref());
+        self.seal(&mut step, &primary, witness.as_deref())?;
         ledger.steps.push(step);
         let primary = self.encode_layers(target, primary, &mut ledger)?;
         Ok(Product {
@@ -597,7 +644,7 @@ impl<'a> Engine<'a> {
             let bytes = bytes.into_owned();
             let witness = if preset == Preset::Archive {
                 let asset = Asset {
-                    profile: 0,
+                    profile: self.opaque_profile()?,
                     media: source.format.media().to_owned(),
                     source: bytes.clone(),
                 };
@@ -615,7 +662,7 @@ impl<'a> Engine<'a> {
                 .extend(self.definitions(&target.format, Direction::Write)?);
             step.exact();
             ledger.check(&step)?;
-            step.seal(&bytes, witness.as_deref());
+            self.seal(&mut step, &bytes, witness.as_deref())?;
             ledger.steps.push(step);
             return Ok(Product {
                 primary: self.encode_layers(target, bytes, &mut ledger)?,
@@ -629,10 +676,7 @@ impl<'a> Engine<'a> {
                 selection: View::Expanded,
             });
         }
-        if source.format.codec().is_some()
-            && target.format.codec().is_some()
-            && source.format != target.format
-        {
+        if self.transfers(&source.format, &target.format)? {
             return self.transfer(ledger, &bytes, &source.format, target, preset);
         }
         let unit = self.read(source.format.clone(), &bytes)?;
@@ -654,7 +698,7 @@ impl<'a> Engine<'a> {
         match format {
             // The dataset that RDF text or an archive yields is not compared
             // with the input, so the step states no observation.
-            Format::Rdf(_) | Format::Itp => ledger.unobserved(name, "unit", &bytes),
+            Format::Rdf(_) | Format::Unit(_) => ledger.unobserved(name, "unit", &bytes),
             // A document is exact when the unit carries it as an asset.
             _ => ledger.exact(name, "unit", &bytes, carried)?,
         }
@@ -723,14 +767,15 @@ impl<'a> Engine<'a> {
         self.preflight(source, &evidence.target.format)?;
         let unit = self.witness_unit(evidence.witness)?;
         let layers = evidence.source.layers.len();
-        let mut claims = report::step_digests(evidence.report);
+        let definition = self.report_definition()?;
+        let mut claims = report::step_digests(definition, evidence.report, self.stop)?;
         let mut unchecked = Vec::new();
         let mut ledger = Ledger::default();
         for layer in evidence.source.layers.iter().rev() {
             let content = self.whole_extent()?;
             let primary = claims.next().ok_or(Evidence)?;
             ledger.unobserved(&layer.name, &content.name, &[]);
-            ledger.claim(primary)?;
+            ledger.claim(&primary)?;
             ledger.define(self.definitions(&Format::Octets(layer.clone()), Direction::Read)?)?;
         }
         if layers > 0 {
@@ -738,10 +783,15 @@ impl<'a> Engine<'a> {
         }
         // An archive can carry raw bytes under the media of a dataset source,
         // and they are not its document.
-        let original = unit
-            .assets()
-            .first()
-            .filter(|asset| source.has_documents() && asset.media == source.media());
+        let position = if source.codec().is_some() {
+            self.table_unit(&unit)?.map_or(0, |table| table.position)
+        } else {
+            0
+        };
+        let original = unit.assets().get(position).filter(|asset| {
+            source.has_documents()
+                && Self::asset_media(unit.profiles(), source) == Some(&asset.media)
+        });
         let (restored, expected) = if let Some(original) = original {
             ledger.continues(&original.source)?;
             let bytes = Cow::Borrowed(original.source.as_slice());
@@ -769,14 +819,14 @@ impl<'a> Engine<'a> {
                 return Err(Evidence.into());
             }
             self.admission(&mut ledger, source, Vec::new(), false)?;
-            ledger.claim(primary)?;
+            ledger.claim(&primary)?;
             unchecked.push("the reading of the source text or archive as the unit");
             let product = self.export_admitted(ledger, &unit, evidence.target, evidence.preset)?;
             (Restored::Unit, product)
         };
         if expected.primary != evidence.primary
             || expected.witness.as_deref() != Some(evidence.witness)
-            || expected.ledger.report_bytes()? != evidence.report
+            || expected.ledger.records_under(definition)?.as_bytes() != evidence.report
         {
             return Err(Evidence.into());
         }
@@ -785,6 +835,7 @@ impl<'a> Engine<'a> {
             .map(|(alias, pin)| (alias.clone(), pin.clone()));
         Ok(Recovered {
             unit,
+            position,
             restored,
             media: source.media().to_owned(),
             reader,
@@ -812,8 +863,7 @@ impl<'a> Engine<'a> {
 
     /// Read the archive of a recovery witness.
     fn witness_unit(&self, witness: &[u8]) -> Result<Unit> {
-        let unit = self.read(Format::Itp, witness)?;
-        Ok(unit)
+        self.read(Format::Unit(self.witness_file()?.alias().clone()), witness)
     }
 
     fn recover_with(

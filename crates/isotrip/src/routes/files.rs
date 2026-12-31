@@ -8,10 +8,10 @@ use super::{
 };
 use crate::control::{Feature, key};
 use crate::convert::LineReader;
+use crate::evidence::{Selected, TypeBinding};
 use isotrip_model::{Asset, Interrupt, LinesError, Unit, UnitError, gpd, units_equal};
 use isotrip_wire::{FileLimits, Hex, Opened, PriorStore, Reader, write_unit};
 use purrdf_core::RdfDatasetBuilder;
-use purrdf_lex::json::{Object, Value};
 use std::borrow::Cow;
 
 impl From<Interrupt> for Failure {
@@ -99,11 +99,7 @@ impl Observations {
         keys.sort_unstable();
         keys.dedup();
         for k in keys {
-            if self
-                .types
-                .iter()
-                .any(|t| t["asset"].as_str().and_then(|s| key(s).ok()) == Some(k))
-            {
+            if self.types.iter().any(|t| key(&t.asset).ok() == Some(k)) {
                 continue;
             }
             let failed = matches!(error.code.as_str(), "E_BIND" | "E_TYPE" | "E_SCHEMA");
@@ -117,11 +113,9 @@ impl Observations {
             } else {
                 "pending"
             };
-            self.types
-                .push(declared(k, check, pin, Value::Null, Value::Null));
+            self.types.push(declared(k, check, pin, None, None));
         }
-        self.types
-            .sort_by_key(|t| t["asset"].as_str().and_then(|s| key(s).ok()));
+        self.types.sort_by_key(|t| key(&t.asset).ok());
     }
 
     pub(super) fn exclude(&mut self, feature: &str, n: usize) {
@@ -131,11 +125,11 @@ impl Observations {
     }
 
     fn select_asset(&mut self, key: usize, asset: &Asset) {
-        let selected = Object::new()
-            .with("key", key.to_string())
-            .with("media", asset.media.as_str())
-            .with("profile", asset.profile.to_string());
-        self.asset = Some(selected.into());
+        self.asset = Some(Selected {
+            key: key.to_string().into(),
+            media: asset.media.clone().into(),
+            profile: asset.profile.to_string().into(),
+        });
     }
 }
 
@@ -147,16 +141,22 @@ fn with_lines<'a>(mut limits: FileLimits<'a>, lines: &'a LineReader<'a>) -> File
 }
 
 /// One declared type, members in name order.
-fn declared(key: usize, check: &str, pin: &str, schema: Value, source: Value) -> Value {
-    Object::new()
-        .with("asset", key.to_string())
-        .with("check", check)
-        .with("coverage", "instance")
-        .with("mapping", gpd::MAPPING)
-        .with("pin", pin)
-        .with("schemaHash", schema)
-        .with("sourceHash", source)
-        .into()
+fn declared(
+    key: usize,
+    check: &str,
+    pin: &str,
+    schema: Option<String>,
+    source: Option<String>,
+) -> TypeBinding {
+    TypeBinding {
+        asset: key.to_string(),
+        check: check.to_owned(),
+        coverage: "instance".to_owned(),
+        mapping: gpd::MAPPING.to_owned(),
+        pin: pin.to_owned(),
+        schema_hash: schema,
+        source_hash: source,
+    }
 }
 
 fn selected<'a>(unit: &'a Unit, c: &Control) -> Result<&'a Asset> {
@@ -191,12 +191,12 @@ impl Context<'_> {
                         .expected
                         .iter()
                         .any(|(target, _)| *target == k);
-                let schema = Value::from(value.declaration().pin());
-                let source = Value::from(self.hash(&asset.source)?);
+                let schema = value.declaration().pin();
+                let source = self.hash(&asset.source)?;
                 let pin = if external { "external" } else { "embedded" };
                 facts
                     .types
-                    .push(declared(k, "validated", pin, schema, source));
+                    .push(declared(k, "validated", pin, Some(schema), Some(source)));
             }
         }
         Ok(())

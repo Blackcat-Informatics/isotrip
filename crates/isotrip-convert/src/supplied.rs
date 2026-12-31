@@ -165,7 +165,7 @@ pub(super) struct Matched<'a> {
 struct Value<'a> {
     term: &'a TermValue,
     text: &'a str,
-    features: [Option<report::Definition>; 3],
+    features: [Option<report::Loss>; 3],
 }
 
 impl Engine<'_> {
@@ -288,7 +288,7 @@ impl Engine<'_> {
         });
         let mut charges = Charges::default();
         if !typed {
-            charges.charge(report::SCHEMA, "schema", 1, None);
+            charges.charge(report::Loss::Schema, "schema", 1, None);
         }
         charges.assets(carrier.assets.len());
         // A solution does not say which assertions it covers, so every
@@ -749,7 +749,7 @@ fn assemble<'m>(
     let mut texts = Vec::with_capacity(groups.len());
     let mut records = Vec::with_capacity(groups.len());
     for (r, (subject, cells)) in groups.into_iter().enumerate() {
-        charges.charge(report::IDENTITY, "record", r + 1, None);
+        charges.charge(report::Loss::Identity, "record", r + 1, None);
         let mut row = Vec::with_capacity(width);
         let mut origins = Vec::with_capacity(width);
         for (c, cell) in cells.into_iter().enumerate() {

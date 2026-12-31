@@ -122,4 +122,8 @@ pub struct Distribution {
     pub store: super::Store,
     /// Carrier of the matrix projection.
     pub matrix: String,
+    /// Pin of the definition of the unit of a table in the store.
+    pub table: Pin,
+    /// Pin of the definition of the losses of a conversion in the store.
+    pub losses: Pin,
 }

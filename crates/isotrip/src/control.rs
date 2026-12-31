@@ -3,9 +3,12 @@
 
 //! Closed edition 0.3 control records. Commitments always cover original bytes.
 
+use super::evidence::{Delivered, Diagnostic, Document, Report, Selected, TypeBinding};
 use super::{Code, Context, Digests, Result, commitment};
 use isotrip_exchange::document::{Fields, items, members, string, strings, variant};
-use purrdf_lex::json::{Object, Value};
+use isotrip_format::Alias;
+use isotrip_value::Model;
+use purrdf_lex::json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub use isotrip_format::Recovery as Method;
@@ -96,8 +99,10 @@ impl Control {
         Some(control)
     }
 
-    pub(super) fn validate(&self) -> Result<()> {
-        if self.revision != "0.3" {
+    /// Check the members under the definition that `owner` names. Its edition
+    /// states the revision of a control record.
+    pub(super) fn validate(&self, owner: &Alias) -> Result<()> {
+        if owner.token != format!("{}-{}", owner.name, self.revision) {
             return Err(Code::Version.into());
         }
         let ok = [
@@ -158,11 +163,14 @@ impl Control {
     }
 }
 
-#[derive(Debug, Clone)]
+/// A lost or excluded feature, with the step of a composed path that lost it.
+#[derive(Debug, Clone, Model)]
 pub(super) struct Feature {
+    #[model(rename = "feature")]
     name: String,
     count: Option<String>,
     location: Option<String>,
+    #[model(default, skip_if = Option::is_none)]
     pub step: Option<String>,
 }
 
@@ -178,22 +186,6 @@ impl Feature {
             step: None,
         }
     }
-
-    /// `feature`, `count`, `location`, and `step` when present.
-    fn value(&self) -> Value {
-        let mut out = Object::new()
-            .with("feature", self.name.as_str())
-            .with("count", self.count.as_deref())
-            .with("location", self.location.as_deref());
-        if let Some(step) = &self.step {
-            out.push("step", step.as_str());
-        }
-        out.into()
-    }
-}
-
-fn features(list: &[Feature]) -> Value {
-    Value::array(list.iter().map(Feature::value))
 }
 
 #[derive(Default, Debug)]
@@ -201,12 +193,12 @@ pub(super) struct Observations {
     pub losses: Vec<Feature>,
     pub exclusions: Vec<Feature>,
     pub dependencies: Vec<String>,
-    pub types: Vec<Value>,
-    pub asset: Option<Value>,
+    pub types: Vec<TypeBinding>,
+    pub asset: Option<Selected<'static>>,
 }
 
 impl Context<'_> {
-    /// The pretty report, members in report order.
+    /// The report of one transfer.
     pub(super) fn report(
         &self,
         request: &super::Request<'_>,
@@ -214,18 +206,18 @@ impl Context<'_> {
         result: &Result<super::Delivery<'_>>,
         digests: &mut Digests,
     ) -> Result<Vec<u8>> {
-        let report = self.report_document(request, facts, result, digests)?;
-        self.written(&report.into(), true)
+        let report = self.report_record(request, facts, result, digests)?;
+        self.document(Document::Report, &report)
     }
 
-    /// The report members in report order. A delivery sets its product digests.
-    pub(super) fn report_document(
+    /// The report of `request`. A delivery sets its product digests.
+    pub(super) fn report_record<'a>(
         &self,
-        request: &super::Request<'_>,
-        facts: &Observations,
-        result: &Result<super::Delivery<'_>>,
+        request: &'a super::Request<'_>,
+        facts: &'a Observations,
+        result: &'a Result<super::Delivery<'_>>,
         digests: &mut Digests,
-    ) -> Result<Object> {
+    ) -> Result<Report<'a>> {
         let c = &request.control;
         let success = result.as_ref().ok();
         let mut witnesses = Vec::new();
@@ -233,13 +225,12 @@ impl Context<'_> {
             && let Some(w) = delivery.witness
         {
             let hex = digests.witness.insert(self.seal(request, &w.bytes)?);
-            let entry = Object::new()
-                .with("role", w.role)
-                .with("format", w.format.as_str())
-                .with("commitment", commitment(hex));
-            witnesses.push(Value::from(entry));
+            witnesses.push(Delivered {
+                role: w.role.into(),
+                format: w.format.as_str().into(),
+                commitment: commitment(hex).into(),
+            });
         }
-        let request_commitment = commitment(&digests.control);
         let primary = match success {
             Some(d) => Some(commitment(
                 digests.primary.insert(self.seal(request, d.primary)?),
@@ -253,48 +244,50 @@ impl Context<'_> {
                 "inverse"
             }
         });
-        let mut report = Object::new()
-            .with("revision", c.revision.as_str())
-            .with("id", c.id.as_str())
-            .with("route", c.route.as_str())
-            .with("from", c.from.as_str())
-            .with("to", c.to.as_str())
-            .with("scope", c.scope.as_str())
-            .with("requested", c.requested.as_str())
-            .with("recover", c.recover.as_str())
-            .with("input", request.input.as_str())
-            .with("request", request_commitment)
-            .with(
-                "status",
-                if success.is_some() {
-                    "committed"
-                } else {
-                    "refused"
-                },
-            )
-            .with("achieved", success.map(|_| c.requested.as_str()))
-            .with("recovery", success.map(|d| d.method.name()))
-            .with("commitment", primary)
-            .with("witnesses", witnesses)
-            .with("losses", features(&facts.losses))
-            .with("exclusions", features(&facts.exclusions))
-            .with("dependencies", Value::array(facts.dependencies.iter()))
-            .with("types", facts.types.clone())
-            .with("check", check)
-            .with("error", result.as_ref().err().map(super::Failure::value));
-        if let Some(asset) = &facts.asset {
-            report.push("asset", asset.clone());
-        }
-        if success.is_some()
-            && let Some(definition) = self.matrix_commitment(c)?
-        {
-            report.push("matrixDefinition", definition);
-        }
-        if success.is_some()
-            && let Some(context) = self.dataset_context(c)?
-        {
-            report.push("datasetDefinitions", context);
-        }
-        Ok(report)
+        let (matrix, datasets) = if success.is_some() {
+            (self.matrix_commitment(c)?, self.dataset_context(c)?)
+        } else {
+            (None, None)
+        };
+        let status = if success.is_some() {
+            "committed"
+        } else {
+            "refused"
+        };
+        Ok(Report {
+            revision: c.revision.as_str().into(),
+            id: c.id.as_str().into(),
+            route: c.route.as_str().into(),
+            from: c.from.as_str().into(),
+            to: c.to.as_str().into(),
+            scope: c.scope.as_str().into(),
+            requested: c.requested.as_str().into(),
+            recover: c.recover.as_str().into(),
+            input: request.input.as_str().into(),
+            request: commitment(&digests.control).into(),
+            status: status.into(),
+            achieved: success.map(|_| c.requested.as_str().into()),
+            recovery: success.map(|d| d.method.name().into()),
+            commitment: primary.map(Into::into),
+            witnesses,
+            losses: facts.losses.clone(),
+            exclusions: facts.exclusions.clone(),
+            dependencies: facts
+                .dependencies
+                .iter()
+                .map(|d| d.as_str().into())
+                .collect(),
+            types: facts.types.clone(),
+            check: check.map(Into::into),
+            error: result.as_ref().err().map(|failure| Diagnostic {
+                code: failure.code.as_str().into(),
+                record: failure.record.as_deref().map(Into::into),
+                offset: failure.offset.as_deref().map(Into::into),
+            }),
+            asset: facts.asset.clone(),
+            matrix_definition: matrix.map(Into::into),
+            dataset_definitions: datasets,
+            steps: None,
+        })
     }
 }

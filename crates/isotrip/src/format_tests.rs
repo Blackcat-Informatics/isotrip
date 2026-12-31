@@ -391,9 +391,17 @@ fn receiver_choices_apply_to_discovery_and_transcode() -> Check {
         .with("op", "discover")
         .with("authority", without)
         .into());
+    // The file that is left converts to text and has no table to be written from.
+    let [only] = discovery["columnar"]
+        .as_array()
+        .ok_or("directions")?
+        .as_slice()
+    else {
+        return Err("one direction".into());
+    };
     assert_eq!(
-        discovery["columnar"].as_array().ok_or("directions")?.len(),
-        2
+        (&only["format"], &only["direction"]),
+        (&"parquet".into(), &"read".into())
     );
     assert!(
         discovery["profile"]["directions"]
@@ -793,6 +801,181 @@ fn octets_catalog(entries: &[(&str, &FormatSpec)], store: &mut Store) -> Result<
 }
 
 #[test]
+fn image_operations_require_the_selected_layout_and_source_terms() -> Check {
+    use isotrip_tree::image::Binding;
+    use isotrip_value::layout::{Epoch, InstanceId};
+    let stop = Cancellation::default();
+    let data = include_bytes!("../../../examples/definitions/reading.cbor");
+    let mut source: FormatSpec = unpack(data, data.len())?;
+    let data = include_bytes!("../../../examples/definitions/reading-wide.cbor");
+    let target: FormatSpec = unpack(data, data.len())?;
+    let mut store = Store::new();
+    let catalog = |spec: &FormatSpec, store: &mut Store| {
+        octets_catalog(&[("reading", spec), ("wide", &target)], store)
+    };
+    let root = catalog(&source, &mut store)?;
+    let library = Library::open(&root, &store, &mut Amounts::PORTABLE.clone(), &stop)?;
+    let registry = crate::host::operations();
+    let bind = |name| -> Result<Binding, Code> {
+        let (alias, spec) = library
+            .carriers()
+            .find(|(a, _)| a.recognizes(name))
+            .ok_or(Code::Bind)?;
+        Binding::compile(
+            &registry,
+            alias.clone(),
+            std::sync::Arc::clone(spec),
+            Amounts::PORTABLE,
+        )
+    };
+    let (reading, wide) = (bind("reading")?, bind("wide")?);
+    let epoch = Epoch {
+        instance: InstanceId([0; 16]),
+        sequence: 0,
+    };
+    let bytes = [0xd8, 0xff, 0, 0, 0x55, 0xf8];
+    let mut image = reading.open(bytes, epoch, &stop)?;
+    let field = reading.field("temperature")?;
+    for result in [
+        wide.write(&mut image, field, 0, None),
+        wide.read(&image, field, 0).map(drop),
+        wide.present(&image, &stop),
+        wide.relayout(&image, &reading, &stop).map(drop),
+    ] {
+        assert_eq!(result.expect_err("foreign image").code(), Code::Type);
+    }
+    assert_eq!(image.as_bytes(), bytes);
+
+    // Moving a read-only source needs no source writer. Its presence map
+    // must still have no term of its own.
+    for (field, expected) in [(1, "image"), (2, "error")] {
+        let Storage::Image(declaration) = &mut source.storage else {
+            return Err("missing image definition".into());
+        };
+        declaration.write.clear();
+        declaration.terms[0].field = field;
+        let root = catalog(&source, &mut store)?;
+        let supplied = command("describe", &root, &store);
+        let request = Object::new()
+            .with("op", "image")
+            .with("carrier", "reading")
+            .with("source", hex::encode(&bytes))
+            .with("to", "wide")
+            .with(
+                "authority",
+                Object::new()
+                    .with("catalog", supplied["root"].clone())
+                    .with("store", supplied["store"].clone()),
+            );
+        let reply = run(&request.into());
+        assert_eq!(reply["status"], expected, "{reply}");
+        if expected == "error" {
+            assert_eq!(reply["error"]["code"], "E_SCHEMA", "{reply}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn discovery_requires_the_assets_of_an_indirect_table_route() -> Check {
+    let mut spec = definition(&Alias::lookup("itp")?).ok_or("unit definition")?;
+    let indirect = include_bytes!("../../../examples/definitions/table-unit-indirect.pin");
+    let table: Pin = unpack(indirect, indirect.len())?;
+    let data = include_bytes!("../../../examples/definitions/table-unit-indirect.cbor");
+    let discover = |spec: &FormatSpec, direct: bool| {
+        let mut store = Store::from([(table.clone(), data.to_vec())]);
+        let pin = add(spec, &mut store);
+        let supplied = command("describe", &pin, &store);
+        let mut authority = Object::new()
+            .with(
+                "storage",
+                Object::new().with("itp", supplied["root"].clone()),
+            )
+            .with("store", supplied["store"].clone());
+        if !direct {
+            authority = authority.with("table", hex::encode(indirect));
+        }
+        run(&Object::new()
+            .with("op", "discover")
+            .with("authority", authority)
+            .into())
+    };
+    let Storage::Unit(unit) = &mut spec.storage else {
+        return Err("unit storage".into());
+    };
+    let opaque = unit
+        .assets
+        .iter_mut()
+        .find(|rule| rule.content == AssetContent::Opaque)
+        .ok_or("source")?;
+    opaque.media = Some(vec![Alias::lookup("parquet")?.media.clone()]);
+    let reply = discover(&spec, false);
+    let listed = reply["columnar"].as_array().ok_or("table directions")?;
+    assert_eq!(listed.len(), 2, "{reply}");
+    for route in listed {
+        assert_eq!(route["direction"] == "read", route["format"] == "parquet");
+    }
+    let Storage::Unit(unit) = &mut spec.storage else {
+        return Err("unit storage".into());
+    };
+    unit.assets
+        .retain(|rule| rule.content != AssetContent::Rows);
+    assert_eq!(
+        discover(&spec, false)["columnar"]
+            .as_array()
+            .ok_or("indirect directions")?
+            .as_slice(),
+        [] as [Value; 0]
+    );
+    assert_eq!(
+        discover(&spec, true)["columnar"]
+            .as_array()
+            .ok_or("direct directions")?
+            .len(),
+        4
+    );
+    Ok(())
+}
+
+/// Text beside a typed file is no spelling of its rows where a registration of
+/// this receiver has its media type, whatever the model of that registration.
+#[test]
+fn the_registrations_of_a_command_name_the_text_beside_a_typed_file()
+-> Result<(), crate::convert::Error> {
+    use crate::convert::{Format, Preset, Unit, portable_limits};
+    use isotrip_model::Asset;
+    let stop = Cancellation::default();
+    let asset = |media: &str, source: &[u8]| Asset {
+        profile: 0,
+        media: media.into(),
+        source: source.to_vec(),
+    };
+    let assets = vec![
+        asset(&Alias::lookup("parquet")?.media, DATA),
+        asset("application/x-reading", b"a b"),
+    ];
+    let empty = purrdf_core::RdfDatasetBuilder::new().freeze()?;
+    let unit = Unit::attach(empty, assets, portable_limits().2.unit, &stop)?;
+    let engine = crate::engine(&stop, Amounts::PORTABLE);
+    let archive = engine.export(&unit, &Format::unit().into(), Preset::Useful)?;
+    let mut request = transcode("itp", "csv", &archive.primary);
+    assert_eq!(run(&request)["error"]["code"], "E_EXCLUDED");
+
+    let data = include_bytes!("../../../examples/definitions/reading.cbor");
+    let spec: FormatSpec = unpack(data, data.len())?;
+    let mut store = Store::new();
+    let root = octets_catalog(&[("reading", &spec)], &mut store)?;
+    let supplied = command("describe", &root, &store);
+    request["authority"] = Object::new()
+        .with("catalog", supplied["root"].clone())
+        .with("store", supplied["store"].clone())
+        .into();
+    let reply = run(&request);
+    assert_eq!(reply["status"], "converted", "{reply}");
+    Ok(())
+}
+
+#[test]
 fn supplied_dataset_targets_require_a_qualified_grammar_and_a_distinct_name() -> Check {
     let mut spec = definition(&Alias::lookup("trig")?).ok_or("dataset definition")?;
     let convert = |name: &str, spec: &FormatSpec| -> Result<Value, Code> {
@@ -842,6 +1025,51 @@ fn a_custom_matrix_name_cannot_claim_the_fixed_asset_registration()
         .read(source.format, b"a,b\r\n")
         .expect_err("other media");
     assert_eq!(error.downcast_ref::<Code>(), Some(&Code::Bind));
+    Ok(())
+}
+
+#[test]
+fn a_table_companion_cannot_supply_the_bytes_of_another_grammar()
+-> Result<(), crate::convert::Error> {
+    use crate::convert::{Engine, Format, Preset};
+    let stop = Cancellation::default();
+    let fixed = isotrip_matrix::installed();
+    let mut spec = definition(fixed.alias()).ok_or("matrix definition")?;
+    let Storage::Matrix(controls) = &mut spec.storage else {
+        return Err("matrix controls".into());
+    };
+    controls.delimiter = b';';
+    spec.id = "urn:example:semicolon".into();
+    let mut store = Store::new();
+    let carrier = Registration {
+        name: "semicolon".into(),
+        pin: add(&spec, &mut store),
+        ..(**fixed.alias()).clone()
+    };
+    let catalog = Catalog {
+        language: 1,
+        carriers: vec![carrier],
+        imports: vec![],
+    };
+    let (pin, bytes) = artifact("urn:example:catalog", "1", &catalog)?;
+    store.insert(pin.clone(), bytes);
+    let mut limits = Amounts::PORTABLE;
+    let library = Library::open(&pin, &store, &mut limits, &stop)?;
+    let (alias, spec) = library.carriers().next().ok_or("matrix registration")?;
+    let writer =
+        isotrip_matrix::Binding::compile(&isotrip_matrix::registry(), alias.clone(), spec, limits)?;
+    let local = crate::host::Local::installed(limits);
+    let mut table = local.registry.table()?;
+    table.writer = Some(alias.clone());
+    let physical = local
+        .physical()?
+        .matrices(vec![fixed.clone(), writer])
+        .tables(Ok(table));
+    let engine = Engine::new(&stop).with_physical(physical);
+    let unit = engine.read(engine.endpoint("parquet")?.format, DATA)?;
+    let target = Format::Matrix(alias.clone()).into();
+    let product = engine.export(&unit, &target, Preset::Useful)?;
+    assert!(product.primary.starts_with(b"region;comment\r\n"));
     Ok(())
 }
 
@@ -1093,7 +1321,7 @@ fn a_second_name_for_one_definition_is_no_second_candidate() -> Result<(), crate
     // An archive made across names carries the source registration's media.
     let stop = Cancellation::default();
     let mut account = Amounts::PORTABLE;
-    let mut registry = isotrip_octets::registry();
+    let mut registry = isotrip_octets::registry().join(isotrip_wire::registry())?;
     registry.extend(Library::open(&root, &store, &mut account, &stop)?)?;
     let engine = crate::convert::Engine::new(&stop)
         .with_physical(crate::physical(registry, Amounts::PORTABLE)?);
@@ -1103,6 +1331,80 @@ fn a_second_name_for_one_definition_is_no_second_candidate() -> Result<(), crate
     let original = engine.recover(&product, &target)?;
     assert_eq!(original.assets()[0].media, "application/x-opaque");
     assert_eq!(original.assets()[0].source, b"member");
+    Ok(())
+}
+
+/// The first unit file of a receiver carries each witness, and the RDF report
+/// states its registered name.
+#[test]
+fn a_witness_takes_the_name_of_its_registration() -> Result<(), crate::convert::Error> {
+    let mut spec = definition(&Alias::lookup("itp")?).ok_or("missing definition")?;
+    spec.id = "urn:example:bundle".into();
+    let mut store = Store::new();
+    let root = octets_catalog(&[("bundle", &spec)], &mut store)?;
+    let stop = Cancellation::default();
+    let mut registry = isotrip_wire::registry();
+    registry.extend(Library::open(
+        &root,
+        &store,
+        &mut Amounts::PORTABLE.clone(),
+        &stop,
+    )?)?;
+    let (alias, spec) = registry
+        .carriers()
+        .find(|(alias, _)| alias.name == "bundle")
+        .ok_or("no registration")?;
+    let file = isotrip_wire::UnitFile::compile(&registry, alias.clone(), spec.clone())?;
+    let host = crate::convert::Physical::new(Amounts::PORTABLE)
+        .datasets(isotrip_rdf::installed().to_vec())
+        .matrices(vec![isotrip_matrix::installed().clone()])
+        .units(vec![file]);
+    let engine = crate::convert::Engine::new(&stop).with_physical(host);
+    let bundle = engine.endpoint("bundle")?;
+    let text = engine.endpoint("trig")?;
+    let source = engine
+        .convert(
+            &text,
+            b"<urn:a> <urn:b> <urn:c> .\n",
+            &bundle,
+            crate::convert::Preset::Useful,
+        )?
+        .primary;
+    let product = engine.convert(&bundle, &source, &text, crate::convert::Preset::Archive)?;
+    let trig = product.ledger.trig()?;
+    assert!(trig.contains("\"bundle\""), "{trig}");
+    assert!(!trig.contains("\"itp\""), "{trig}");
+    let report = product.ledger.json()?;
+    let recovered = engine.recover_delivered(&crate::convert::Delivered {
+        source: &bundle,
+        target: &text,
+        preset: crate::convert::Preset::Archive,
+        primary: &product.primary,
+        witness: product.witness.as_deref().ok_or("a witness")?,
+        report: report.as_bytes(),
+    })?;
+    assert_eq!(recovered.media, alias.media);
+
+    // The product holds the pin of its witness, so a receiver that has another
+    // definition under the same name does not recover it.
+    let named = Alias::lookup("itp")?;
+    let same = isotrip_wire::UnitFile::compile(&registry, named, spec.clone())?;
+    let engine = crate::convert::Engine::new(&stop).with_physical(
+        crate::convert::Physical::new(Amounts::PORTABLE)
+            .matrices(vec![isotrip_matrix::installed().clone()])
+            .units(vec![same]),
+    );
+    let other = crate::convert::Engine::new(&stop);
+    let rows = other.endpoint("csv")?;
+    let table = engine.convert(&rows, b"a\nb\n", &rows, crate::convert::Preset::Archive)?;
+    engine.recover(&table, &rows)?;
+    let refused = other
+        .recover(&table, &rows)
+        .expect_err("another definition");
+    assert!(
+        refused.to_string().contains("evidence mismatch"),
+        "{refused}"
+    );
     Ok(())
 }
 

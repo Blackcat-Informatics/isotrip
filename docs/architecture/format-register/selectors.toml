@@ -13,11 +13,12 @@ note = 'The command line exports one convert subcommand that takes format names.
 [[selector]]
 id = 'selector:isotrip-cli:ledger-extension'
 path = 'bindings/cli/src/main.rs'
-anchor = 'Some("json") => Ok(json()?.into_bytes()),'
+anchor = '.and_then(ReportForm::named)'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:events:member-layout'
 kind = 'entry'
-note = 'The command line selects the form of a ledger by the extension of its path.'
+note = 'The extension of a ledger path names the registered report or its registered dataset grammar.'
 
 [[selector]]
 id = 'selector:isotrip-cli:witness-suffix'
@@ -70,21 +71,23 @@ note = 'The declared type, coefficient width, precision, epoch, list names and l
 
 [[selector]]
 id = 'selector:isotrip-convert:columnar-list'
-path = 'crates/isotrip-convert/src/columnar.rs'
-anchor = 'Cell::List(_) => Some(report::LIST),'
+path = 'crates/isotrip-format/src/table.rs'
+anchor = 'Cell::List(_) => Some(Self::List),'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:columnar:unit-admission'
 kind = 'policy'
-note = 'The text spelling of a typed table reports a list as a loss.'
+note = 'The definition decides whether the text of a table may omit the structure of a list.'
 
 [[selector]]
 id = 'selector:isotrip-convert:columnar-null'
-path = 'crates/isotrip-convert/src/columnar.rs'
-anchor = 'Cell::Null => Some(report::NULL),'
+path = 'crates/isotrip-format/src/table.rs'
+anchor = 'Cell::Null => Some(Self::Null),'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:columnar:unit-admission'
 kind = 'policy'
-note = 'The text spelling of a typed table reports a null as a loss.'
+note = 'The definition decides whether the text of a table may omit a null.'
 
 [[selector]]
 id = 'selector:isotrip-convert:convert-value'
@@ -99,11 +102,12 @@ note = 'The installed or supplied binding of a document controls the typed write
 [[selector]]
 id = 'selector:isotrip-convert:cover-rdf-asset'
 path = 'crates/isotrip-convert/src/lib.rs'
-anchor = 'step.permit(&[report::ASSET]);'
-count = 2
-state = 'bypass'
+anchor = 'step.permit(&[report::Loss::Asset]);'
+count = 1
+state = 'definition'
+case = 'case:losses:target-admission'
 kind = 'default'
-note = 'The engine permits the omission of assets as the one loss of an RDF target and of the expansion of a unit.'
+note = 'The definition states whether a dataset can omit the assets of a unit. The expansion of a unit uses the installed definition.'
 
 [[selector]]
 id = 'selector:isotrip-convert:dataset'
@@ -117,11 +121,12 @@ note = 'The engine exports the admission of an RDF dataset.'
 [[selector]]
 id = 'selector:isotrip-convert:distinctions'
 path = 'crates/isotrip-convert/src/rdf_report.rs'
-anchor = 'const DISTINCTIONS: [(report::Definition, &str); 14] = ['
+anchor = 'distinction: step.distinction(code)'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:losses:target-admission'
 kind = 'table'
-note = 'The report classifies each registered loss code by a hand-written table of fourteen rows.'
+note = 'The definition states the distinction of each code, and the RDF report names it. A reply of the command holds no RDF report, so a unit test shows the names.'
 
 [[selector]]
 id = 'selector:isotrip-convert:expanded'
@@ -134,12 +139,13 @@ note = 'The engine exports the expansion of a unit to its RDF dataset.'
 
 [[selector]]
 id = 'selector:isotrip-convert:fits'
-path = 'crates/isotrip-convert/src/columnar.rs'
-anchor = 'fn fits('
+path = 'crates/isotrip-format/src/table.rs'
+anchor = "pub fn mismatch<'a>("
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:columnar:unit-admission'
 kind = 'policy'
-note = 'The compatibility of a declared schema with a source is a hand-written match on the logical kinds.'
+note = 'The definition names the column properties that a source and its target binding share.'
 
 [[selector]]
 id = 'selector:isotrip-convert:format-enum'
@@ -153,47 +159,52 @@ note = 'The closed enumeration of endpoint formats has one variant for each form
 [[selector]]
 id = 'selector:isotrip-convert:format-media'
 path = 'crates/isotrip-convert/src/plan.rs'
-anchor = '_ => "application/octet-stream",'
+anchor = '| Self::Typed(codec) => &codec.media,'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:units:envelope-admission'
 kind = 'table'
-note = 'The endpoint supplies one media type for formats without a registration.'
+note = 'Every endpoint takes its media type from its registration. The case shows it in an asset. The unit test of a named witness shows it for the file of a unit, whose media type no command reply states.'
 
 [[selector]]
 id = 'selector:isotrip-convert:format-name'
 path = 'crates/isotrip-convert/src/plan.rs'
-anchor = 'Self::Itp => "itp",'
+anchor = '| Self::Typed(codec) => &codec.name,'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:units:envelope-admission'
 kind = 'table'
-note = 'The archive endpoint name remains fixed in the conversion engine.'
+note = 'Every endpoint takes its name from its registration, the file of a unit too.'
 
 [[selector]]
 id = 'selector:isotrip-convert:format-parse'
 path = 'crates/isotrip-convert/src/plan.rs'
-anchor = 'Some("itp") => Format::Itp,'
+anchor = 'Some(Named::Unit(codec)) => Format::Unit(codec),'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:units:envelope-admission'
 kind = 'table'
-note = 'The endpoint parser maps each format name and alias to a variant of the closed enumeration.'
+note = 'The endpoint parser finds each name and alias in the registrations of the receiver.'
 
 [[selector]]
 id = 'selector:isotrip-convert:loss-profile'
 path = 'crates/isotrip-convert/src/report.rs'
-anchor = 'isotrip_profile()'
-count = 2
-state = 'bypass'
+anchor = 'profile: LossProfile::of(definitions)?'
+count = 1
+state = 'definition'
+case = 'case:losses:target-admission'
 kind = 'table'
-note = 'The report checks and renders every ledger against the one fixed loss profile.'
+note = 'A step checks and renders its ledger against the losses that the selected definition states for its target.'
 
 [[selector]]
 id = 'selector:isotrip-convert:observe-itp'
 path = 'crates/isotrip-convert/src/lib.rs'
-anchor = 'Format::Itp => step.exact(),'
+anchor = 'Format::Unit(_) => step.exact(),'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:units:envelope-admission'
 kind = 'dispatch'
-note = 'A write to the archive format is exact by name because the writer reopened and compared it.'
+note = 'The operation that the definition of the unit file selects reopens and compares each product, so its write is exact.'
 
 [[selector]]
 id = 'selector:isotrip-convert:records-csv-source'
@@ -208,11 +219,12 @@ note = 'The registered tree binding supplies the named records accepted by the s
 [[selector]]
 id = 'selector:isotrip-convert:records-typed-original'
 path = 'crates/isotrip-convert/src/records.rs'
-anchor = 'original.profile == 0'
+anchor = 'if let Some(table) = self.table_unit(unit)? {'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:columnar:unit-admission'
 kind = 'dispatch'
-note = 'A projection recognises a typed source by an original of profile 0 and records of profile 2.'
+note = 'A projection recognises a table by the assets that the definition states.'
 
 [[selector]]
 id = 'selector:isotrip-convert:refuse-cover'
@@ -226,39 +238,42 @@ note = 'The writer refuses every document format but CSV and JSON without a matc
 [[selector]]
 id = 'selector:isotrip-convert:refuse-empty-schema'
 path = 'crates/isotrip-convert/src/columnar.rs'
-anchor = 'return Err("empty columnar schema".into());'
+anchor = '|count| count < table.unit.rules().columns)'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:columnar:unit-admission'
 kind = 'refusal'
-note = 'The columnar cover refuses a table without a column.'
-
+note = 'The definition states the fewest columns of an admitted table.'
 
 [[selector]]
 id = 'selector:isotrip-convert:report-witness-format'
 path = 'crates/isotrip-convert/src/rdf_report.rs'
-anchor = '"witnessFormat", "itp".to_owned()'
+anchor = 'self.literal(witness, "witnessFormat", format, None)?;'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:units:envelope-admission'
 kind = 'default'
-note = 'The report names the archive format as the format of every witness.'
+note = 'The report names the registration that carried the witness. The case shows its pin. The unit test of a named witness shows its name, which only the RDF form of the report states.'
 
 [[selector]]
 id = 'selector:isotrip-convert:typed-assets'
 path = 'crates/isotrip-convert/src/columnar.rs'
-anchor = '[original, records] if original.profile == 0 && records.is_matrix() => self'
+anchor = "pub(super) fn table_unit<'u>("
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:columnar:unit-admission'
 kind = 'policy'
-note = 'A typed unit is recognised by two assets of the profiles 0 and 2.'
+note = 'The place, the profile and the media type of each asset come from the definition.'
 
 [[selector]]
 id = 'selector:isotrip-convert:typed-assets-count'
 path = 'crates/isotrip-convert/src/columnar.rs'
-anchor = 'const UNIT_ASSETS: usize = 2;'
+anchor = 'if unit.assets().len() != members.len() {'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:columnar:unit-admission'
 kind = 'policy'
-note = 'A typed unit holds exactly two assets, the original file and its records.'
+note = 'The definition lists the assets of the unit of a table.'
 
 [[selector]]
 id = 'selector:isotrip-convert:typed-refusal'
@@ -271,39 +286,43 @@ note = 'The engine exports a refusal type for the typed formats.'
 
 [[selector]]
 id = 'selector:isotrip-convert:typed-transfer'
-path = 'crates/isotrip-convert/src/lib.rs'
-anchor = 'if source.format.codec().is_some()'
+path = 'crates/isotrip-convert/src/columnar.rs'
+anchor = 'pub(super) fn transfers('
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:columnar:unit-admission'
 kind = 'dispatch'
-note = 'A conversion between two typed formats takes the direct transfer.'
+note = 'The definition decides whether two tables convert by their rows alone.'
 
 [[selector]]
 id = 'selector:isotrip-convert:typed-unit-csv'
 path = 'crates/isotrip-convert/src/columnar.rs'
-anchor = 'Asset::matrix(self.write_companion(&rows)?),'
+anchor = 'TableAsset::Records { profile, .. } => {'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:columnar:unit-admission'
 kind = 'default'
-note = 'A typed unit still requires a second asset with the fixed matrix profile.'
+note = 'The definition decides whether a unit keeps the records, their profile and their writer.'
 
 [[selector]]
 id = 'selector:isotrip-convert:typed-unit-original'
 path = 'crates/isotrip-convert/src/columnar.rs'
 anchor = 'media: format.media().to_owned(),'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:columnar:unit-admission'
 kind = 'policy'
-note = 'A typed unit stores the original file as its first asset under the media type of its format.'
+note = 'The definition states the place and the profile of the source file.'
 
 [[selector]]
 id = 'selector:isotrip-convert:unobserved-names'
 path = 'crates/isotrip-convert/src/lib.rs'
-anchor = 'Format::Itp => ledger.unobserved(name, "unit", &bytes),'
+anchor = 'Format::Rdf(_) | Format::Unit(_) => ledger.unobserved(name, "unit", &bytes),'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:units:envelope-admission'
 kind = 'dispatch'
-note = 'The ledger of a transfer marks archive admission as unobserved and records the selected reader for dataset admission.'
+note = 'The ledger of a transfer marks the admission of a dataset or a unit file as unobserved and records the selected reader.'
 
 [[selector]]
 id = 'selector:isotrip-convert:value'
@@ -318,38 +337,22 @@ note = 'The installed or supplied binding of a document controls the typed write
 [[selector]]
 id = 'selector:isotrip-convert:witness-itp'
 path = 'crates/isotrip-convert/src/lib.rs'
-anchor = 'self.read(Format::Itp, witness)?'
+anchor = 'self.read(Format::Unit(self.witness_file()?.alias().clone()), witness)'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:units:envelope-admission'
 kind = 'default'
-note = 'The witness of every conversion is an archive.'
+note = 'The first registration of a unit file carries the witness of every conversion.'
 
 [[selector]]
 id = 'selector:isotrip-convert:write-itp'
 path = 'crates/isotrip-convert/src/lib.rs'
-anchor = 'Format::Itp => self.archive(self.freeze(carrier)?)?,'
+anchor = 'self.write_file(self.unit_file(&alias)?, self.freeze(carrier)?)?'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:units:envelope-admission'
 kind = 'dispatch'
-note = 'The writer sends the archive format to its own path by name.'
-
-[[selector]]
-id = 'selector:isotrip-convert:write-rdf-permit'
-path = 'crates/isotrip-convert/src/lib.rs'
-anchor = 'if matches!(target.format, Format::Rdf(_)) {'
-count = 1
-state = 'bypass'
-kind = 'dispatch'
-note = 'The writer permits the omission of assets for an RDF target alone.'
-
-[[selector]]
-id = 'selector:isotrip-exchange:bindings'
-path = 'crates/isotrip-exchange/src/lib.rs'
-anchor = 'pub fn bindings('
-count = 1
-state = 'bypass'
-kind = 'entry'
-note = 'The exchange exports the bindings of the climate mappings.'
+note = 'The definition of the target admits the write and gives its pin before this call. The writer has one envelope, so this call selects no octets.'
 
 [[selector]]
 id = 'selector:isotrip-exchange:execute'
@@ -364,11 +367,12 @@ note = 'Resolve the pinned protocol under the current receiver capabilities befo
 [[selector]]
 id = 'selector:isotrip-exchange:refuse-contract-loss'
 path = 'crates/isotrip-exchange/src/contract.rs'
-anchor = '|| !self.allow_loss.is_empty()'
+anchor = '.any(|loss| !rules.waivers.contains(loss))'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:exchange:contract-admission'
 kind = 'refusal'
-note = 'The contract reader refuses a contract that allows a loss.'
+note = 'The selected contract declares the losses that a request may waive.'
 
 [[selector]]
 id = 'selector:isotrip-gpd:refuse-binding-mapping'
@@ -425,158 +429,84 @@ kind = 'policy'
 note = 'A binding is written only for the asset profiles 1 and 2.'
 
 [[selector]]
-id = 'selector:isotrip-ledger:canonical-codec'
-path = 'crates/isotrip-ledger/src/lib.rs'
-anchor = "pub fn canonical_codec_name(name: &str) -> &'static str {"
-count = 1
-state = 'bypass'
-kind = 'table'
-note = 'The canonical spelling of each codec name is a closed match.'
-
-[[selector]]
-id = 'selector:isotrip-ledger:capabilities'
-path = 'crates/isotrip-ledger/src/lib.rs'
-anchor = 'fn capabilities(name: &str) -> Capabilities {'
-count = 1
-state = 'bypass'
-kind = 'table'
-note = 'The capabilities of each codec are a closed match on its name.'
-
-[[selector]]
-id = 'selector:isotrip-ledger:pair-loss'
-path = 'crates/isotrip-ledger/src/lib.rs'
-anchor = 'pub fn pair_loss_ledger(from: &str, to: &str) -> LossLedger {'
-count = 1
-state = 'bypass'
-kind = 'table'
-note = 'The registry matches the target name of a pair to its losses.'
-
-[[selector]]
-id = 'selector:isotrip-ledger:projection-codecs'
-path = 'crates/isotrip-ledger/src/lib.rs'
-anchor = 'pub const PROJECTION_CODECS: &[&str] = &['
-count = 1
-state = 'bypass'
-kind = 'table'
-note = 'The registry names the projection codecs in a fixed list.'
-
-[[selector]]
-id = 'selector:isotrip-ledger:registry-entries'
-path = 'crates/isotrip-ledger/src/lib.rs'
-anchor = 'fn registry_entries() -> Vec<LossEntry> {'
-count = 1
-state = 'bypass'
-kind = 'table'
-note = 'The registry assembles its built-in pairs from the lists of codec names.'
-
-[[selector]]
 id = 'selector:isotrip-ledger:registry-unit-rdf'
 path = 'crates/isotrip-ledger/src/lib.rs'
-anchor = 'contract_profile("unit", to, &[conversion::ASSET])'
+anchor = '[("rdf-1.2-dataset", LossTarget::Dataset)]'
 count = 1
 state = 'definition'
 case = 'case:datasets:direction-admission'
 kind = 'table'
-note = 'The unit export registry derives the dataset targets from the published carriers.'
+note = 'The registry adds the dataset itself to the carriers of the installed catalog, since the dataset is a model and no carrier. The definition states the losses of that target. No reply of the command holds the list, so a unit test compares it with its saved bytes.'
 
 [[selector]]
 id = 'selector:isotrip-ledger:registry-unit-tabular'
 path = 'crates/isotrip-ledger/src/lib.rs'
-anchor = 'isotrip_format::Storage::Matrix(_) | isotrip_format::Storage::Tree(_)'
+anchor = 'LossTarget::of(&spec.storage)?'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:losses:target-admission'
 kind = 'table'
-note = 'The unit export contract selects two storage models from the installed catalog.'
-
-[[selector]]
-id = 'selector:isotrip-ledger:research-object-codecs'
-path = 'crates/isotrip-ledger/src/lib.rs'
-anchor = 'pub const RESEARCH_OBJECT_CODECS: &[&str] = &['
-count = 1
-state = 'bypass'
-kind = 'table'
-note = 'The registry names the research object codecs in a fixed list.'
-
-[[selector]]
-id = 'selector:isotrip-ledger:schema-import-codecs'
-path = 'crates/isotrip-ledger/src/lib.rs'
-anchor = 'pub const SCHEMA_IMPORT_CODECS: &[&str] = &['
-count = 1
-state = 'bypass'
-kind = 'table'
-note = 'The registry names the schema import codecs in a fixed list.'
-
-[[selector]]
-id = 'selector:isotrip-ledger:syntax-codecs'
-path = 'crates/isotrip-ledger/src/lib.rs'
-anchor = 'const SYNTAX_CODECS: &[&str] = &['
-count = 1
-state = 'bypass'
-kind = 'table'
-note = 'The registry names the RDF syntax codecs and the wire format in a fixed list.'
-
-[[selector]]
-id = 'selector:isotrip-ledger:transcode-entries'
-path = 'crates/isotrip-ledger/src/lib.rs'
-anchor = 'fn transcode_and_shapes_entries() -> Vec<LossEntry> {'
-count = 1
-state = 'bypass'
-kind = 'table'
-note = 'The registry lists the transcode pairs of the codecs by name.'
+note = 'The registry lists the losses that the installed definition states for the model of each carrier. No reply of the command holds that list, so a unit test compares it with its saved bytes.'
 
 [[selector]]
 id = 'selector:isotrip-model:asset-media'
 path = 'crates/isotrip-model/src/profiles.rs'
-anchor = '(1 | 4, "application/json") | (2, "text/csv") | (3, "text/plain" | "text/markdown")'
+anchor = 'AssetRule::admitting(options.profiles, asset.profile, &asset.media)'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:units:asset-admission'
 kind = 'table'
-note = 'The media types that each asset profile admits are a closed match.'
+note = 'The definition of a unit file states the media types that each asset profile admits.'
 
 [[selector]]
 id = 'selector:isotrip-model:asset-profile-bom'
 path = 'crates/isotrip-model/src/profiles.rs'
-anchor = 'asset.profile != 3 &&'
+anchor = '''if !rule.mark && text.starts_with('\u{feff}')'''
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:units:asset-admission'
 kind = 'dispatch'
-note = 'The unit builder refuses a byte order mark for every asset profile but one by number.'
+note = 'The rule of an asset states whether its source can start with a byte order mark. A unit test changes it for lines.'
 
 [[selector]]
 id = 'selector:isotrip-model:asset-profile-json'
 path = 'crates/isotrip-model/src/profiles.rs'
-anchor = '1 => out.tree(text, options.tree, stop)?,'
+anchor = 'AssetContent::Values => out.tree(text()?, options.tree, stop)?,'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:units:asset-admission'
 kind = 'dispatch'
-note = 'The unit builder sends each wire profile code to its statement writer by number.'
+note = 'The content that a rule states selects the statement writer of an asset.'
 
 [[selector]]
 id = 'selector:isotrip-model:asset-profile-zero'
 path = 'crates/isotrip-model/src/profiles.rs'
-anchor = 'if asset.profile != 0 {'
+anchor = 'AssetContent::Opaque => {}'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:units:asset-admission'
 kind = 'dispatch'
-note = 'The unit builder reads the source of every asset but profile 0 as text.'
+note = 'A source is octets, and not text, where its rule states opaque content.'
 
 [[selector]]
 id = 'selector:isotrip-model:binding-json'
 path = 'crates/isotrip-model/src/profiles.rs'
-anchor = 'binding.profile == 1'
+anchor = 'content == Some(AssetContent::Values)'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:units:asset-admission'
 kind = 'dispatch'
-note = 'A binding reads its source as JSON when its profile is 1 and as CSV otherwise.'
+note = 'A binding reads its source by the content that the rule of that asset states. A unit test reads rows under the first profile.'
 
 [[selector]]
 id = 'selector:isotrip-model:refuse-csv-bom'
 path = 'crates/isotrip-model/src/profiles.rs'
 anchor = 'return Err(profile_error("initial byte order mark"));'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:units:asset-admission'
 kind = 'refusal'
-note = 'The unit admission rule refuses a byte order mark for each text asset except lines.'
+note = 'The refusal of a byte order mark follows the rule of the asset. A unit test changes it for lines.'
 
 [[selector]]
 id = 'selector:isotrip-profile:display-list'
@@ -761,7 +691,7 @@ note = 'The asynchronous twin of the framed stream reader yields the frames of a
 [[selector]]
 id = 'selector:isotrip-value:stream-stage'
 path = 'crates/isotrip-value/src/stream.rs'
-anchor = 'pub fn stage('
+anchor = 'pub fn stage_bytes('
 count = 1
 state = 'annotation'
 kind = 'entry'
@@ -788,20 +718,22 @@ note = 'The writer decides in code that the Compact mode admits no assets.'
 [[selector]]
 id = 'selector:isotrip-wire:csv-media'
 path = 'crates/isotrip-wire/src/assets.rs'
-anchor = '(2, "text/csv")'
+anchor = 'AssetRule::reading(admission.profiles, AssetContent::Rows)'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:units:asset-admission'
 kind = 'default'
-note = 'The wire reader gives a table part of the record kind 0x33 the CSV profile and media type.'
+note = 'A table record states no profile. It takes the profile and the media type of the rule that reads rows.'
 
 [[selector]]
 id = 'selector:isotrip-wire:map-layout'
 path = 'crates/isotrip-wire/src/assets/map.rs'
-anchor = '(2, 3, 0) => Layout::Lines,'
+anchor = '(2, AssetContent::Lines, 0) => Layout::Lines,'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:units:asset-admission'
 kind = 'policy'
-note = 'The map record of an asset selects its layout by the pair of its tag and its profile.'
+note = 'The map record of an asset selects its layout by the pair of its tag and the content that its rule states.'
 
 [[selector]]
 id = 'selector:isotrip-wire:map-part'
@@ -842,11 +774,12 @@ note = 'Composition admits a fixed unit repack route alongside the selected matr
 [[selector]]
 id = 'selector:isotrip:command-profile'
 path = 'crates/isotrip/src/command.rs'
-anchor = 'if doc["op"] == "profile" {'
+anchor = 'if doc["op"] == local.registry.declared_protocol()?.operation {'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:exchange:protocol-admission'
 kind = 'entry'
-note = 'The command interface sends the profile operation to the exchange by name.'
+note = 'The selected protocol names the operation that reaches the exchange.'
 
 [[selector]]
 id = 'selector:isotrip:command-transcode'
@@ -914,11 +847,12 @@ note = 'The native route tests the target against the fixed list of wire modes.'
 [[selector]]
 id = 'selector:isotrip:refuse-control-revision'
 path = 'crates/isotrip/src/control.rs'
-anchor = 'if self.revision != "0.3" {'
+anchor = 'if owner.token != format!('
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:host:command-admission'
 kind = 'refusal'
-note = 'The control reader admits the revision 0.3 only.'
+note = 'The edition of the control definition states the admitted revision.'
 
 [[selector]]
 id = 'selector:isotrip:route-admission'

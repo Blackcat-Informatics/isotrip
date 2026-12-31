@@ -3,7 +3,7 @@
 
 //! RDF terms of fixed state layout fields: the admitted domain round-trips
 //! as canonical terms, a noncanonical lexical form is kept by value or
-//! declined under exact term fidelity, and terms outside the layout's domain
+//! declined under exact term spelling, and terms outside the layout's domain
 //! are refused before any byte changes. The written image is published as a
 //! hex golden under `tests/golden/`.
 
@@ -14,10 +14,8 @@ use typed_literal::literal;
 
 use purrdf_testkit::text::hex_dump;
 
-use isotrip_rdf::resource::{
-    Cardinality, Field, LayoutBinding, LayoutTermError, Mapping, TermFidelity, ValueError,
-    ValueKind,
-};
+use isotrip_format::{FieldTerm, TermForm, TermSpelling};
+use isotrip_rdf::resource::{LayoutBinding, LayoutTermError, ValueError};
 use isotrip_value::layout::{
     DictionarySpec, EntrySpec, FieldSpec, InstanceId, KindSpec, Layout, LayoutSpec, PhysicalSpec,
     PlacementSpec, SchemaSpec, SharedLayout, StateImage, TableSpec,
@@ -25,6 +23,9 @@ use isotrip_value::layout::{
 use purrdf_core::TermValue;
 use purrdf_xsd::XsdDatatype;
 use {isotrip_model as _, purrdf_hash as _, purrdf_iri as _, purrdf_lex as _, purrdf_rdf as _};
+
+/// The candidate ceiling of the overlap proof that these layouts need.
+const CANDIDATES: u64 = 1 << 22;
 
 const EX: &str = "http://example.org/";
 
@@ -141,79 +142,57 @@ fn layout() -> SharedLayout {
             reserved: vec![],
         },
     };
-    Layout::compile_shared(spec).expect("the declaration compiles")
+    Layout::compile_shared(spec, CANDIDATES).expect("the declaration compiles")
 }
 
-const FIELDS: &[Field<'static>] = &[
-    Field::literal::<i64>(
-        "temperature",
-        "http://example.org/temperature",
-        Cardinality::Optional,
-        XsdDatatype::Short,
-    ),
-    Field::literal::<u64>(
-        "exposure",
-        "http://example.org/exposure",
-        Cardinality::Scalar,
-        XsdDatatype::UnsignedShort,
-    ),
-    Field {
-        name: "level",
-        predicate: "http://example.org/level",
-        cardinality: Cardinality::Scalar,
-        value: ValueKind::Reference {
-            class: "http://example.org/Level",
-        },
-    },
-    Field::literal::<String>(
-        "label",
-        "http://example.org/label",
-        Cardinality::Scalar,
-        XsdDatatype::String,
-    ),
-    Field::literal::<String>(
-        "load",
-        "http://example.org/load",
-        Cardinality::Scalar,
-        XsdDatatype::Decimal,
-    ),
-    Field::literal::<bool>(
-        "flag",
-        "http://example.org/flag",
-        Cardinality::Scalar,
-        XsdDatatype::Boolean,
-    ),
-    Field::literal::<isotrip_value::Bytes>(
-        "tag",
-        "http://example.org/tag",
-        Cardinality::Scalar,
-        XsdDatatype::HexBinary,
-    ),
-    Field::literal::<u64>(
-        "total",
-        "http://example.org/total",
-        Cardinality::Scalar,
-        XsdDatatype::UnsignedLong,
-    ),
-    Field::literal::<i64>(
-        "count",
-        "http://example.org/count",
-        Cardinality::Scalar,
-        XsdDatatype::Int,
-    ),
-];
+/// A literal of `datatype`, or a reference to a dictionary entry.
+fn term(field: u32, datatype: Option<XsdDatatype>) -> FieldTerm {
+    let form = datatype.map_or(TermForm::Reference, |datatype| TermForm::Literal {
+        datatype: datatype.iri().to_owned(),
+    });
+    FieldTerm { field, form }
+}
 
-const ASSIGNMENTS: &[(&str, u32)] = &[
-    ("temperature", 1),
-    ("exposure", 2),
-    ("level", 4),
-    ("label", 5),
-    ("load", 6),
-    ("flag", 7),
-    ("tag", 8),
-    ("total", 9),
-    ("count", 10),
-];
+fn terms() -> Vec<FieldTerm> {
+    use XsdDatatype as D;
+    [
+        (1, Some(D::Short)),
+        (2, Some(D::UnsignedShort)),
+        (4, None),
+        (5, Some(D::String)),
+        (6, Some(D::Decimal)),
+        (7, Some(D::Boolean)),
+        (8, Some(D::HexBinary)),
+        (9, Some(D::UnsignedLong)),
+        (10, Some(D::Int)),
+    ]
+    .map(|(field, datatype)| term(field, datatype))
+    .to_vec()
+}
+
+/// The identifier of a field of [`layout`].
+#[expect(clippy::expect_used, reason = "a test names only declared fields")]
+fn id(name: &str) -> u32 {
+    let names = [
+        "temperature",
+        "exposure",
+        "temperature-present",
+        "level",
+        "label",
+        "load",
+        "flag",
+        "tag",
+        "total",
+        "count",
+    ];
+    let position = names.iter().position(|n| *n == name).expect("a field name");
+    u32::try_from(position).expect("a small position") + 1
+}
+
+#[expect(clippy::expect_used, reason = "the fixture binds its own terms")]
+fn bind(layout: &SharedLayout, spelling: TermSpelling) -> LayoutBinding<'_> {
+    LayoutBinding::new(&terms(), spelling, layout).expect("bindable")
+}
 
 /// Every admitted kind round-trips as its canonical term under the declared
 /// mapping, including the largest unsigned 64-bit value, a scaled decimal, an
@@ -221,8 +200,7 @@ const ASSIGNMENTS: &[(&str, u32)] = &[
 #[test]
 fn the_admitted_rdf_domain_round_trips() {
     let layout = layout();
-    let mapping = Mapping::new("http://example.org/Reading", FIELDS).expect("valid mapping");
-    let binding = LayoutBinding::new(&mapping, &layout, ASSIGNMENTS).expect("bindable");
+    let exact = bind(&layout, TermSpelling::Exact);
     let mut image =
         StateImage::new(SharedLayout::clone(&layout), InstanceId([7; 16])).expect("allocated");
     let terms = [
@@ -243,92 +221,81 @@ fn the_admitted_rdf_domain_round_trips() {
         ("count", 0, literal("-2147483648", XsdDatatype::Int)),
     ];
     for (name, index, term) in &terms {
-        binding
-            .write(&mut image, name, *index, Some(term), TermFidelity::Exact)
+        exact
+            .write(&mut image, id(name), *index, Some(term))
             .expect("an admitted canonical term");
     }
     let present = literal("-12", XsdDatatype::Short);
-    binding
-        .write(
-            &mut image,
-            "temperature",
-            2,
-            Some(&present),
-            TermFidelity::Exact,
-        )
+    exact
+        .write(&mut image, id("temperature"), 2, Some(&present))
         .expect("a present governed element");
     assert_eq!(
-        binding.read(&image, "temperature", 2).expect("readable"),
+        exact.read(&image, id("temperature"), 2).expect("readable"),
         Some(present)
     );
-    binding
-        .write(&mut image, "temperature", 2, None, TermFidelity::Exact)
+    exact
+        .write(&mut image, id("temperature"), 2, None)
         .expect("a governed field can be absent");
     for (name, index, term) in &terms {
         assert_eq!(
-            binding
-                .read(&image, name, *index)
+            exact
+                .read(&image, id(name), *index)
                 .expect("readable")
                 .as_ref(),
             Some(term)
         );
     }
     assert_eq!(
-        binding.read(&image, "temperature", 2).expect("readable"),
+        exact.read(&image, id("temperature"), 2).expect("readable"),
         None
     );
     assert_eq!(image.as_bytes()[21..29], [0xff; 8]);
     purrdf_testkit::assert_golden!("layout_terms_40.hex", &hex_dump(image.as_bytes()));
 }
 
-/// `"+02"^^xsd:int` is declined when exact term fidelity is required and
+/// `"+02"^^xsd:int` is declined when exact term spelling is required and
 /// leaves the image unchanged; stored by value it reads back as `"2"`. The
-/// canonical neighbour is accepted under exact fidelity.
+/// canonical neighbour is accepted under exact spelling.
 #[test]
 fn a_noncanonical_lexical_form_is_kept_by_value_or_declined() {
     let layout = layout();
-    let mapping = Mapping::new("http://example.org/Reading", FIELDS).expect("valid mapping");
-    let binding = LayoutBinding::new(&mapping, &layout, ASSIGNMENTS).expect("bindable");
+    let exact = bind(&layout, TermSpelling::Exact);
+    let by_value = bind(&layout, TermSpelling::Value);
     let mut image =
         StateImage::new(SharedLayout::clone(&layout), InstanceId([7; 16])).expect("allocated");
     let before = image.as_bytes().to_vec();
     let plus = literal("+02", XsdDatatype::Int);
-    let declined = binding.write(&mut image, "count", 0, Some(&plus), TermFidelity::Exact);
+    let declined = exact.write(&mut image, id("count"), 0, Some(&plus));
     assert!(matches!(
         declined,
         Err(LayoutTermError::Value {
-            field: "count",
+            field: 10,
             cause: ValueError::LexicalIdentity
         })
     ));
     assert_eq!(image.as_bytes(), before.as_slice());
-    binding
-        .write(&mut image, "count", 0, Some(&plus), TermFidelity::Value)
+    by_value
+        .write(&mut image, id("count"), 0, Some(&plus))
         .expect("the value of a lexical form in the lexical space");
     assert_eq!(
-        binding.read(&image, "count", 0).expect("readable"),
+        exact.read(&image, id("count"), 0).expect("readable"),
         Some(literal("2", XsdDatatype::Int))
     );
-    binding
+    exact
         .write(
             &mut image,
-            "count",
+            id("count"),
             0,
             Some(&literal("2", XsdDatatype::Int)),
-            TermFidelity::Exact,
         )
         .expect("the canonical neighbour");
     let lower = literal("00ff", XsdDatatype::HexBinary);
-    assert!(
-        binding
-            .write(&mut image, "tag", 0, Some(&lower), TermFidelity::Exact)
-            .is_err()
-    );
-    binding
-        .write(&mut image, "tag", 0, Some(&lower), TermFidelity::Value)
+    assert!(exact.write(&mut image, id("tag"), 0, Some(&lower)).is_err());
+    by_value
+        .write(&mut image, id("tag"), 0, Some(&lower))
         .expect("by value");
     assert_eq!(
-        binding.read(&image, "tag", 0).expect("readable"),
+        exact.read(&image, id("tag"), 0).expect("readable"),
         Some(literal("00FF", XsdDatatype::HexBinary))
     );
 }
@@ -336,47 +303,34 @@ fn a_noncanonical_lexical_form_is_kept_by_value_or_declined() {
 #[test]
 fn a_negative_zero_unsigned_is_zero_by_value_and_refused_exactly() {
     let layout = layout();
-    let mapping = Mapping::new("http://example.org/Reading", FIELDS).expect("valid mapping");
-    let binding = LayoutBinding::new(&mapping, &layout, ASSIGNMENTS).expect("bindable");
+    let exact = bind(&layout, TermSpelling::Exact);
+    let by_value = bind(&layout, TermSpelling::Value);
     let mut image =
         StateImage::new(SharedLayout::clone(&layout), InstanceId([7; 16])).expect("allocated");
-    binding
+    exact
         .write(
             &mut image,
-            "exposure",
+            id("exposure"),
             0,
             Some(&literal("46", XsdDatatype::UnsignedShort)),
-            TermFidelity::Exact,
         )
         .expect("a nonzero exposure");
     let before = image.as_bytes().to_vec();
     let negative_zero = literal("-0", XsdDatatype::UnsignedShort);
-    let declined = binding.write(
-        &mut image,
-        "exposure",
-        0,
-        Some(&negative_zero),
-        TermFidelity::Exact,
-    );
+    let declined = exact.write(&mut image, id("exposure"), 0, Some(&negative_zero));
     assert!(matches!(
         declined,
         Err(LayoutTermError::Value {
-            field: "exposure",
+            field: 2,
             cause: ValueError::LexicalIdentity
         })
     ));
     assert_eq!(image.as_bytes(), before.as_slice());
-    binding
-        .write(
-            &mut image,
-            "exposure",
-            0,
-            Some(&negative_zero),
-            TermFidelity::Value,
-        )
+    by_value
+        .write(&mut image, id("exposure"), 0, Some(&negative_zero))
         .expect("negative zero is zero by value");
     assert_eq!(
-        binding.read(&image, "exposure", 0).expect("readable"),
+        exact.read(&image, id("exposure"), 0).expect("readable"),
         Some(literal("0", XsdDatatype::UnsignedShort))
     );
 }
@@ -386,8 +340,8 @@ fn a_negative_zero_unsigned_is_zero_by_value_and_refused_exactly() {
 #[test]
 fn terms_outside_the_domain_are_refused() {
     let layout = layout();
-    let mapping = Mapping::new("http://example.org/Reading", FIELDS).expect("valid mapping");
-    let binding = LayoutBinding::new(&mapping, &layout, ASSIGNMENTS).expect("bindable");
+    let exact = bind(&layout, TermSpelling::Exact);
+    let by_value = bind(&layout, TermSpelling::Value);
     let mut image =
         StateImage::new(SharedLayout::clone(&layout), InstanceId([7; 16])).expect("allocated");
     let cases = [
@@ -425,65 +379,45 @@ fn terms_outside_the_domain_are_refused() {
     for (name, refused, admitted) in cases {
         let before = image.as_bytes().to_vec();
         assert!(
-            binding
-                .write(&mut image, name, 0, Some(&refused), TermFidelity::Value)
+            by_value
+                .write(&mut image, id(name), 0, Some(&refused))
                 .is_err(),
             "{name} admitted {refused:?}"
         );
         assert_eq!(image.as_bytes(), before.as_slice());
-        binding
-            .write(&mut image, name, 0, Some(&admitted), TermFidelity::Exact)
+        exact
+            .write(&mut image, id(name), 0, Some(&admitted))
             .expect("the neighbouring term");
     }
 }
 
-/// A binding is refused for a floating-point datatype, an integer datatype
-/// that cannot hold every stored value and a cardinality that disagrees
-/// with the presence map. The neighbouring declarations bind.
+/// A term is refused for a floating-point datatype, an integer datatype that
+/// cannot hold every stored value, a name that is no datatype, a form that the
+/// kind does not have and a presence map. The neighbouring declarations bind.
 #[test]
 fn bindings_outside_the_domain_are_refused() {
     let layout = layout();
-    let refused: [(Field<'static>, u32); 3] = [
-        (
-            Field::literal::<f64>(
-                "load",
-                "http://example.org/load",
-                Cardinality::Scalar,
-                XsdDatatype::Double,
-            ),
-            6,
-        ),
-        (
-            Field::literal::<u64>(
-                "exposure",
-                "http://example.org/exposure",
-                Cardinality::Scalar,
-                XsdDatatype::UnsignedByte,
-            ),
-            2,
-        ),
-        (
-            Field::literal::<i64>(
-                "temperature",
-                "http://example.org/temperature",
-                Cardinality::Scalar,
-                XsdDatatype::Short,
-            ),
-            1,
-        ),
-    ];
-    for (declared, id) in refused {
-        let fields = [declared];
-        let mapping = Mapping::new("http://example.org/Reading", &fields).expect("valid mapping");
-        let error = LayoutBinding::new(&mapping, &layout, &[(declared.name, id)])
+    let unknown = FieldTerm {
+        field: 2,
+        form: TermForm::Literal {
+            datatype: EX.to_owned(),
+        },
+    };
+    for refused in [
+        term(6, Some(XsdDatatype::Double)),
+        term(2, Some(XsdDatatype::UnsignedByte)),
+        term(2, None),
+        term(3, Some(XsdDatatype::Boolean)),
+        unknown,
+    ] {
+        let error = LayoutBinding::new(&[refused], TermSpelling::Exact, &layout)
             .expect_err("outside the layout domain");
         assert!(
             matches!(error, LayoutTermError::Binding { .. }),
             "{error:?}"
         );
     }
-    let mapping = Mapping::new("http://example.org/Reading", FIELDS).expect("valid mapping");
-    LayoutBinding::new(&mapping, &layout, ASSIGNMENTS).expect("the neighbouring declarations");
+    LayoutBinding::new(&terms(), TermSpelling::Exact, &layout).expect("the neighbouring terms");
 }
 
 /// A scaled field with one unsigned 64-bit count and a reference table, for
@@ -532,31 +466,17 @@ fn scaled_layout(table_value: &[u8]) -> SharedLayout {
             reserved: vec![],
         },
     };
-    Layout::compile_shared(spec).expect("the declaration compiles")
+    Layout::compile_shared(spec, CANDIDATES).expect("the declaration compiles")
 }
 
-const SCALED_FIELDS: &[Field<'static>] = &[
-    Field::literal::<String>(
-        "big",
-        "http://example.org/big",
-        Cardinality::Scalar,
-        XsdDatatype::Decimal,
-    ),
-    Field::literal::<String>(
-        "small",
-        "http://example.org/small",
-        Cardinality::Scalar,
-        XsdDatatype::Decimal,
-    ),
-    Field::literal::<String>(
-        "label",
-        "http://example.org/label",
-        Cardinality::Scalar,
-        XsdDatatype::String,
-    ),
-];
-
-const SCALED_ASSIGNMENTS: &[(&str, u32)] = &[("big", 1), ("small", 2), ("label", 3)];
+fn scaled_terms() -> [FieldTerm; 3] {
+    [
+        (1, XsdDatatype::Decimal),
+        (2, XsdDatatype::Decimal),
+        (3, XsdDatatype::String),
+    ]
+    .map(|(field, datatype)| term(field, Some(datatype)))
+}
 
 /// The decimal scale is applied before the count narrows: the largest 64-bit
 /// count at exponent 20 and a zero at exponent -39 both write and read back,
@@ -565,17 +485,14 @@ const SCALED_ASSIGNMENTS: &[(&str, u32)] = &[("big", 1), ("small", 2), ("label",
 #[test]
 fn a_scale_is_applied_before_the_count_narrows() {
     let layout = scaled_layout(b"alpha");
-    let mapping = Mapping::new("http://example.org/Scaled", SCALED_FIELDS).expect("valid mapping");
-    let binding = LayoutBinding::new(&mapping, &layout, SCALED_ASSIGNMENTS).expect("bindable");
+    let binding =
+        LayoutBinding::new(&scaled_terms(), TermSpelling::Exact, &layout).expect("bindable");
     let mut image =
         StateImage::new(SharedLayout::clone(&layout), InstanceId([3; 16])).expect("allocated");
-    for (field, text) in [
-        ("big", "1844674407370955161500000000000000000000"),
-        ("small", "0"),
-    ] {
+    for (field, text) in [(1, "1844674407370955161500000000000000000000"), (2, "0")] {
         let term = literal(text, XsdDatatype::Decimal);
         binding
-            .write(&mut image, field, 0, Some(&term), TermFidelity::Exact)
+            .write(&mut image, field, 0, Some(&term))
             .expect("a whole count at the field's scale");
         assert_eq!(
             binding.read(&image, field, 0).expect("readable"),
@@ -584,13 +501,11 @@ fn a_scale_is_applied_before_the_count_narrows() {
     }
     let fractional = literal("1.5", XsdDatatype::Decimal);
     assert!(
-        binding
-            .write(&mut image, "big", 0, Some(&fractional), TermFidelity::Exact)
-            .is_err(),
+        binding.write(&mut image, 1, 0, Some(&fractional)).is_err(),
         "a count below one unit is not whole"
     );
     let refused = scaled_layout(&[0]);
-    let error = LayoutBinding::new(&mapping, &refused, SCALED_ASSIGNMENTS)
+    let error = LayoutBinding::new(&scaled_terms(), TermSpelling::Exact, &refused)
         .expect_err("a NUL entry is not an xsd:string");
     assert!(
         matches!(error, LayoutTermError::Binding { .. }),
@@ -599,22 +514,22 @@ fn a_scale_is_applied_before_the_count_narrows() {
 }
 
 /// A decimal field with exponent -1 admits only the canonical spelling under
-/// exact fidelity: `-0`, a trailing zero and a plus sign are refused there and
+/// exact spelling: `-0`, a trailing zero and a plus sign are refused there and
 /// accepted by value, and every read is the canonical spelling of the count.
 #[test]
 fn a_decimal_spelling_is_canonical_under_exact_fidelity() {
     let layout = layout();
-    let mapping = Mapping::new("http://example.org/Reading", FIELDS).expect("valid mapping");
-    let binding = LayoutBinding::new(&mapping, &layout, ASSIGNMENTS).expect("bindable");
+    let exact = bind(&layout, TermSpelling::Exact);
+    let by_value = bind(&layout, TermSpelling::Value);
     let mut image =
         StateImage::new(SharedLayout::clone(&layout), InstanceId([5; 16])).expect("allocated");
     for spelling in ["-0", "1.50", "0.0"] {
         let term = literal(spelling, XsdDatatype::Decimal);
         assert!(
             matches!(
-                binding.write(&mut image, "load", 0, Some(&term), TermFidelity::Exact),
+                exact.write(&mut image, id("load"), 0, Some(&term)),
                 Err(LayoutTermError::Value {
-                    field: "load",
+                    field: 6,
                     cause: ValueError::LexicalIdentity
                 })
             ),
@@ -622,17 +537,16 @@ fn a_decimal_spelling_is_canonical_under_exact_fidelity() {
         );
     }
     for (spelling, canonical) in [("-0", "0"), ("1.50", "1.5"), ("+1.5", "1.5"), ("-0.0", "0")] {
-        binding
+        by_value
             .write(
                 &mut image,
-                "load",
+                id("load"),
                 0,
                 Some(&literal(spelling, XsdDatatype::Decimal)),
-                TermFidelity::Value,
             )
             .expect("admitted by value");
         assert_eq!(
-            binding.read(&image, "load", 0).expect("readable"),
+            exact.read(&image, id("load"), 0).expect("readable"),
             Some(literal(canonical, XsdDatatype::Decimal)),
             "{spelling} reads canonically"
         );

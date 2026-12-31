@@ -72,30 +72,30 @@ count = 1
 
 [[row]]
 id = 'direction:isotrip-convert:conversion-report-json-write'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-convert/src/report.rs'
-anchor = 'fn render(ledger: &Ledger'
+anchor = 'let bytes = definition.encode('
 count = 1
 
 [[row]]
 id = 'direction:isotrip-convert:conversion-report-trig-write'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-convert/src/rdf_report.rs'
-anchor = 'pub(super) fn trig('
+anchor = 'pub(super) fn dataset('
 count = 1
 
 [[row]]
 id = 'direction:isotrip-convert:csv-cover'
 state = 'definition'
 path = 'crates/isotrip-convert/src/lib.rs'
-anchor = 'let asset = Asset::matrix(source);'
+anchor = 'let asset = Asset::reading(self.asset_rules(), AssetContent::Rows, source)'
 count = 1
 
 [[row]]
 id = 'direction:isotrip-convert:csv-records-read'
 state = 'definition'
 path = 'crates/isotrip-convert/src/records.rs'
-anchor = 'self.companion()?.read(&asset.source, false, self.stop)?'
+anchor = 'self.matrix_asset()?.read(&asset.source, false, self.stop)?'
 count = 1
 
 [[row]]
@@ -128,14 +128,14 @@ count = 1
 
 [[row]]
 id = 'direction:isotrip-exchange:climate-context-read'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-exchange/src/climate.rs'
-anchor = 'fn context(value: Value) -> Option<(String, Residual)>'
+anchor = 'let Residual(format, items) = map.records.residual.decode(witness, stop)?;'
 count = 1
 
 [[row]]
 id = 'direction:isotrip-exchange:climate-context-write'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-exchange/src/climate.rs'
 anchor = 'pub(super) fn residual('
 count = 1
@@ -177,28 +177,28 @@ count = 1
 
 [[row]]
 id = 'direction:isotrip-exchange:json-document-read'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-exchange/src/document.rs'
-anchor = 'pub fn read(text: &str, limits: json::Limits'
+anchor = 'binding.decode::<Open>(bytes, stop)'
 count = 1
 
 [[row]]
 id = 'direction:isotrip-exchange:logical-rows-write'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-exchange/src/logical.rs'
 anchor = 'pub(super) fn rows('
 count = 1
 
 [[row]]
 id = 'direction:isotrip-exchange:projection-write'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-exchange/src/contract.rs'
-anchor = 'pub(super) fn projection(&self, view: &Projection)'
+anchor = 'pub(super) fn projection(&self, view: &Projection, stop: &Cancellation)'
 count = 1
 
 [[row]]
 id = 'direction:isotrip-exchange:realization-write'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-exchange/src/contract.rs'
 anchor = 'pub(super) fn realization('
 count = 1
@@ -288,24 +288,17 @@ anchor = "pub fn analyze<'a>("
 count = 1
 
 [[row]]
-id = 'direction:isotrip-ledger:gts-loss-matrix-json-write'
-state = 'bypass'
-path = 'crates/isotrip-ledger/src/lib.rs'
-anchor = 'pub fn rdf_gts_loss_matrix_json('
-count = 1
-
-[[row]]
 id = 'direction:isotrip-ledger:loss-ledger-json-write'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-ledger/src/lib.rs'
-anchor = 'pub fn render_json_in('
+anchor = 'pub fn document_in('
 count = 1
 
 [[row]]
 id = 'direction:isotrip-ledger:loss-matrix-json-write'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-ledger/src/lib.rs'
-anchor = 'pub fn loss_matrix_json('
+anchor = 'pub fn loss_matrix('
 count = 1
 
 [[row]]
@@ -485,14 +478,14 @@ count = 1
 
 [[row]]
 id = 'direction:isotrip-rdf:layout-binding-read'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-rdf/src/resource/layout.rs'
 anchor = 'pub fn read<B: AsRef<[u8]>>('
 count = 1
 
 [[row]]
 id = 'direction:isotrip-rdf:layout-binding-write'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-rdf/src/resource/layout.rs'
 anchor = 'pub fn write<B: AsRef<[u8]> + AsMut<[u8]>>('
 count = 1
@@ -597,22 +590,22 @@ count = 1
 
 [[row]]
 id = 'direction:isotrip-value:frame-read'
-state = 'bypass'
-path = 'crates/isotrip-value/src/stream.rs'
+state = 'definition'
+path = 'crates/isotrip-tree/src/events.rs'
 anchor = "pub fn read<'a, T: Decode<'a>>("
 count = 1
 
 [[row]]
 id = 'direction:isotrip-value:frame-read-async'
-state = 'bypass'
-path = 'crates/isotrip-value/src/stream.rs'
+state = 'definition'
+path = 'crates/isotrip-tree/src/events.rs'
 anchor = "pub async fn read_async<'a, T: Decode<'a>>("
 count = 1
 
 [[row]]
 id = 'direction:isotrip-value:frame-write'
-state = 'bypass'
-path = 'crates/isotrip-value/src/stream.rs'
+state = 'definition'
+path = 'crates/isotrip-tree/src/events.rs'
 anchor = 'pub fn stage('
 count = 1
 
@@ -632,28 +625,28 @@ count = 1
 
 [[row]]
 id = 'direction:isotrip-value:layout-open'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-value/src/layout/image.rs'
 anchor = 'pub fn open(layout: SharedLayout'
 count = 1
 
 [[row]]
 id = 'direction:isotrip-value:layout-read'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-value/src/layout/image.rs'
 anchor = 'pub fn read(&self, field: FieldRef'
 count = 1
 
 [[row]]
 id = 'direction:isotrip-value:layout-relayout'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-value/src/layout/image.rs'
 anchor = 'pub fn relayout('
 count = 1
 
 [[row]]
 id = 'direction:isotrip-value:layout-write'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-value/src/layout/image.rs'
 anchor = 'pub fn write('
 count = 1
@@ -723,77 +716,77 @@ count = 1
 
 [[row]]
 id = 'direction:isotrip-wire:itp-archive-read'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-wire/src/read.rs'
 anchor = "fn archive<'a>("
 count = 1
 
 [[row]]
 id = 'direction:isotrip-wire:itp-archive-write'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-wire/src/file/output.rs'
 anchor = 'Mode::Archive => rdf::write::archive::archive('
 count = 1
 
 [[row]]
 id = 'direction:isotrip-wire:itp-compact-read'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-wire/src/read.rs'
 anchor = 'Mode::Compact => {'
 count = 1
 
 [[row]]
 id = 'direction:isotrip-wire:itp-compact-write'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-wire/src/file/output.rs'
 anchor = 'Mode::Compact => {'
 count = 1
 
 [[row]]
 id = 'direction:isotrip-wire:itp-envelope-write'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-wire/src/write.rs'
 anchor = 'pub fn encode('
 count = 1
 
 [[row]]
 id = 'direction:isotrip-wire:itp-map-read'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-wire/src/assets/map.rs'
 anchor = 'pub(super) fn mapped('
 count = 1
 
 [[row]]
 id = 'direction:isotrip-wire:itp-stream-read'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-wire/src/read.rs'
 anchor = "fn stream<'a>("
 count = 1
 
 [[row]]
 id = 'direction:isotrip-wire:itp-stream-write'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-wire/src/file/output.rs'
 anchor = 'Mode::Stream => {'
 count = 1
 
 [[row]]
 id = 'direction:isotrip-wire:itp-table-read'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-wire/src/assets/table.rs'
 anchor = 'pub(super) fn table('
 count = 1
 
 [[row]]
 id = 'direction:isotrip-wire:itp-unit-read'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-wire/src/file.rs'
 anchor = 'pub fn open(self, wire: &[u8], stop: &Cancellation)'
 count = 1
 
 [[row]]
 id = 'direction:isotrip-wire:itp-zstd-read'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-wire/src/payload.rs'
 anchor = 'fn inflate('
 count = 1
@@ -828,42 +821,42 @@ count = 1
 
 [[row]]
 id = 'direction:isotrip:chain-triples-write'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip/src/chain.rs'
-anchor = 'fn step_evidence('
+anchor = 'fn step_digests('
 count = 1
 
 [[row]]
 id = 'direction:isotrip:command-error-reply-write'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip/src/command.rs'
-anchor = 'fn compact(reply: Object) -> Vec<u8> {'
+anchor = 'fn refusal_reply('
 count = 1
 
 [[row]]
 id = 'direction:isotrip:command-read'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip/src/command.rs'
 anchor = 'fn read(value: Value) -> Option<Self>'
 count = 1
 
 [[row]]
 id = 'direction:isotrip:command-reply-write'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip/src/command.rs'
 anchor = 'fn reply_within('
 count = 1
 
 [[row]]
 id = 'direction:isotrip:contract-write'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip/src/ledger.rs'
 anchor = 'pub(super) fn forecast('
 count = 1
 
 [[row]]
 id = 'direction:isotrip:control-read'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip/src/control.rs'
 anchor = 'pub(super) fn read(value: Value) -> Option<Self>'
 count = 1
@@ -898,14 +891,14 @@ count = 1
 
 [[row]]
 id = 'direction:isotrip:discovery-reply-write'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip/src/operations.rs'
 anchor = 'pub fn discover(&self) -> Result<Vec<u8>> {'
 count = 1
 
 [[row]]
 id = 'direction:isotrip:inspection-reply-write'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip/src/operations.rs'
 anchor = 'pub fn inspect(&self, control: &[u8], bytes: &[u8]) -> Result<Vec<u8>> {'
 count = 1
@@ -926,30 +919,30 @@ count = 1
 
 [[row]]
 id = 'direction:isotrip:projection-write'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip/src/ledger.rs'
 anchor = 'pub(super) fn projection('
 count = 1
 
 [[row]]
 id = 'direction:isotrip:realization-write'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip/src/ledger.rs'
 anchor = 'pub(super) fn realize('
 count = 1
 
 [[row]]
 id = 'direction:isotrip:report-read'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip/src/transfer.rs'
 anchor = 'fn report_fields('
 count = 1
 
 [[row]]
 id = 'direction:isotrip:report-write'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip/src/control.rs'
-anchor = 'pub(super) fn report_document('
+anchor = 'pub(super) fn report_record<'
 count = 1
 
 [[row]]
@@ -1317,13 +1310,6 @@ anchor = "(size_of::<VerbatimSpan<'_>>() + 64) as u64"
 count = 1
 
 [[row]]
-id = 'limit:isotrip-value:layout-candidates'
-state = 'bypass'
-path = 'crates/isotrip-value/src/layout/compile.rs'
-anchor = 'const CANDIDATE_LIMIT: u64 = 1 << 22'
-count = 1
-
-[[row]]
 id = 'limit:isotrip-value:layout-width'
 state = 'annotation'
 path = 'crates/isotrip-value/src/layout/compile.rs'
@@ -1570,9 +1556,9 @@ count = 1
 
 [[row]]
 id = 'route:loss-ledger:climate-flat'
-state = 'bypass'
+state = 'definition'
 path = 'spec/loss-ledger/README.md'
-anchor = '**Climate.** Use `climate-flat-1`'
+anchor = '**Declared projection.** An import of the registered catalog'
 count = 1
 
 [[row]]
@@ -1654,9 +1640,9 @@ count = 1
 
 [[row]]
 id = 'selector:isotrip-cli:ledger-extension'
-state = 'bypass'
+state = 'definition'
 path = 'bindings/cli/src/main.rs'
-anchor = 'Some("json") => Ok(json()?.into_bytes()),'
+anchor = '.and_then(ReportForm::named)'
 count = 1
 
 [[row]]
@@ -1696,16 +1682,16 @@ count = 1
 
 [[row]]
 id = 'selector:isotrip-convert:columnar-list'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/columnar.rs'
-anchor = 'Cell::List(_) => Some(report::LIST),'
+state = 'definition'
+path = 'crates/isotrip-format/src/table.rs'
+anchor = 'Cell::List(_) => Some(Self::List),'
 count = 1
 
 [[row]]
 id = 'selector:isotrip-convert:columnar-null'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/columnar.rs'
-anchor = 'Cell::Null => Some(report::NULL),'
+state = 'definition'
+path = 'crates/isotrip-format/src/table.rs'
+anchor = 'Cell::Null => Some(Self::Null),'
 count = 1
 
 [[row]]
@@ -1717,10 +1703,10 @@ count = 1
 
 [[row]]
 id = 'selector:isotrip-convert:cover-rdf-asset'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-convert/src/lib.rs'
-anchor = 'step.permit(&[report::ASSET]);'
-count = 2
+anchor = 'step.permit(&[report::Loss::Asset]);'
+count = 1
 
 [[row]]
 id = 'selector:isotrip-convert:dataset'
@@ -1731,9 +1717,9 @@ count = 1
 
 [[row]]
 id = 'selector:isotrip-convert:distinctions'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-convert/src/rdf_report.rs'
-anchor = 'const DISTINCTIONS: [(report::Definition, &str); 14] = ['
+anchor = 'distinction: step.distinction(code)'
 count = 1
 
 [[row]]
@@ -1745,9 +1731,9 @@ count = 1
 
 [[row]]
 id = 'selector:isotrip-convert:fits'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/columnar.rs'
-anchor = 'fn fits('
+state = 'definition'
+path = 'crates/isotrip-format/src/table.rs'
+anchor = "pub fn mismatch<'a>("
 count = 1
 
 [[row]]
@@ -1759,37 +1745,37 @@ count = 1
 
 [[row]]
 id = 'selector:isotrip-convert:format-media'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-convert/src/plan.rs'
-anchor = '_ => "application/octet-stream",'
+anchor = '| Self::Typed(codec) => &codec.media,'
 count = 1
 
 [[row]]
 id = 'selector:isotrip-convert:format-name'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-convert/src/plan.rs'
-anchor = 'Self::Itp => "itp",'
+anchor = '| Self::Typed(codec) => &codec.name,'
 count = 1
 
 [[row]]
 id = 'selector:isotrip-convert:format-parse'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-convert/src/plan.rs'
-anchor = 'Some("itp") => Format::Itp,'
+anchor = 'Some(Named::Unit(codec)) => Format::Unit(codec),'
 count = 1
 
 [[row]]
 id = 'selector:isotrip-convert:loss-profile'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-convert/src/report.rs'
-anchor = 'isotrip_profile()'
-count = 2
+anchor = 'profile: LossProfile::of(definitions)?'
+count = 1
 
 [[row]]
 id = 'selector:isotrip-convert:observe-itp'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-convert/src/lib.rs'
-anchor = 'Format::Itp => step.exact(),'
+anchor = 'Format::Unit(_) => step.exact(),'
 count = 1
 
 [[row]]
@@ -1801,9 +1787,9 @@ count = 1
 
 [[row]]
 id = 'selector:isotrip-convert:records-typed-original'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-convert/src/records.rs'
-anchor = 'original.profile == 0'
+anchor = 'if let Some(table) = self.table_unit(unit)? {'
 count = 1
 
 [[row]]
@@ -1815,30 +1801,30 @@ count = 1
 
 [[row]]
 id = 'selector:isotrip-convert:refuse-empty-schema'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-convert/src/columnar.rs'
-anchor = 'return Err("empty columnar schema".into());'
+anchor = '|count| count < table.unit.rules().columns)'
 count = 1
 
 [[row]]
 id = 'selector:isotrip-convert:report-witness-format'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-convert/src/rdf_report.rs'
-anchor = '"witnessFormat", "itp".to_owned()'
+anchor = 'self.literal(witness, "witnessFormat", format, None)?;'
 count = 1
 
 [[row]]
 id = 'selector:isotrip-convert:typed-assets'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-convert/src/columnar.rs'
-anchor = '[original, records] if original.profile == 0 && records.is_matrix() => self'
+anchor = "pub(super) fn table_unit<'u>("
 count = 1
 
 [[row]]
 id = 'selector:isotrip-convert:typed-assets-count'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-convert/src/columnar.rs'
-anchor = 'const UNIT_ASSETS: usize = 2;'
+anchor = 'if unit.assets().len() != members.len() {'
 count = 1
 
 [[row]]
@@ -1850,30 +1836,30 @@ count = 1
 
 [[row]]
 id = 'selector:isotrip-convert:typed-transfer'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/lib.rs'
-anchor = 'if source.format.codec().is_some()'
+state = 'definition'
+path = 'crates/isotrip-convert/src/columnar.rs'
+anchor = 'pub(super) fn transfers('
 count = 1
 
 [[row]]
 id = 'selector:isotrip-convert:typed-unit-csv'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-convert/src/columnar.rs'
-anchor = 'Asset::matrix(self.write_companion(&rows)?),'
+anchor = 'TableAsset::Records { profile, .. } => {'
 count = 1
 
 [[row]]
 id = 'selector:isotrip-convert:typed-unit-original'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-convert/src/columnar.rs'
 anchor = 'media: format.media().to_owned(),'
 count = 1
 
 [[row]]
 id = 'selector:isotrip-convert:unobserved-names'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-convert/src/lib.rs'
-anchor = 'Format::Itp => ledger.unobserved(name, "unit", &bytes),'
+anchor = 'Format::Rdf(_) | Format::Unit(_) => ledger.unobserved(name, "unit", &bytes),'
 count = 1
 
 [[row]]
@@ -1885,30 +1871,16 @@ count = 1
 
 [[row]]
 id = 'selector:isotrip-convert:witness-itp'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-convert/src/lib.rs'
-anchor = 'self.read(Format::Itp, witness)?'
+anchor = 'self.read(Format::Unit(self.witness_file()?.alias().clone()), witness)'
 count = 1
 
 [[row]]
 id = 'selector:isotrip-convert:write-itp'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-convert/src/lib.rs'
-anchor = 'Format::Itp => self.archive(self.freeze(carrier)?)?,'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-convert:write-rdf-permit'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/lib.rs'
-anchor = 'if matches!(target.format, Format::Rdf(_)) {'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-exchange:bindings'
-state = 'bypass'
-path = 'crates/isotrip-exchange/src/lib.rs'
-anchor = 'pub fn bindings('
+anchor = 'self.write_file(self.unit_file(&alias)?, self.freeze(carrier)?)?'
 count = 1
 
 [[row]]
@@ -1920,9 +1892,9 @@ count = 1
 
 [[row]]
 id = 'selector:isotrip-exchange:refuse-contract-loss'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-exchange/src/contract.rs'
-anchor = '|| !self.allow_loss.is_empty()'
+anchor = '.any(|loss| !rules.waivers.contains(loss))'
 count = 1
 
 [[row]]
@@ -1968,120 +1940,57 @@ anchor = '!matches!(profile, 1 | 2)'
 count = 1
 
 [[row]]
-id = 'selector:isotrip-ledger:canonical-codec'
-state = 'bypass'
-path = 'crates/isotrip-ledger/src/lib.rs'
-anchor = "pub fn canonical_codec_name(name: &str) -> &'static str {"
-count = 1
-
-[[row]]
-id = 'selector:isotrip-ledger:capabilities'
-state = 'bypass'
-path = 'crates/isotrip-ledger/src/lib.rs'
-anchor = 'fn capabilities(name: &str) -> Capabilities {'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-ledger:pair-loss'
-state = 'bypass'
-path = 'crates/isotrip-ledger/src/lib.rs'
-anchor = 'pub fn pair_loss_ledger(from: &str, to: &str) -> LossLedger {'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-ledger:projection-codecs'
-state = 'bypass'
-path = 'crates/isotrip-ledger/src/lib.rs'
-anchor = 'pub const PROJECTION_CODECS: &[&str] = &['
-count = 1
-
-[[row]]
-id = 'selector:isotrip-ledger:registry-entries'
-state = 'bypass'
-path = 'crates/isotrip-ledger/src/lib.rs'
-anchor = 'fn registry_entries() -> Vec<LossEntry> {'
-count = 1
-
-[[row]]
 id = 'selector:isotrip-ledger:registry-unit-rdf'
 state = 'definition'
 path = 'crates/isotrip-ledger/src/lib.rs'
-anchor = 'contract_profile("unit", to, &[conversion::ASSET])'
+anchor = '[("rdf-1.2-dataset", LossTarget::Dataset)]'
 count = 1
 
 [[row]]
 id = 'selector:isotrip-ledger:registry-unit-tabular'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-ledger/src/lib.rs'
-anchor = 'isotrip_format::Storage::Matrix(_) | isotrip_format::Storage::Tree(_)'
-count = 1
-
-[[row]]
-id = 'selector:isotrip-ledger:research-object-codecs'
-state = 'bypass'
-path = 'crates/isotrip-ledger/src/lib.rs'
-anchor = 'pub const RESEARCH_OBJECT_CODECS: &[&str] = &['
-count = 1
-
-[[row]]
-id = 'selector:isotrip-ledger:schema-import-codecs'
-state = 'bypass'
-path = 'crates/isotrip-ledger/src/lib.rs'
-anchor = 'pub const SCHEMA_IMPORT_CODECS: &[&str] = &['
-count = 1
-
-[[row]]
-id = 'selector:isotrip-ledger:syntax-codecs'
-state = 'bypass'
-path = 'crates/isotrip-ledger/src/lib.rs'
-anchor = 'const SYNTAX_CODECS: &[&str] = &['
-count = 1
-
-[[row]]
-id = 'selector:isotrip-ledger:transcode-entries'
-state = 'bypass'
-path = 'crates/isotrip-ledger/src/lib.rs'
-anchor = 'fn transcode_and_shapes_entries() -> Vec<LossEntry> {'
+anchor = 'LossTarget::of(&spec.storage)?'
 count = 1
 
 [[row]]
 id = 'selector:isotrip-model:asset-media'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-model/src/profiles.rs'
-anchor = '(1 | 4, "application/json") | (2, "text/csv") | (3, "text/plain" | "text/markdown")'
+anchor = 'AssetRule::admitting(options.profiles, asset.profile, &asset.media)'
 count = 1
 
 [[row]]
 id = 'selector:isotrip-model:asset-profile-bom'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-model/src/profiles.rs'
-anchor = 'asset.profile != 3 &&'
+anchor = "if !rule.mark && text.starts_with('\\u{feff}')"
 count = 1
 
 [[row]]
 id = 'selector:isotrip-model:asset-profile-json'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-model/src/profiles.rs'
-anchor = '1 => out.tree(text, options.tree, stop)?,'
+anchor = 'AssetContent::Values => out.tree(text()?, options.tree, stop)?,'
 count = 1
 
 [[row]]
 id = 'selector:isotrip-model:asset-profile-zero'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-model/src/profiles.rs'
-anchor = 'if asset.profile != 0 {'
+anchor = 'AssetContent::Opaque => {}'
 count = 1
 
 [[row]]
 id = 'selector:isotrip-model:binding-json'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-model/src/profiles.rs'
-anchor = 'binding.profile == 1'
+anchor = 'content == Some(AssetContent::Values)'
 count = 1
 
 [[row]]
 id = 'selector:isotrip-model:refuse-csv-bom'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-model/src/profiles.rs'
 anchor = 'return Err(profile_error("initial byte order mark"));'
 count = 1
@@ -2230,7 +2139,7 @@ count = 1
 id = 'selector:isotrip-value:stream-stage'
 state = 'annotation'
 path = 'crates/isotrip-value/src/stream.rs'
-anchor = 'pub fn stage('
+anchor = 'pub fn stage_bytes('
 count = 1
 
 [[row]]
@@ -2249,16 +2158,16 @@ count = 1
 
 [[row]]
 id = 'selector:isotrip-wire:csv-media'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-wire/src/assets.rs'
-anchor = '(2, "text/csv")'
+anchor = 'AssetRule::reading(admission.profiles, AssetContent::Rows)'
 count = 1
 
 [[row]]
 id = 'selector:isotrip-wire:map-layout'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-wire/src/assets/map.rs'
-anchor = '(2, 3, 0) => Layout::Lines,'
+anchor = '(2, AssetContent::Lines, 0) => Layout::Lines,'
 count = 1
 
 [[row]]
@@ -2291,9 +2200,9 @@ count = 1
 
 [[row]]
 id = 'selector:isotrip:command-profile'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip/src/command.rs'
-anchor = 'if doc["op"] == "profile" {'
+anchor = 'if doc["op"] == local.registry.declared_protocol()?.operation {'
 count = 1
 
 [[row]]
@@ -2347,9 +2256,9 @@ count = 3
 
 [[row]]
 id = 'selector:isotrip:refuse-control-revision'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip/src/control.rs'
-anchor = 'if self.revision != "0.3" {'
+anchor = 'if owner.token != format!('
 count = 1
 
 [[row]]
@@ -2408,13 +2317,13 @@ bypass = 1
 
 [[name]]
 id = 'name:bindings/cli/src/main.rs:json'
-count = 9
-bypass = 9
+count = 3
+bypass = 3
 
 [[name]]
 id = 'name:bindings/cli/src/main.rs:trig'
-count = 7
-bypass = 7
+count = 1
+bypass = 1
 
 [[name]]
 id = 'name:crates/isotrip-convert/src/documents.rs:json'
@@ -2457,54 +2366,34 @@ count = 2
 bypass = 2
 
 [[name]]
-id = 'name:crates/isotrip-convert/src/lib.rs:itp'
-count = 5
-bypass = 5
-
-[[name]]
-id = 'name:crates/isotrip-convert/src/plan.rs:itp'
-count = 5
-bypass = 5
-
-[[name]]
-id = 'name:crates/isotrip-convert/src/rdf_report.rs:itp'
-count = 1
-bypass = 1
-
-[[name]]
-id = 'name:crates/isotrip-convert/src/rdf_report.rs:trig'
-count = 1
-bypass = 1
-
-[[name]]
 id = 'name:crates/isotrip-convert/src/rdf_report.rs:xml'
 count = 1
 bypass = 0
 
 [[name]]
 id = 'name:crates/isotrip-convert/src/report.rs:json'
-count = 12
-bypass = 12
+count = 2
+bypass = 2
 
 [[name]]
 id = 'name:crates/isotrip-convert/src/report.rs:trig'
-count = 4
-bypass = 4
+count = 2
+bypass = 2
 
 [[name]]
 id = 'name:crates/isotrip-exchange/src/climate.rs:json'
-count = 7
-bypass = 7
+count = 1
+bypass = 1
 
 [[name]]
 id = 'name:crates/isotrip-exchange/src/contract.rs:json'
-count = 10
-bypass = 10
+count = 3
+bypass = 3
 
 [[name]]
 id = 'name:crates/isotrip-exchange/src/document.rs:json'
-count = 11
-bypass = 11
+count = 9
+bypass = 9
 
 [[name]]
 id = 'name:crates/isotrip-exchange/src/exchange.rs:json'
@@ -2515,11 +2404,6 @@ bypass = 2
 id = 'name:crates/isotrip-exchange/src/lib.rs:json'
 count = 7
 bypass = 7
-
-[[name]]
-id = 'name:crates/isotrip-exchange/src/logical.rs:json'
-count = 5
-bypass = 5
 
 [[name]]
 id = 'name:crates/isotrip-gpd/src/atom.rs:json'
@@ -2557,88 +2441,13 @@ count = 33
 bypass = 33
 
 [[name]]
-id = 'name:crates/isotrip-ledger/src/lib.rs:gts'
-count = 21
-bypass = 21
-
-[[name]]
-id = 'name:crates/isotrip-ledger/src/lib.rs:itp'
-count = 2
-bypass = 2
-
-[[name]]
-id = 'name:crates/isotrip-ledger/src/lib.rs:json'
-count = 145
-bypass = 145
-
-[[name]]
-id = 'name:crates/isotrip-ledger/src/lib.rs:jsonld'
-count = 7
-bypass = 7
-
-[[name]]
-id = 'name:crates/isotrip-ledger/src/lib.rs:markdown'
-count = 4
-bypass = 4
-
-[[name]]
-id = 'name:crates/isotrip-ledger/src/lib.rs:md'
-count = 1
-bypass = 1
-
-[[name]]
-id = 'name:crates/isotrip-ledger/src/lib.rs:n3'
-count = 4
-bypass = 4
-
-[[name]]
-id = 'name:crates/isotrip-ledger/src/lib.rs:notation3'
-count = 1
-bypass = 1
-
-[[name]]
-id = 'name:crates/isotrip-ledger/src/lib.rs:nquads'
-count = 2
-bypass = 2
-
-[[name]]
-id = 'name:crates/isotrip-ledger/src/lib.rs:ntriples'
-count = 2
-bypass = 2
-
-[[name]]
-id = 'name:crates/isotrip-ledger/src/lib.rs:rdfxml'
-count = 3
-bypass = 3
-
-[[name]]
-id = 'name:crates/isotrip-ledger/src/lib.rs:trig'
-count = 2
-bypass = 2
-
-[[name]]
-id = 'name:crates/isotrip-ledger/src/lib.rs:turtle'
-count = 2
-bypass = 2
-
-[[name]]
-id = 'name:crates/isotrip-ledger/src/lib.rs:xml'
-count = 3
-bypass = 3
-
-[[name]]
-id = 'name:crates/isotrip-ledger/src/lib.rs:yaml'
-count = 3
-bypass = 3
-
-[[name]]
 id = 'name:crates/isotrip-ledger/src/occurrence.rs:gts'
-count = 7
-bypass = 7
+count = 5
+bypass = 5
 
 [[name]]
 id = 'name:crates/isotrip-ledger/src/occurrence.rs:json'
-count = 7
+count = 4
 bypass = 3
 
 [[name]]
@@ -2668,8 +2477,8 @@ bypass = 2
 
 [[name]]
 id = 'name:crates/isotrip-model/src/profiles.rs:csv'
-count = 3
-bypass = 3
+count = 2
+bypass = 2
 
 [[name]]
 id = 'name:crates/isotrip-model/src/profiles.rs:gpd'
@@ -2678,11 +2487,6 @@ bypass = 5
 
 [[name]]
 id = 'name:crates/isotrip-model/src/profiles.rs:json'
-count = 2
-bypass = 2
-
-[[name]]
-id = 'name:crates/isotrip-model/src/profiles.rs:markdown'
 count = 1
 bypass = 1
 
@@ -2698,8 +2502,8 @@ bypass = 5
 
 [[name]]
 id = 'name:crates/isotrip-model/src/unit.rs:json'
-count = 5
-bypass = 5
+count = 4
+bypass = 4
 
 [[name]]
 id = 'name:crates/isotrip-profile/src/execute.rs:json'
@@ -2768,8 +2572,8 @@ bypass = 1
 
 [[name]]
 id = 'name:crates/isotrip-wire/src/assets.rs:csv'
-count = 2
-bypass = 2
+count = 1
+bypass = 1
 
 [[name]]
 id = 'name:crates/isotrip-wire/src/assets/map.rs:csv'
@@ -2788,13 +2592,13 @@ bypass = 2
 
 [[name]]
 id = 'name:crates/isotrip/src/chain.rs:json'
-count = 2
-bypass = 2
+count = 1
+bypass = 1
 
 [[name]]
 id = 'name:crates/isotrip/src/command.rs:json'
-count = 4
-bypass = 4
+count = 1
+bypass = 1
 
 [[name]]
 id = 'name:crates/isotrip/src/control.rs:json'
@@ -2802,14 +2606,9 @@ count = 1
 bypass = 1
 
 [[name]]
-id = 'name:crates/isotrip/src/ledger.rs:json'
-count = 2
-bypass = 2
-
-[[name]]
 id = 'name:crates/isotrip/src/lib.rs:json'
-count = 19
-bypass = 19
+count = 8
+bypass = 8
 
 [[name]]
 id = 'name:crates/isotrip/src/operations.rs:gpd'
@@ -2823,8 +2622,8 @@ bypass = 5
 
 [[name]]
 id = 'name:crates/isotrip/src/operations.rs:json'
-count = 3
-bypass = 3
+count = 1
+bypass = 1
 
 [[name]]
 id = 'name:crates/isotrip/src/routes.rs:gpd'
@@ -2852,11 +2651,6 @@ count = 12
 bypass = 12
 
 [[name]]
-id = 'name:crates/isotrip/src/routes/files.rs:json'
-count = 1
-bypass = 1
-
-[[name]]
 id = 'name:crates/isotrip/src/routes/matrix.rs:ipc'
 count = 1
 bypass = 1
@@ -2875,8 +2669,3 @@ bypass = 1
 id = 'name:crates/isotrip/src/transfer.rs:itp'
 count = 4
 bypass = 4
-
-[[name]]
-id = 'name:crates/isotrip/src/transfer.rs:json'
-count = 1
-bypass = 1

@@ -1363,7 +1363,11 @@ def supplied_protocol(send, files, rows):
     request = command(contract, rows, [PARQUET[-1]])
     installed = send(request, "committed")
     del request["action"]
-    request.update(perform="deliver", inputBytes=request.pop("source"), authority=wide)
+    request.update(op="carry", perform="deliver", inputBytes=request.pop("source"),
+                   authority=wide)
+    # The selected protocol names the operation that reaches the exchange.
+    equal(info["op"], "carry")
+    equal(send(dict(request, op="profile"), "error")["error"]["code"], "E_ROUTE")
     for operation in ("ClosedRecord", "WriteRecord"):
         disabled = dict(wide, without=[operation])
         discovery = send({"op": "discover", "authority": disabled}, None)
@@ -1373,6 +1377,22 @@ def supplied_protocol(send, files, rows):
     result = send(request, "committed")
     equal(result.pop("product"), installed["primary"])
     equal(result, {k: v for k, v in installed.items() if k != "primary"})
+    # The protocol chooses the projection writer. Assign the realization
+    # registration to both roles and change that registration's layout.
+    def projection_writer(name):
+        changed = data.replace(typed_cbor("exchange-projection"), typed_cbor(name))
+        pin = typed_cbor({"id": "urn:example:exchange-protocol", "revision": "3",
+                          "digest": list(hashlib.sha256(changed).digest())}).hex()
+        writer = (files / "exchange-realization.pin").read_bytes().hex()
+        layout = (files / "exchange-realization.cbor").read_bytes().hex()
+        return dict(request, authority={"protocol": pin, "storage": {"exchange-realization": writer},
+                                        "store": {pin: changed.hex(), writer: layout}})
+
+    alternate = send(projection_writer("exchange-realization"), "committed")
+    assert alternate["projection"] != result["projection"]
+    equal(json.loads(bytes.fromhex(alternate["projection"])), json.loads(bytes.fromhex(result["projection"])))
+    for name in ("missing-registration", "record-lines", "csv"):
+        equal(send(projection_writer(name), "error")["error"]["code"], "E_BIND")
     request["authority"] = narrow
     equal(send(request, "error")["error"]["code"], "E_SCHEMA")
     equal(send(dict(request, perform="plan"), "planned")["projection"], result["projection"])
@@ -1384,8 +1404,10 @@ def supplied_protocol(send, files, rows):
     recovered = send(dict(request, perform="recover"), "recovered")
     equal(json.loads(bytes.fromhex(recovered["inputBytes"])), json.loads(rows))
     # A fresh pin cannot assign a payload role to a grant or another member.
-    for name in ("methods", "product"):
-        bad = data.replace(typed_cbor("inputBytes"), typed_cbor(name))
+    # It cannot take the name of an operation that the host runs itself either.
+    for role, name in (("inputBytes", "methods"), ("inputBytes", "product"),
+                       ("carry", "rewrite"), ("carry", "discover")):
+        bad = data.replace(typed_cbor(role), typed_cbor(name))
         key = typed_cbor({"id": "urn:example:exchange-protocol", "revision": "3",
                           "digest": list(hashlib.sha256(bad).digest())}).hex()
         authority = {"protocol": key, "store": {key: bad.hex()}}
@@ -1427,6 +1449,19 @@ def supplied_contract(send, files, rows):
     equal(json.loads(returned), json.loads(rows))
     for field in ("projection", "realization"):
         equal(json.loads(bytes.fromhex(result[field]))["contractDefinition"], pin)
+    # A declared waiver is admitted and changes no recovery. The installed
+    # contract declares none.
+    for loss, status in (("Layout", "committed"), ("Values", "error")):
+        waived = command(dict(contract, allowLoss=[loss]), rows, [PARQUET[-1]])
+        waived.update(authority=wide, methods=["residual"])
+        reply = send(waived, status)
+        if status == "error":
+            equal(reply["error"]["code"], "E_SCHEMA")
+        else:
+            equal(reply["primary"], result["primary"])
+    plain = json.loads((LEDGERS / "climate.request.json").read_bytes())
+    plain.update(input=digest(rows), allowLoss=["Layout"])
+    equal(send(command(plain, rows, [PARQUET[-1]]), "error")["error"]["code"], "E_SCHEMA")
     # A name inside the request grants no permission in the local envelope.
     equal(send(dict(request, methods=["archival"]), "refused")["error"], "E_LOSS")
     equal(send(dict(request, methods=["joinByRow"]), "error")["error"]["code"], "E_SCHEMA")
@@ -1570,6 +1605,40 @@ def supplied_catalog(send, files, pages, rows):
     print("Runtime catalog, discovery, ordinary conversion and quoted climate inverse verified")
 
 
+def document_layouts(send, files, rows):
+    """Change the declared white space of each exchange document and keep its values."""
+    contract = json.loads((LEDGERS / "climate.request.json").read_bytes())
+    contract["input"] = digest(rows)
+    cmd = command(contract, rows, [PARQUET[-1]])
+    plain, primary, returned = check_exchange(send, cmd)
+    names = [f"exchange-{name}" for name in ("projection", "realization", "rows", "residual")]
+    pins = {name: (files / f"{name}.pin").read_bytes().hex() for name in names}
+    store = {pin: (files / f"{name}.cbor").read_bytes().hex() for name, pin in pins.items()}
+    supplied = dict(cmd, authority={"storage": pins, "store": store})
+    spaced, carried, recovered = check_exchange(send, supplied)
+    equal(carried, primary)
+    bound = {"projection", "witness"}
+    for key, before, after in [
+        (key, bytes.fromhex(plain[key]), bytes.fromhex(spaced[key]))
+        for key in ("projection", "realization", "witness")
+    ] + [("source", returned, recovered)]:
+        if before.count(b"\n") or not after.count(b"\n"):
+            raise ValueError(f"the declared layout must reach the {key}")
+        before, after = json.loads(before), json.loads(after)
+        if key == "realization":
+            # These two members commit to the bytes of the other documents.
+            before, after = ({k: v for k, v in ledger.items() if k not in bound}
+                             for ledger in (before, after))
+        equal(after, before)
+    # The ledgers hold under either layout. The witness is bound by its bytes.
+    send(replay(cmd, spaced, "verify"), "verified")
+    denied = dict(cmd, authority={"without": ["NamedMembers"]})
+    equal(send(denied, "error")["error"]["code"], "E_CAPABILITY")
+    found = send({"op": "discover", "authority": denied["authority"]}, None)
+    equal(found["profile"]["directions"], {})
+    print("Declared layouts of the exchange documents verified")
+
+
 def qualify(executable, directory, files, registered):
     def send(request, status):
         src, dst = directory / "command.json", directory / "reply.json"
@@ -1593,6 +1662,7 @@ def qualify(executable, directory, files, registered):
     flatten(send, rows)
     supplied_contract(send, files, rows)
     supplied_protocol(send, files, rows)
+    document_layouts(send, files, rows)
     fixture = registered[0] if registered else ROOT / "crates/isotrip/tests/list-v2.parquet"
     supplied_catalog(send, files, fixture.read_bytes(), rows)
 

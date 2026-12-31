@@ -577,8 +577,8 @@ struct Borrowing<'a> {
 }
 
 /// Require the recorded text from `serde_json` and a refusal from the model in
-/// both directions: the JSON writer and reader carry only the external enum
-/// form.
+/// both directions: the JSON writer and reader carry only the external and
+/// internal enum forms.
 fn refused_tag_form<T>(
     records: &BTreeMap<String, String>,
     name: &str,
@@ -593,7 +593,7 @@ where
     let written = write(value).err().map(|error| error.to_string());
     assert_eq!(
         written.as_deref(),
-        Some("at <root>: value is not a external enum representation"),
+        Some("at <root>: value is not a enum with an external or internal tag"),
         "{name}"
     );
     assert!(read::<T>(text).is_err(), "{name} reads back");
@@ -601,8 +601,8 @@ where
 }
 
 /// The settings that existed before these, compared on the same terms:
-/// `flatten`, `alias`, `skip`, the enum forms and borrowing. The internal,
-/// adjacent and untagged forms differ on purpose: the derive describes them,
+/// `flatten`, `alias`, `skip`, the enum forms and borrowing. The adjacent
+/// and untagged forms differ on purpose: the derive describes them,
 /// and the JSON writer and reader refuse them where `serde_json` writes the
 /// recorded text.
 #[test]
@@ -627,18 +627,15 @@ fn earlier_settings_match_serde_except_tag_forms() -> Outcome<()> {
     let text = recorded(&records, "skip")?;
     assert_eq!(write(&Skipped { kept: 1, cache: 2 })?, text);
     assert_eq!(read::<Skipped>(text)?, Skipped { kept: 1, cache: 0 });
-    refused_tag_form(
+    same(
         &records,
         "tag_internal_record",
-        r#"{"kind":"Circle","radius":3}"#,
         &Internal::Circle { radius: 3 },
     )?;
-    refused_tag_form(
-        &records,
-        "tag_internal_unit",
-        r#"{"kind":"Empty"}"#,
-        &Internal::Empty,
-    )?;
+    same(&records, "tag_internal_unit", &Internal::Empty)?;
+    // serde_json buffers the object to find a later tag; the model refuses it.
+    assert!(read::<Internal>(r#"{"radius":3,"kind":"Circle"}"#).is_err());
+    assert!(read::<Internal>(r#"{"kind":"Square","radius":3}"#).is_err());
     refused_tag_form(
         &records,
         "tag_adjacent_record",

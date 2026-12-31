@@ -64,8 +64,10 @@ first step.
 
 A refused recovery is an error with no product: `E_EVIDENCE` for a difference
 in the primary, the witness, the report or the reader, and the code of the
-failed read when the witness does not parse as an archive (`E_ROUTE` for an
-empty or truncated witness, `E_LIMIT` for trailing bytes). A recovery takes
+failed read when the witness does not parse as an archive (`E_TYPE` for a
+witness without the header of an envelope, an empty one included, `E_LIMIT`
+for a trailing byte, `E_ROUTE` for a second archive after the first, and `E_ROUTE` or `E_LIMIT` for a witness that ends
+early, by the part that is incomplete). A recovery takes
 no prior data, so a request that names `priors` is refused with `E_EVIDENCE`.
 The reply claims no edit law.
 
@@ -207,7 +209,7 @@ each written at its own moment:
 
 | Record | Written | Content |
 | --- | --- | --- |
-| `contract` | Before the input is read | The registered losses that the route permits. An empty contract claims that the step is exact. |
+| `contract` | Before the input is read | The losses that the route can cause and the selected definition states for the target. An empty contract claims that the step is exact. |
 | `projected` | Before the target exists | One entry for each predicted code, with its count. |
 | `realized` | After the target is written and reopened | One entry for each observed occurrence, with its subject, graph and permission. |
 | `returned` | After recovery is decided | The occurrences that remain lost. A witness that the archive writer reopened and compared with the unit returns every occurrence. Without a witness nothing returns, and `returned` shares the entries of `realized`. |
@@ -303,7 +305,11 @@ archive.
 
 ### Report forms
 
-`Ledger::json` writes version 3 of the JSON report. It has `version`,
+`Ledger::json` writes version 3 of the JSON report as compact JSON, through
+the installed `conversion-report` definition. `Ledger::records_under` writes it
+through the definition that a receiver selects, as a `transcode` does. A
+recovery needs the same definition, because it compares the exact bytes. The
+report has `version`,
 `status` (`committed` or `refused`), `steps` and `counts`, and a refused
 report adds `refusal` with `code`, `loss`, `step`, `occurrence` and
 `reason`. `reader` names the registration and the definition that read a
@@ -319,8 +325,13 @@ them. A record that was never written is `null`, and an unknown count has no
 `pins` lists the definitions that select the readers and writers of the
 step. Each entry has a `direction`, `read` or `write`, and the canonical
 `pin` in lowercase hexadecimal, which holds the identifier, revision and
-digest of the definition. The list is empty for an archive and for a typed
-file that is read or written without a binding. The steps stand in execution
+digest of the definition. A step that reads or writes an archive lists the
+definition of its unit file, for the archive of its witness too. A step that reads or writes a typed file, or
+writes a matrix or an ordered document, also lists a supplied [table definition](../../spec/formats/README.md#8-structural-language-1).
+A step that writes one of these targets or an RDF syntax lists a supplied
+loss definition.
+The list is empty for a typed file without a binding under
+the installed table definition. The steps stand in execution
 order, so they state the route and the order of the encodings.
 
 The version changes when the bytes that a conversion writes for its report
@@ -351,6 +362,8 @@ distinction lost beyond recovery as `authorizedLoss`. A refused report adds
 its refusal code (`refusalLoss` for `E_LOSS`, `refusalEvidence` for
 `E_EVIDENCE`) and the refused step as `reportSubject`. The loss, the
 occurrence and the reason of a refusal are in the JSON report only.
+When a rule is missing, the variant named in that refusal has no registered
+code and creates no RDF loss entry.
 
 Each record of each step has one `FidelityLossEntry` for each code, with
 `ledgerStage`, `countKnowledge`, `lossCount`, the registered code as
@@ -373,8 +386,8 @@ written and an empty record for an exact step. A step that its writer
 refused has a contract entry, a projected entry and a realized entry with an
 unknown count.
 
-The registry names losses, not distinctions, so the report assigns each
-code a distinction:
+The loss definition states the distinction of each loss. The installed one
+states these:
 
 | Distinction | Codes |
 | --- | --- |
@@ -889,7 +902,7 @@ graph.
 | `read_resource` | The typed value and its `StatementLayer`, or no resource when the graph does not assert the class for the subject |
 | `write_resource` | A new frozen dataset. A refusal publishes no dataset and changes no existing one |
 | `open_resource_edit` | A `ResourceEdit` bound to the facts that it read. `ResourceEditPlan::apply` takes explicit snapshot limits and refuses when the class assertion is gone or when a field that the edit changes no longer has the facts that were read. It does not refuse a change to another field, and a plan without a change checks nothing |
-| `LayoutBinding` | The canonical term of a field in an [`isotrip_value::layout`](../../crates/isotrip-value/src/layout.rs) image, and the stored value of a term |
+| `LayoutBinding` | The canonical term of a field in an [`isotrip_value::layout`](../../crates/isotrip-value/src/layout.rs) image, and the stored value of a term, under the [terms that a definition declares](../../spec/formats/README.md#placed-fields) |
 
 Only ordinary assertions in the selected graph feed the fields and the RDF
 list spines. A reference keeps its graph and its class, and only
@@ -957,8 +970,17 @@ profile command gives it. A second binding for one codec answers
 `E_ROUTE`. The receiver reports physical exclusions, exhausted ceilings
 and missing operations with the [format codes](../../examples/format-exchange.md).
 None of these returns a product. The `columnar` member of
-discovery lists each direction of the build and whether it needs a
-binding, which a command supplies through these members.
+discovery lists each direction in which a whole table converts and whether
+it needs a binding, which a command supplies through these members. It lists
+the writer of a file only while another file can be read. A route through
+a unit requires admission of the source profile and media type, and of
+the companion records when the table declares them. A direct transfer
+between files needs neither asset. Discovery is empty when
+the receiver withdraws the definition of the report or its operation, since
+every conversion states its report. It is also empty when the table
+definition permits no direct transfer and its text has no writer, or when
+that text has no writer and no file has a counterpart to convert with. A table
+definition that names an unknown writer refuses discovery with `E_BIND`.
 
 | Request | Ledger operation | Result |
 | --- | --- | --- |
@@ -1029,10 +1051,13 @@ file back,
 and it counts the names of the columns as text. A write therefore needs
 ceilings of at least twice its amounts.
 
-The isotrip loss profile, `isotrip_ledger::isotrip_profile`, registers
-`decimal-spelling-normalized` and the losses of a typed file for the
-pairs `unit` to `parquet` and `unit` to `arrow`, on top of the builtin
-registry. The engine checks and renders every ledger in that profile.
+A [loss definition](../../spec/formats/README.md#8-structural-language-1)
+states the code, the meaning and the targets of each loss. The engine checks
+and renders the ledger of a step against the losses that the definition
+states for its target. `Registry::select_losses` selects a supplied one, and
+`Physical::losses` gives it to the engine. The builtin registry of
+`isotrip_ledger` lists the installed losses of the carriers of records and
+datasets. It lists no carrier of typed rows.
 
 These requests return an error and no product. A `TypedRefusal` carries no
 report. A loss that the preset does not permit is a
@@ -1046,6 +1071,7 @@ report. A loss that the preset does not permit is a
 | A second binding for one codec | `TypedRefusal::Duplicate` |
 | Mapping fields that differ from the binding's columns | `TypedRefusal::Fields` |
 | Source columns that the target binding does not hold exactly | `TypedRefusal::Schema` with the first column that differs |
+| A table that the table definition excludes, or a unit that holds a table in the form of another definition | `TypedRefusal::Excluded` with the pin of the definition |
 | A value the target type cannot hold | `TypedRefusal::Value` with its column and zero-based record |
 | Rows, cells or text bytes of a field mapping beyond a ceiling of the target binding | `TypedRefusal::Ceiling` with the quantity; no value beyond the ceiling is copied |
 | A typed target for a unit without a typed source file and without a field mapping, such as CSV to Arrow IPC | `TypedRefusal::Cover` |
@@ -1150,7 +1176,8 @@ must discard an unsuccessful write.
 
 The [byte interface](../../crates/isotrip/src/command.rs) takes one UTF-8
 JSON object. Begin with `{"op":"discover"}`. Each route entry lists the
-route, source and target tokens in that order. Use the exact edition 0.3
+route, source and target tokens in that order. A receiver without a
+definition of the control or of the evidence lists no route. Use the exact edition 0.3
 request as `control`. Encode it, the source and each separate artifact as
 lowercase hexadecimal. An empty file is `""`. An absent product is null.
 

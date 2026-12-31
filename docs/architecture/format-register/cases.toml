@@ -58,6 +58,12 @@ fixture = 'crates/isotrip/tests/spelling.csv'
 note = 'Two supplied definitions admit or exclude a final unterminated record and a line feed. Check the exact inverse from the spelling witness, the quoted and bare empty cells, the cell and product ceilings, the named records and the withdrawal of each traversal. Both physical covers need the companion writer. Direct typed transfer works without it. A third definition changes both delimiter and quote, the mapping names and the choice of recovery.'
 
 [[case]]
+id = 'case:columnar:unit-admission'
+state = 'met'
+fixture = 'crates/isotrip/tests/list-v2.parquet'
+note = 'Hold one table by its source file alone, and with its records first under another profile. Return the source file, spell the same rows as the installed unit, name the definition in each step and recover under it alone. Refuse a unit of another form, a table of two columns, the text of a null, the text of a list and a target with a narrower interval, each under a definition that excludes it.'
+
+[[case]]
 id = 'case:outline:heading-admission'
 state = 'met'
 fixture = 'crates/isotrip/tests/outline.txt'
@@ -88,19 +94,61 @@ fixture = 'crates/isotrip/tests/event-items.cbor'
 note = 'Rewrite a map with integer and text keys. Preserve byte strings and null, then exclude binary scalars and withdraw the traversal.'
 
 [[case]]
+id = 'case:events:member-layout'
+state = 'met'
+fixture = 'crates/isotrip/tests/loss-ledger.json'
+note = 'A supplied definition removes the white space of a loss ledger, and the installed one restores the exact source. Rewrite the registered loss matrix and the report of a conversion without a change. Convert under a supplied definition of the report, recover under it alone and refuse both without its traversal, which discovery then omits. Name each form of a report by a registered extension and refuse another. Withdraw the traversal and check the output limit.'
+
+[[case]]
+id = 'case:images:layout-admission'
+state = 'met'
+fixture = 'crates/isotrip/tests/image-reading.json'
+note = 'Write and read the RDF terms of an image under a supplied catalog, and move it to another layout with its losses. Change the term rules by definition, exclude an absent element of a field with and without a term, withdraw each operation and check the ceilings.'
+
+[[case]]
+id = 'case:events:record-framing'
+state = 'met'
+fixture = 'crates/isotrip/tests/event-records.jsonl'
+note = 'Rewrite a stream of records on lines, also with other line ends. A supplied definition puts a length before each record. Refuse a truncated frame, withdraw the framing and check the output limit.'
+
+[[case]]
 id = 'case:datasets:direction-admission'
 state = 'met'
 fixture = 'vectors/rdf/1.0.0/source.nt'
-note = 'Exchange a directional literal inside a triple term. Narrow each endpoint independently and withdraw the grammar operation.'
+note = 'Exchange a directional literal inside a triple term. Narrow each endpoint independently and withdraw the grammar operation. Exchange a conversion report through another grammar and get its bytes back. Change the declared white space of the ledgers, report, step digests and replies of a host, keep their values, verify them under another layout and withdraw the traversal.'
+
+[[case]]
+id = 'case:host:command-admission'
+state = 'met'
+fixture = 'vectors/rdf/1.0.0/source.nt'
+note = 'Read a command with its members in any order. Refuse a repeated or unknown member, a root that is not an object and a number past binary64. Refuse a control of another revision, and a nested parameter under a supplied definition with two levels.'
 
 [[case]]
 id = 'case:exchange:contract-admission'
 state = 'met'
 fixture = 'profiles/climate/rows.json'
-note = 'Rename the source commitment and residual method, omit an empty waiver list and withdraw residual recovery on identical request bytes. Check independent host permissions and reject replay under another pin.'
+note = 'Rename the source commitment and residual method, omit an empty waiver list, admit a declared waiver and withdraw residual recovery on identical request bytes. Check independent host permissions and reject replay under another pin. Change the declared white space of each exchange document, keep its values and withdraw the traversal.'
 
 [[case]]
 id = 'case:exchange:protocol-admission'
 state = 'met'
 fixture = 'profiles/climate/rows.json'
-note = 'Change the delivery verb and payload names. Withdraw delivery on the same input and verify and recover existing products under the narrower declaration.'
+note = 'Change the operation name, the delivery verb and the payload names. Withdraw delivery on the same input and verify and recover existing products under the narrower declaration.'
+
+[[case]]
+id = 'case:units:envelope-admission'
+state = 'met'
+fixture = 'crates/isotrip/tests/unterminated-line.itp'
+note = 'Check each wire vector through a supplied definition, including the first error and its location. Write the three frozen empty envelopes under distinct registrations and reopen a nonempty dataset with each. Distinguish exclusions from missing operations for envelopes, manifests, column encodings and compressed bodies. Check single payload selection and recovery under the original pin.'
+
+[[case]]
+id = 'case:units:asset-admission'
+state = 'met'
+fixture = 'crates/isotrip/tests/unterminated-line.itp'
+note = 'Narrow the media types of lines. Refuse excluded text, exchange a row source in both directions, recover its witness and preserve the interpretation of a table record. Reject a new profile code and a change of meaning under the same headers.'
+
+[[case]]
+id = 'case:losses:target-admission'
+state = 'met'
+fixture = 'crates/isotrip/tests/list-v2.parquet'
+note = 'Write one table as text under two definitions of the losses and compare every code and note of the reports. Recover the source under the supplied one alone. Name the definition in the step to a text, a dataset and a typed file. Leave out the loss of a null, also where another loss has its name as a code, or the losses to a dataset, and refuse that conversion while others proceed.'

@@ -3,16 +3,17 @@
 
 //! RDF terms of fixed state layout fields.
 //!
-//! A [`LayoutBinding`] assigns declared resource fields to layout fields. The
-//! resource field's value representation decides the RDF form: an integer,
-//! decimal, Boolean or binary literal datatype for numbers, flags and byte
-//! strings, an `xsd:string` literal for a reference to a table of UTF-8
-//! values, and an IRI reference for an enum whose entry names are absolute
-//! IRIs. Every stored value reads back as a canonical term.
+//! A definition declares a [`FieldTerm`] for each field that has an RDF form.
+//! A [`LayoutBinding`] carries the elements of those fields: an integer, decimal,
+//! Boolean or binary literal datatype for numbers, flags and byte strings, an
+//! `xsd:string` literal for a reference to a table of UTF-8 values, and an IRI
+//! for an enum whose entry names are absolute IRIs. Every stored value reads
+//! back as a canonical term.
 
 use std::borrow::Cow;
 use std::fmt;
 
+use isotrip_format::{FieldTerm, TermForm, TermSpelling};
 use isotrip_value::layout::{AccessError, EntrySpec, FieldRef, Kind, Layout, StateImage, Value};
 use isotrip_value::{Scalar, Shape};
 use purrdf_core::TermValue;
@@ -21,40 +22,30 @@ use purrdf_lex::allocation::{Memory, Resident, StorageError};
 use purrdf_xsd::{XsdDatatype, XsdValue, value::ParsedValue};
 
 use super::literal::{parse_scalar, scalar_text, validate_string};
-use super::{Cardinality, Mapping, ValueError, ValueKind, text};
-
-/// Whether a written literal may differ from its canonical form.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TermFidelity {
-    /// Store the value of any lexical form in the datatype's lexical space.
-    /// A noncanonical form such as `"+02"` reads back canonical.
-    Value,
-    /// Refuse a lexical form that would not read back as the same term.
-    Exact,
-}
+use super::{ValueError, text};
 
 /// A refused layout binding or term access.
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum LayoutTermError {
-    /// A resource field cannot be stored in its assigned layout field.
+    /// The declared form does not suit its layout field.
     Binding {
-        /// The resource field name.
-        field: &'static str,
+        /// The layout field identifier.
+        field: u32,
         /// The unmet requirement.
         reason: &'static str,
     },
     /// The term is outside the field's representation.
     Value {
-        /// The resource field name.
-        field: &'static str,
+        /// The layout field identifier.
+        field: u32,
         /// The native conversion refusal.
         cause: ValueError,
     },
     /// The term names no value the layout admits.
     Unadmitted {
-        /// The resource field name.
-        field: &'static str,
+        /// The layout field identifier.
+        field: u32,
         /// The unmet requirement.
         reason: &'static str,
     },
@@ -67,13 +58,13 @@ pub enum LayoutTermError {
 impl StructuredError for LayoutTermError {
     purrdf_hash::error_visit! {
         Binding { field, reason } => "rdf-layout-binding" {
-            "field" => Text(field), "reason" => Text(reason)
+            "field" => Unsigned(u128::from(*field)), "reason" => Text(reason)
         },
         Value { field, cause } => "rdf-layout-value" {
-            "field" => Text(field), "cause" => Cause(cause)
+            "field" => Unsigned(u128::from(*field)), "cause" => Cause(cause)
         },
         Unadmitted { field, reason } => "rdf-layout-unadmitted" {
-            "field" => Text(field), "reason" => Text(reason)
+            "field" => Unsigned(u128::from(*field)), "reason" => Text(reason)
         },
         Access(cause) => "rdf-layout-access" { "cause" => Cause(cause) },
         Storage(cause) => "rdf-layout-storage" { "cause" => Cause(cause) },
@@ -119,7 +110,6 @@ enum Form {
 
 #[derive(Debug)]
 struct Bound<'a> {
-    name: &'static str,
     id: u32,
     layout: &'a Layout,
     field: FieldRef,
@@ -129,10 +119,11 @@ struct Bound<'a> {
     table: &'a [Vec<u8>],
 }
 
-/// Resource fields assigned to the fields of one layout.
+/// The declared RDF terms of the fields of one layout.
 #[derive(Debug)]
 pub struct LayoutBinding<'a> {
     fields: Vec<Bound<'a>>,
+    spelling: TermSpelling,
 }
 
 /// The inclusive integer range of a field kind.
@@ -145,20 +136,19 @@ fn kind_range(kind: Kind) -> Option<(i128, i128)> {
 }
 
 fn binding_form(
-    name: &'static str,
+    id: u32,
     kind: Kind,
-    value: ValueKind<'_>,
+    declared: &TermForm,
     entries: &[EntrySpec],
     table: &[Vec<u8>],
 ) -> Result<Form, LayoutTermError> {
-    let refuse = |reason| LayoutTermError::Binding {
-        field: name,
-        reason,
-    };
-    let datatype = match value {
-        ValueKind::Literal { datatype, .. } => Some(datatype),
-        ValueKind::Reference { .. } => None,
-        _ => return Err(refuse("a layout field maps to a literal or IRI reference")),
+    let refuse = |reason| LayoutTermError::Binding { field: id, reason };
+    let datatype = match declared {
+        TermForm::Literal { datatype } => Some(
+            XsdDatatype::from_iri(datatype)
+                .ok_or_else(|| refuse("a literal names an XSD datatype"))?,
+        ),
+        TermForm::Reference => None,
     };
     if datatype.is_some_and(|datatype| matches!(datatype, XsdDatatype::Float | XsdDatatype::Double))
     {
@@ -206,65 +196,38 @@ fn binding_form(
             Form::Iri
         }
         _ => {
-            return Err(refuse(
-                "the layout kind has no RDF form for this representation",
-            ));
+            return Err(refuse("the layout kind has no such RDF form"));
         }
     })
 }
 
 impl<'a> LayoutBinding<'a> {
-    /// Assign resource fields, by name, to layout fields, by identifier.
-    ///
-    /// A field governed by a presence map binds to an optional resource
-    /// field; every other field binds to a scalar resource field.
+    /// Bind the declared terms to the fields of their compiled layout.
     ///
     /// # Errors
-    /// Refuses an unknown resource or layout field, a repeated assignment, a
-    /// cardinality that does not match the presence map, a floating-point
-    /// datatype, an integer datatype that cannot hold every stored value, enum
-    /// entry names that are not absolute IRIs, table values that are not
-    /// UTF-8 and any other kind without an RDF form for the representation.
+    /// Refuses an unknown or presence field, a datatype that is not an XSD
+    /// datatype or is floating-point, an integer datatype that cannot hold
+    /// every stored value, enum entry names that are not absolute IRIs, table
+    /// values that are not UTF-8 and any other kind without that RDF form.
     pub fn new(
-        mapping: &Mapping<'_>,
+        terms: &[FieldTerm],
+        spelling: TermSpelling,
         layout: &'a Layout,
-        assignments: &[(&'static str, u32)],
     ) -> Result<Self, LayoutTermError> {
         let mut fields = Vec::new();
-        Memory::new(&mut Resident).reserve(&mut fields, assignments.len())?;
-        for (position, (name, id)) in assignments.iter().enumerate() {
-            let refuse = |reason| LayoutTermError::Binding {
-                field: name,
-                reason,
-            };
-            if assignments[..position]
-                .iter()
-                .any(|(other, other_id)| other == name || other_id == id)
-            {
-                return Err(refuse("each resource and layout field is assigned once"));
-            }
-            let (_, declared) = mapping
-                .field(name)
-                .map_err(|_fault| refuse("the mapping declares no such field"))?;
-            let field = layout.field(*id)?;
+        Memory::new(&mut Resident).reserve(&mut fields, terms.len())?;
+        for term in terms {
+            let field = layout.field(term.field)?;
             let info = layout.describe(field)?;
             if info.kind == Kind::Presence {
-                return Err(refuse("a presence map follows its governed field"));
+                return Err(LayoutTermError::Binding {
+                    field: term.field,
+                    reason: "a presence map follows its governed field",
+                });
             }
-            let expected = if info.presence.is_some() {
-                Cardinality::Optional
-            } else {
-                Cardinality::Scalar
-            };
-            if declared.cardinality != expected {
-                return Err(refuse(
-                    "a governed field is optional and every other field is a scalar",
-                ));
-            }
-            let form = binding_form(name, info.kind, declared.value, info.entries, info.table)?;
+            let form = binding_form(term.field, info.kind, &term.form, info.entries, info.table)?;
             fields.push(Bound {
-                name,
-                id: *id,
+                id: term.field,
                 layout,
                 field,
                 kind: info.kind,
@@ -273,16 +236,16 @@ impl<'a> LayoutBinding<'a> {
                 table: info.table,
             });
         }
-        Ok(Self { fields })
+        Ok(Self { fields, spelling })
     }
 
-    fn bound(&self, name: &'static str) -> Result<&Bound<'a>, LayoutTermError> {
+    fn bound(&self, id: u32) -> Result<&Bound<'a>, LayoutTermError> {
         self.fields
             .iter()
-            .find(|bound| bound.name == name)
+            .find(|bound| bound.id == id)
             .ok_or(LayoutTermError::Binding {
-                field: name,
-                reason: "the binding assigns no such field",
+                field: id,
+                reason: "the binding declares no term for the field",
             })
     }
 
@@ -294,7 +257,7 @@ impl<'a> LayoutBinding<'a> {
     pub fn read<B: AsRef<[u8]>>(
         &self,
         image: &StateImage<B>,
-        field: &'static str,
+        field: u32,
         index: u64,
     ) -> Result<Option<TermValue>, LayoutTermError> {
         let bound = self.bound(field)?;
@@ -308,17 +271,16 @@ impl<'a> LayoutBinding<'a> {
     ///
     /// # Errors
     /// Returns an unassigned field, a term outside the field's representation,
-    /// a noncanonical lexical form under [`TermFidelity::Exact`], a decimal
+    /// a noncanonical lexical form under [`TermSpelling::Exact`], a decimal
     /// that the field's exponent cannot represent exactly, an IRI or text that
     /// is not in the dictionary or table, or the image's write refusal. A
     /// refusal changes no byte of the image.
     pub fn write<B: AsRef<[u8]> + AsMut<[u8]>>(
         &self,
         image: &mut StateImage<B>,
-        field: &'static str,
+        field: u32,
         index: u64,
         term: Option<&TermValue>,
-        fidelity: TermFidelity,
     ) -> Result<(), LayoutTermError> {
         let bound = self.bound(field)?;
         let Some(term) = term else {
@@ -326,7 +288,7 @@ impl<'a> LayoutBinding<'a> {
             return Ok(());
         };
         let mut scratch = Vec::new();
-        let value = bound.value(term, fidelity, &mut scratch)?;
+        let value = bound.value(term, self.spelling, &mut scratch)?;
         image.write(bound.field, index, Some(value))?;
         Ok(())
     }
@@ -335,14 +297,14 @@ impl<'a> LayoutBinding<'a> {
 impl Bound<'_> {
     const fn value_error(&self, cause: ValueError) -> LayoutTermError {
         LayoutTermError::Value {
-            field: self.name,
+            field: self.id,
             cause,
         }
     }
 
     fn unadmitted(&self, reason: &'static str) -> LayoutTermError {
         LayoutTermError::Unadmitted {
-            field: self.name,
+            field: self.id,
             reason,
         }
     }
@@ -412,7 +374,7 @@ impl Bound<'_> {
     fn value<'s>(
         &self,
         term: &TermValue,
-        fidelity: TermFidelity,
+        spelling: TermSpelling,
         scratch: &'s mut Vec<u8>,
     ) -> Result<Value<'s>, LayoutTermError> {
         if matches!(self.form, Form::Iri) {
@@ -459,7 +421,7 @@ impl Bound<'_> {
             }
             // Exact fidelity admits only the canonical spelling, which is checked
             // on the lexical form itself, so no rendering storage is needed.
-            if fidelity == TermFidelity::Exact && !is_canonical_decimal(lexical_form) {
+            if spelling == TermSpelling::Exact && !is_canonical_decimal(lexical_form) {
                 return Err(self.value_error(ValueError::LexicalIdentity));
             }
             let count = crate::operation::number::decimal_count(lexical_form, exponent)
@@ -481,7 +443,7 @@ impl Bound<'_> {
         } else {
             parse_scalar(lexical_form, expected, shape).map_err(|cause| self.value_error(cause))?
         };
-        if fidelity == TermFidelity::Exact
+        if spelling == TermSpelling::Exact
             && !matches!(self.form, Form::Text)
             && scalar_text(&scalar, expected, &mut memory)
                 .map_err(|cause| self.value_error(cause))?

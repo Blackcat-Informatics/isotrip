@@ -6,6 +6,7 @@
 
 use super::report::{self, E_LOSS, Ledger, Refusal, occurrences};
 use super::{Cancellation, Result, portable_limits};
+use isotrip_format::Distinction;
 use isotrip_ledger::LossLedger;
 use isotrip_rdf::Adapter;
 use purrdf_core::{RdfDatasetBuilder, RdfLiteral, TermId};
@@ -21,31 +22,15 @@ const REPORT: &str = "urn:isotrip:report";
 /// The prefix of a format profile. Every report names the same profiles.
 const PROFILE: &str = "urn:isotrip:profile";
 
-/// The distinction that each registered code takes away. The registry names
-/// losses, not distinctions, so the report classifies them here. A code
-/// outside the table names no distinction.
-const DISTINCTIONS: [(report::Definition, &str); 14] = [
-    (report::ASSET, "distinctionPhysical"),
-    (report::TERM, "distinctionLexical"),
-    (report::DATATYPE, "distinctionDatatype"),
-    (report::LANGUAGE, "distinctionContextual"),
-    (report::DIRECTION, "distinctionContextual"),
-    (report::EMPTY, "distinctionStructural"),
-    (report::TRIPLE, "distinctionStructural"),
-    (report::UNMAPPED, "distinctionStructural"),
-    (report::IDENTITY, "distinctionStructural"),
-    (report::MISSING, "distinctionStructural"),
-    (report::SCHEMA, "distinctionDatatype"),
-    (report::NULL, "distinctionStructural"),
-    (report::LIST, "distinctionStructural"),
-    (report::SCALE, "distinctionLexical"),
-];
-
-fn distinction(code: &str) -> Option<&'static str> {
-    DISTINCTIONS
-        .iter()
-        .find(|((known, _), _)| *known == code)
-        .map(|&(_, kind)| kind)
+/// The term of the interchange vocabulary for a distinction.
+const fn feature(kind: Distinction) -> &'static str {
+    match kind {
+        Distinction::Physical => "distinctionPhysical",
+        Distinction::Lexical => "distinctionLexical",
+        Distinction::Datatype => "distinctionDatatype",
+        Distinction::Contextual => "distinctionContextual",
+        Distinction::Structural => "distinctionStructural",
+    }
 }
 
 /// One aggregated entry: the occurrences of one code in one record.
@@ -57,6 +42,8 @@ struct Entry<'a> {
     /// The ordinal of the step where the loss occurred.
     origin: usize,
     code: &'a str,
+    /// What the loss takes away, as the definition of that step states it.
+    distinction: Option<Distinction>,
     count: Option<u64>,
     recovery: Option<&'static str>,
     /// The digest of the archive of the originating step, when that archive
@@ -74,6 +61,8 @@ struct Writer {
     authorized: BTreeSet<&'static str>,
     /// The steps whose archive is already stated.
     witnesses: BTreeSet<usize>,
+    /// The registration that reads the archive of each step, if it has one.
+    formats: Vec<Option<String>>,
 }
 
 impl Writer {
@@ -145,7 +134,9 @@ impl Writer {
         let witness = self.iri(&format!("{}:step:{step}:witness", self.base))?;
         if self.witnesses.insert(step) {
             self.class(witness, "RecoveryWitness")?;
-            self.literal(witness, "witnessFormat", "itp".to_owned(), None)?;
+            if let Some(format) = self.formats.get(step).cloned().flatten() {
+                self.literal(witness, "witnessFormat", format, None)?;
+            }
             self.digest(witness, "witnessDigest", digest)?;
         }
         Ok(witness)
@@ -185,7 +176,7 @@ impl Writer {
         self.emit(node, "entryMapping", mapping)?;
         let origin = self.mapping(entry.origin)?;
         self.emit(node, "originatingStep", origin)?;
-        if let Some(kind) = distinction(entry.code) {
+        if let Some(kind) = entry.distinction.map(feature) {
             self.link(node, "affectedFeature", kind)?;
             if entry.recovery == Some("recoveryIrreversible") {
                 self.authorized.insert(kind);
@@ -225,7 +216,8 @@ fn codes(step: &report::Step) -> Vec<&str> {
         .iter()
         .chain(step.realized.iter().flat_map(|ledger| ledger.entries()));
     for entry in named {
-        if !codes.contains(&entry.code.as_ref()) {
+        // The variant of a missing rule names the refusal in JSON alone.
+        if step.distinction(&entry.code).is_some() && !codes.contains(&entry.code.as_ref()) {
             codes.push(&entry.code);
         }
     }
@@ -269,6 +261,7 @@ impl Writer {
             stage,
             origin: i,
             code,
+            distinction: step.distinction(code),
             count,
             recovery,
             archive,
@@ -304,6 +297,7 @@ impl Writer {
                 stage: "carried",
                 origin: group.origin,
                 code: group.code,
+                distinction: ledger.steps[group.origin].distinction(group.code),
                 count: group.count,
                 recovery: Some(recovery),
                 archive: group.archive,
@@ -339,7 +333,7 @@ impl Writer {
 }
 
 /// The identity of a report: the SHA-256 of what it states. Its steps count
-/// by pair, policy, digests and the occurrences of each code in each record,
+/// by pair, policy, digests, witness format, distinctions and occurrences,
 /// with the first step of the operation and the refusal. Reports that state
 /// different things have different identities, so their nodes never meet in
 /// one store.
@@ -356,6 +350,11 @@ fn identity(ledger: &Ledger, refusal: Option<&Refusal>) -> Result<String> {
             step.witness.as_deref().unwrap_or_default()
         )?;
         let named = codes(step);
+        let format = step.witness_file.as_ref().map(|(name, _)| name);
+        write!(text, "\t{format:?}")?;
+        for code in &named {
+            write!(text, "\t{code}={:?}", step.distinction(code).map(feature))?;
+        }
         for record in [&step.projected, &step.realized, &step.returned] {
             let Some(record) = record else {
                 text.push_str("\t-");
@@ -379,12 +378,13 @@ fn identity(ledger: &Ledger, refusal: Option<&Refusal>) -> Result<String> {
     Ok(report::digest(text.as_bytes()))
 }
 
-/// Serialize the ledger, and the refusal when there is one, as `TriG` in the
-/// named graph `urn:isotrip:ledger`, with one aggregated entry for each code
-/// of each record of each step. The report and its nodes are named by the
+/// Serialize the ledger, and the refusal when there is one, through the
+/// installed definition of the exchange dataset. The named graph
+/// `urn:isotrip:ledger` holds one aggregated entry for each code of each
+/// record of each step. The report and its nodes are named by the
 /// identity of the report. A refused report delivers nothing and names the
 /// refused step as its subject.
-pub(super) fn trig(ledger: &Ledger, refusal: Option<&Refusal>) -> Result<String> {
+pub(super) fn dataset(ledger: &Ledger, refusal: Option<&Refusal>) -> Result<String> {
     let mut builder = RdfDatasetBuilder::new();
     let graph = builder.intern_iri(GRAPH)?;
     let base = format!("{REPORT}:{}", identity(ledger, refusal)?);
@@ -396,6 +396,11 @@ pub(super) fn trig(ledger: &Ledger, refusal: Option<&Refusal>) -> Result<String>
         report,
         authorized: BTreeSet::new(),
         witnesses: BTreeSet::new(),
+        formats: ledger
+            .steps
+            .iter()
+            .map(|s| s.witness_file.as_ref().map(|(name, _)| name.clone()))
+            .collect(),
     };
     w.class(report, "ExchangeReport")?;
     for i in 0..ledger.steps.len() {

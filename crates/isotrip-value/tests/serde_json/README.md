@@ -10,7 +10,7 @@ the value it read from an input of the program, so that the record shows
 what it read. [`serde_comparison.rs`](../serde_comparison.rs) compares the
 text that the model writes with these records and reads each record back.
 Where the model differs on purpose, as for integer map keys, an absent
-`Option` field, a repeated map key and the internal, adjacent and untagged
+`Option` field, a repeated map key and the adjacent and untagged
 enum forms, the test states the record and the model's refusal, and the
 table "Coming from `serde`" in the rustdoc of `Model` lists the difference.
 No manifest of the workspace names `serde` or `serde_json`, and the tests

@@ -10,22 +10,46 @@ use isotrip_events::{
 };
 use isotrip_format::{
     Alias, Amounts, Cancellation, Code, Direction, EventBinding, EventRules, Feature, FormatSpec,
-    Plan, Presence, Quantity, Registry, Storage,
+    MemberLayout, Plan, Presence, Quantity, RecordFraming, Registry, Storage,
 };
 use isotrip_value::{
-    Codec, Decode, Encode, Event, ModelError, ModelErrorKind, ModelPath, ReadHint, Scalar,
-    ValueReader, ValueWriter,
+    Codec, Decode, Encode, Event, ModelError, ModelErrorKind, ModelPath, ObjectMapping, ReadHint,
+    Scalar, ValueReader, ValueWriter,
 };
+use isotrip_value::{
+    InputLimits, Sink,
+    stream::{self, Framing},
+};
+use std::io;
 use std::sync::Arc;
 
 /// A single-root structural traversal and the receiver's effective limits.
 pub type Binding = Registration<Limits>;
+
+/// The registered definition with the identity `id`, with the full extent that
+/// it declares.
+/// # Errors
+/// Refuse an identity that the embedded catalog does not register and a
+/// definition of another model.
+pub fn installed(id: &str) -> Result<Binding, Code> {
+    let (alias, spec) = isotrip_format::catalog()
+        .carriers()
+        .find(|(_, spec)| spec.id == id)
+        .ok_or(Code::Bind)?;
+    Binding::compile(
+        &super::registry(),
+        alias.clone(),
+        Arc::clone(spec),
+        Amounts::MAX,
+    )
+}
 
 fn failure(plan: &Plan, error: ModelError) -> Error {
     if matches!(
         error.kind(),
         ModelErrorKind::Storage(_) | ModelErrorKind::InputLimit { .. }
     ) || error.is_depth_limit()
+        || error.is_reader_limit()
     {
         return Code::Limit.into();
     }
@@ -193,6 +217,66 @@ impl Binding {
         }
     }
 
+    /// The boundaries of a stream definition.
+    fn framing(&self) -> Result<Framing, Error> {
+        match self.rules()?.framing {
+            Some(RecordFraming::Lines) => Ok(Framing::Lines),
+            Some(RecordFraming::LengthPrefixed) => Ok(Framing::LengthPrefixed),
+            None => Err(Code::Bind.into()),
+        }
+    }
+
+    fn single(&self) -> Result<(), Error> {
+        match self.rules()?.framing {
+            Some(_) => Err(Code::Bind.into()),
+            None => Ok(()),
+        }
+    }
+
+    /// Read a stream of roots. The ceilings of this binding apply to each record.
+    /// # Errors
+    /// Refuse a definition of a single root and missing operations.
+    pub fn records(&self) -> Result<Records<'_>, Error> {
+        let limits = InputLimits {
+            max_bytes: self.limits()[Quantity::Input],
+        };
+        Ok(Records {
+            binding: self,
+            frames: stream::Reader::new(self.framing()?, limits),
+        })
+    }
+
+    /// Write a stream of roots. The ceilings of this binding apply to each record.
+    /// # Errors
+    /// Refuse a definition of a single root and missing operations.
+    pub fn record_writer(&self) -> Result<RecordWriter<'_>, Error> {
+        self.plan(Direction::Write)?;
+        Ok(RecordWriter {
+            binding: self,
+            frames: stream::Writer::new(self.framing()?, self.limits()[Quantity::Product]),
+        })
+    }
+
+    /// Write every record of `bytes` again. The ceilings of input and product
+    /// also apply to the whole stream.
+    fn rewrite_records(&self, bytes: &[u8], stop: &Cancellation) -> Result<Vec<u8>, Error> {
+        if bytes.len() > self.limits()[Quantity::Input] {
+            return Err(Code::Limit.into());
+        }
+        let (mut records, mut writer) = (self.records()?, self.record_writer()?);
+        let (mut source, mut product) = (bytes, Vec::new());
+        while let Some(record) = records.next_bytes(&mut source, stop)? {
+            let record = self.rewrite_root(record, stop)?;
+            writer.stage_bytes(&record)?;
+            let frame = writer.pending();
+            if product.len().saturating_add(frame.len()) > self.limits()[Quantity::Product] {
+                return Err(Code::Limit.into());
+            }
+            writer.drain(&mut product)?;
+        }
+        Ok(product)
+    }
+
     fn elements<'a>(
         &self,
         layout: &'a [isotrip_events::elements::Element],
@@ -210,6 +294,36 @@ impl Binding {
         ItemCodec::new(self.extent.max_depth, self.extent.max_model_bytes, presence)
     }
 
+    fn mapping(&self) -> Result<(ObjectMapping, usize, u64), Code> {
+        let plan = self.plan(Direction::Read)?;
+        let mut mapping = ObjectMapping::default();
+        for (kind, feature) in super::typed::REPRESENTATIONS {
+            if plan.feature(feature) == Err(Code::Excluded) {
+                mapping.exclude(kind);
+            }
+        }
+        let values = u64::try_from(self.limits()[Quantity::Values]).unwrap_or(u64::MAX);
+        Ok((mapping, self.extent.max_depth, values))
+    }
+
+    fn write_members<T: Encode + ?Sized>(
+        &self,
+        layout: MemberLayout,
+        source: &Source<'_, T>,
+        stop: &Cancellation,
+    ) -> Result<Vec<u8>, Error> {
+        let (mapping, depth, values) = self.mapping()?;
+        match layout {
+            MemberLayout::Compact => self.write_with(&mapping.codec(depth, values), source, stop),
+            MemberLayout::Lines { indent, levels } => {
+                self.write_with(&mapping.lines(depth, values, indent, levels), source, stop)
+            }
+            MemberLayout::Indented { indent } => {
+                self.write_with(&mapping.indented(depth, values, indent), source, stop)
+            }
+        }
+    }
+
     /// Decode a complete application value. Input-backed fields borrow only the source.
     /// # Errors
     /// Refuse malformed, excluded or trailing input, missing operations, cancellation and exhausted limits.
@@ -218,9 +332,22 @@ impl Binding {
         bytes: &'de [u8],
         stop: &Cancellation,
     ) -> Result<T, Error> {
+        self.single()?;
+        self.decode_root(bytes, stop)
+    }
+
+    fn decode_root<'de, T: Decode<'de>>(
+        &self,
+        bytes: &'de [u8],
+        stop: &Cancellation,
+    ) -> Result<T, Error> {
         match &self.rules()?.rules {
             EventRules::Items(presence) => self.decode_with(&self.items(*presence), bytes, stop),
             EventRules::Elements(layout) => self.decode_with(&self.elements(layout)?, bytes, stop),
+            EventRules::Members(_) => {
+                let (mapping, depth, values) = self.mapping()?;
+                self.decode_with(&mapping.codec(depth, values), bytes, stop)
+            }
         }
     }
 
@@ -256,6 +383,15 @@ impl Binding {
         value: &(impl Encode + ?Sized),
         stop: &Cancellation,
     ) -> Result<Vec<u8>, Error> {
+        self.single()?;
+        self.encode_root(value, stop)
+    }
+
+    fn encode_root(
+        &self,
+        value: &(impl Encode + ?Sized),
+        stop: &Cancellation,
+    ) -> Result<Vec<u8>, Error> {
         match &self.rules()?.rules {
             EventRules::Items(presence) => {
                 self.write_with(&self.items(*presence), &Source::Value(value), stop)
@@ -263,19 +399,32 @@ impl Binding {
             EventRules::Elements(layout) => {
                 self.write_with(&self.elements(layout)?, &Source::Value(value), stop)
             }
+            EventRules::Members(layout) => self.write_members(*layout, &Source::Value(value), stop),
         }
     }
 
-    /// Re-emit one complete event sequence, preserving values and discarding presentation.
+    /// Re-emit one complete event sequence, or each one of a stream, preserving
+    /// values and discarding presentation.
     /// # Errors
     /// Refuse unavailable traversals, malformed data, excluded features, limits and cancellation.
     pub fn rewrite(&self, bytes: &[u8], stop: &Cancellation) -> Result<Vec<u8>, Error> {
+        if self.rules()?.framing.is_some() {
+            self.rewrite_records(bytes, stop)
+        } else {
+            self.rewrite_root(bytes, stop)
+        }
+    }
+
+    fn rewrite_root(&self, bytes: &[u8], stop: &Cancellation) -> Result<Vec<u8>, Error> {
         match &self.rules()?.rules {
             EventRules::Items(presence) => {
                 self.write_with(&self.items(*presence), &Source::<()>::Encoded(bytes), stop)
             }
             EventRules::Elements(layout) => {
                 self.write_with(&self.elements(layout)?, &Source::<()>::Encoded(bytes), stop)
+            }
+            EventRules::Members(layout) => {
+                self.write_members(*layout, &Source::<()>::Encoded(bytes), stop)
             }
         }
     }
@@ -350,5 +499,121 @@ impl Binding {
             }
         }
         stop.check().map_err(|_stop| Code::Cancel.into())
+    }
+}
+
+/// The records of one stream. Discard the reader when a boundary is refused.
+#[derive(Debug)]
+pub struct Records<'a> {
+    binding: &'a Binding,
+    frames: stream::Reader,
+}
+
+impl Records<'_> {
+    /// Read the next record, or no value at a clean end of the stream. The value
+    /// can borrow the record until the next read.
+    /// # Errors
+    /// Refuse a broken boundary, a failed transport and what [`Binding::decode`]
+    /// refuses.
+    pub fn read<'a, T: Decode<'a>>(
+        &'a mut self,
+        source: &mut (impl io::Read + ?Sized),
+        stop: &Cancellation,
+    ) -> Result<Option<T>, Error> {
+        let binding = self.binding;
+        self.next_bytes(source, stop)?
+            .map(|record| binding.decode_root(record, stop))
+            .transpose()
+    }
+
+    /// Read the next record through a transport that can suspend. A read of
+    /// zero bytes is the end. Completed reads stay across cancellation.
+    /// # Errors
+    /// Refuse what [`Self::read`] refuses.
+    pub async fn read_async<'a, T: Decode<'a>>(
+        &'a mut self,
+        read: impl AsyncFnMut(&mut [u8]) -> io::Result<usize>,
+        stop: &Cancellation,
+    ) -> Result<Option<T>, Error> {
+        let binding = self.binding;
+        stop.check().map_err(|_stop| Code::Cancel)?;
+        let plan = binding.plan(Direction::Read)?;
+        self.frames
+            .next_bytes_async(read)
+            .await
+            .map_err(|error| failure(plan, error))?
+            .map(|record| binding.decode_root(record, stop))
+            .transpose()
+    }
+
+    fn next_bytes(
+        &mut self,
+        source: &mut (impl io::Read + ?Sized),
+        stop: &Cancellation,
+    ) -> Result<Option<&[u8]>, Error> {
+        stop.check().map_err(|_stop| Code::Cancel)?;
+        let plan = self.binding.plan(Direction::Read)?;
+        self.frames
+            .next_bytes(source)
+            .map_err(|error| failure(plan, error))
+    }
+}
+
+/// A writer of one stream, with at most one record that waits for delivery.
+#[derive(Debug)]
+pub struct RecordWriter<'a> {
+    binding: &'a Binding,
+    frames: stream::Writer,
+}
+
+impl RecordWriter<'_> {
+    /// Encode the next record. Drain the preceding one first. A refused record
+    /// never reaches the transport.
+    /// # Errors
+    /// Refuse a record that still waits, a line break in a record on one line
+    /// and what [`Binding::encode`] refuses.
+    pub fn stage(
+        &mut self,
+        value: &(impl Encode + ?Sized),
+        stop: &Cancellation,
+    ) -> Result<(), Error> {
+        let record = self.binding.encode_root(value, stop)?;
+        self.stage_bytes(&record)
+    }
+
+    fn stage_bytes(&mut self, record: &[u8]) -> Result<(), Error> {
+        let result = self.frames.stage_bytes(record);
+        self.checked(result)
+    }
+
+    fn checked(&self, result: Result<(), ModelError>) -> Result<(), Error> {
+        let plan = self.binding.plan(Direction::Write)?;
+        result.map_err(|error| failure(plan, error))
+    }
+
+    /// The bytes that wait for delivery, with their boundary.
+    #[must_use]
+    pub fn pending(&self) -> &[u8] {
+        self.frames.pending()
+    }
+
+    /// Deliver the pending record.
+    /// # Errors
+    /// Return the failure of the transport. The undelivered rest stays pending.
+    pub fn drain(&mut self, sink: &mut (impl Sink + ?Sized)) -> Result<(), Error> {
+        let result = self.frames.drain(sink);
+        self.checked(result)
+    }
+
+    /// Deliver the pending record through a transport that can suspend. Drain
+    /// again after cancellation. No completed write is repeated.
+    /// # Errors
+    /// Return the failure of the transport.
+    pub async fn drain_async(
+        &mut self,
+        write: impl AsyncFnMut(&[u8]) -> io::Result<usize>,
+    ) -> Result<(), Error> {
+        let result = self.frames.drain_async(write).await;
+        self.checked(result)
     }
 }

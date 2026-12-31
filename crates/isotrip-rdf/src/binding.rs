@@ -20,6 +20,7 @@ pub fn registry() -> Registry {
         Algorithm::GraphName,
         Algorithm::RetainSource,
         Algorithm::DocumentBase,
+        Algorithm::FieldTerms,
     ])
 }
 

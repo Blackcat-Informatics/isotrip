@@ -7,9 +7,9 @@
 
 use super::{
     Amounts, Cancellation, Code, Column, DATASET, DOCUMENTS, DatasetBinding, Direction,
-    DocumentBinding, EVENTS, EventBinding, Kind, LINES, LinesBinding, MATRIX, MatrixBinding,
-    OCTETS, OUTLINE, OctetsBinding, OutlineBinding, PARTS, PartBinding, Pin, Quantity, ROWS, Store,
-    TREE,
+    DocumentBinding, EVENTS, EventBinding, IMAGE, ImageBinding, Kind, LINES, LinesBinding, MATRIX,
+    MatrixBinding, OCTETS, OUTLINE, OctetsBinding, OutlineBinding, PARTS, PartBinding, Pin,
+    Quantity, ROWS, Store, TREE, UNIT, UnitBinding,
 };
 use super::{canonical, unpack_with};
 use isotrip_value::Model;
@@ -54,6 +54,10 @@ pub enum Port {
     Dataset,
     /// A checked assignment of roles to named values.
     Record,
+    /// The typed values of the fields of one image.
+    Image,
+    /// One complete unit with its datasets and assets.
+    Unit,
 }
 
 /// An algorithm identity. Operand values belong to individual uses.
@@ -181,6 +185,26 @@ pub enum Algorithm {
     ClosedRecord,
     /// Write a closed record under the reply byte ceiling.
     WriteRecord,
+    /// Traverse records as objects with unique text member names.
+    NamedMembers,
+    /// Cut a stream into records at declared boundaries.
+    FramedRecords,
+    /// Read and write the fields of an image at their declared positions.
+    PlacedFields,
+    /// Carry the value of a placed field as its declared RDF term.
+    FieldTerms,
+    /// Verify a directory of records and open the unit that they hold.
+    DirectoryRecords,
+    /// Verify records that each commit to the one before.
+    ChainedRecords,
+    /// Verify one payload without records.
+    SinglePayload,
+    /// Assemble the original asset from a manifest and its parts.
+    AssembleParts,
+    /// Reconstruct the source bytes of a column encoding.
+    RestoreColumns,
+    /// Expand one bounded compressed frame.
+    ExpandFrame,
 }
 
 /// Versioned operation interface. Bounds refer to the caller's account.
@@ -202,13 +226,38 @@ pub struct OperationContract {
     pub extension: Option<(Algorithm, Feature)>,
 }
 
+impl OperationContract {
+    fn extension_for(&self, steps: &[Algorithm]) -> Option<(Feature, Algorithm)> {
+        let (parent, feature) = self.extension?;
+        // A standalone envelope keeps the body operations of the directory
+        // reader that can open it, never its other envelopes.
+        let shared = match steps {
+            [Algorithm::ChainedRecords] => matches!(
+                feature,
+                Feature::MappedAsset | Feature::ColumnAsset | Feature::CompressedBody
+            ),
+            [Algorithm::SinglePayload] => feature == Feature::CompressedBody,
+            _ => false,
+        };
+        (steps.contains(&parent) || shared).then_some((feature, self.algorithm))
+    }
+}
+
 impl Algorithm {
-    /// The contract checked against the local implementation before use.
-    #[must_use]
-    pub const fn contract(self) -> OperationContract {
+    const fn ports(self) -> (Port, Port, Quantity) {
         use Port::{Buffers, Bytes, Chunks, Lines, Messages, Pages, Rows, Values};
-        let (input, output, bound) = match self {
-            Self::Prefix | Self::Suffix | Self::WholeExtent => (Bytes, Bytes, Quantity::Input),
+        match self {
+            Self::Prefix
+            | Self::Suffix
+            | Self::WholeExtent
+            | Self::FramedRecords
+            | Self::AssembleParts => (Bytes, Bytes, Quantity::Input),
+            Self::PlacedFields => (Bytes, Port::Image, Quantity::Fields),
+            Self::FieldTerms => (Port::Image, Port::Image, Quantity::Values),
+            Self::DirectoryRecords | Self::ChainedRecords | Self::SinglePayload => {
+                (Bytes, Port::Unit, Quantity::Input)
+            }
+            Self::RestoreColumns => (Bytes, Bytes, Quantity::Cells),
             Self::CompactFooter => (Bytes, Chunks, Quantity::Fields),
             Self::UncompressedChunks => (Chunks, Pages, Quantity::Rows),
             Self::LevelsV1 | Self::LevelsV2 => (Pages, Values, Quantity::Cells),
@@ -235,7 +284,8 @@ impl Algorithm {
             Self::DraftLines => (Port::Outline, Bytes, Quantity::Product),
             Self::ChangeLines => (Port::Outline, Port::Outline, Quantity::Work),
             Self::HeaderParts => (Bytes, Port::Parts, Quantity::Values),
-            Self::Members
+            Self::ExpandFrame
+            | Self::Members
             | Self::FurtherMembers
             | Self::SevenBitBody
             | Self::EightBitBody
@@ -248,9 +298,11 @@ impl Algorithm {
             | Self::GraphName
             | Self::RetainSource
             | Self::DocumentBase => (Bytes, Port::Dataset, Quantity::Quads),
-            Self::TypedItems | Self::BinaryScalar | Self::NamedElements | Self::OrderedText => {
-                (Bytes, Port::Events, Quantity::Values)
-            }
+            Self::TypedItems
+            | Self::BinaryScalar
+            | Self::NamedElements
+            | Self::OrderedText
+            | Self::NamedMembers => (Bytes, Port::Events, Quantity::Values),
             Self::TableAssignments
             | Self::TemporalAssignment
             | Self::WideAssignment
@@ -263,7 +315,13 @@ impl Algorithm {
             | Self::InsertMember
             | Self::InsertAssignment
             | Self::InsertEntry => (Port::Tree, Port::Tree, Quantity::Work),
-        };
+        }
+    }
+
+    /// The contract checked against the local implementation before use.
+    #[must_use]
+    pub const fn contract(self) -> OperationContract {
+        let (input, output, bound) = self.ports();
         OperationContract {
             algorithm: self,
             version: 1,
@@ -289,6 +347,11 @@ impl Algorithm {
             Self::BinaryScalar => Some((Self::TypedItems, Feature::ByteString)),
             Self::OrderedText => Some((Self::NamedElements, Feature::CharacterRun)),
             Self::BoundaryEnd => Some((Self::Batches, Feature::ImplicitEnd)),
+            Self::ChainedRecords => Some((Self::DirectoryRecords, Feature::RecordChain)),
+            Self::SinglePayload => Some((Self::DirectoryRecords, Feature::SinglePayload)),
+            Self::AssembleParts => Some((Self::DirectoryRecords, Feature::MappedAsset)),
+            Self::RestoreColumns => Some((Self::DirectoryRecords, Feature::ColumnAsset)),
+            Self::ExpandFrame => Some((Self::DirectoryRecords, Feature::CompressedBody)),
             Self::FurtherMembers => Some((Self::Members, Feature::FurtherMember)),
             Self::FinalLine => Some((Self::Lines, Feature::UnterminatedLine)),
             Self::LeadingMark => Some((Self::Lines, Feature::ByteOrderMark)),
@@ -598,7 +661,7 @@ pub enum Feature {
     NonTextKey,
     /// An explicitly present option whose value also spells absence.
     PresentNull,
-    /// A variant with a representation other than an external tag.
+    /// A variant with a tag that is neither external nor internal.
     OtherTag,
     /// A number outside the finite range.
     NonFiniteNumber,
@@ -630,6 +693,10 @@ pub enum Feature {
     Authoring,
     /// Mask code in a text scalar.
     CodeSpans,
+    /// Records that each commit to the one before.
+    RecordChain,
+    /// One payload without records.
+    SinglePayload,
     /// Author fresh lines.
     Draft,
     /// An alias of an earlier occurrence.
@@ -662,6 +729,12 @@ pub enum Feature {
     SourceCapture,
     /// A caller supplied base for relative references.
     ExternalBase,
+    /// An asset reconstructed from a manifest and its parts.
+    MappedAsset,
+    /// Columns in a complete asset or in one part of it.
+    ColumnAsset,
+    /// A compressed record or single payload.
+    CompressedBody,
 }
 
 impl PageLayout {
@@ -801,6 +874,10 @@ pub enum Storage {
     Events(EventBinding),
     /// A native dataset document.
     Dataset(DatasetBinding),
+    /// A fixed image with a field at each pinned position.
+    Image(ImageBinding),
+    /// One complete unit in an envelope.
+    Unit(UnitBinding),
 }
 
 impl Storage {
@@ -818,6 +895,8 @@ impl Storage {
             Self::Documents(_) => DOCUMENTS,
             Self::Dataset(_) => DATASET,
             Self::Events(_) => EVENTS,
+            Self::Image(_) => IMAGE,
+            Self::Unit(_) => UNIT,
         }
     }
 
@@ -835,6 +914,8 @@ impl Storage {
             Self::Documents(binding) => &binding.read,
             Self::Dataset(binding) => &binding.read,
             Self::Events(binding) => &binding.read,
+            Self::Image(binding) => &binding.read,
+            Self::Unit(binding) => &binding.read,
         }
     }
 
@@ -852,6 +933,8 @@ impl Storage {
             Self::Documents(binding) => &binding.write,
             Self::Dataset(binding) => &binding.write,
             Self::Events(binding) => &binding.write,
+            Self::Image(binding) => &binding.write,
+            Self::Unit(binding) => &binding.write,
         }
     }
 
@@ -864,6 +947,8 @@ impl Storage {
             Self::Documents(binding) => &binding.edit,
             Self::Dataset(_)
             | Self::Events(_)
+            | Self::Image(_)
+            | Self::Unit(_)
             | Self::Rows(_)
             | Self::Octets(_)
             | Self::Lines(_)
@@ -894,6 +979,8 @@ impl Storage {
             Self::Documents(binding) => &binding.exclusions,
             Self::Dataset(binding) => &binding.exclusions,
             Self::Events(binding) => &binding.exclusions,
+            Self::Image(binding) => &binding.exclusions,
+            Self::Unit(binding) => &binding.exclusions,
         }
     }
 
@@ -909,6 +996,8 @@ impl Storage {
             | Self::Parts(_)
             | Self::Dataset(_)
             | Self::Events(_)
+            | Self::Image(_)
+            | Self::Unit(_)
             | Self::Documents(_)
             | Self::Outline(_) => &[],
         }
@@ -926,6 +1015,8 @@ impl Storage {
             | Self::Parts(_)
             | Self::Dataset(_)
             | Self::Events(_)
+            | Self::Image(_)
+            | Self::Unit(_)
             | Self::Documents(_)
             | Self::Outline(_) => None,
         }
@@ -1112,6 +1203,9 @@ pub struct Registry {
     operations: BTreeSet<Algorithm>,
     pub(crate) protocol: Option<Arc<super::RecordPlan<super::ProtocolSpec>>>,
     pub(crate) contract: Option<Arc<super::ContractPlan>>,
+    pub(crate) table: Option<Arc<super::RecordPlan<super::TableSpec>>>,
+    /// The selected losses of a conversion. Absent for the installed ones.
+    pub(crate) losses: Option<Arc<super::RecordPlan<super::LossSpec>>>,
     pub(crate) library: Option<Arc<super::Library>>,
 }
 
@@ -1123,6 +1217,8 @@ impl Registry {
             operations: operations.into_iter().collect(),
             protocol: None,
             contract: None,
+            table: None,
+            losses: None,
             library: None,
         }
     }
@@ -1134,11 +1230,13 @@ impl Registry {
 
     /// Combine the operations that two packages register.
     /// # Errors
-    /// Refuse an operation that both registries hold, and duplicate libraries, protocols or contracts.
+    /// Refuse an operation that both registries hold, and duplicate libraries, protocols, contracts or table definitions.
     pub fn join(mut self, other: Self) -> Result<Self, Code> {
         if self.library.is_some() && other.library.is_some()
             || self.protocol.is_some() && other.protocol.is_some()
             || self.contract.is_some() && other.contract.is_some()
+            || self.table.is_some() && other.table.is_some()
+            || self.losses.is_some() && other.losses.is_some()
         {
             return Err(Code::Conflict);
         }
@@ -1149,6 +1247,8 @@ impl Registry {
         self.library = self.library.or(other.library);
         self.protocol = self.protocol.or(other.protocol);
         self.contract = self.contract.or(other.contract);
+        self.table = self.table.or(other.table);
+        self.losses = self.losses.or(other.losses);
         Ok(self)
     }
 
@@ -1184,7 +1284,9 @@ impl Registry {
                     continue;
                 }
             }
-            if contract.extension.is_some() || contract.input != port {
+            // A unit envelope can stand alone as the complete traversal.
+            // Its extension contract also permits a directory reader to open it.
+            if contract.input != port || (contract.extension.is_some() && end != Port::Unit) {
                 return Err(Code::Schema);
             }
             port = contract.output;
@@ -1204,6 +1306,8 @@ impl Registry {
             Storage::Documents(binding) => binding.check(),
             Storage::Dataset(binding) => binding.check(),
             Storage::Events(binding) => binding.check(),
+            Storage::Image(binding) => binding.check(),
+            Storage::Unit(binding) => binding.check(),
             Storage::Outline(binding) => binding.check(),
             Storage::Tree(binding) => {
                 let extent = binding.extent;
@@ -1322,9 +1426,15 @@ impl Registry {
             Storage::Outline(binding) if binding.admits(direction, steps) => Port::Outline,
             Storage::Documents(binding) if binding.admits(direction, steps) => Port::Tree,
             Storage::Events(binding) if binding.admits(steps) => Port::Events,
+            Storage::Image(binding) if binding.admits(steps) => Port::Image,
+            Storage::Unit(_) if matches!(steps, [op] if op.contract().output == Port::Unit) => {
+                Port::Unit
+            }
             Storage::Dataset(_) if steps == [Algorithm::DatasetText] => Port::Dataset,
             Storage::Dataset(_)
             | Storage::Events(_)
+            | Storage::Image(_)
+            | Storage::Unit(_)
             | Storage::Documents(_)
             | Storage::Outline(_)
             | Storage::Parts(_)
@@ -1398,7 +1508,8 @@ impl Registry {
         // A model that this language edition does not state is one that the
         // receiver lacks, and the stored member list of its storage is unknown.
         if ![
-            ROWS, OCTETS, LINES, TREE, MATRIX, PARTS, OUTLINE, DOCUMENTS, EVENTS, DATASET,
+            ROWS, OCTETS, LINES, TREE, MATRIX, PARTS, OUTLINE, DOCUMENTS, EVENTS, DATASET, IMAGE,
+            UNIT,
         ]
         .contains(&spec.model.as_str())
         {
@@ -1421,14 +1532,13 @@ impl Registry {
         let terminal = self.check_storage(&spec, direction)?;
         let steps = spec.storage.steps(direction);
         let (pin, _) = artifact(&spec.id, &spec.revision, spec.as_ref())?;
-        let extensions = self
-            .contracts()
-            .filter_map(|op| {
-                let (parent, feature) = op.extension?;
-                (direction != Direction::Write && steps.contains(&parent))
-                    .then_some((feature, op.algorithm))
-            })
-            .collect();
+        let extensions = if direction == Direction::Write {
+            BTreeMap::new()
+        } else {
+            self.contracts()
+                .filter_map(|op| op.extension_for(steps))
+                .collect()
+        };
         let scalars = spec
             .storage
             .rows()
@@ -1602,6 +1712,8 @@ impl Plan {
             | Storage::Matrix(_)
             | Storage::Dataset(_)
             | Storage::Events(_)
+            | Storage::Image(_)
+            | Storage::Unit(_)
             | Storage::Documents(_)
             | Storage::Outline(_)
             | Storage::Parts(_) => written == read,

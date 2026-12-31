@@ -13,10 +13,14 @@ use super::{
     LineReader, Operation, Preset, Product, Read, Refusal, Result, Step, Unit, plan::Named, report,
     units_equal,
 };
-use isotrip_format::{Amounts, Cell, Code, Column, Interpretation, Kind, Plan, Row, Table};
+use isotrip_format::{
+    Amounts, Cell, Code, Column, Interpretation, Kind, LossTarget, Omission, Plan, Registry, Row,
+    Table, TableAsset, TablePlan,
+};
 pub use isotrip_profile::{Alias, Direction, Pin, Profile, Quantity};
 use purrdf_core::RdfDataset;
-use std::sync::Arc;
+use std::collections::BTreeSet;
+use std::sync::{Arc, LazyLock};
 
 /// The checked content of one physical file.
 #[derive(Debug)]
@@ -94,6 +98,11 @@ pub struct Physical {
     dataset_limits: Amounts,
     whole_extent: std::result::Result<Alias, Code>,
     lines: std::result::Result<Arc<Plan>, Code>,
+    units: Option<Vec<isotrip_wire::UnitFile>>,
+    tables: Option<std::result::Result<Arc<TablePlan>, Code>>,
+    losses: Option<isotrip_format::LossPlan>,
+    registered: Option<BTreeSet<String>>,
+    report: Option<std::result::Result<isotrip_tree::events::Binding, Code>>,
     limits: Amounts,
 }
 
@@ -126,6 +135,11 @@ impl std::fmt::Debug for Physical {
             .field("dataset_limits", &self.dataset_limits)
             .field("whole_extent", &self.whole_extent)
             .field("lines", &self.lines.as_ref().map(|plan| plan.pin()))
+            .field("units", &self.units)
+            .field("tables", &self.tables)
+            .field("losses", &self.losses)
+            .field("registered", &self.registered)
+            .field("report", &self.report)
             .field("limits", &self.limits)
             .finish()
     }
@@ -158,6 +172,11 @@ impl Physical {
             dataset_limits: limits,
             whole_extent: Err(Code::Capability),
             lines: Err(Code::Capability),
+            units: None,
+            tables: None,
+            losses: None,
+            registered: None,
+            report: None,
             limits,
         }
     }
@@ -226,6 +245,20 @@ impl Physical {
         self
     }
 
+    /// Set the authorized files of a complete unit. The first one also carries
+    /// each recovery witness. A receiver that sets none uses the installed one.
+    #[must_use]
+    pub fn units(mut self, files: Vec<isotrip_wire::UnitFile>) -> Self {
+        self.units = Some(files);
+        self
+    }
+
+    fn unit_files(&self) -> &[isotrip_wire::UnitFile] {
+        self.units
+            .as_deref()
+            .unwrap_or_else(|| std::slice::from_ref(isotrip_wire::UnitFile::installed()))
+    }
+
     fn configured_trees(&self) -> &[isotrip_tree::documents::Binding] {
         self.document_trees
             .as_deref()
@@ -261,6 +294,41 @@ impl Physical {
         self.trees
             .as_deref()
             .unwrap_or_else(|| std::slice::from_ref(isotrip_tree::installed()))
+    }
+
+    /// Whether a registration of another model than a table or its text holds
+    /// `media`.
+    fn describes(&self, media: &str) -> bool {
+        let grammars = self.grammars().iter().map(isotrip_rdf::Binding::alias);
+        let units = self.unit_files().iter().map(isotrip_wire::UnitFile::alias);
+        let streams = self
+            .configured_trees()
+            .iter()
+            .map(isotrip_tree::Registration::alias);
+        let outlines = self
+            .outline_sources()
+            .iter()
+            .map(isotrip_outline::Binding::alias);
+        let parts = self.part_trees().iter().map(isotrip_parts::Binding::alias);
+        let documents = self
+            .documents()
+            .iter()
+            .map(isotrip_tree::Registration::alias);
+        let octets = self.octets.iter().map(|entry| &entry.codec);
+        grammars
+            .chain(units)
+            .chain(streams)
+            .chain(outlines)
+            .chain(parts)
+            .chain(documents)
+            .chain(octets)
+            .chain(self.bindings.iter().map(|(alias, _)| alias))
+            .any(|alias| alias.media == media)
+            || self
+                .registered
+                .as_ref()
+                .unwrap_or(&INSTALLED_MEDIA)
+                .contains(media)
     }
 
     fn get(&self, codec: &Alias) -> Functions {
@@ -328,6 +396,57 @@ impl Physical {
     pub fn lines(mut self, plan: std::result::Result<Plan, Code>) -> Self {
         self.lines = plan.map(Arc::new);
         self
+    }
+
+    /// Select the definition of the unit of a table. A receiver that selects
+    /// none uses the installed one. While the receiver has an error here, every
+    /// request that needs the definition is refused with it.
+    #[must_use]
+    pub fn tables(mut self, plan: std::result::Result<TablePlan, Code>) -> Self {
+        self.tables = Some(plan.map(Arc::new));
+        self
+    }
+
+    /// Name every registration of the receiver, also those that the engine does
+    /// not run itself, such as events and images. A receiver that names none
+    /// has the installed ones.
+    #[must_use]
+    pub fn registered(mut self, registry: &isotrip_format::Registry) -> Self {
+        self.registered = Some(other_media(registry));
+        self
+    }
+
+    /// Select the losses that a conversion can state. A receiver that selects
+    /// none uses the installed ones.
+    #[must_use]
+    pub fn losses(mut self, plan: isotrip_format::LossPlan) -> Self {
+        self.losses = Some(plan);
+        self
+    }
+
+    fn stated_losses(&self) -> &isotrip_format::LossPlan {
+        self.losses
+            .as_ref()
+            .unwrap_or_else(|| &report::INSTALLED_LOSSES)
+    }
+
+    /// Select the definition that reads and writes a conversion report. A
+    /// receiver that selects none uses the installed one. While the receiver
+    /// has an error here, a recovery is refused with it.
+    #[must_use]
+    pub fn report(
+        mut self,
+        definition: std::result::Result<isotrip_tree::events::Binding, Code>,
+    ) -> Self {
+        self.report = Some(definition);
+        self
+    }
+
+    fn table(&self) -> std::result::Result<&TablePlan, Code> {
+        match &self.tables {
+            Some(selected) => selected.as_deref().map_err(|code| *code),
+            None => INSTALLED.as_ref().map_err(|code| *code),
+        }
     }
 
     /// Authorize a read under an explicit interpretation.
@@ -472,6 +591,13 @@ pub enum TypedRefusal {
         /// The exhausted quantity: rows, cells or text bytes.
         quantity: Quantity,
     },
+    /// The definition of the unit of a table excludes the file.
+    Excluded {
+        /// The table definition.
+        definition: Box<Pin>,
+        /// The property that it excludes.
+        reason: &'static str,
+    },
     /// The unit carries no typed source file.
     Cover {
         /// The requested format.
@@ -535,6 +661,9 @@ impl std::fmt::Display for TypedRefusal {
                 "the mapped rows exceed the {quantity:?} ceiling of the declared {} binding",
                 format.name()
             ),
+            Self::Excluded { definition, reason } => {
+                write!(f, "{} excludes {reason}", definition.id)
+            }
             Self::Cover { format } => write!(
                 f,
                 "the unit has no {} source file; write a new typed file with Engine::mapped",
@@ -547,6 +676,16 @@ impl std::fmt::Display for TypedRefusal {
 impl std::error::Error for TypedRefusal {}
 
 impl Format {
+    /// The model of a target to which a conversion can lose something.
+    pub(super) const fn loss_target(&self) -> Option<LossTarget> {
+        match self {
+            Self::Typed(_) => Some(LossTarget::Rows),
+            Self::Matrix(_) | Self::Tree(_) => Some(LossTarget::Records),
+            Self::Rdf(_) => Some(LossTarget::Dataset),
+            _ => None,
+        }
+    }
+
     /// The physical codec of a typed file format.
     pub(super) fn codec(&self) -> Option<Alias> {
         match self {
@@ -556,42 +695,32 @@ impl Format {
     }
 }
 
-/// The assets of a typed unit: the source file and its readable records.
-const UNIT_ASSETS: usize = 2;
+/// The media types of the registrations other than a text of rows.
+fn other_media(registry: &isotrip_format::Registry) -> BTreeSet<String> {
+    registry
+        .carriers()
+        .filter(|(_, spec)| !matches!(spec.storage, isotrip_format::Storage::Matrix(_)))
+        .map(|(alias, _)| alias.media.clone())
+        .collect()
+}
 
-/// Refuse a source schema that the target binding does not hold exactly: the
-/// same columns in the same order, each with the same kind and scale. The
-/// writer checks each value against the target's nullability, labels and
-/// interval.
-fn fits(format: &Format, source: &[Column], target: &[Column]) -> Result<()> {
-    let refuse = |field: &str, reason| TypedRefusal::Schema {
-        format: format.clone(),
-        field: field.to_owned(),
-        reason,
-    };
-    for (index, column) in source.iter().enumerate() {
-        let Some(bound) = target.get(index) else {
-            return Err(refuse(&column.name, "the target binding has fewer columns").into());
-        };
-        if bound.name != column.name {
-            return Err(refuse(&column.name, "the names or their order differ").into());
-        }
-        let same = match (&column.kind, &bound.kind) {
-            (Kind::Scaled { scale, .. }, Kind::Scaled { scale: bound, .. }) => scale == bound,
-            (Kind::Enum(_), Kind::Enum(_))
-            | (Kind::Text, Kind::Text)
-            | (Kind::Utc, Kind::Utc)
-            | (Kind::List, Kind::List) => true,
-            _ => false,
-        };
-        if !same {
-            return Err(refuse(&column.name, "the kind or the scale differs").into());
-        }
-    }
-    match target.get(source.len()) {
-        Some(extra) => Err(refuse(&extra.name, "the target binding has more columns").into()),
-        None => Ok(()),
-    }
+/// The other media types of a receiver that names no registration.
+static INSTALLED_MEDIA: LazyLock<BTreeSet<String>> =
+    LazyLock::new(|| other_media(&isotrip_format::Registry::default()));
+
+/// The definition of a receiver that selects none.
+static INSTALLED: LazyLock<std::result::Result<TablePlan, Code>> =
+    LazyLock::new(|| Registry::default().table());
+
+/// The assets of a unit that holds a physical table.
+pub(super) struct TableUnit<'u> {
+    /// The source file.
+    pub(super) original: &'u Asset,
+    /// The place of the source file among the assets.
+    pub(super) position: usize,
+    /// The text of its rows, where the definition keeps it.
+    pub(super) records: Option<&'u Asset>,
+    source: Format,
 }
 
 impl Engine<'_> {
@@ -611,6 +740,13 @@ impl Engine<'_> {
                 .find(|entry| entry.codec.recognizes(token))
                 .map(|entry| Named::Octets(entry.codec.clone()));
             octets
+                .or_else(|| {
+                    self.physical
+                        .unit_files()
+                        .iter()
+                        .find(|file| file.alias().recognizes(token))
+                        .map(|file| Named::Unit(file.alias().clone()))
+                })
                 .or_else(|| {
                     self.physical
                         .grammars()
@@ -674,6 +810,50 @@ impl Engine<'_> {
         Ok(endpoint)
     }
 
+    /// The registered file of a complete unit with this name.
+    pub(super) fn unit_file(&self, alias: &Alias) -> Result<&isotrip_wire::UnitFile> {
+        let mut files = self.physical.unit_files().iter();
+        Ok(files
+            .find(|file| file.alias() == alias)
+            .ok_or(Code::Capability)?)
+    }
+
+    /// The registration that carries a recovery witness.
+    pub(super) fn witness_file(&self) -> Result<&isotrip_wire::UnitFile> {
+        Ok(self.physical.unit_files().first().ok_or(Code::Capability)?)
+    }
+
+    /// The assets that a unit of this engine admits before a file is chosen
+    /// for it: those of the file that carries a witness. An engine without a
+    /// file of complete units writes no asset and uses the rules of the model.
+    ///
+    /// A unit keeps these rules. Writing it to another registered unit file
+    /// is refused with `E_PROFILE` when that file reads one of its assets in
+    /// another way, before any output is written. The target never re-admits
+    /// the source.
+    pub(super) fn asset_rules(&self) -> &Arc<[isotrip_format::AssetRule]> {
+        match self.physical.unit_files() {
+            [file, ..] => file.asset_rules(),
+            [] => isotrip_format::AssetRule::installed(),
+        }
+    }
+
+    /// The envelope of a file, as its registration admits it.
+    pub(super) fn envelope<'b>(
+        &self,
+        file: &'b isotrip_wire::UnitFile,
+        bytes: &'b [u8],
+    ) -> Result<isotrip_wire::SelectedUnit<'b>> {
+        self.stop.check()?;
+        file.select(bytes).map_err(|code| match code {
+            Code::Excluded => match file.plan(Direction::Read) {
+                Ok(plan) => excluded(plan.pin(), "this envelope of a unit"),
+                Err(code) => code.into(),
+            },
+            code => code.into(),
+        })
+    }
+
     pub(super) fn grammar(&self, alias: &Alias) -> Result<&isotrip_rdf::Binding> {
         let mut found = self
             .physical
@@ -726,14 +906,30 @@ impl Engine<'_> {
     }
 
     /// The pins of the definitions that select what this engine does with
-    /// `format` in one direction. An archive has no definition, and a typed
-    /// file that is read without a binding has none either.
+    /// `format` in one direction. A typed file that is read without a binding
+    /// has none. A supplied definition of the unit of a table follows them where it decides the
+    /// step: for a typed file, and for text, which is written from a table in
+    /// the form that the definition states.
+    /// So does a supplied definition of the losses that a write can state.
     pub(super) fn definitions(&self, format: &Format, direction: Direction) -> Result<Definitions> {
+        let mut pins = self.selected_definitions(format, direction)?;
+        if direction == Direction::Write
+            && format.loss_target().is_some()
+            && let Some(pin) = self.physical.stated_losses().explicit_pin()
+        {
+            pins.push((direction, Arc::new(pin.clone())));
+        }
+        Ok(pins)
+    }
+
+    fn selected_definitions(&self, format: &Format, direction: Direction) -> Result<Definitions> {
         let plan = match format {
             Format::Typed(codec) => {
                 let pins = self.binding(codec).map_or_default(closure_pins);
+                let unit = self.physical.table()?.unit.explicit_pin().cloned();
                 return Ok(pins
                     .into_iter()
+                    .chain(unit)
                     .map(|pin| (direction, Arc::new(pin)))
                     .collect());
             }
@@ -741,13 +937,22 @@ impl Engine<'_> {
             Format::Matrix(alias) => self.matrix(alias)?.plan(direction)?,
             Format::Tree(alias) => self.tree(alias)?.plan(direction)?,
             Format::Octets(codec) => self.octets_plan(codec, direction)?,
-            // No definition selects the archive.
+            Format::Unit(alias) => self.unit_file(alias)?.plan(direction)?,
             _ => match self.source_plan(format, direction)? {
                 Some((_, plan)) => plan,
                 None => return Ok(Vec::new()),
             },
         };
-        Ok(vec![(direction, Arc::new(plan.pin().clone()))])
+        let mut pins = vec![(direction, Arc::new(plan.pin().clone()))];
+        // A definition that does not resolve is refused where a unit needs it.
+        if direction == Direction::Write
+            && matches!(format, Format::Matrix(_) | Format::Tree(_))
+            && let Ok(table) = self.physical.table()
+            && let Some(pin) = table.unit.explicit_pin()
+        {
+            pins.push((direction, Arc::new(pin.clone())));
+        }
+        Ok(pins)
     }
 
     /// Require that this engine still selects each definition that `step` names.
@@ -780,7 +985,7 @@ impl Engine<'_> {
     /// Begin the step that writes `target` from a unit, under the definitions
     /// that select its writer.
     pub(super) fn target_step(&self, target: &Format, preset: Preset) -> Result<Step> {
-        let mut step = Step::for_target(target, preset)?;
+        let mut step = Step::for_target(target, preset, self.physical.stated_losses())?;
         step.definitions = self.definitions(target, Direction::Write)?;
         Ok(step)
     }
@@ -808,8 +1013,94 @@ impl Engine<'_> {
             .find(|binding| binding.alias() == isotrip_matrix::installed().alias())
     }
 
-    pub(super) fn companion(&self) -> Result<&isotrip_matrix::Binding> {
+    /// The matrix that reads an asset of the text matrix profile.
+    pub(super) fn matrix_asset(&self) -> Result<&isotrip_matrix::Binding> {
         Ok(self.asset_matrix().ok_or(Code::Capability)?.asset()?)
+    }
+
+    /// The definition that reads and writes the report of a conversion.
+    pub(super) fn report_definition(&self) -> Result<&isotrip_tree::events::Binding> {
+        match &self.physical.report {
+            Some(selected) => Ok(selected.as_ref().map_err(|code| *code)?),
+            None => Ok(report::installed()?),
+        }
+    }
+
+    /// The registration that writes the records of a table, if its unit holds any.
+    pub(super) fn records_writer(&self) -> Result<Option<&Alias>> {
+        Ok(self.physical.table()?.writer.as_ref())
+    }
+
+    /// Recognize a unit that holds a table: each asset has the place, the
+    /// profile and the media type that the definition gives it.
+    /// # Errors
+    /// Refuse a unit that holds a table in the form of another definition. Its
+    /// rows would otherwise be passed over without a record.
+    pub(super) fn table_unit<'u>(&self, unit: &'u Unit) -> Result<Option<TableUnit<'u>>> {
+        let sources = |asset: &Asset| self.typed_format(&asset.media).is_some();
+        if unit.assets().len() > 2 || !unit.assets().iter().any(sources) {
+            return Ok(None);
+        }
+        let plan = self.physical.table();
+        if let Ok(selected) = plan
+            && let Some(table) = self.recognize(selected, unit)
+        {
+            return Ok(Some(table));
+        }
+        // The text can follow a registration that this receiver lacks, so text
+        // of an unknown media type counts as the rows.
+        let text = |asset: &Asset| {
+            let mut known = self.physical.texts().iter();
+            known.any(|b| b.alias().media == asset.media)
+                || (!self.physical.describes(&asset.media)
+                    && std::str::from_utf8(&asset.source).is_ok())
+        };
+        let foreign = match unit.assets() {
+            [_] => true,
+            [a, b] => (sources(a) && text(b)) || (text(a) && sources(b)),
+            _ => false,
+        };
+        if foreign {
+            return Err(excluded(&plan?.unit.plan.pin, "this form of a unit"));
+        }
+        Ok(None)
+    }
+
+    fn recognize<'u>(&self, plan: &TablePlan, unit: &'u Unit) -> Option<TableUnit<'u>> {
+        let members = &plan.unit.rules().assets;
+        if unit.assets().len() != members.len() {
+            return None;
+        }
+        let (mut source, mut records) = (None, None);
+        for (position, (asset, member)) in unit.assets().iter().zip(members).enumerate() {
+            match member {
+                TableAsset::Source { profile } if asset.profile == *profile => {
+                    source = Some((asset, position, self.typed_format(&asset.media)?));
+                }
+                TableAsset::Records { profile, .. }
+                    if asset.profile == *profile
+                        && plan.writer.as_ref().is_some_and(|w| w.media == asset.media) =>
+                {
+                    records = Some(asset);
+                }
+                _ => return None,
+            }
+        }
+        let (original, position, source) = source?;
+        Some(TableUnit {
+            original,
+            position,
+            records,
+            source,
+        })
+    }
+
+    /// Whether two formats are tables that convert by their rows alone.
+    pub(super) fn transfers(&self, source: &Format, target: &Format) -> Result<bool> {
+        Ok(source != target
+            && source.codec().is_some()
+            && target.codec().is_some()
+            && self.physical.table()?.unit.rules().direct)
     }
 
     pub(super) fn tree(&self, alias: &Alias) -> Result<&isotrip_tree::Binding> {
@@ -970,7 +1261,9 @@ impl<'a> Engine<'a> {
 
     /// The directions this engine serves. A direction appears only when the
     /// host supplies it. Each entry reports whether it needs a declared
-    /// binding and the pins of the binding the engine holds.
+    /// binding and the pins of the binding the engine holds. A
+    /// conversion of a whole table also needs a direction that
+    /// [`Self::table_routes`] keeps.
     #[must_use]
     pub fn routes(&self) -> Vec<Route> {
         let mut routes = Vec::new();
@@ -996,6 +1289,51 @@ impl<'a> Engine<'a> {
             }
         }
         routes
+    }
+
+    /// The directions of [`Self::routes`] in which a whole table converts.
+    /// A file is read to a unit whose text has a writer, or straight to
+    /// another file. It is written only from another file that can be read.
+    /// # Errors
+    /// Refuse a table definition that does not resolve.
+    pub fn table_routes(&self) -> Result<Vec<Route>> {
+        let table = match self.physical.table() {
+            Ok(table) => table,
+            Err(Code::Capability | Code::Excluded) => return Ok(Vec::new()),
+            Err(code) => return Err(code.into()),
+        };
+        let rules = table.unit.rules();
+        let assets = self.asset_rules();
+        let (mut source, mut companion) = (None, None);
+        for asset in &rules.assets {
+            match asset {
+                TableAsset::Source { profile } => source = Some(*profile),
+                TableAsset::Records { profile, .. } => companion = Some(*profile),
+            }
+        }
+        let profile = source.ok_or(Code::Schema)?;
+        let records = companion.is_none_or(|id| {
+            self.companion(id).is_ok_and(|(asset, matrix, _)| {
+                asset.content(assets).is_some() && matrix.plan(Direction::Write).is_ok()
+            })
+        });
+        let through = |route: &Route| {
+            records
+                && isotrip_format::AssetRule::admitting(assets, profile, route.format.media())
+                    .is_some()
+        };
+        let routes = self.routes();
+        let kept = |route: &&Route| {
+            if route.direction == Direction::Read && through(route) {
+                return true;
+            }
+            routes.iter().any(|other| {
+                other.format != route.format
+                    && other.direction != route.direction
+                    && (rules.direct || (other.direction == Direction::Read && through(other)))
+            })
+        };
+        Ok(routes.iter().filter(kept).cloned().collect())
     }
 
     fn decoder(&self, format: &Format) -> Result<Decoder<'a>> {
@@ -1104,28 +1442,39 @@ impl<'a> Engine<'a> {
             }
         };
         self.stop.check()?;
+        let table = self.physical.table()?;
+        if u32::try_from(typed.fields.len()).is_ok_and(|count| count < table.unit.rules().columns) {
+            return Err(excluded(
+                &table.unit.plan.pin,
+                "a table with so few columns",
+            ));
+        }
         Ok(typed)
     }
 
     /// Admit a typed file as a unit. The unit carries the file's own bytes as
-    /// its first asset and a readable CSV of its rows as its second.
+    /// an asset, beside the other assets that the table definition states.
     pub(super) fn admit_file(&self, alias: Alias, bytes: &[u8]) -> Result<Unit> {
         let format = Format::Typed(alias);
         let typed = self.decode(&format, bytes)?;
         self.typed_unit(&format, bytes, typed)
     }
 
-    /// Hold the source file and its readable records, [`UNIT_ASSETS`] assets.
+    /// Hold the assets that the table definition states.
     fn typed_unit(&self, format: &Format, bytes: &[u8], typed: Typed) -> Result<Unit> {
-        let rows = readable(format, &typed, None, self.stop)?;
-        let assets = vec![
-            Asset {
-                profile: 0,
-                media: format.media().to_owned(),
-                source: bytes.to_vec(),
-            },
-            Asset::matrix(self.write_companion(&rows)?),
-        ];
+        let mut assets = Vec::new();
+        for member in &self.physical.table()?.unit.rules().assets {
+            assets.push(match member {
+                TableAsset::Source { profile } => Asset {
+                    profile: *profile,
+                    media: format.media().to_owned(),
+                    source: bytes.to_vec(),
+                },
+                TableAsset::Records { profile, .. } => {
+                    self.write_companion(*profile, &self.readable(format, &typed, None)?)?
+                }
+            });
+        }
         let data = match typed.dataset {
             Some(data) => data,
             None => purrdf_core::RdfDatasetBuilder::new().freeze()?,
@@ -1144,7 +1493,7 @@ impl<'a> Engine<'a> {
             .typed_format(&original.media)
             .ok_or("unknown typed asset")?;
         let typed = self.decode(&format, &original.source)?;
-        readable(&format, &typed, Some(charges), self.stop)
+        self.readable(&format, &typed, Some(charges))
     }
 
     /// Deliver a typed file from the unit's source file. The same format
@@ -1157,13 +1506,12 @@ impl<'a> Engine<'a> {
         target: &Format,
         step: &mut Step,
     ) -> Result<Vec<u8>> {
-        let (original, records, source) = match unit.assets() {
-            [original, records] if original.profile == 0 && records.is_matrix() => self
-                .typed_format(&original.media)
-                .map(|source| (original, records, source)),
-            _ => None,
-        }
-        .ok_or_else(|| TypedRefusal::Cover {
+        let TableUnit {
+            original,
+            records,
+            source,
+            ..
+        } = self.table_unit(unit)?.ok_or_else(|| TypedRefusal::Cover {
             format: target.clone(),
         })?;
         self.preflight(&source, target)?;
@@ -1181,11 +1529,9 @@ impl<'a> Engine<'a> {
             return Ok(original.source.clone());
         }
         let typed = self.decode(&source, &original.source)?;
-        let spelled = readable(&source, &typed, None, self.stop)?;
-        if self.write_companion(&spelled)? != records.source {
-            return Err("typed record projection does not match the source file".into());
+        if let Some(records) = records {
+            self.check_companion(records, &self.readable(&source, &typed, None)?)?;
         }
-        drop(spelled);
         let explicit = Some(unit.explicit().as_ref());
         self.typed_step(&typed, explicit, unit.assets().len(), target, step)
     }
@@ -1224,7 +1570,16 @@ impl<'a> Engine<'a> {
             )?
         } else {
             let (write, profile) = self.writer(target)?;
-            fits(target, &typed.fields, profile.binding().columns)?;
+            let rules = self.physical.table()?.unit.rules();
+            if let Some((field, reason)) = rules.mismatch(&typed.fields, profile.binding().columns)
+            {
+                return Err(TypedRefusal::Schema {
+                    format: target.clone(),
+                    field: field.to_owned(),
+                    reason,
+                }
+                .into());
+            }
             self.write_rows(&write, profile, &typed.rows)?
         };
         charges.observe_reopened(step);
@@ -1260,7 +1615,8 @@ impl<'a> Engine<'a> {
         ledger.define(self.definitions(source, Direction::Read)?)?;
         let mut step = self.target_step(&target.format, preset)?;
         let explicit = typed.dataset.as_deref();
-        let primary = self.typed_step(&typed, explicit, UNIT_ASSETS, &target.format, &mut step)?;
+        let assets = self.physical.table()?.unit.rules().assets.len();
+        let primary = self.typed_step(&typed, explicit, assets, &target.format, &mut step)?;
         let archive = || self.archive(&self.typed_unit(source, bytes, typed)?);
         let mut result = self
             .publish_with(archive, target, preset, step, primary)
@@ -1378,7 +1734,12 @@ impl<'a> Engine<'a> {
                         }
                         let cell = column.parse_cell(text).map_err(refuse)?;
                         if column.display_cell(&cell).as_deref() != Ok(*text) {
-                            charges.charge(report::SCALE, "cell", r * columns.len() + c + 1, None);
+                            charges.charge(
+                                report::Loss::Scale,
+                                "cell",
+                                r * columns.len() + c + 1,
+                                None,
+                            );
                         }
                         cell
                     }
@@ -1401,49 +1762,66 @@ impl<'a> Engine<'a> {
     }
 }
 
-/// Spell a header and the rows as text. Charge each null and list occurrence
-/// at its one-based cell number in row order, excluding the header, and the
-/// omitted schema once.
-fn readable(
-    format: &Format,
-    typed: &Typed,
-    mut evidence: Option<&mut Charges>,
-    stop: &Cancellation,
-) -> Result<Vec<Vec<String>>> {
-    let Format::Typed(alias) = format else {
-        return Err("expected a typed registration".into());
-    };
-    let Typed { fields, rows, .. } = typed;
-    if fields.is_empty() {
-        return Err("empty columnar schema".into());
+/// The refusal of a source that the definition `pin` excludes.
+fn excluded(pin: &Pin, reason: &'static str) -> Error {
+    TypedRefusal::Excluded {
+        definition: Box::new(pin.clone()),
+        reason,
     }
-    if let Some(charges) = evidence.as_deref_mut() {
-        charges.charge(report::SCHEMA, "schema", 1, None);
-    }
-    let mut spelled = Vec::with_capacity(rows.len() + 1);
-    spelled.push(fields.iter().map(|f| f.name.clone()).collect());
-    let mut index = 0;
-    for row in rows {
-        stop.check()?;
-        if row.len() != fields.len() {
-            return Err("columnar row width mismatch".into());
+    .into()
+}
+
+impl Engine<'_> {
+    /// Spell a header and the rows as text. Charge the omitted schema once and
+    /// each cell whose text omits a distinction at its one-based number in row
+    /// order, excluding the header. The definition of the unit decides which
+    /// distinctions the text may omit.
+    fn readable(
+        &self,
+        format: &Format,
+        typed: &Typed,
+        mut evidence: Option<&mut Charges>,
+    ) -> Result<Vec<Vec<String>>> {
+        let Format::Typed(alias) = format else {
+            return Err("expected a typed registration".into());
+        };
+        let table = self.physical.table()?;
+        let Typed { fields, rows, .. } = typed;
+        if let Some(charges) = evidence.as_deref_mut() {
+            charges.charge(report::Loss::Schema, "schema", 1, None);
         }
-        let mut cells = Vec::with_capacity(fields.len());
-        for (field, cell) in fields.iter().zip(row) {
-            index += 1;
-            let loss = match cell {
-                Cell::Null => Some(report::NULL),
-                Cell::List(_) => Some(report::LIST),
-                _ => None,
-            };
-            if let (Some(definition), Some(charges)) = (loss, evidence.as_deref_mut()) {
-                charges.charge(definition, "cell", index, None);
+        let mut spelled = Vec::with_capacity(rows.len() + 1);
+        spelled.push(fields.iter().map(|f| f.name.clone()).collect());
+        let mut index = 0;
+        for row in rows {
+            self.stop.check()?;
+            if row.len() != fields.len() {
+                return Err("columnar row width mismatch".into());
             }
-            cells.push(isotrip_profile::display_column(field, cell, alias.time)?);
+            let mut cells = Vec::with_capacity(fields.len());
+            for (field, cell) in fields.iter().zip(row) {
+                index += 1;
+                if let Some(omission) = Omission::of(cell) {
+                    if !table.unit.rules().omissions.contains(&omission) {
+                        return Err(excluded(
+                            &table.unit.plan.pin,
+                            "the text of a null or a list",
+                        ));
+                    }
+                    if let Some(charges) = evidence.as_deref_mut() {
+                        let loss = match omission {
+                            Omission::Null => report::Loss::Null,
+                            Omission::List => report::Loss::List,
+                        };
+                        charges.charge(loss, "cell", index, None);
+                    }
+                }
+                cells.push(isotrip_profile::display_column(field, cell, alias.time)?);
+            }
+            spelled.push(cells);
         }
-        spelled.push(cells);
+        Ok(spelled)
     }
-    Ok(spelled)
 }
 
 /// The pins of a binding and of every profile that it depends on, in postorder.

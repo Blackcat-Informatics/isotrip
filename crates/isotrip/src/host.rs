@@ -24,6 +24,7 @@ pub(crate) fn operations() -> Registry {
         .and_then(|r| r.join(isotrip_matrix::registry()))
         .and_then(|r| r.join(isotrip_parts::registry()))
         .and_then(|r| r.join(isotrip_outline::registry()))
+        .and_then(|r| r.join(isotrip_wire::registry()))
         .expect("INVARIANT: no operation belongs to two packages")
 }
 
@@ -65,12 +66,58 @@ impl Local {
         }
     }
 
+    /// The reply definition that the receiver selected.
+    pub(crate) fn replies(&self) -> Result<crate::ReplyDefinition, Code> {
+        crate::ReplyDefinition::compile(&self.storage)
+    }
+
+    /// The evidence definitions that the receiver selected.
+    pub(crate) fn evidence(&self) -> Result<crate::EvidenceDefinitions, Code> {
+        crate::EvidenceDefinitions::compile(&self.registry, &self.storage)
+    }
+
+    /// The definition of a conversion report that the receiver selected.
+    pub(crate) fn report(&self) -> Result<isotrip_tree::events::Binding, Code> {
+        let (alias, spec) = self
+            .registry
+            .carriers()
+            .find(|(_, spec)| spec.id == crate::convert::REPORT_DEFINITION)
+            .ok_or(Code::Bind)?;
+        let selected = self.selected(alias, spec);
+        let binding = isotrip_tree::events::Binding::compile(
+            &self.registry,
+            alias.clone(),
+            selected,
+            Amounts::MAX,
+        )?;
+        binding.plan(Direction::Read)?;
+        binding.plan(Direction::Write)?;
+        Ok(binding)
+    }
+
     /// The definition that the receiver selected for a registration.
     fn selected(&self, alias: &Alias, spec: &Arc<FormatSpec>) -> Arc<FormatSpec> {
         self.storage
             .iter()
             .find(|(key, _)| key == alias)
             .map_or_else(|| Arc::clone(spec), |(_, reader)| reader.definition())
+    }
+
+    pub(crate) fn image(&self, name: &str) -> Result<isotrip_tree::image::Binding, Code> {
+        let (alias, spec) = self
+            .registry
+            .carriers()
+            .find(|(a, _)| a.recognizes(name))
+            .ok_or(Code::Bind)?;
+        if !matches!(spec.storage, Storage::Image(_)) {
+            return Err(Code::Capability);
+        }
+        isotrip_tree::image::Binding::compile(
+            &self.registry,
+            alias.clone(),
+            self.selected(alias, spec),
+            self.limits,
+        )
     }
 
     pub(crate) fn events(&self, name: &str) -> Result<isotrip_tree::events::Binding, Code> {
@@ -221,11 +268,17 @@ impl Local {
         let mut parts = Vec::new();
         let mut document_trees = Vec::new();
         let mut outlines = Vec::new();
+        let mut units = Vec::new();
         for (alias, spec) in self.registry.carriers() {
             let selected = self.selected(alias, spec);
             match &selected.storage {
                 // Event-only registrations expose typed rewriting without a source cover.
-                Storage::Dataset(_) | Storage::Events(_) => (),
+                Storage::Dataset(_) | Storage::Events(_) | Storage::Image(_) => (),
+                Storage::Unit(_) => units.push(isotrip_wire::UnitFile::compile(
+                    &self.registry,
+                    alias.clone(),
+                    selected,
+                )?),
                 Storage::Rows(_) => host = self.install_rows(host, alias, selected)?,
                 Storage::Documents(_) => {
                     document_trees.push(self.compile_document_tree(alias, selected)?);
@@ -274,12 +327,18 @@ impl Local {
                 }
             }
         }
-        let host = host.lines(compile_lines(&self.registry, lines)?);
+        let host = host
+            .lines(compile_lines(&self.registry, lines)?)
+            .tables(self.registry.table())
+            .losses(self.registry.losses())
+            .registered(&self.registry)
+            .report(self.report());
         Ok(host
             .datasets(self.datasets()?)
             .trees(trees)
             .document_trees(document_trees)
             .outlines(outlines)
+            .units(units)
             .parts(parts)
             .matrices(matrices)
             .whole_extent(octets_name(&whole)))
@@ -363,6 +422,8 @@ fn profile_framing() -> Result<LineFraming, Code> {
         | Storage::Matrix(_)
         | Storage::Dataset(_)
         | Storage::Events(_)
+        | Storage::Image(_)
+        | Storage::Unit(_)
         | Storage::Documents(_)
         | Storage::Outline(_)
         | Storage::Parts(_) => Err(Code::Capability),
@@ -542,7 +603,7 @@ pub fn shared_engine(stop: &Arc<Cancellation>, limits: Amounts) -> Engine<'_> {
 mod tests {
     use super::*;
     use crate::convert::{Error, Format, Unit};
-    use crate::convert::{Preset, loss::conversion as report, portable_limits};
+    use crate::convert::{Preset, portable_limits};
     use std::sync::Arc;
     /// The independent `PyArrow` file uses uncompressed PLAIN V2 pages with no
     /// dictionary. Rows distinguish a null from empty text and retain list nulls.
@@ -559,7 +620,7 @@ mod tests {
             product.primary,
             b"region,comment\r\nAB,\"a, b\"\r\n\"\",\"\"\r\n\"\",\"y, \"\r\n"
         );
-        for (loss, count) in [(report::NULL, 1), (report::LIST, 3)] {
+        for (loss, count) in [("null-cell-empty", 1), ("list-cell-joined", 3)] {
             assert_eq!(
                 product.ledger.steps()[0]
                     .realized
@@ -567,7 +628,7 @@ mod tests {
                     .ok_or("not observed")?
                     .entries()
                     .iter()
-                    .filter(|entry| entry.code == loss.0)
+                    .filter(|entry| entry.code == loss)
                     .count(),
                 count
             );

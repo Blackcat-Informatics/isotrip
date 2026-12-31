@@ -13,6 +13,9 @@ use isotrip_value::layout::{
 
 use purrdf_testkit::text::hex_dump;
 
+/// The candidate ceiling of the overlap proof that these layouts need.
+const CANDIDATES: u64 = 1 << 22;
+
 const INSTANCE: InstanceId = InstanceId(*b"example-instance");
 
 fn place(field: u32, bit_offset: u64, stride_bits: u64) -> PlacementSpec {
@@ -117,7 +120,7 @@ fn status_spec() -> LayoutSpec {
 }
 
 fn compile(spec: LayoutSpec) -> SharedLayout {
-    Layout::compile_shared(spec).expect("the declaration compiles")
+    Layout::compile_shared(spec, CANDIDATES).expect("the declaration compiles")
 }
 
 /// The pair fixture is exactly 132 bytes. Changing slot 7's exposure from
@@ -736,26 +739,27 @@ fn stored_layout_pins_are_stable() {
 /// and a release pin refuses a changed declaration.
 #[test]
 fn pins_identify_the_declaration() {
-    let first = Layout::compile(pairs_spec(32)).expect("compiles");
+    let first = Layout::compile(pairs_spec(32), CANDIDATES).expect("compiles");
     let mut reordered = pairs_spec(32);
     reordered.schema.fields.reverse();
     reordered.physical.placements.reverse();
-    let second = Layout::compile(reordered).expect("compiles");
+    let second = Layout::compile(reordered, CANDIDATES).expect("compiles");
     assert_eq!(first.pins(), second.pins());
     let mut moved_spec = pairs_spec(32);
     moved_spec.physical.size += 1;
     moved_spec.physical.placements[2].bit_offset += 8;
-    let moved_layout = Layout::compile(moved_spec.clone()).expect("compiles");
+    let moved_layout = Layout::compile(moved_spec.clone(), CANDIDATES).expect("compiles");
     assert_eq!(moved_layout.pins().schema, first.pins().schema);
     assert_ne!(moved_layout.pins().layout, first.pins().layout);
     assert!(matches!(
-        Layout::compile_pinned(moved_spec, first.pins()),
+        Layout::compile_pinned(moved_spec, CANDIDATES, first.pins()),
         Err(LayoutError::PinMismatch {
             space: "layout",
             ..
         })
     ));
-    Layout::compile_pinned(pairs_spec(32), first.pins()).expect("the pinned declaration");
+    Layout::compile_pinned(pairs_spec(32), CANDIDATES, first.pins())
+        .expect("the pinned declaration");
 }
 
 /// Compilation validates the whole layout: each refusal is checked next to
@@ -767,7 +771,7 @@ fn pins_identify_the_declaration() {
     reason = "one test states the whole scenario, and the types of its cases stand beside their table"
 )]
 fn compilation_refuses_invalid_layouts() {
-    Layout::compile(kinds()).expect("the neighbouring valid layout");
+    Layout::compile(kinds(), CANDIDATES).expect("the neighbouring valid layout");
     type Mutation = fn(&mut LayoutSpec);
     type Check = fn(&LayoutError) -> bool;
     let cases: [(Mutation, Check); 16] = [
@@ -935,7 +939,7 @@ fn compilation_refuses_invalid_layouts() {
     for (mutate, check) in cases {
         let mut spec = kinds();
         mutate(&mut spec);
-        let error = Layout::compile(spec).expect_err("an invalid layout");
+        let error = Layout::compile(spec, CANDIDATES).expect_err("an invalid layout");
         assert!(check(&error), "unexpected refusal {error:?}");
     }
 }
@@ -962,7 +966,7 @@ fn a_dense_array_compiles_without_visiting_its_elements() {
             reserved: vec![],
         },
     };
-    let layout = Layout::compile(spec).expect("a dense array and its neighbour");
+    let layout = Layout::compile(spec, CANDIDATES).expect("a dense array and its neighbour");
     assert_eq!(layout.size() as u64, count / 8 + 1);
 }
 
@@ -1029,10 +1033,10 @@ fn progressions_are_refused_at_their_first_shared_bit() {
             },
         };
     // Elements [8 + 32k, 16 + 32k) touch [32k, 8 + 32k) and share no bit.
-    Layout::compile(spec(8, 32, 8, 8)).expect("adjacent interleaved elements compile");
+    Layout::compile(spec(8, 32, 8, 8), CANDIDATES).expect("adjacent interleaved elements compile");
     // Elements of 4 bits at 12 + 40k meet [128, 136) at bit 132, the first
     // pair of elements that share a bit.
-    let error = Layout::compile(spec(12, 40, 4, 4)).expect_err("bit 132 is shared");
+    let error = Layout::compile(spec(12, 40, 4, 4), CANDIDATES).expect_err("bit 132 is shared");
     assert!(
         matches!(
             error,
@@ -1102,21 +1106,25 @@ fn interleaved_byte_arrays(
 fn a_short_pair_with_many_candidates_is_decided_by_its_elements() {
     let width = (4_u64 << 20) * 8;
     // Strides of two widths share the factor of a width: one candidate.
-    Layout::compile(interleaved_byte_arrays(2, width, 2 * width, 2 * width))
-        .expect("aligned interleaving compiles");
+    Layout::compile(
+        interleaved_byte_arrays(2, width, 2 * width, 2 * width),
+        CANDIDATES,
+    )
+    .expect("aligned interleaving compiles");
     // Strides that share only a byte need 2^23 candidates, but the arrays hold
     // two elements each and are disjoint: [0, W), [W, 2W), [2W + 8, 3W + 8)
     // and [3W + 16, 4W + 16).
-    Layout::compile(interleaved_byte_arrays(
-        2,
-        width,
-        2 * width + 8,
-        2 * width + 16,
-    ))
+    Layout::compile(
+        interleaved_byte_arrays(2, width, 2 * width + 8, 2 * width + 16),
+        CANDIDATES,
+    )
     .expect("a disjoint pair of two elements is decided without the candidate walk");
     // The same strides with the second array starting at bit 8 share bit 8.
-    let error = Layout::compile(interleaved_byte_arrays(2, 8, width + 8, width + 16))
-        .expect_err("bit 8 is shared");
+    let error = Layout::compile(
+        interleaved_byte_arrays(2, 8, width + 8, width + 16),
+        CANDIDATES,
+    )
+    .expect_err("bit 8 is shared");
     assert!(
         matches!(
             error,
@@ -1130,6 +1138,48 @@ fn a_short_pair_with_many_candidates_is_decided_by_its_elements() {
     );
 }
 
+/// The pairs of one layout share the limit. Three interleaved arrays of two
+/// bytes, whose strides share only a byte, need one check for each of the three
+/// pairs and one for the candidate offset of each.
+#[test]
+fn the_pairs_of_a_layout_share_one_limit() {
+    let strides = [24, 32, 40];
+    let spec = || LayoutSpec {
+        schema: SchemaSpec {
+            fields: (1..=3)
+                .map(|id| {
+                    FieldSpec::new(id, format!("f{id}"), KindSpec::Bytes { length: 1 }, Some(2))
+                })
+                .collect(),
+            records: vec![],
+            dictionaries: vec![],
+            tables: vec![],
+        },
+        physical: PhysicalSpec {
+            size: 8,
+            placements: (1..=3)
+                .zip(strides)
+                .map(|(id, stride)| place(id, u64::from(id - 1) * 8, stride))
+                .collect(),
+            reserved: vec![],
+        },
+    };
+    Layout::compile(spec(), 6).expect("six checks decide three pairs");
+    let error = Layout::compile(spec(), 5).expect_err("the last pair finds no check left");
+    assert!(
+        matches!(
+            error,
+            LayoutError::OverlapCheckTooCostly {
+                first: Occupant::Field(2),
+                second: Occupant::Field(3),
+                candidates: 1,
+                limit: 5,
+            }
+        ),
+        "{error:?}"
+    );
+}
+
 /// A pair whose candidate count and whose shorter array both exceed the limit
 /// is refused with the pair, the cheaper count and the limit, rather than
 /// stalling the compiler.
@@ -1137,12 +1187,10 @@ fn a_short_pair_with_many_candidates_is_decided_by_its_elements() {
 fn a_pair_that_is_expensive_on_every_route_is_refused() {
     let width = (4_u64 << 20) * 8;
     let count = (1 << 22) + 1;
-    let error = Layout::compile(interleaved_byte_arrays(
-        count,
-        width,
-        2 * width + 8,
-        2 * width + 16,
-    ))
+    let error = Layout::compile(
+        interleaved_byte_arrays(count, width, 2 * width + 8, 2 * width + 16),
+        CANDIDATES,
+    )
     .expect_err("neither route is within its limit");
     assert!(
         matches!(
@@ -1180,8 +1228,8 @@ fn a_byte_string_is_limited_to_the_bytes_whose_width_fits_32_bits() {
             reserved: vec![],
         },
     };
-    Layout::compile(single((1 << 29) - 1)).expect("the longest byte string compiles");
-    let error = Layout::compile(single(1 << 29)).expect_err("its width needs 33 bits");
+    Layout::compile(single((1 << 29) - 1), CANDIDATES).expect("the longest byte string compiles");
+    let error = Layout::compile(single(1 << 29), CANDIDATES).expect_err("its width needs 33 bits");
     assert!(
         matches!(error, LayoutError::InvalidWidth { field: 1, .. }),
         "{error:?}"

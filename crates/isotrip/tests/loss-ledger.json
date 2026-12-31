@@ -1,0 +1,35 @@
+{
+  "schema_version": 2,
+  "losses": [
+    {
+      "code": "a",
+      "from": "f",
+      "to": "t",
+      "intentional": false,
+      "note": "n",
+      "site": {"kind": "document", "path": "x.ttl", "line": 3, "column": null},
+      "subject": {"kind": "term", "term": {"kind": "literal", "lexical": "c\"a\u0001t", "datatype": "http://example.org/dt", "language": "en", "direction": "rtl"}},
+      "detail": [{"kind": "detail", "name": "rows", "value": {"kind": "count", "count": 3}}]
+    },
+    {
+      "code": "b",
+      "from": "f",
+      "to": "t",
+      "intentional": false,
+      "note": "n",
+      "site": {"kind": "stage", "name": "s"},
+      "subject": {"kind": "pointer", "tokens": ["$defs", "a/b"]},
+      "detail": []
+    },
+    {
+      "code": "c",
+      "from": "f",
+      "to": "t",
+      "intentional": false,
+      "note": "n",
+      "site": {"kind": "unspecified"},
+      "subject": {"kind": "absent"},
+      "detail": []
+    }
+  ]
+}

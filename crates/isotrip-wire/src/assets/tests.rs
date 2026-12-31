@@ -194,7 +194,15 @@ fn mixed_layouts_preserve_source_and_every_owned_statement_in_both_modes() {
         let encoded: Vec<_> = actual
             .assets()
             .iter()
-            .map(|a| encode(a, LIMITS.bodies, &stop).expect("plain"))
+            .map(|a| {
+                encode(
+                    a,
+                    isotrip_format::AssetRule::installed(),
+                    LIMITS.bodies,
+                    &stop,
+                )
+                .expect("plain")
+            })
             .collect();
         assert_eq!(encoded[0], bodies[0].bytes);
         let plain: Vec<_> = encoded
@@ -412,11 +420,26 @@ fn limits_cover_all_assets_and_empty_operations_observe_cancellation() {
     assert_eq!((err.record, err.code), (Some(1), Code::Limit));
     let binding = isotrip_matrix::installed();
     let narrow = binding.within(CSV.len() - 1, LIMITS.cells);
-    let limited = decode_with(&inputs[..1], 0, LIMITS, Some(&narrow), &stop)
-        .expect_err("the selected matrix input ceiling applies to the restored text");
+    let limited = decode_with(
+        &inputs[..1],
+        0,
+        LIMITS,
+        isotrip_format::AssetRule::installed(),
+        Some(&narrow),
+        &stop,
+    )
+    .expect_err("the selected matrix input ceiling applies to the restored text");
     assert_eq!(limited.code, Code::Limit);
     let exact = binding.within(CSV.len(), LIMITS.cells);
-    let accepted = decode_with(&inputs[..1], 0, LIMITS, Some(&exact), &stop).expect("exact input");
+    let accepted = decode_with(
+        &inputs[..1],
+        0,
+        LIMITS,
+        isotrip_format::AssetRule::installed(),
+        Some(&exact),
+        &stop,
+    )
+    .expect("exact input");
     assert_eq!(accepted.assets[0].source, CSV);
     let tiny = AssetLimits {
         scratch: 64,
@@ -433,4 +456,56 @@ fn limits_cover_all_assets_and_empty_operations_observe_cancellation() {
         decode(&[], 0, LIMITS, &stop).expect_err("stop").code,
         Code::Cancel
     );
+}
+
+/// Direct callers can supply rules without registering a file. Those rules
+/// cannot reinterpret text as opaque bytes or add a profile to the wire.
+#[test]
+fn supplied_rules_preserve_profile_meaning_in_both_directions() {
+    let stop = Cancellation::default();
+    let text = Asset {
+        profile: 3,
+        media: "text/plain".into(),
+        source: b"ok".to_vec(),
+    };
+    let bytes = encode(&text, AssetRule::installed(), LIMITS.bodies, &stop).expect("lines");
+    let mut rule = AssetRule::reading(AssetRule::installed(), AssetContent::Lines)
+        .expect("line profile")
+        .clone();
+    rule.content = AssetContent::Opaque;
+    let error = decode_with(&[body(0x30, 1, &bytes)], 2, LIMITS, &[rule], None, &stop)
+        .expect_err("reassigned text");
+    assert_eq!(
+        (error.code, error.record, error.offset),
+        (Code::Profile, Some(2), 17)
+    );
+
+    let mut rows = AssetRule::reading(AssetRule::installed(), AssetContent::Rows)
+        .expect("row profile")
+        .clone();
+    // A table carries no explicit profile. A duplicate code cannot make
+    // the first rule give a table another meaning after row selection.
+    let opaque = AssetRule::reading(AssetRule::installed(), AssetContent::Opaque)
+        .expect("opaque profile")
+        .clone();
+    rows.profile = opaque.profile;
+    let error = decode_with(
+        &[body(0x33, 1, &hex(TABLE))],
+        0,
+        LIMITS,
+        &[opaque, rows.clone()],
+        Some(isotrip_matrix::installed()),
+        &stop,
+    )
+    .expect_err("ambiguous table profile");
+    assert_eq!(error.code, Code::Profile);
+
+    rows.profile = 7;
+    let extra = Asset {
+        profile: 7,
+        media: "text/csv".into(),
+        source: CSV.to_vec(),
+    };
+    let error = encode(&extra, &[rows], LIMITS.bodies, &stop).expect_err("unassigned code");
+    assert_eq!(error.code, Code::Profile);
 }

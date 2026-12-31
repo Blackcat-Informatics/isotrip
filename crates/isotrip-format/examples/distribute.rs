@@ -144,6 +144,52 @@ fn part() -> Vec<Part> {
     }]
 }
 
+/// The assets of a unit: opaque octets, an ordered tree, rows of text, lines
+/// and the types of an earlier asset.
+fn assets() -> Vec<isotrip_format::AssetRule> {
+    use isotrip_format::AssetContent as C;
+    let named = |names: &[&str]| Some(names.iter().map(|&name| name.to_owned()).collect());
+    [
+        (None, C::Opaque, true),
+        (named(&["application/json"]), C::Values, false),
+        (named(&["text/csv"]), C::Rows, false),
+        (named(&["text/plain", "text/markdown"]), C::Lines, true),
+        (named(&["application/json"]), C::Typed, false),
+    ]
+    .into_iter()
+    .zip(0..)
+    .map(
+        |((media, content, mark), profile)| isotrip_format::AssetRule {
+            profile,
+            media,
+            content,
+            mark,
+        },
+    )
+    .collect()
+}
+
+/// A complete unit in one of three envelopes. A writer emits the directory.
+fn unit() -> FormatSpec {
+    let header = |envelope| [b"ISOT".as_slice(), &[0, 2, envelope, 0]].concat();
+    let mut spec = octets();
+    spec.id = "https://isotrip.dev/format/unit-file-1".into();
+    spec.edition = "isotrip-0.3".into();
+    spec.model = isotrip_format::UNIT.into();
+    spec.storage = Storage::Unit(isotrip_format::UnitBinding {
+        headers: isotrip_format::EnvelopeHeaders {
+            directory: header(0),
+            chain: header(1),
+            single: header(2),
+        },
+        assets: assets(),
+        read: vec![A::DirectoryRecords],
+        write: vec![A::DirectoryRecords],
+        exclusions: BTreeSet::new(),
+    });
+    spec
+}
+
 /// Opaque octets: the whole extent in both directions.
 fn octets() -> FormatSpec {
     FormatSpec {
@@ -265,6 +311,155 @@ fn parts() -> FormatSpec {
             write: vec![A::HeaderParts],
             exclusions: BTreeSet::new(),
         }),
+    }
+}
+
+/// A unit that holds a table by its source file and its rows as text.
+fn table(writer: String) -> isotrip_format::TableSpec {
+    use isotrip_format::{ColumnProperty, Omission, TableAsset, TableSpec};
+    TableSpec {
+        language: 1,
+        assets: vec![
+            TableAsset::Source { profile: 0 },
+            TableAsset::Records { profile: 2, writer },
+        ],
+        columns: 1,
+        exact: [
+            ColumnProperty::Name,
+            ColumnProperty::Kind,
+            ColumnProperty::Scale,
+        ]
+        .into(),
+        omissions: [Omission::Null, Omission::List].into(),
+        direct: true,
+    }
+}
+
+use isotrip_format::{ConversionLoss as L, Distinction as D, LossTarget as T};
+
+const ANY_TARGET: &[T] = &[T::Rows, T::Records, T::Dataset];
+const TABLE_TARGETS: &[T] = &[T::Rows, T::Records];
+const RECORD_TARGETS: &[T] = &[T::Records];
+const ROW_TARGETS: &[T] = &[T::Rows];
+
+/// Each loss of a conversion with its code, its note, its distinction and the
+/// targets that can realize it.
+const LOSSES: [(L, &str, &str, D, &[T]); 14] = [
+    (
+        L::Asset,
+        "source-cover-omitted",
+        "Source bytes and asset membership are absent from the projection.",
+        D::Physical,
+        ANY_TARGET,
+    ),
+    (
+        L::Term,
+        "rdf-term-spelling",
+        "Readable cells cannot distinguish all RDF term kinds.",
+        D::Lexical,
+        TABLE_TARGETS,
+    ),
+    (
+        L::Datatype,
+        "rdf-datatype-omitted",
+        "A literal loses its datatype.",
+        D::Datatype,
+        TABLE_TARGETS,
+    ),
+    (
+        L::Language,
+        "rdf-language-omitted",
+        "A literal loses its language tag.",
+        D::Contextual,
+        TABLE_TARGETS,
+    ),
+    (
+        L::Direction,
+        "rdf-direction-omitted",
+        "A literal loses its base direction.",
+        D::Contextual,
+        TABLE_TARGETS,
+    ),
+    (
+        L::EmptyGraph,
+        "rdf-empty-graph-omitted",
+        "No assertion represents this named graph.",
+        D::Structural,
+        TABLE_TARGETS,
+    ),
+    (
+        L::TripleTerm,
+        "rdf-triple-display",
+        "A triple term becomes display text.",
+        D::Structural,
+        TABLE_TARGETS,
+    ),
+    (
+        L::Unmapped,
+        "unmapped-assertion",
+        "No selected field carries this assertion.",
+        D::Structural,
+        TABLE_TARGETS,
+    ),
+    (
+        L::Identity,
+        "record-identity-omitted",
+        "The record omits its subject and graph identity.",
+        D::Structural,
+        TABLE_TARGETS,
+    ),
+    (
+        L::Missing,
+        "missing-field-empty",
+        "An absent value becomes an empty string.",
+        D::Structural,
+        RECORD_TARGETS,
+    ),
+    (
+        L::Schema,
+        "record-schema-omitted",
+        "Field types and nullability are absent from the record projection.",
+        D::Datatype,
+        RECORD_TARGETS,
+    ),
+    (
+        L::Null,
+        "null-cell-empty",
+        "A null cell becomes an empty string.",
+        D::Structural,
+        RECORD_TARGETS,
+    ),
+    (
+        L::List,
+        "list-cell-joined",
+        "A list becomes comma-separated display text.",
+        D::Structural,
+        RECORD_TARGETS,
+    ),
+    (
+        L::Scale,
+        "decimal-spelling-normalized",
+        "A decimal value keeps its number at the field's fixed scale and loses its literal spelling.",
+        D::Lexical,
+        ROW_TARGETS,
+    ),
+];
+
+/// The losses of a conversion and the targets that can realize them.
+fn conversion_losses() -> isotrip_format::LossSpec {
+    use isotrip_format::{LossRule, LossSpec};
+    LossSpec {
+        language: 1,
+        losses: LOSSES
+            .into_iter()
+            .map(|(loss, code, note, distinction, targets)| LossRule {
+                loss,
+                code: code.into(),
+                note: note.into(),
+                distinction,
+                targets: targets.iter().copied().collect(),
+            })
+            .collect(),
     }
 }
 
@@ -510,6 +705,14 @@ fn events(name: &str, rules: isotrip_format::EventRules) -> FormatSpec {
                 Feature::TemporalValue,
             ],
         ),
+        isotrip_format::EventRules::Members(_) => (
+            A::NamedMembers,
+            [
+                Feature::ByteString,
+                Feature::TemporalValue,
+                Feature::OtherTag,
+            ],
+        ),
         isotrip_format::EventRules::Elements(_) => (
             A::NamedElements,
             [
@@ -536,8 +739,14 @@ fn events(name: &str, rules: isotrip_format::EventRules) -> FormatSpec {
             write: vec![operation],
             exclusions: BTreeSet::from(exclusions),
             rules,
+            framing: None,
         }),
     }
+}
+
+/// Named members with two spaces for each of the `levels` that break.
+fn broken_lines(levels: u8) -> isotrip_format::EventRules {
+    isotrip_format::EventRules::Members(isotrip_format::MemberLayout::Lines { indent: 2, levels })
 }
 
 fn elements() -> FormatSpec {
@@ -653,6 +862,184 @@ fn datasets() -> impl Iterator<Item = (&'static str, Option<&'static str>, &'sta
     })
 }
 
+/// A definition of loss records, broken into lines down to `levels`.
+fn loss_records(name: &str, levels: u8) -> FormatSpec {
+    let rules = if levels == 0 {
+        isotrip_format::EventRules::Members(isotrip_format::MemberLayout::Compact)
+    } else {
+        broken_lines(levels)
+    };
+    member_records(name, rules)
+}
+
+/// A definition of records with an extent for one row of each loss of a large
+/// source.
+fn member_records(name: &str, rules: isotrip_format::EventRules) -> FormatSpec {
+    let mut spec = events(name, rules);
+    if let Storage::Events(binding) = &mut spec.storage {
+        binding.bytes = 1 << 30;
+        binding.events = 1 << 27;
+        binding.model_bytes = 1 << 30;
+    }
+    spec
+}
+
+/// The published account of loss: the registered pairs and one conversion.
+fn losses() -> [(&'static str, Option<&'static str>, &'static str, FormatSpec); 3] {
+    [
+        (
+            "conversion-report",
+            None,
+            "application/vnd.isotrip.conversion-report+json",
+            loss_records("conversion-report", 0),
+        ),
+        (
+            "loss-matrix",
+            None,
+            "application/vnd.isotrip.loss-matrix+json",
+            loss_records("loss-matrix", 2),
+        ),
+        (
+            "loss-ledger",
+            None,
+            "application/vnd.isotrip.loss-ledger+json",
+            loss_records("loss-ledger", 3),
+        ),
+    ]
+}
+
+/// The published documents of a host: the ledgers and report of a transfer, the
+/// step digests of a composed path, the replies to commands and the commands.
+fn host_evidence() -> [(&'static str, Option<&'static str>, &'static str, FormatSpec); 8] {
+    use isotrip_format::MemberLayout::{Compact, Indented};
+    [
+        (
+            "host-contract",
+            "application/vnd.isotrip.host-contract+json",
+            Compact,
+        ),
+        (
+            "host-projection",
+            "application/vnd.isotrip.host-projection+json",
+            Compact,
+        ),
+        (
+            "host-realization",
+            "application/vnd.isotrip.host-realization+json",
+            Compact,
+        ),
+        (
+            "host-report",
+            "application/vnd.isotrip.host-report+json",
+            Indented { indent: 2 },
+        ),
+        (
+            "host-steps",
+            "application/vnd.isotrip.host-steps+json",
+            Compact,
+        ),
+        (
+            "host-inspection",
+            "application/vnd.isotrip.host-inspection+json",
+            Compact,
+        ),
+        (
+            "host-reply",
+            "application/vnd.isotrip.host-reply+json",
+            Compact,
+        ),
+        (
+            "host-command",
+            "application/vnd.isotrip.host-command+json",
+            Compact,
+        ),
+    ]
+    .map(|(name, media, layout)| {
+        let rules = isotrip_format::EventRules::Members(layout);
+        (name, None, media, member_records(name, rules))
+    })
+}
+
+/// The published control of a transfer. Its edition states the revision that a
+/// control record names.
+fn host_control() -> (&'static str, Option<&'static str>, &'static str, FormatSpec) {
+    let name = "host-control";
+    let mut spec = loss_records(name, 0);
+    spec.id = "https://isotrip.dev/format/host-control-0.3".into();
+    spec.edition = "host-control-0.3".into();
+    (
+        name,
+        None,
+        "application/vnd.isotrip.host-control+json",
+        spec,
+    )
+}
+
+/// The published streams of records: named members on lines, and typed items
+/// after their length.
+fn record_streams() -> [(&'static str, Option<&'static str>, &'static str, FormatSpec); 2] {
+    use isotrip_format::{EventRules, MemberLayout, Presence, RecordFraming};
+    [
+        (
+            "record-lines",
+            "application/vnd.isotrip.record-lines",
+            EventRules::Members(MemberLayout::Compact),
+            RecordFraming::Lines,
+        ),
+        (
+            "record-frames",
+            "application/vnd.isotrip.record-frames",
+            EventRules::Items(Presence::Array),
+            RecordFraming::LengthPrefixed,
+        ),
+    ]
+    .map(|(name, media, rules, framing)| {
+        let mut spec = events(name, rules);
+        if let Storage::Events(binding) = &mut spec.storage {
+            binding.framing = Some(framing);
+            for steps in [&mut binding.read, &mut binding.write] {
+                steps.insert(0, A::FramedRecords);
+            }
+        }
+        (name, None, media, spec)
+    })
+}
+
+/// The published documents of a table exchange.
+fn exchange() -> [(&'static str, Option<&'static str>, &'static str, FormatSpec); 6] {
+    [
+        (
+            "exchange-command",
+            "application/vnd.isotrip.exchange-command+json",
+        ),
+        (
+            "exchange-contract",
+            "application/vnd.isotrip.exchange-contract+json",
+        ),
+        (
+            "exchange-projection",
+            "application/vnd.isotrip.exchange-projection+json",
+        ),
+        (
+            "exchange-realization",
+            "application/vnd.isotrip.exchange-realization+json",
+        ),
+        (
+            "exchange-rows",
+            "application/vnd.isotrip.exchange-rows+json",
+        ),
+        (
+            "exchange-residual",
+            "application/vnd.isotrip.exchange-residual+json",
+        ),
+    ]
+    .map(|(name, media)| (name, None, media, loss_records(name, 0)))
+}
+
+#[expect(
+    clippy::too_many_lines,
+    reason = "The catalog lists each carrier once, in publication order."
+)]
 fn publication() -> Result<Vec<u8>> {
     let mut store = Store::new();
     let mut carriers = Vec::new();
@@ -666,6 +1053,7 @@ fn publication() -> Result<Vec<u8>> {
         ),
         ("bytes", None, "application/octet-stream", octets()),
         ("gzip", Some("gz"), "application/gzip", members()),
+        ("itp", None, "application/vnd.isotrip.unit", unit()),
         ("lines", None, "text/plain", lines()),
         ("json", None, "application/json", tree()),
         ("csv", None, "text/csv", matrix()),
@@ -695,6 +1083,11 @@ fn publication() -> Result<Vec<u8>> {
         ),
     ]
     .into_iter()
+    .chain(losses())
+    .chain(exchange())
+    .chain(host_evidence())
+    .chain([host_control()])
+    .chain(record_streams())
     .chain(datasets())
     {
         carriers.push(Registration {
@@ -721,12 +1114,29 @@ fn publication() -> Result<Vec<u8>> {
             projection(&mut store)?,
         ],
     };
-    let (root, data) = artifact("https://isotrip.dev/catalog/tables", "7", &catalog)?;
+    let text = matrix().id;
+    let writer = catalog
+        .carriers
+        .iter()
+        .find(|entry| entry.pin.id == text)
+        .map(|entry| entry.name.clone())
+        .ok_or("the catalog registers no text matrix")?;
+    let (root, data) = artifact("https://isotrip.dev/catalog/tables", "9", &catalog)?;
     store.insert(root.clone(), data);
+    let (unit, data) = artifact("https://isotrip.dev/unit/table", "1", &table(writer))?;
+    store.insert(unit.clone(), data);
+    let (stated, data) = artifact(
+        "https://isotrip.dev/losses/conversion",
+        "1",
+        &conversion_losses(),
+    )?;
+    store.insert(stated.clone(), data);
     let distribution = Distribution {
         root,
         store,
         matrix: "arrow".into(),
+        table: unit,
+        losses: stated,
     };
     let bytes = canonical(&distribution)?;
     if unpack::<Distribution>(&bytes, bytes.len())? != distribution {

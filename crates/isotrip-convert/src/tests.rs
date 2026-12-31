@@ -118,7 +118,11 @@ fn losses_survive_stack_and_recovery() -> Result<()> {
             .as_deref()
             .is_some_and(LossLedger::is_empty)
     );
-    for code in [report::LANGUAGE, report::DATATYPE, report::EMPTY] {
+    for loss in [
+        report::Loss::Language,
+        report::Loss::Datatype,
+        report::Loss::EmptyGraph,
+    ] {
         assert!(
             projection
                 .realized
@@ -126,11 +130,11 @@ fn losses_survive_stack_and_recovery() -> Result<()> {
                 .ok_or("not observed")?
                 .entries()
                 .iter()
-                .any(|e| e.code == code.0)
+                .any(|e| e.code == report::code(loss))
         );
     }
     assert_eq!(result.ledger.steps.len(), 4);
-    assert!(result.ledger.json()?.contains("\"intentional\": true"));
+    assert!(result.ledger.json()?.contains(r#""intentional":true"#));
     assert!(engine.convert(&from, bytes, &to, Preset::Strict).is_err());
     let restored = engine.recover(&result, &to)?;
     assert_eq!(restored.explicit().named_graphs().count(), 2);
@@ -183,12 +187,33 @@ fn csv_overlay_preserves_reifier_evidence_and_replays_the_assertion_union() -> R
                 .ok_or("not observed")?
                 .entries()
                 .iter()
-                .filter(|e| e.code == report::TRIPLE.0)
+                .filter(|e| e.code == report::code(report::Loss::TripleTerm))
                 .count(),
             1
         );
         let recovered = engine.recover(&product, &target)?;
         assert_eq!(recovered.explicit().rdf_row_count(), 1);
+    }
+    Ok(())
+}
+
+#[test]
+fn non_table_units_export_without_a_physical_table_plan() -> Result<()> {
+    let stop = Cancellation::default();
+    let engine = Engine::new(&stop);
+    let host = Physical::portable_documents().tables(Err(isotrip_format::Code::Capability));
+    let limited = Engine::new(&stop).with_physical(host);
+    let target = Format::matrix().into();
+    for unit in [
+        engine.read(
+            Format::Rdf(Alias::lookup("ttl")?),
+            b"<urn:s> <urn:p> <urn:o> .",
+        )?,
+        engine.read(Format::matrix(), b"a,b\r\n1,2\r\n")?,
+    ] {
+        let expected = engine.export(&unit, &target, Preset::Useful)?;
+        let actual = limited.export(&unit, &target, Preset::Useful)?;
+        assert_eq!(actual.primary, expected.primary);
     }
     Ok(())
 }
@@ -268,6 +293,41 @@ fn a_parquet_overlay_numbers_its_losses_in_the_order_of_an_archive() -> Result<(
             .recover(&product, &target)
             .map_err(|error| format!("{preset:?}: {error}"))?;
     }
+    Ok(())
+}
+
+/// The rules that admitted a unit read it in every conversion. A file that
+/// reads one of its assets in another way does not take it.
+#[test]
+fn a_unit_keeps_the_rules_that_admitted_its_assets() -> Result<()> {
+    use isotrip_format::{AssetContent, AssetRule};
+    let stop = Cancellation::default();
+    let engine = Engine::new(&stop);
+    let mut rules = AssetRule::installed().to_vec();
+    for rule in &mut rules {
+        if rule.content == AssetContent::Lines {
+            rule.content = AssetContent::Opaque;
+        }
+    }
+    let rules = rules.into();
+    let mut limits = portable_limits().2.unit;
+    limits.profiles = &rules;
+    // The installed rules read these octets as text and refuse them.
+    let asset = |source: &[u8]| Asset {
+        profile: 3,
+        media: "text/plain".into(),
+        source: source.to_vec(),
+    };
+    let empty = RdfDatasetBuilder::new().freeze()?;
+    let unit = Unit::attach(empty, vec![asset(b"\xff")], limits, &stop)?;
+    let text = Format::Rdf(Alias::lookup("nquads12")?).into();
+    engine.export(&unit, &text, Preset::Useful)?;
+    let archive = Format::unit().into();
+    let error = engine
+        .export(&unit, &archive, Preset::Useful)
+        .expect_err("another reading of the asset");
+    let wire = error.downcast_ref::<isotrip_wire::Error>();
+    assert_eq!(wire.map(|e| e.code), Some(isotrip_wire::Code::Profile));
     Ok(())
 }
 
@@ -396,7 +456,7 @@ fn host_dataset_ceilings_control_documents_and_both_archive_directions() -> Resu
     assert!(engine.read(grammar, text).is_err());
     engine.file.rdf.rows = 0;
     assert!(engine.archive(&unit).is_err());
-    assert!(engine.read(Format::Itp, &archive).is_err());
+    assert!(engine.read(Format::unit(), &archive).is_err());
     Ok(())
 }
 
@@ -417,7 +477,12 @@ fn documents_reopen_after_wire_transfer() -> Result<()> {
         (Format::matrix(), "a,b\r\n1,2\r\n"),
     ] {
         let bytes = engine.archive(&engine.read(format.clone(), source.as_bytes())?)?;
-        let output = engine.convert(&Format::Itp.into(), &bytes, &format.into(), Preset::Strict)?;
+        let output = engine.convert(
+            &Format::unit().into(),
+            &bytes,
+            &format.into(),
+            Preset::Strict,
+        )?;
         assert_eq!(output.primary, source.as_bytes());
         assert_eq!(output.ledger.count(), 0);
         // The document returns from its verified cover.
@@ -658,7 +723,7 @@ fn rust_values_retain_fields_through_json_and_itp() -> Result<()> {
     )?;
     let archived = engine.archive(&unit)?;
     let output = engine.convert(
-        &Format::Itp.into(),
+        &Format::unit().into(),
         &archived,
         &Format::matrix().into(),
         Preset::Useful,
@@ -684,6 +749,20 @@ mod views;
 
 /// Export a unit that holds an original of the given media type beside records.
 fn export_beside_records(engine: &Engine<'_>, media: &str, stop: &Cancellation) -> Result<()> {
+    let records = Asset {
+        profile: 2,
+        media: Format::matrix().media().into(),
+        source: b"a,b\r\n1,2\r\n".to_vec(),
+    };
+    export_beside(engine, media, records, stop)
+}
+
+fn export_beside(
+    engine: &Engine<'_>,
+    media: &str,
+    second: Asset,
+    stop: &Cancellation,
+) -> Result<()> {
     let mut builder = RdfDatasetBuilder::new();
     let subject = builder.intern_iri("urn:subject")?;
     let predicate = builder.intern_iri("urn:predicate")?;
@@ -694,11 +773,7 @@ fn export_beside_records(engine: &Engine<'_>, media: &str, stop: &Cancellation) 
             media: media.into(),
             source: b"a b\n".to_vec(),
         },
-        Asset {
-            profile: 2,
-            media: Format::matrix().media().into(),
-            source: b"a,b\r\n1,2\r\n".to_vec(),
-        },
+        second,
     ];
     let unit = Unit::attach(builder.freeze()?, assets, portable_limits().2.unit, stop)?;
     engine.export(&unit, &Format::matrix().into(), Preset::Sidecar)?;
@@ -724,6 +799,54 @@ fn an_original_of_another_model_beside_records_is_no_typed_source() -> Result<()
     {
         Some(TypedRefusal::Unsupplied { format, .. }) => assert_eq!(format.name(), pages.name),
         other => return Err(format!("a typed source without its reader: {other:?}").into()),
+    }
+    // Text of an unknown registration can be the rows of the typed source. An
+    // image or a registered document beside it is another asset.
+    let [document, lines, items, batches] = ["json", "lines", "cbor", "arrow"]
+        .map(|name| Alias::lookup(name).map(|alias| alias.media.clone()));
+    let (document, lines, items, batches) = (document?, lines?, items?, batches?);
+    let host = Physical::portable_documents().tables(Err(isotrip_format::Code::Capability));
+    let limited = Engine::new(&stop).with_physical(host);
+    let error = export_beside_records(&limited, &pages.media, &stop).expect_err("table plan");
+    assert_eq!(
+        error.downcast_ref(),
+        Some(&isotrip_format::Code::Capability)
+    );
+    for (media, source, refused) in [
+        (
+            "text/tab-separated-values",
+            b"a\tb\n1\t2\n".as_slice(),
+            true,
+        ),
+        ("image/png", b"\x89PNG\r\n".as_slice(), false),
+        (document.as_str(), b"{}".as_slice(), false),
+        (lines.as_str(), b"Read me first.\n".as_slice(), false),
+        (items.as_str(), b"\x01".as_slice(), false),
+        (batches.as_str(), b"text".as_slice(), false),
+    ] {
+        let second = Asset {
+            profile: 0,
+            media: media.into(),
+            source: source.to_vec(),
+        };
+        let limited_result = export_beside(&limited, &pages.media, second.clone(), &stop);
+        if refused {
+            let error = limited_result.expect_err("possible rows");
+            assert_eq!(
+                error.downcast_ref(),
+                Some(&isotrip_format::Code::Capability)
+            );
+        } else {
+            limited_result.map_err(|error| format!("{media}: {error}"))?;
+        }
+        let result = export_beside(&engine, &pages.media, second, &stop);
+        let excluded = result.as_ref().is_err_and(|error| {
+            matches!(
+                error.downcast_ref::<TypedRefusal>(),
+                Some(TypedRefusal::Excluded { .. })
+            )
+        });
+        assert_eq!((excluded, result.is_ok()), (refused, !refused), "{media}");
     }
     Ok(())
 }

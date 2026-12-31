@@ -7,10 +7,8 @@ use std::{
     task::{Context, Poll, Waker},
 };
 
-use isotrip_events::items::{ItemCodec, Presence};
 use isotrip_value::{
-    InputLimits,
-    json::Json,
+    InputLimits, ModelErrorKind,
     stream::{Framing, Reader, Writer},
 };
 use purrdf_testkit::error_capture::Capture;
@@ -22,35 +20,29 @@ fn poll<T>(future: impl Future<Output = T>) -> Poll<T> {
 #[test]
 fn lines_borrow_through_crlf_at_the_exact_limit_and_keep_read_ahead() {
     let mut stream = Reader::new(Framing::Lines, InputLimits { max_bytes: 6 });
-    let json = Json::default();
     let mut source = "\"🐈\"\r\nfalse\ntrue".as_bytes();
-    assert_eq!(stream.read::<&str>(&json, &mut source).unwrap(), Some("🐈"));
-    assert_eq!(
-        stream.read::<bool>(&json, &mut source).unwrap(),
-        Some(false)
-    );
-    assert_eq!(stream.read::<bool>(&json, &mut source).unwrap(), Some(true));
-    assert_eq!(stream.read::<bool>(&json, &mut source).unwrap(), None);
+    for record in ["\"🐈\"", "false", "true"] {
+        assert_eq!(
+            stream.next_bytes(&mut source).unwrap(),
+            Some(record.as_bytes())
+        );
+    }
+    assert_eq!(stream.next_bytes(&mut source).unwrap(), None);
     let mut invalid = Reader::new(Framing::Lines, InputLimits { max_bytes: 5 });
     assert!(invalid.next_bytes(&mut "\"🐈\"\n".as_bytes()).is_err());
     let mut writer = Writer::new(Framing::Lines, 5);
-    assert!(writer.stage(&json, &"🐈").is_err());
+    assert!(writer.stage_bytes("\"🐈\"".as_bytes()).is_err());
     assert_eq!(writer.pending(), b"");
-    writer.stage(&json, &false).unwrap();
+    writer.stage_bytes(b"false").unwrap();
     assert_eq!(writer.pending(), b"false\n");
-    assert!(writer.stage(&json, &true).is_err());
+    assert!(writer.stage_bytes(b"true").is_err());
     assert_eq!(writer.pending(), b"false\n");
 }
 
 #[test]
 fn partial_async_frames_resume_without_replaying_bytes() {
     let mut stream = Writer::new(Framing::LengthPrefixed, 4);
-    let codec = ItemCodec::new(
-        purrdf_lex::cbor::Limits::DEFAULT.max_depth,
-        1 << 26,
-        Presence::Array,
-    );
-    stream.stage(&codec, &"cat").unwrap();
+    stream.stage_bytes(b"\x63cat").unwrap();
     let mut wire = Vec::new();
     assert!(
         poll(stream.drain_async(async |part: &[u8]| {
@@ -77,7 +69,7 @@ fn partial_async_frames_resume_without_replaying_bytes() {
     let mut source = wire.as_slice();
     let mut bytes = 0;
     assert!(
-        poll(reader.read_async::<&str>(&codec, async |out: &mut [u8]| {
+        poll(reader.next_bytes_async(async |out: &mut [u8]| {
             if bytes == 3 {
                 pending::<()>().await;
             }
@@ -87,12 +79,12 @@ fn partial_async_frames_resume_without_replaying_bytes() {
         .is_pending()
     );
     assert!(matches!(
-        poll(reader.read_async::<&str>(&codec, async |out: &mut [u8]| {
+        poll(reader.next_bytes_async(async |out: &mut [u8]| {
             std::io::Read::read(&mut source, &mut out[..1])
         })),
-        Poll::Ready(Ok(Some("cat")))
+        Poll::Ready(Ok(Some(b"\x63cat")))
     ));
-    assert_eq!(reader.read::<&str>(&codec, &mut source).unwrap(), None);
+    assert_eq!(reader.next_bytes(&mut source).unwrap(), None);
     for n in [1, 7, 8, 11] {
         let mut short = Reader::new(Framing::LengthPrefixed, InputLimits { max_bytes: 4 });
         let error = short.next_bytes(&mut &wire[..n]).unwrap_err();
@@ -103,8 +95,5 @@ fn partial_async_frames_resume_without_replaying_bytes() {
     }
     let mut bounded = Reader::new(Framing::LengthPrefixed, InputLimits { max_bytes: 3 });
     let error = bounded.next_bytes(&mut wire.as_slice()).unwrap_err();
-    assert_eq!(
-        Capture::read(&error).child("cause").code,
-        "model-frame-length"
-    );
+    assert!(matches!(error.kind(), ModelErrorKind::InputLimit { .. }));
 }

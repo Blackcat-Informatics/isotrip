@@ -31,16 +31,34 @@ LINES_PRODUCT_SHA256 = "e9e96755de6db57bd1a7257e23226200274748e8e9cf603a22b5b36d
 EDIT = "case:tree:edit-admission"
 TREE = "case:tree:document-admission"
 MATRIX = "case:matrix:spelling-admission"
+UNITS = "case:columnar:unit-admission"
+EVENT_ROWS = "crates/isotrip/tests/events-row-groups.parquet"
+EVENT_FIELDS = [
+    ["id", ["text"], "urn:test:id", "Semantic"],
+    ["value", ["scaled", "2", "-999", "999"], "urn:test:value", "Datatype"],
+    ["when", ["utc"], "urn:test:when", "Contextual"],
+    ["names", ["nullable", ["sequence", ["nullable", ["text"]]]], "urn:test:names", "Structural"],
+]
 PARTS = "case:parts:transfer-admission"
+STATED = "case:losses:target-admission"
+UNIT_FILES = "case:units:envelope-admission"
+ASSETS = "case:units:asset-admission"
+VECTORS = "reference/isotrip-0.3/wire-00-02/"
 OUTLINE = "case:outline:heading-admission"
 ASSIGNMENTS = "case:documents:assignment-admission"
 STREAM = "case:documents:stream-admission"
 ELEMENTS = "case:events:element-admission"
 ITEMS = "case:events:item-admission"
+LOSSES = "case:events:member-layout"
+RECORDS = "case:events:record-framing"
+IMAGES = "case:images:layout-admission"
+# The registered matrix of losses, in the layout of its definition.
+LOSS_MATRIX = "crates/isotrip-ledger/tests/loss-matrix.json"
 DATASETS = "case:datasets:direction-admission"
 CONTRACT = "case:exchange:contract-admission"
 PROTOCOL = "case:exchange:protocol-admission"
-REQUIRED = (PROTOCOL, CONTRACT, DATASETS, ELEMENTS, ITEMS, ASSIGNMENTS, STREAM, OUTLINE, PAGE_VERSIONS, TABLES, CLIMATE, MEMBERS, LINES, EDIT, TREE, MATRIX, PARTS)
+COMMANDS = "case:host:command-admission"
+REQUIRED = (COMMANDS, PROTOCOL, CONTRACT, DATASETS, ELEMENTS, ITEMS, LOSSES, RECORDS, IMAGES, ASSIGNMENTS, STREAM, OUTLINE, PAGE_VERSIONS, TABLES, CLIMATE, MEMBERS, LINES, EDIT, TREE, MATRIX, UNITS, PARTS, UNIT_FILES, ASSETS, STATED)
 JOINED = b"first member\nsecond member\n"
 PRODUCT = {"primary": b"AB\n\n~~\n".hex()}
 EXCLUDED = {
@@ -104,7 +122,7 @@ def invoke(binary, work, request):
     path.write_text(json.dumps(request), encoding="utf-8")
     subprocess.run([binary, path, reply], timeout=120, check=True)
     result = json.loads(reply.read_bytes())
-    reply.unlink()
+    reply.replace(work / "last.json")
     if not isinstance(result, dict):
         raise ValueError("expected a reply object")
     return result
@@ -218,6 +236,143 @@ def transfer(data, route, start, end, **extra):
                 control=json.dumps(control).encode().hex())
 
 
+def observe_evidence(root, binary, request, work):
+    """Change the declared white space of the evidence that a host writes."""
+    ledgers = ("contract", "projection", "realization")
+    names = [f"host-{name}" for name in (*ledgers, "report", "steps", "inspection", "reply")]
+    pins = {name: artifact(root, name, "pin") for name in names}
+    supplied = dict(storage=pins,
+                    store={pins[name]: artifact(root, name, "cbor") for name in names})
+
+    def run(command, **authority):
+        return invoke(binary, work, dict(command, authority=authority))
+
+    def broken(data):
+        return data.count(b"\n") > 1
+
+    # Each of these members commits to the bytes of an earlier document.
+    links = {"request", "projection", "report", "steps"}
+
+    def compare(plain, spaced, keys):
+        for key in keys:
+            before, after = bytes.fromhex(plain[key]), bytes.fromhex(spaced[key])
+            if broken(before) == broken(after):
+                raise ValueError(f"the declared layout must reach the {key}")
+            before, after = json.loads(before), json.loads(after)
+            if key in ledgers:
+                before, after = ({k: v for k, v in data.items() if k not in links}
+                                 for data in (before, after))
+            if before != after:
+                raise ValueError(f"the declared layout must keep the values of the {key}")
+
+    def command(op, **members):
+        return dict(op=op, methods=["intrinsic"], waivers=[], **members)
+
+    parts = (*ledgers, "report", "primary", "witness")
+    plain, spaced = run(request), run(request, **supplied)
+    expect(spaced, {"status": "committed", "primary": plain["primary"]})
+    compare(plain, spaced, (*ledgers, "report"))
+    verify = command("verify", control=request["control"], source=request["source"],
+                     **{k: spaced[k] for k in parts})
+    expect(run(verify, **supplied), {"status": "verified"})
+    restore = command("recover", control=request["control"],
+                      **{k: spaced[k] for k in ("report", "primary", "witness")})
+    expect(run(restore, **supplied), {"status": "recovered"})
+    for denied in (request, restore):
+        denied = run(denied, without=["NamedMembers"])
+        expect(denied, {"status": "error"})
+        expect(denied["error"], {"code": "E_CAPABILITY"})
+
+    lift = run(transfer(b'{"a":1}', "itp-lift-1", "asset-01", "itp-a", scope="asset/1",
+                        requested="source", recover="source",
+                        parameters={"media": "application/json"}))
+    archive = bytes.fromhex(lift["primary"])
+    unit = dict(scope="unit", requested="unit", recover="unit")
+    legs = [transfer(archive, "itp-repack-1", "itp-a", "itp-s", id="out", **unit)]
+    steps = [dict(run(legs[0]), control=legs[0]["control"])]
+    legs.append(transfer(bytes.fromhex(steps[0]["primary"]), "itp-repack-1", "itp-s", "itp-a",
+                         id="back", **unit))
+    steps.append(dict(run(legs[1]), control=legs[1]["control"]))
+    steps = [{k: step[k] for k in ("control", *parts)} for step in steps]
+    via = ["file-sha256:" + hashlib.sha256(bytes.fromhex(leg["control"])).hexdigest()
+           for leg in legs]
+    outer = transfer(archive, "itp-repack-1", "itp-a", "itp-a", id="path",
+                     parameters={"via": via}, **unit)
+    path = command("compose", control=outer["control"], source=archive.hex(), steps=steps)
+    plain, spaced = run(path), run(path, **supplied)
+    expect(spaced, {"status": "committed", "primary": plain["primary"]})
+    compare(plain, spaced, (*ledgers, "report", "triples"))
+    check = command("verifychain", source=archive.hex(), steps=steps, triples=spaced["triples"],
+                    outer=dict({k: spaced[k] for k in parts}, control=outer["control"]))
+    # A receiver with another layout compares the values and the links.
+    for scope in (supplied, {}):
+        expect(run(check, **scope), {"status": "verified"})
+
+    look = command("inspect", control=legs[0]["control"], source=archive.hex())
+    replies = []
+    for scope in ({}, supplied):
+        reply = run(look, **scope)
+        expect(reply, {"status": "complete", "verified": ["unit"]})
+        replies.append((reply, broken((work / "last.json").read_bytes())))
+    if replies != [(replies[0][0], False), (replies[0][0], True)]:
+        raise ValueError("the declared layout must reach the inspection and keep its values")
+
+    # The declared layout of a reply reaches command and discovery replies.
+    for command_, scope in ((request, {}), (dict(op="discover"), {})):
+        for layout in ({}, supplied):
+            reply = run(command_, **scope, **layout)
+            if broken((work / "last.json").read_bytes()) != bool(layout):
+                raise ValueError(f"the declared layout must reach the reply {reply!r}")
+    # An error reply keeps the installed layout, so the declared one does not reach it.
+    denied = run(request, without=["NamedMembers"], **supplied)
+    expect(denied, {"status": "error"})
+    if broken((work / "last.json").read_bytes()):
+        raise ValueError("an error reply must keep the installed layout")
+
+
+def observe_commands(root, binary, source, work):
+    """Read commands and controls as closed records under their definitions."""
+    name = "host-control"
+    pin = artifact(root, name + "-flat", "pin")
+    flat = dict(storage={name: pin}, store={pin: artifact(root, name + "-flat", "cbor")})
+
+    def run(control=None, authority=None, **members):
+        extra = dict(dict(scope="explicit", requested="dataset", recover="dataset"), **(control or {}))
+        request = transfer(source, "rdf-dataset-1", "trig12", "nquads12", **extra)
+        return invoke(binary, work, dict(request, authority=authority or {}, **members))
+
+    def failure(code):
+        return {"status": "error", "error": {"code": code, "record": None, "offset": None}}
+
+    expect(run(), {"status": "committed"})
+    for control, code in (({"revision": "0.4"}, "E_VERSION"), ({"note": None}, "E_ROUTE")):
+        expect(run(control), failure(code))
+    # The definition with two levels admits a control without a nested parameter.
+    nested = {"parameters": {"base": ["urn:example:base"]}}
+    expect(run(authority=flat), {"status": "committed"})
+    expect(run(nested, authority=flat), OVER_CEILING)
+    # The installed grammar admits the nesting. RDF then requires a string base.
+    refused = run(nested)
+    expect(refused, {"status": "refused", "primary": None})
+    expect(json.loads(bytes.fromhex(refused["report"])), {
+        "status": "refused", "error": failure("E_CONTEXT")["error"]})
+
+    # The members of a command stand in any order, and each operation closes its set.
+    expect(run(note=None), failure("E_ROUTE"))
+    path, reply = work / "command.json", work / "reply.json"
+    for text, status in ((b'{"authority":{"without":["NamedMembers"]},"op":"discover"}', None),
+                         (b'{"op":"discover","op":"discover"}', "error"),
+                         (b'{"op":"discover","n":1e400}', "error"), (b'["discover"]', "error")):
+        path.write_bytes(text)
+        subprocess.run([binary, path, reply], timeout=120, check=True)
+        answer = json.loads(reply.read_bytes())
+        reply.unlink()
+        if status:
+            expect(answer, failure("E_ROUTE"))
+        elif "routes" not in answer:
+            raise ValueError(f"a command withdrew its own reader {answer!r}")
+
+
 def observe_datasets(root, binary, source, work):
     """Read and reopen a directional literal inside a triple term."""
     def run(name, command, **authority):
@@ -260,6 +415,20 @@ def observe_datasets(root, binary, source, work):
         ledgers = {k: product[k] for k in ("contract", "projection", "realization")}
         expect(run(name, dict(recover, op="verify", source=plain["source"], **ledgers)),
                {"status": "error"})
+    original, report = work / "report.csv", work / "report.trig"
+    original.write_bytes(b"name\nvalue\n")
+    subprocess.run([binary, "convert", "csv", "json", original, work / "report.json", report],
+                   timeout=120, check=True, capture_output=True)
+    written = report.read_bytes()
+    options = dict(scope="explicit", requested="dataset", recover="dataset")
+    lines = run("trig12", transfer(written, route, "trig12", "nquads12", **options))
+    expect(lines, {"status": "committed"})
+    if lines["primary"] == written.hex():
+        raise ValueError("the other grammar must spell the report another way")
+    back = transfer(bytes.fromhex(lines["primary"]), route, "nquads12", "trig12", **options)
+    expect(run("trig12", back), {"status": "committed", "primary": written.hex()})
+    observe_evidence(root, binary, transfer(source, route, "trig12", "nquads12", scope="explicit",
+                                           requested="dataset", recover="dataset"), work)
     discovery = invoke(binary, work, {"op": "discover", "authority": {"without": ["DatasetText"]}})
     if any(r[0] == route for r in discovery["routes"]):
         raise ValueError("dataset routes require the document traversal")
@@ -416,6 +585,376 @@ def observe_matrix(root, binary, source, pages, work):
         discovered = invoke(binary, work, {"op": "discover", "authority": {"without": [operation]}})
         if any(r[0] == route for r in discovered["routes"]):
             raise ValueError(f"advertised {route} after withdrawal of {operation}")
+
+
+def observe_tables(root, binary, pages, rows, work):
+    """Hold physical tables under supplied definitions of their unit."""
+    def ask(request, name=None, **authority):
+        if name:
+            pin = artifact(root, name, "pin")
+            authority.update(table=pin, store={pin: artifact(root, name, "cbor")})
+        return invoke(binary, work, dict(request, authority=authority))
+
+    def run(source, route, name=None, **authority):
+        return ask({"op": "transcode", "from": route[0], "to": route[1],
+                    "source": source.hex()}, name, **authority)
+
+    def product(reply):
+        expect(reply, {"status": "converted"})
+        return bytes.fromhex(reply["primary"])
+
+    def excluded(record="urn:example:table-unit"):
+        return {"status": "error", "error": {"code": "E_EXCLUDED", "record": record, "offset": None}}
+
+    installed_id = "https://isotrip.dev/unit/table"
+    wide, narrow, ordered = "table-unit", "table-unit-narrow", "table-unit-records"
+    hold, spell, move = ("parquet", "itp"), ("itp", "csv"), ("parquet", "arrow")
+    alone, both, first = (product(run(pages, hold, name)) for name in (wide, None, ordered))
+    if len(alone) >= len(both):
+        raise ValueError("the unit of the source alone still holds its records")
+    # A unit without records needs no writer of text.
+    expect(run(pages, hold, wide, without=["TextRecords"]), {"status": "converted"})
+    expect(run(pages, hold, without=["TextRecords"]), WITHDRAWN)
+    text = product(run(both, spell))
+    for unit, name in ((alone, wide), (first, ordered)):
+        if product(run(unit, ("itp", "parquet"), name)) != pages:
+            raise ValueError("the unit does not return its source file")
+        if product(run(unit, spell, name)) != text:
+            raise ValueError("two units of one table spell different rows")
+        # Another definition refuses the unit and never passes its rows over.
+        for target in ("csv", "json", "arrow"):
+            expect(run(unit, ("itp", target)), excluded(installed_id))
+            expect(run(both, ("itp", target), name), excluded())
+    expect(run(pages, move, wide), {"status": "converted"})
+    # A direct transfer needs no writer of text. Without it the rows go through
+    # a unit that holds their text, and discovery lists what still converts.
+    for name, reply in ((None, {"status": "converted"}), ("table-unit-indirect", WITHDRAWN)):
+        expect(run(pages, move, name), {"status": "converted"})
+        expect(run(pages, move, name, without=["TextRecords"]), reply)
+        listed = ask({"op": "discover"}, name, without=["TextRecords"])["columnar"]
+        if bool(listed) != (reply is not WITHDRAWN):
+            raise ValueError("discovery and conversion disagree on physical tables")
+        if not ask({"op": "discover"}, name)["columnar"]:
+            raise ValueError("discovery omits the physical tables")
+    # A file that no other file can be read from or written to converts nothing.
+    for operation in ("Batches", "Prefix"):
+        without = ["TextRecords", operation]
+        expect(run(pages, move, without=without), {"status": "error"})
+        if ask({"op": "discover"}, without=without)["columnar"]:
+            raise ValueError("discovery lists a table without a counterpart")
+    # A file that is still read to text is no target without a readable source.
+    for operation, name in (("Batches", "parquet"), ("Prefix", "arrow")):
+        listed = ask({"op": "discover"}, without=[operation])["columnar"]
+        if [(route["format"], route["direction"]) for route in listed] != [(name, "read")]:
+            raise ValueError("discovery lists a target that no table reaches")
+    # The text follows a registration that another receiver does not know.
+    names = ("tabbed", "tabbed-catalog", "table-unit-tabbed")
+    scope = {"catalog": artifact(root, "tabbed-catalog", "pin"),
+             "table": artifact(root, "table-unit-tabbed", "pin"),
+             "store": {artifact(root, name, "pin"): artifact(root, name, "cbor") for name in names}}
+    tabbed = product(ask({"op": "transcode", "from": "parquet", "to": "itp",
+                          "source": pages.hex()}, **scope))
+    for target in ("csv", "json", "arrow"):
+        expect(run(tabbed, ("itp", target)), excluded(installed_id))
+    # Without its catalog the definition names a writer that does not exist.
+    lost = {"code": "E_BIND", "record": None, "offset": None}
+    expect(ask({"op": "discover"}, "table-unit-tabbed"), {"status": "error", "error": lost})
+    for source, route in ((pages, hold), (pages, move), (alone, spell), (alone, ("itp", "arrow"))):
+        expect(run(source, route, narrow), excluded())
+    # The table holds a null and a list. Its text may omit both or neither.
+    for name in ("table-unit-nulls", "table-unit-lists"):
+        for route in (hold, ("parquet", "csv")):
+            expect(run(pages, route, name), excluded())
+        expect(run(pages, move, name), {"status": "converted"})
+
+    # Each step that the definition decides names it, and only it replays them.
+    for name in (wide, ordered):
+        for target in ("arrow+sidecar", "csv+sidecar"):
+            made = run(pages, ("parquet", target), name)
+            pin = artifact(root, name, "pin")
+            for step in json.loads(bytes.fromhex(made["report"]))["steps"]:
+                if pin not in [entry["pin"] for entry in step["pins"]]:
+                    raise ValueError("a step does not name the supplied table definition")
+            back = {"op": "recover_transcode", "from": "parquet", "to": target,
+                    **{key: made[key] for key in ("primary", "witness", "report")}}
+            expect(ask(back, name), {"status": "recovered", "restored": "source",
+                                     "source": pages.hex(), "verification": "complete"})
+            expect(ask(back), excluded(installed_id))
+
+    # The source declares eight digits. A narrower interval of the target is
+    # refused only where the definition requires the same one.
+    def bound(limit):
+        fields = [[name, [*kind[:2], f"-{limit}", limit] if kind[0] == "scaled" else kind, *rest]
+                  for name, kind, *rest in EVENT_FIELDS]
+        declaration = json.dumps({
+            "language": "isotrip-profile-1", "id": "urn:example:events", "revision": "1",
+            "imports": [], "base": "https://example.org/table/", "key": "id",
+            "codec": "arrow-ipc-1", "fields": fields}).encode()
+        pin = ["urn:example:events", "1", hashlib.sha256(declaration).hexdigest()]
+        return {"op": "transcode", "from": "parquet", "to": "arrow", "source": rows.hex(),
+                "roots": [pin], "store": [[pin, declaration.hex()]]}
+
+    for name, limit in ((None, "999"), (None, "99999999"), (ordered, "99999999")):
+        expect(ask(bound(limit), name), {"status": "converted"})
+    expect(ask(bound("999"), ordered),
+           {"status": "error", "error": {"code": "E_ROUTE", "record": None, "offset": None}})
+
+
+def observe_stated(root, binary, pages, work):
+    """State the losses of a conversion in the terms of a supplied definition."""
+    def ask(request, name=None):
+        authority = {}
+        if name:
+            pin = artifact(root, name, "pin")
+            authority = {"losses": pin, "store": {pin: artifact(root, name, "cbor")}}
+        return invoke(binary, work, dict(request, authority=authority))
+
+    def run(source, route, name=None):
+        return ask({"op": "transcode", "from": route[0], "to": route[1],
+                    "source": source.hex()}, name)
+
+    def ledgers(made):
+        steps = json.loads(bytes.fromhex(made["report"]))["steps"]
+        return steps, [
+            [(key, entry["code"], entry["note"]) for key in ("contract", "projected", "realized")
+             for entry in step[key]["losses"]] for step in steps]
+
+    route = ("parquet", "csv+sidecar")
+    plain, other = (run(pages, route, name) for name in (None, "losses-renamed"))
+    for made in (plain, other):
+        expect(made, {"status": "converted"})
+    expect(other, {"primary": plain["primary"]})
+    (_, before), (steps, after) = ledgers(plain), ledgers(other)
+    if "null-cell-empty" not in {code for step in before for _, code, _ in step}:
+        raise ValueError("the table holds a null that its text omits")
+    if after != [[(key, f"example-{code}", f"Example: {note}") for key, code, note in step]
+                 for step in before]:
+        raise ValueError("a report does not state the losses of its definition")
+    pin = artifact(root, "losses-renamed", "pin")
+    if any(bool(step["contract"]["losses"]) != (pin in [entry["pin"] for entry in step["pins"]])
+           for step in steps):
+        raise ValueError("the steps that can lose something name their definition")
+    # A dataset and a typed file are targets of the same definition.
+    for source, target in ((b"a,b\r\n1,2\r\n", ("csv", "nq+sidecar")),
+                           (pages, ("parquet", "arrow+sidecar"))):
+        made = run(source, target, "losses-renamed")
+        expect(made, {"status": "converted"})
+        last = json.loads(bytes.fromhex(made["report"]))["steps"][-1]
+        if pin not in [entry["pin"] for entry in last["pins"]]:
+            raise ValueError("a step does not name the definition of its losses")
+    back = {"op": "recover_transcode", "from": route[0], "to": route[1],
+            **{key: other[key] for key in ("primary", "witness", "report")}}
+    expect(ask(back, "losses-renamed"), {"status": "recovered", "source": pages.hex()})
+    expect(ask(back), {"status": "error"})
+
+    # A loss that the definition does not state for a target is refused there.
+    # The refusal has its evidence and names the loss, by its code if it has one.
+    text = b"a,b\r\n1,2\r\n"
+    for source, target, name, lost in (
+        (pages, ("parquet", "csv"), "losses-present", "Null"),
+        (pages, ("parquet", "csv"), "losses-misnamed", "Null"),
+        (pages, ("parquet", "arrow"), "losses-present", None),
+        (text, ("csv", "json"), "losses-present", None),
+        (text, ("csv", "nq"), "losses-records", "source-cover-omitted"),
+        (text, ("csv", "nq"), "losses-present", None),
+        (text, ("csv", "json"), "losses-records", None),
+    ):
+        made = run(source, target, name)
+        expect(made, {"status": "refused" if lost else "converted"})
+        if lost and (made["error"]["code"], made["error"]["loss"]) != ("E_LOSS", lost):
+            raise ValueError("a refusal names the loss that its definition leaves out")
+
+
+def observe_unit_files(root, binary, directory, work):
+    """Read the three envelopes of a unit and carry each witness by definition."""
+    def ask(request, name=None, **authority):
+        if name:
+            pin = artifact(root, name, "pin")
+            authority.update(storage={"itp": pin}, store={pin: artifact(root, name, "cbor")})
+        return invoke(binary, work, dict(request, authority=authority))
+
+    def run(source, route, name=None, **authority):
+        return ask({"op": "transcode", "from": route[0], "to": route[1],
+                    "source": source.hex()}, name, **authority)
+
+    chain = (root / VECTORS / "vectors/s-one.itp").read_bytes()
+    single = (root / VECTORS / "compact/unique-1.itp").read_bytes()
+    optional = {"ChainedRecords": chain, "SinglePayload": single}
+    read, table = ("itp", "nq"), b"name\nvalue\n"
+    converted = {"status": "converted"}
+    pin = artifact(root, "itp", "pin")
+    for source in (directory, chain, single):
+        installed, supplied = run(source, read), run(source, read, "itp")
+        expect(supplied, {**converted, "primary": installed["primary"]})
+        if pin not in [entry["pin"] for entry in supplied["ledger"]["steps"][0]["pins"]]:
+            raise ValueError("the step does not name the supplied definition of its source")
+        for operation, needs in optional.items():
+            expect(run(source, read, without=[operation]),
+                   WITHDRAWN if source == needs else converted)
+        expect(run(source, read, "itp-narrow"), converted if source == directory else {
+            "status": "error", "error": {
+                "code": "E_EXCLUDED", "record": "urn:example:unit-file", "offset": None}})
+        expect(run(source, read, without=["DirectoryRecords"]), WITHDRAWN)
+
+    # A witness and a target take the same registration. Text needs neither.
+    witnessed, plain = ("csv", "json+archive"), ("csv", "json")
+    made = run(table, ("csv", "itp+archive"), "itp-narrow")
+    expect(made, {**converted, "witness": made["primary"]})
+    expect(run(bytes.fromhex(made["primary"]), ("itp", "csv")), {**converted, "primary": table.hex()})
+    back = {"op": "recover_transcode", "from": "csv", "to": "itp+archive",
+            **{key: made[key] for key in ("primary", "witness", "report")}}
+    expect(ask(back, "itp-narrow"), {"status": "recovered", "source": table.hex()})
+    if ask(back)["status"] != "error":
+        raise ValueError("a recovery passed under another definition of the target")
+    for name, authority in ((None, {"without": ["DirectoryRecords"]}), ("itp-edition", {})):
+        expect(run(table, witnessed, name, **authority), WITHDRAWN)
+        expect(run(table, plain, name, **authority), converted)
+        for source, route in ((directory, read), (chain, read), (table, ("csv", "itp"))):
+            expect(run(source, route, name, **authority), WITHDRAWN)
+
+    # The definition that writes a witness is a part of its evidence, and the
+    # reader of a witness follows its registration.
+    made = run(table, witnessed, "itp")
+    if pin not in [entry["pin"] for entry in made["ledger"]["steps"][-1]["pins"]]:
+        raise ValueError("the step does not name the definition of its witness")
+    back = {"op": "recover_transcode", "from": "csv", "to": "json+archive",
+            **{key: made[key] for key in ("primary", "witness", "report")}}
+    expect(ask(back, "itp"), {"status": "recovered", "source": table.hex()})
+    other = {"status": "error", "error": {"code": "E_EVIDENCE", "record": None, "offset": None}}
+    for name in (None, "itp-narrow"):
+        expect(ask(back, name), other)
+    expect(ask(dict(back, witness=chain.hex()), "itp-narrow"), {"status": "error", "error": {
+        "code": "E_EXCLUDED", "record": "urn:example:unit-file", "offset": None}})
+
+    # Another registration has its own name and never replaces the first one.
+    def named(catalog, *others):
+        store = {artifact(root, name, "pin"): artifact(root, name, "cbor")
+                 for name in (catalog, catalog + "-catalog", *others)}
+        return {"catalog": artifact(root, catalog + "-catalog", "pin"), "store": store}
+
+    # The same empty dataset has three distinct, independently specified encodings.
+    vectors = (root / "vectors/wire/1.0.0.tsv").read_text().splitlines()
+    empty = {}
+    for row in vectors:
+        case, _, code, offset, record, source = row.split("\t")
+        reply = run(bytes.fromhex(source), read, "itp")
+        if code == "ok":
+            expect(reply, converted)
+            if case.startswith("empty-"):
+                empty[case] = source
+        else:
+            expect(reply, {"status": "error", "error": {
+                "code": code, "record": None if record == "-" else record, "offset": offset}})
+    for target, case, operation in (
+        ("bundle", "empty-archive", "DirectoryRecords"),
+        ("chain", "empty-stream", "ChainedRecords"),
+        ("single", "empty-compact", "SinglePayload"),
+    ):
+        catalog = named(target)
+        route = ("nq", target)
+        expect(run(b"", route, **catalog), {**converted, "primary": empty[case]})
+        expect(run(bytes.fromhex(empty[case]), (target, "nq"), **catalog),
+               {**converted, "primary": ""})
+        expect(run(b"", route, without=[operation], **catalog), WITHDRAWN)
+        triple = b"<urn:a> <urn:b> <urn:c> .\n"
+        written = run(triple, route, **catalog)
+        expect(written, converted)
+        expect(run(bytes.fromhex(written["primary"]), (target, "nq"), **catalog),
+               {**converted, "primary": triple.hex()})
+        if target != "bundle":
+            expect(run(directory, (target, "nq"), **catalog), {"status": "error", "error": {
+                "code": "E_EXCLUDED", "record": f"urn:example:{target}", "offset": None}})
+    expect(run(table, ("csv", "single"), **named("single")), {"status": "error", "error": {
+        "code": "E_SELECTION", "record": None, "offset": "6"}})
+
+    # Body features are resolved on occurrence, including under readers
+    # that take a single envelope. Explicit exclusions take precedence.
+    for fixture, operation, index, offset in (
+        ("chunks/split-2.itp", "AssembleParts", "0", "13"),
+        ("columns/tiny.itp", "RestoreColumns", "0", "13"),
+        ("compact/one-tag-2.itp", "ExpandFrame", None, "11"),
+    ):
+        source = (root / VECTORS / fixture).read_bytes()
+        expect(run(source, read, "itp"), converted)
+        for definition, missing, code in (
+            ("itp", [operation], "E_CAPABILITY"),
+            ("itp-simple", [], "E_EXCLUDED"),
+            ("itp-simple", [operation], "E_EXCLUDED"),
+        ):
+            expect(run(source, read, definition, without=missing), {"status": "error", "error": {
+                "code": code, "record": index, "offset": offset}})
+    expect(run(directory, read, "itp-simple"), converted)
+    for target, fixture in (("chain", "columns/quoted-stream.itp"),
+                            ("single", "compact/one-tag-2.itp")):
+        source = (root / VECTORS / fixture).read_bytes()
+        expect(run(source, (target, "nq"), without=["DirectoryRecords"], **named(target)), converted)
+
+    bundle = named("bundle")
+    made = ask({"op": "transcode", "from": "csv", "to": "bundle", "source": table.hex()}, **bundle)
+    expect(made, converted)
+    returned = ask({"op": "transcode", "from": "bundle", "to": "csv", "source": made["primary"]},
+                   **bundle)
+    expect(returned, {**converted, "primary": table.hex()})
+    written, admitted = made["ledger"]["steps"][-1], returned["ledger"]["steps"][0]
+    if (written["to"], admitted["from"]) != ("bundle", "bundle"):
+        raise ValueError("a step does not state the registered name of a unit file")
+    # Nothing compares the reading of a unit with its octets.
+    if admitted["projected"] is not None or admitted["realized"] is not None:
+        raise ValueError("the admission of a unit file states an observation")
+    lost = named("bundle", "itp-edition")
+    lost["storage"] = {"itp": artifact(root, "itp-edition", "pin")}
+    expect(ask({"op": "transcode", "from": "csv", "to": "json+archive", "source": table.hex()},
+               **lost), WITHDRAWN)
+    # An asset takes the media type of the registration that read it.
+    held = ask({"op": "transcode", "from": "opaque", "to": "bytes.gz+archive",
+                "source": table.hex()}, **named("opaque"))
+    expect(held, converted)
+    if b"application/vnd.example.opaque" not in bytes.fromhex(held["witness"]):
+        raise ValueError("the archive does not hold the registered media type")
+
+
+def observe_assets(root, binary, lines, work):
+    """Admit and read the assets of a unit by definition."""
+    def authority(name):
+        if not name:
+            return {}
+        pin = artifact(root, name, "pin")
+        return {"storage": {"itp": pin}, "store": {pin: artifact(root, name, "cbor")}}
+
+    def run(source, route, name=None):
+        return invoke(binary, work, {"op": "transcode", "from": route[0], "to": route[1],
+                                     "source": source.hex(), "authority": authority(name)})
+
+    table, write, read = b"name\nvalue\n", ("csv", "itp"), ("itp", "csv")
+    graph = ("itp", "nq")
+    restricted = "itp-markdown"
+    # Both registrations must read the same row source and table record.
+    record = (root / VECTORS / "columns/tiny.itp").read_bytes()
+    standard = run(record, graph)
+    expect(standard, {"status": "converted"})
+    for name, other in ((None, restricted), (restricted, None)):
+        made = run(table, write, name)
+        expect(made, {"status": "converted"})
+        unit = bytes.fromhex(made["primary"])
+        expect(run(unit, read, other), {"status": "converted", "primary": table.hex()})
+        expect(run(record, graph, name), {"status": "converted", "primary": standard["primary"]})
+
+        # A witness holds the source under the same registration.
+        route = {"from": "csv", "to": "json+archive"}
+        made = run(table, tuple(route.values()), name)
+        expect(made, {"status": "converted"})
+        back = {"op": "recover_transcode", **route, "authority": authority(name),
+                **{key: made[key] for key in ("primary", "witness", "report")}}
+        expect(invoke(binary, work, back), {"status": "recovered", "source": table.hex()})
+
+    expect(run(lines, graph), {"status": "converted"})
+    expect(run(lines, graph, restricted), {"status": "error", "error": {
+        "code": "E_PROFILE", "record": "0", "offset": "13"}})
+    # The same headers cannot assign a new code or reinterpret an existing one.
+    for name in ("itp-assets", "itp-opaque"):
+        for source, route in ((table, write), (lines, graph)):
+            expect(run(source, route, name), {"status": "error", "error": {
+                "code": "E_BIND", "record": None, "offset": None}})
 
 
 def observe_parts(root, binary, source, work):
@@ -620,6 +1159,198 @@ def observe_events(root, binary, source, work, name, traversal, extension, produ
         expect(info["definitions"][name], {"directions": [] if withdrawn else ["read", "write"]})
 
 
+def observe_losses(root, binary, source, matrix, work):
+    """Change the declared white space of one ledger and keep its records."""
+    name, traversal = "loss-ledger", "NamedMembers"
+    pin = artifact(root, name, "pin")
+    supplied = {"storage": {name: pin}, "store": {pin: artifact(root, name, "cbor")}}
+
+    def run(carrier, data, **authority):
+        return invoke(binary, work, dict(
+            op="rewrite", carrier=carrier, source=data.hex(), authority=authority))
+
+    def fresh(product):
+        return {"status": "rewritten", "primary": product.hex()}
+
+    compact = json.dumps(json.loads(source), ensure_ascii=False, separators=(",", ":")).encode()
+    expect(run(name, source), fresh(source))
+    expect(run(name, source, **supplied), fresh(compact))
+    expect(run(name, compact), fresh(source))
+    expect(run("loss-matrix", matrix), fresh(matrix))
+    reply = invoke(binary, work, {
+        "op": "transcode", "from": "csv", "to": "json", "source": b"name\nvalue\n".hex()})
+    report = json.dumps(reply["ledger"], ensure_ascii=False, separators=(",", ":")).encode()
+    expect(run("conversion-report", report), fresh(report))
+    observe_reports(root, binary, work)
+    for carrier, data in ((name, source), ("loss-matrix", matrix), ("conversion-report", report)):
+        expect(run(carrier, data, without=[traversal]), WITHDRAWN)
+        expect(run(carrier, data, limits={"Product": str(len(data) - 1)}), OVER_CEILING)
+        for withdrawn in ([], [traversal]):
+            info = invoke(binary, work, {"op": "format", "action": "discover", "without": withdrawn})
+            expect(info["definitions"][carrier],
+                   {"directions": [] if withdrawn else ["read", "write"]})
+
+
+def observe_reports(root, binary, work):
+    """Write and recover the report of a conversion under a supplied definition."""
+    name = "conversion-report"
+    pin = artifact(root, name, "pin")
+    supplied = {"storage": {name: pin}, "store": {pin: artifact(root, name, "cbor")}}
+    source = b"name\nvalue\n"
+
+    def ask(request, **authority):
+        return invoke(binary, work, dict(request, authority=authority))
+
+    request = {"op": "transcode", "from": "csv", "to": "json+archive", "source": source.hex()}
+    compact, broken = ask(request), ask(request, **supplied)
+    for made in (compact, broken):
+        expect(made, {"status": "converted", "ledger": compact["ledger"]})
+    texts = [bytes.fromhex(made["report"]) for made in (compact, broken)]
+    if [text.count(b"\n") > 1 for text in texts] != [False, True]:
+        raise ValueError("the supplied definition did not write the report")
+    if json.loads(texts[0]) != json.loads(texts[1]):
+        raise ValueError("the supplied definition changed the values of the report")
+    evidence = {"status": "error", "error": {"code": "E_EVIDENCE", "record": None, "offset": None}}
+    for made, own, other in ((compact, {}, supplied), (broken, supplied, {})):
+        back = {"op": "recover_transcode", "from": "csv", "to": "json+archive",
+                **{key: made[key] for key in ("primary", "witness", "report")}}
+        expect(ask(back, **own), {"status": "recovered", "restored": "source",
+                                  "source": source.hex()})
+        expect(ask(back, **other), evidence)
+        expect(ask(back, without=["NamedMembers"]), WITHDRAWN)
+    # A receiver that cannot state its evidence converts and lists nothing.
+    expect(ask(request, without=["NamedMembers"]), WITHDRAWN)
+    found = ask({"op": "discover"})
+    if not found["routes"] or not found["columnar"]:
+        raise ValueError("discovery lists no route of the installed receiver")
+    expect(ask({"op": "discover"}, without=["NamedMembers"]), {"routes": [], "columnar": []})
+
+
+def observe_forms(binary, work):
+    """Write a report under each registered extension and refuse an unknown one."""
+    source = work / "form.csv"
+    source.write_bytes(b"name\nvalue\n")
+    for extension, start in (("json", b'{"version":'), ("trig", b""), ("form", None)):
+        product, ledger = work / f"form-{extension}.json", work / f"form.{extension}"
+        done = subprocess.run([binary, "convert", "csv", "json", source, product, ledger],
+                              timeout=120, capture_output=True, check=False)
+        if (done.returncode == 0) != (start is not None) or ledger.exists() != (start is not None):
+            raise ValueError(f"unexpected report under .{extension} {done.stderr!r}")
+        data = ledger.read_bytes() if start is not None else b""
+        if start is not None and (not data.startswith(start) or (extension == "trig")
+                                  != (b"ExchangeReport" in data)):
+            raise ValueError(f"the extension .{extension} did not name its form")
+        if start is None and product.exists():
+            raise ValueError("a refused ledger path delivered a product")
+
+
+def observe_records(root, binary, source, work):
+    """Change the boundaries of one stream and keep the operations of its records."""
+    name = "record-lines"
+    pin = artifact(root, name, "pin")
+    supplied = {"storage": {name: pin}, "store": {pin: artifact(root, name, "cbor")}}
+
+    def run(data, carrier=name, **authority):
+        return invoke(binary, work, dict(
+            op="rewrite", carrier=carrier, source=data.hex(), authority=authority))
+
+    def fresh(product):
+        return {"status": "rewritten", "primary": product.hex()}
+
+    records = [json.dumps(json.loads(line), separators=(",", ":")).encode()
+               for line in source.splitlines()]
+    lines = b"".join(record + b"\n" for record in records)
+    expect(run(source), fresh(lines))
+    expect(run(source.rstrip(b"\n").replace(b"\n", b"\r\n")), fresh(lines))
+
+    def framed(parts):
+        return b"".join(len(part).to_bytes(8, "little") + part for part in parts)
+
+    expect(run(framed(source.splitlines()), **supplied), fresh(framed(records)))
+    items = framed([bytes.fromhex("a1616101"), bytes.fromhex("82f5f6")])
+    expect(run(items, "record-frames"), fresh(items))
+    truncated = {"status": "error", "error": {"code": "E_TYPE", "record": None, "offset": None}}
+    expect(run(items[:-1], "record-frames"), truncated)
+    for carrier, data, traversal in (
+            (name, lines, "NamedMembers"), ("record-frames", items, "TypedItems")):
+        for missing in ("FramedRecords", traversal):
+            expect(run(data, carrier, without=[missing]), WITHDRAWN)
+        expect(run(data, carrier, limits={"Product": str(len(data) - 1)}), OVER_CEILING)
+        for withdrawn in ([], ["FramedRecords"]):
+            info = invoke(binary, work, {"op": "format", "action": "discover", "without": withdrawn})
+            expect(info["definitions"][carrier],
+                   {"directions": [] if withdrawn else ["read", "write"]})
+
+
+def observe_images(root, binary, request, work):
+    """Change the layout and the term rules of an image and keep its command."""
+    defined = ("reading", "reading-wide", "reading-value", "reading-required",
+               "reading-unnamed", "layouts-catalog")
+    supplied = {
+        "catalog": artifact(root, "layouts-catalog", "pin"),
+        "store": {artifact(root, name, "pin"): artifact(root, name, "cbor") for name in defined},
+    }
+
+    def run(command, override=None, **authority):
+        scope = dict(supplied, **authority)
+        if override:
+            scope["storage"] = {"reading": artifact(root, override, "pin")}
+        return invoke(binary, work, dict(command, authority=scope))
+
+    def terms(temperatures, level, load):
+        def literal(text, datatype):
+            return {"datatype": "http://www.w3.org/2001/XMLSchema#" + datatype, "literal": text}
+
+        values = [("temperature", index, None if text is None else literal(text, "short"))
+                  for index, text in enumerate(temperatures)]
+        values.append(("level", 0, {"reference": "urn:example:level:" + level}))
+        values.append(("load", 0, literal(load, "decimal")))
+        return [{"field": field, "index": str(index), "term": term}
+                for field, index, term in values]
+
+    command = json.loads(request)
+    written = bytes.fromhex("d8ff000055f8").hex()
+    stored = terms(["-40", None], "high", "-12.3")
+    expect(run(command), {"status": "image", "primary": written, "fields": stored})
+    read = dict(command, source=written, set=[])
+    expect(run(read), {"status": "image", "primary": written, "fields": stored})
+
+    plus = dict(read, set=[{"field": "temperature", "index": "1", "term": {
+        "datatype": "http://www.w3.org/2001/XMLSchema#short", "literal": "+2"}}])
+    wrong = {"status": "error", "error": {"code": "E_TYPE", "record": None, "offset": None}}
+    expect(run(plus), wrong)
+    expect(run(plus, "reading-value"),
+           {"status": "image", "fields": terms(["-40", "2"], "high", "-12.3")})
+    # The exclusion holds for a field with a term and for one without.
+    for name in ("reading-required", "reading-unnamed"):
+        expect(run(read, name), {"status": "error", "error": {
+            "code": "E_EXCLUDED", "record": "urn:example:" + name, "offset": None}})
+    # A change can supply the absent element before the definition is applied.
+    supplied_term = terms(["-40"], "high", "-12.3")[0]["term"]
+    filled = dict(read, set=[{"field": "temperature", "index": "1", "term": supplied_term}])
+    expect(run(filled, "reading-required"), {"status": "image"})
+    padded = dict(read, set=[{"field": "temperature", "index": "+1", "term": None}])
+    expect(run(padded), {"status": "error", "error": {
+        "code": "E_ROUTE", "record": None, "offset": None}})
+
+    wider = run(dict(read, to="reading-wide"))
+    expect(wider, {"status": "image", "fields": terms(["-40", None, None], "high", "-12.3"),
+                   "relayout": {"carried": ["1", "3", "4"], "dropped": [], "initialized": [],
+                                "truncated": []}})
+    back = dict(read, carrier="reading-wide", source=wider["primary"], to="reading")
+    expect(run(back, "reading-unnamed"), {"status": "error", "error": {
+        "code": "E_EXCLUDED", "record": "urn:example:reading-unnamed", "offset": None}})
+    narrow = run(back)
+    expect(narrow, {"status": "image", "primary": written, "relayout": {
+        "carried": ["1", "3", "4"], "dropped": [], "initialized": [],
+        "truncated": [{"elements": "1", "field": "1"}]}})
+
+    for operation in ("PlacedFields", "FieldTerms"):
+        expect(run(command, without=[operation]), WITHDRAWN)
+    for quantity, ceiling in (("Input", "5"), ("Product", "5"), ("Values", "3"), ("Text", "99")):
+        expect(run(read, limits={quantity: ceiling}), OVER_CEILING)
+
+
 def check(root: Path, binary: Path) -> list[str]:
     """Require the registered behaviour on the public command."""
     try:
@@ -644,15 +1375,26 @@ def check(root: Path, binary: Path) -> list[str]:
             if fixtures[EDIT] != fixtures[TREE]:
                 return ["the ordered tree cases require one shared source"]
             observe_datasets(root, binary, fixtures[DATASETS].read_bytes(), Path(work))
+            observe_commands(root, binary, fixtures[COMMANDS].read_bytes(), Path(work))
             observe_tree(root, binary, fixtures[TREE].read_bytes(), Path(work))
             observe_matrix(root, binary, fixtures[MATRIX].read_bytes(), pages, Path(work))
+            observe_tables(root, binary, fixtures[UNITS].read_bytes(),
+                           (root / EVENT_ROWS).read_bytes(), Path(work))
+            observe_stated(root, binary, fixtures[STATED].read_bytes(), Path(work))
             observe_parts(root, binary, fixtures[PARTS].read_bytes(), Path(work))
+            observe_unit_files(root, binary, fixtures[UNIT_FILES].read_bytes(), Path(work))
+            observe_assets(root, binary, fixtures[ASSETS].read_bytes(), Path(work))
             observe_outline(root, binary, fixtures[OUTLINE].read_bytes(), Path(work))
             observe_events(root, binary, fixtures[ITEMS].read_bytes(), Path(work),
                            "cbor", "TypedItems", "BinaryScalar", bytes.fromhex("a2014200ff616182f6f5"))
             observe_events(root, binary, fixtures[ELEMENTS].read_bytes(), Path(work),
                            "xml", "NamedElements", "OrderedText",
                            b'<e:note xmlns:e="urn:example:notes" id="x">before<item>1</item>after</e:note>')
+            observe_losses(root, binary, fixtures[LOSSES].read_bytes(),
+                           (root / LOSS_MATRIX).read_bytes(), Path(work))
+            observe_forms(binary, Path(work))
+            observe_records(root, binary, fixtures[RECORDS].read_bytes(), Path(work))
+            observe_images(root, binary, fixtures[IMAGES].read_bytes(), Path(work))
             observe_documents(root, binary, fixtures[ASSIGNMENTS].read_bytes(), Path(work),
                               "toml", "TableAssignments", "TemporalAssignment", "InsertAssignment")
             observe_documents(root, binary, fixtures[STREAM].read_bytes(), Path(work),

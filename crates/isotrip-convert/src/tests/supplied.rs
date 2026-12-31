@@ -486,7 +486,7 @@ fn a_record_without_a_bound_value_keeps_its_row() -> Result<()> {
     assert_eq!(execution.records[1].cells, [None]);
     let projection = &execution.product.ledger.steps()[0];
     assert_eq!(
-        super::prepared::numbers(projection, report::MISSING.0)?,
+        super::prepared::numbers(projection, report::code(report::Loss::Missing))?,
         [2]
     );
     Ok(())
@@ -507,7 +507,7 @@ fn every_assertion_is_charged_when_no_solution_shows_what_it_covers() -> Result<
         let execution = csv(&engine, &[single("b", source, "title", "t")], &unit)?;
         let projection = &execution.product.ledger.steps()[0];
         assert_eq!(
-            super::prepared::numbers(projection, report::UNMAPPED.0)?,
+            super::prepared::numbers(projection, report::code(report::Loss::Unmapped))?,
             (1..=total).collect::<Vec<_>>(),
             "{source}"
         );

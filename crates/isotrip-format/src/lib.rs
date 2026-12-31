@@ -6,8 +6,13 @@
 
 mod contract;
 pub use contract::{
-    ContractFields, ContractPlan, ContractSpec, ExchangeAction, ProtocolSpec, RecordPlan,
+    ContractFields, ContractPlan, ContractSpec, ExchangeAction, ExchangeDocuments, ProtocolSpec,
+    RecordChoice, RecordPlan,
 };
+mod table;
+pub use table::{ColumnProperty, Omission, TableAsset, TablePlan, TableSpec};
+mod losses;
+pub use losses::{ConversionLoss, Distinction, LossPlan, LossRule, LossSpec, LossTarget};
 mod catalog;
 pub use catalog::{
     Catalog, Distribution, Import, Method, ProjectionSpec, Registration, Selected, TimeDisplay,
@@ -17,13 +22,17 @@ pub use dataset::{DATASET, DatasetBinding, DatasetUse, Graphs};
 mod documents;
 pub use documents::{DOCUMENTS, DocumentBinding, DocumentRules, StreamExtent};
 mod events;
-pub use events::{EVENTS, EventBinding, EventRules, Presence};
+mod image;
+pub use events::{EVENTS, EventBinding, EventRules, MemberLayout, Presence, RecordFraming};
+pub use image::{FieldTerm, IMAGE, ImageBinding, TermForm, TermSpelling};
 mod evidence;
 mod host;
 mod limits;
 mod matrix;
 pub use matrix::{MATRIX, MatrixBinding, MatrixMapping, Recovery};
 mod octets;
+mod unit;
+pub use unit::{AssetContent, AssetRule, EnvelopeHeaders, UNIT, UnitBinding};
 mod outline;
 pub use outline::{BlockRules, HeadingRules, OUTLINE, OutlineBinding, OutlineRules};
 mod parts;

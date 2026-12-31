@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
-//! Bounded streams of independent models. Each record uses the same codec as
-//! a standalone document. A decoded value can borrow its frame until the next
-//! read. Async callbacks supply the transport and executor, including on wasm.
+//! Bounded streams of encoded records. The caller decodes and encodes each one
+//! with the codec of its choice. A decoded value can borrow its frame until the
+//! next read. Async callbacks supply the transport and executor, including on wasm.
 //! Each callback must report all progress when it returns ready, and must not
 //! consume input or commit output if cancelled while pending.
 
@@ -10,7 +10,7 @@ use std::{fmt, io, ops::Range};
 
 use purrdf_lex::allocation::{Memory, Resident};
 
-use crate::{Codec, Decode, Encode, InputLimits, ModelError, ModelPath, Sink, decode, encode};
+use crate::{InputLimits, ModelError, ModelPath, Sink};
 
 /// Boundaries between consecutive documents.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -70,7 +70,7 @@ fn refused(cause: Failure) -> ModelError {
 
 /// A reusable buffered source. The payload ceiling applies separately to each
 /// record. The read buffer grows up to that ceiling plus framing bytes.
-/// Discard the reader on a framing failure. A codec failure consumes one frame.
+/// Discard the reader on a framing failure.
 #[derive(Debug)]
 pub struct Reader {
     framing: Framing,
@@ -131,10 +131,8 @@ impl Reader {
                 let expected = if let Some(prefix) = input.first_chunk::<8>() {
                     let bytes = u64::from_le_bytes(*prefix);
                     if bytes > limit as u64 {
-                        return Err(refused(Failure::Length {
-                            bytes: bytes.into(),
-                            limit,
-                        }));
+                        let length = usize::try_from(bytes).unwrap_or(usize::MAX);
+                        return Err(ModelError::input_limit(&ModelPath::root(), length, limit));
                     }
                     8 + u128::from(bytes)
                 } else {
@@ -212,38 +210,6 @@ impl Reader {
         }
     }
 
-    /// Decode one frame or return no value at a clean end of stream.
-    ///
-    /// # Errors
-    /// Propagate frame, storage, input and model errors.
-    pub fn read<'a, T: Decode<'a>>(
-        &'a mut self,
-        codec: &impl Codec,
-        source: &mut (impl io::Read + ?Sized),
-    ) -> Result<Option<T>, ModelError> {
-        let limits = self.limits;
-        self.next_bytes(source)?
-            .map(|bytes| decode(codec, bytes, limits))
-            .transpose()
-    }
-
-    /// Await just enough input for one record. A zero read means EOF. Retain
-    /// completed reads across cancellation, including partial headers.
-    ///
-    /// # Errors
-    /// Propagate frame, storage, input and model errors. Retry interruptions.
-    pub async fn read_async<'a, T: Decode<'a>>(
-        &'a mut self,
-        codec: &(impl Codec + Sync),
-        read: impl AsyncFnMut(&mut [u8]) -> io::Result<usize>,
-    ) -> Result<Option<T>, ModelError> {
-        let limits = self.limits;
-        self.next_bytes_async(read)
-            .await?
-            .map(|bytes| decode(codec, bytes, limits))
-            .transpose()
-    }
-
     /// Borrow the next payload across asynchronous reads. A zero read means
     /// EOF. Cancellation preserves the bytes from every completed read.
     ///
@@ -280,31 +246,8 @@ pub(crate) fn append(bytes: &mut Vec<u8>, part: &[u8], limit: usize) -> io::Resu
     Ok(())
 }
 
-struct Payload<'a> {
-    bytes: &'a mut Vec<u8>,
-    limit: usize,
-    prefix: usize,
-}
-
-impl Sink for Payload<'_> {
-    fn write_some(&mut self, part: &[u8]) -> io::Result<usize> {
-        let attempted = (self.bytes.len() - self.prefix) as u128 + part.len() as u128;
-        if attempted > self.limit as u128 {
-            return Err(purrdf_hash::error::io_error(
-                io::ErrorKind::FileTooLarge,
-                Failure::Length {
-                    bytes: attempted,
-                    limit: self.limit,
-                },
-            ));
-        }
-        append(self.bytes, part, self.limit.saturating_add(self.prefix))?;
-        Ok(part.len())
-    }
-}
-
-/// A reusable writer with at most one pending frame. Encode each record before
-/// sending it. A failed encoding exposes no partial payload. A transport failure
+/// A reusable writer with at most one pending frame. A refused
+/// record exposes no partial frame. A transport failure
 /// leaves only the unsent suffix for another drain.
 #[derive(Debug)]
 pub struct Writer {
@@ -332,65 +275,56 @@ impl Writer {
         &self.bytes[self.sent..]
     }
 
-    /// Encode a new frame. Drain the preceding frame before staging another.
+    /// Frame one encoded record. Drain the preceding frame first.
     ///
     /// # Errors
-    /// Refuse pending bytes, codec or capacity failures and embedded line
-    /// breaks in line mode. A refused frame never reaches the transport.
-    pub fn stage(
-        &mut self,
-        codec: &impl Codec,
-        value: &(impl Encode + ?Sized),
-    ) -> Result<(), ModelError> {
+    /// Refuse pending bytes, a record over the ceiling, a storage failure and
+    /// a line break in line mode. A refused frame never reaches the transport.
+    pub fn stage_bytes(&mut self, record: &[u8]) -> Result<(), ModelError> {
         if !self.pending().is_empty() {
             return Err(refused(Failure::Pending {
                 remaining: self.pending().len(),
             }));
         }
+        if self.framing == Framing::Lines
+            && let Some(offset) = purrdf_lex::scan::find_byte2(record, b'\r', b'\n')
+        {
+            return Err(refused(Failure::LineBreak { offset }));
+        }
         self.sent = 0;
         self.bytes.clear();
-        let result = self.prepare(codec, value);
+        let result = self.frame(record);
         if result.is_err() {
             self.bytes.clear();
         }
-        result
+        result.map_err(|cause| ModelError::sink(&ModelPath::root(), cause))
     }
 
-    fn prepare(
-        &mut self,
-        codec: &impl Codec,
-        value: &(impl Encode + ?Sized),
-    ) -> Result<(), ModelError> {
-        let path = ModelPath::root();
-        let prefix = if self.framing == Framing::LengthPrefixed {
-            append(&mut self.bytes, &[0; 8], 8).map_err(|cause| ModelError::sink(&path, cause))?;
-            8
-        } else {
-            0
-        };
-        encode(
-            codec,
-            value,
-            &mut Payload {
-                bytes: &mut self.bytes,
-                prefix,
-                limit: self.limit,
-            },
-        )?;
+    fn frame(&mut self, record: &[u8]) -> io::Result<()> {
+        if record.len() > self.limit {
+            return Err(purrdf_hash::error::io_error(
+                io::ErrorKind::FileTooLarge,
+                Failure::Length {
+                    bytes: record.len() as u128,
+                    limit: self.limit,
+                },
+            ));
+        }
+        let limit = self.limit.saturating_add(8);
         match self.framing {
             Framing::LengthPrefixed => {
-                let length = thin_rust_frame::prefix(self.bytes.len() - prefix);
-                self.bytes[..prefix].copy_from_slice(&length);
+                append(
+                    &mut self.bytes,
+                    &thin_rust_frame::prefix(record.len()),
+                    limit,
+                )?;
+                append(&mut self.bytes, record, limit)
             }
             Framing::Lines => {
-                if let Some(offset) = purrdf_lex::scan::find_byte2(&self.bytes, b'\r', b'\n') {
-                    return Err(refused(Failure::LineBreak { offset }));
-                }
-                append(&mut self.bytes, b"\n", self.limit.saturating_add(1))
-                    .map_err(|cause| ModelError::sink(&path, cause))?;
+                append(&mut self.bytes, record, limit)?;
+                append(&mut self.bytes, b"\n", limit)
             }
         }
-        Ok(())
     }
 
     fn written(&mut self, result: io::Result<usize>) -> Result<(), ModelError> {

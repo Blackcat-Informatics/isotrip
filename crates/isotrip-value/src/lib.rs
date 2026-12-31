@@ -654,7 +654,7 @@ pub enum Representation {
     NonTextKey,
     /// A present option with null content.
     PresentNull,
-    /// A tag other than an external enum tag.
+    /// An enum tag that is neither external nor internal.
     OtherTag,
     /// An infinite or undefined float.
     NonFinite,

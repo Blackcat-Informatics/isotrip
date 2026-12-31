@@ -14,14 +14,14 @@ bypass = 1
 [[name]]
 path = 'bindings/cli/src/main.rs'
 token = 'json'
-count = 9
-bypass = 9
+count = 3
+bypass = 3
 
 [[name]]
 path = 'bindings/cli/src/main.rs'
 token = 'trig'
-count = 7
-bypass = 7
+count = 1
+bypass = 1
 
 [[name]]
 path = 'crates/isotrip-convert/src/documents.rs'
@@ -76,30 +76,6 @@ count = 2
 bypass = 2
 
 [[name]]
-path = 'crates/isotrip-convert/src/lib.rs'
-token = 'itp'
-count = 5
-bypass = 5
-
-[[name]]
-path = 'crates/isotrip-convert/src/plan.rs'
-token = 'itp'
-count = 5
-bypass = 5
-
-[[name]]
-path = 'crates/isotrip-convert/src/rdf_report.rs'
-token = 'itp'
-count = 1
-bypass = 1
-
-[[name]]
-path = 'crates/isotrip-convert/src/rdf_report.rs'
-token = 'trig'
-count = 1
-bypass = 1
-
-[[name]]
 path = 'crates/isotrip-convert/src/rdf_report.rs'
 token = 'xml'
 count = 1
@@ -109,32 +85,32 @@ note = 'The name occurs in the namespace of the XML Schema datatypes, which sele
 [[name]]
 path = 'crates/isotrip-convert/src/report.rs'
 token = 'json'
-count = 12
-bypass = 12
+count = 2
+bypass = 2
 
 [[name]]
 path = 'crates/isotrip-convert/src/report.rs'
 token = 'trig'
-count = 4
-bypass = 4
+count = 2
+bypass = 2
 
 [[name]]
 path = 'crates/isotrip-exchange/src/climate.rs'
 token = 'json'
-count = 7
-bypass = 7
+count = 1
+bypass = 1
 
 [[name]]
 path = 'crates/isotrip-exchange/src/contract.rs'
 token = 'json'
-count = 10
-bypass = 10
+count = 3
+bypass = 3
 
 [[name]]
 path = 'crates/isotrip-exchange/src/document.rs'
 token = 'json'
-count = 11
-bypass = 11
+count = 9
+bypass = 9
 
 [[name]]
 path = 'crates/isotrip-exchange/src/exchange.rs'
@@ -147,12 +123,6 @@ path = 'crates/isotrip-exchange/src/lib.rs'
 token = 'json'
 count = 7
 bypass = 7
-
-[[name]]
-path = 'crates/isotrip-exchange/src/logical.rs'
-token = 'json'
-count = 5
-bypass = 5
 
 [[name]]
 path = 'crates/isotrip-gpd/src/atom.rs'
@@ -197,105 +167,15 @@ count = 33
 bypass = 33
 
 [[name]]
-path = 'crates/isotrip-ledger/src/lib.rs'
-token = 'gts'
-count = 21
-bypass = 21
-
-[[name]]
-path = 'crates/isotrip-ledger/src/lib.rs'
-token = 'itp'
-count = 2
-bypass = 2
-
-[[name]]
-path = 'crates/isotrip-ledger/src/lib.rs'
-token = 'json'
-count = 145
-bypass = 145
-
-[[name]]
-path = 'crates/isotrip-ledger/src/lib.rs'
-token = 'jsonld'
-count = 7
-bypass = 7
-
-[[name]]
-path = 'crates/isotrip-ledger/src/lib.rs'
-token = 'markdown'
-count = 4
-bypass = 4
-
-[[name]]
-path = 'crates/isotrip-ledger/src/lib.rs'
-token = 'md'
-count = 1
-bypass = 1
-
-[[name]]
-path = 'crates/isotrip-ledger/src/lib.rs'
-token = 'n3'
-count = 4
-bypass = 4
-
-[[name]]
-path = 'crates/isotrip-ledger/src/lib.rs'
-token = 'notation3'
-count = 1
-bypass = 1
-
-[[name]]
-path = 'crates/isotrip-ledger/src/lib.rs'
-token = 'nquads'
-count = 2
-bypass = 2
-
-[[name]]
-path = 'crates/isotrip-ledger/src/lib.rs'
-token = 'ntriples'
-count = 2
-bypass = 2
-
-[[name]]
-path = 'crates/isotrip-ledger/src/lib.rs'
-token = 'rdfxml'
-count = 3
-bypass = 3
-
-[[name]]
-path = 'crates/isotrip-ledger/src/lib.rs'
-token = 'trig'
-count = 2
-bypass = 2
-
-[[name]]
-path = 'crates/isotrip-ledger/src/lib.rs'
-token = 'turtle'
-count = 2
-bypass = 2
-
-[[name]]
-path = 'crates/isotrip-ledger/src/lib.rs'
-token = 'xml'
-count = 3
-bypass = 3
-
-[[name]]
-path = 'crates/isotrip-ledger/src/lib.rs'
-token = 'yaml'
-count = 3
-bypass = 3
-
-[[name]]
 path = 'crates/isotrip-ledger/src/occurrence.rs'
 token = 'gts'
-count = 7
-bypass = 7
+count = 5
+bypass = 5
 
 [[name]]
 path = 'crates/isotrip-ledger/src/occurrence.rs'
 token = 'json'
-count = 7
+count = 4
 bypass = 3
 note = 'The writer renders the fixed JSON encoding of the ledger, and the other occurrences address sites with the JSON Pointer syntax.'
 
@@ -332,8 +212,8 @@ bypass = 2
 [[name]]
 path = 'crates/isotrip-model/src/profiles.rs'
 token = 'csv'
-count = 3
-bypass = 3
+count = 2
+bypass = 2
 
 [[name]]
 path = 'crates/isotrip-model/src/profiles.rs'
@@ -344,12 +224,6 @@ bypass = 5
 [[name]]
 path = 'crates/isotrip-model/src/profiles.rs'
 token = 'json'
-count = 2
-bypass = 2
-
-[[name]]
-path = 'crates/isotrip-model/src/profiles.rs'
-token = 'markdown'
 count = 1
 bypass = 1
 
@@ -368,8 +242,8 @@ bypass = 5
 [[name]]
 path = 'crates/isotrip-model/src/unit.rs'
 token = 'json'
-count = 5
-bypass = 5
+count = 4
+bypass = 4
 
 [[name]]
 path = 'crates/isotrip-profile/src/execute.rs'
@@ -454,8 +328,8 @@ bypass = 1
 [[name]]
 path = 'crates/isotrip-wire/src/assets.rs'
 token = 'csv'
-count = 2
-bypass = 2
+count = 1
+bypass = 1
 
 [[name]]
 path = 'crates/isotrip-wire/src/assets/map.rs'
@@ -478,14 +352,14 @@ bypass = 2
 [[name]]
 path = 'crates/isotrip/src/chain.rs'
 token = 'json'
-count = 2
-bypass = 2
+count = 1
+bypass = 1
 
 [[name]]
 path = 'crates/isotrip/src/command.rs'
 token = 'json'
-count = 4
-bypass = 4
+count = 1
+bypass = 1
 
 [[name]]
 path = 'crates/isotrip/src/control.rs'
@@ -494,16 +368,10 @@ count = 1
 bypass = 1
 
 [[name]]
-path = 'crates/isotrip/src/ledger.rs'
-token = 'json'
-count = 2
-bypass = 2
-
-[[name]]
 path = 'crates/isotrip/src/lib.rs'
 token = 'json'
-count = 19
-bypass = 19
+count = 8
+bypass = 8
 
 [[name]]
 path = 'crates/isotrip/src/operations.rs'
@@ -520,8 +388,8 @@ bypass = 5
 [[name]]
 path = 'crates/isotrip/src/operations.rs'
 token = 'json'
-count = 3
-bypass = 3
+count = 1
+bypass = 1
 
 [[name]]
 path = 'crates/isotrip/src/routes.rs'
@@ -554,12 +422,6 @@ count = 12
 bypass = 12
 
 [[name]]
-path = 'crates/isotrip/src/routes/files.rs'
-token = 'json'
-count = 1
-bypass = 1
-
-[[name]]
 path = 'crates/isotrip/src/routes/matrix.rs'
 token = 'ipc'
 count = 1
@@ -582,9 +444,3 @@ path = 'crates/isotrip/src/transfer.rs'
 token = 'itp'
 count = 4
 bypass = 4
-
-[[name]]
-path = 'crates/isotrip/src/transfer.rs'
-token = 'json'
-count = 1
-bypass = 1

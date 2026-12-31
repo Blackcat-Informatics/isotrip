@@ -11,6 +11,7 @@ use std::{
 };
 
 use isotrip_core::{Budget, Interrupt};
+use isotrip_format::{AssetContent, AssetRule};
 use purrdf_core::{ContentDigest, FastMap, RdfDatasetBuilder, TermId, datatype::XSD_INTEGER};
 use purrdf_lex::allocation::{Memory, Resident, StorageError};
 
@@ -62,45 +63,24 @@ fn literal(
     )
 }
 
-fn media_part(value: &str) -> bool {
-    let alnum = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit();
-    value.bytes().next().is_some_and(alnum)
-        && value.bytes().all(|b| alnum(b) || b".+_-".contains(&b))
-}
-
 impl Asset {
-    /// Wrap source bytes in the fixed text matrix profile. Unit admission
-    /// checks the grammar and the receiver's selected restrictions.
-    /// # Panics
-    /// Panics if the embedded matrix registration is invalid.
+    /// Wrap a source as the first asset kind that reads `content`. Unit
+    /// admission checks the source. `None` if no rule reads it or the rule
+    /// names no media type.
     #[must_use]
-    pub fn matrix(source: Vec<u8>) -> Self {
-        Self {
-            profile: 2,
-            media: isotrip_matrix::installed().alias().media.clone(),
+    pub fn reading(rules: &[AssetRule], content: AssetContent, source: Vec<u8>) -> Option<Self> {
+        let rule = AssetRule::reading(rules, content)?;
+        Some(Self {
+            profile: rule.profile,
+            media: rule.media.as_ref()?.first()?.clone(),
             source,
-        }
+        })
     }
 
-    /// Whether this asset declares the text matrix profile and its required media.
+    /// How the rules read this asset, or `None` if they do not admit it.
     #[must_use]
-    pub fn is_matrix(&self) -> bool {
-        self.profile == 2 && Self::accepts_media(self.profile, &self.media)
-    }
-
-    /// Check the profile octet and exact media spelling in isolation.
-    /// Unit admission still checks the source and any associated binding.
-    #[must_use]
-    pub fn accepts_media(profile: u8, media: &str) -> bool {
-        match (profile, media) {
-            (0, name) => name
-                .split_once('/')
-                .is_some_and(|(a, b)| media_part(a) && media_part(b)),
-            (1 | 4, "application/json") | (2, "text/csv") | (3, "text/plain" | "text/markdown") => {
-                true
-            }
-            _ => false,
-        }
+    pub fn content(&self, rules: &[AssetRule]) -> Option<AssetContent> {
+        AssetRule::admitting(rules, self.profile, &self.media).map(|rule| rule.content)
     }
 }
 
@@ -118,9 +98,8 @@ pub(super) fn generate(
     for (key, asset) in (1..).zip(assets) {
         asset.charge(budget)?;
         let profile_error = |reason| UnitError::Profile { key, reason };
-        if !Asset::accepts_media(asset.profile, &asset.media) {
-            return Err(profile_error("unknown profile or incompatible media"));
-        }
+        let rule = AssetRule::admitting(options.profiles, asset.profile, &asset.media)
+            .ok_or_else(|| profile_error("unknown profile or incompatible media"))?;
         let digest = ContentDigest::of(&asset.source).to_hex();
         let iri = format!("https://isotrip.dev/0.2/a/{key}/{digest}");
         let name = format!("{iri}/view");
@@ -139,19 +118,22 @@ pub(super) fn generate(
         out.string(root, "media", &asset.media)?;
         out.string(root, "sha256", &digest)?;
         out.integer(root, "bytes", asset.source.len())?;
-        if asset.profile != 0 {
+        let text = || {
             let text =
                 str::from_utf8(&asset.source).map_err(|source| UnitError::Utf8 { key, source })?;
-            if asset.profile != 3 && text.starts_with('\u{feff}') {
+            if !rule.mark && text.starts_with('\u{feff}') {
                 return Err(profile_error("initial byte order mark"));
             }
-            match asset.profile {
-                1 => out.tree(text, options.tree, stop)?,
-                2 => out.csv(text, options.matrix, stop)?,
-                3 => out.lines(text, options.lines)?,
-                4 => out.bind(asset, assets, &digests, &mut typed, options, stop)?,
-
-                _ => return Err(profile_error("unknown profile")),
+            Ok(text)
+        };
+        match rule.content {
+            AssetContent::Opaque => {}
+            AssetContent::Values => out.tree(text()?, options.tree, stop)?,
+            AssetContent::Rows => out.csv(text()?, options.matrix, stop)?,
+            AssetContent::Lines => out.lines(text()?, options.lines)?,
+            AssetContent::Typed => {
+                text()?;
+                out.bind(asset, assets, &digests, &mut typed, options, stop)?;
             }
         }
         names.try_reserve(1)?;
@@ -197,14 +179,20 @@ impl Emitter<'_, '_> {
         let binding =
             Engine::new(self.budget, options.bounds).read_binding(&asset.source, self.key)?;
         let target = &assets[binding.key - 1];
-        if target.profile != binding.profile || typed.contains_key(&binding.key) {
+        let content = AssetRule::admitting(options.profiles, target.profile, &target.media)
+            .map(|rule| rule.content)
+            .filter(|content| matches!(content, AssetContent::Values | AssetContent::Rows));
+        if target.profile != binding.profile
+            || content.is_none()
+            || typed.contains_key(&binding.key)
+        {
             return Err(GpdError::Bind("duplicate binding or wrong source profile").into());
         }
         self.budget.charge(1, target.source.len())?;
         if digests[binding.key - 1] != binding.source_hash {
             return Err(GpdError::Bind("source digest mismatch").into());
         }
-        let value = if binding.profile == 1 {
+        let value = if content == Some(AssetContent::Values) {
             Engine::new(self.budget, options.bounds).from_json(&binding.schema, &target.source)?
         } else {
             let invalid = |code| matrix_error(binding.key, code);

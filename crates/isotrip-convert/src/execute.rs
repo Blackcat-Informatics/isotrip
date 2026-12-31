@@ -275,7 +275,7 @@ impl Engine<'_> {
         });
         let mut charges = Charges::default();
         if !typed {
-            charges.charge(report::SCHEMA, "schema", 1, None);
+            charges.charge(report::Loss::Schema, "schema", 1, None);
         }
         charges.assets(carrier.assets.len());
         let assertions = self.assertions(data, plan.limits)?;
@@ -357,7 +357,7 @@ impl Engine<'_> {
                     remaining = remaining
                         .checked_sub(direct.columns.len())
                         .ok_or("mapped cell limit")?;
-                    charges.charge(report::IDENTITY, "record", groups.len() + 1, None);
+                    charges.charge(report::Loss::Identity, "record", groups.len() + 1, None);
                 }
                 let cells = groups.entry(at).or_insert_with(|| fresh(direct));
                 let text = converted(planned, value, index, typed)?;
@@ -397,18 +397,18 @@ impl Engine<'_> {
 }
 
 /// Losses a readable mapped record can realize.
-pub(super) const TEXT_LOSSES: &[(&str, &str)] = &[
-    report::ASSET,
-    report::TERM,
-    report::DATATYPE,
-    report::LANGUAGE,
-    report::DIRECTION,
-    report::TRIPLE,
-    report::EMPTY,
-    report::SCHEMA,
-    report::UNMAPPED,
-    report::MISSING,
-    report::IDENTITY,
+pub(super) const TEXT_LOSSES: &[report::Loss] = &[
+    report::Loss::Asset,
+    report::Loss::Term,
+    report::Loss::Datatype,
+    report::Loss::Language,
+    report::Loss::Direction,
+    report::Loss::TripleTerm,
+    report::Loss::EmptyGraph,
+    report::Loss::Schema,
+    report::Loss::Unmapped,
+    report::Loss::Missing,
+    report::Loss::Identity,
 ];
 
 impl Engine<'_> {

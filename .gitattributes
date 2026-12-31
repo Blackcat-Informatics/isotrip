@@ -24,6 +24,7 @@ conformance/identity/tests/golden/** -text -diff whitespace=cr-at-eol
 
 # Definition pins cover the exact typed CBOR bytes.
 crates/isotrip-format/tables.cbor -text -diff
+crates/isotrip-ledger/pairs.bin -text -diff
 examples/definitions/*.cbor -text -diff
 examples/definitions/*.pin -text -diff
 conformance/columnar-files/*.parquet -text -diff

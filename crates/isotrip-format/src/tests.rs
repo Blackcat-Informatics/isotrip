@@ -204,6 +204,43 @@ fn joined_registries_refuse_an_operation_that_two_packages_claim() {
     assert_eq!(claimed.map(drop), Err(Code::Conflict));
 }
 
+/// Select a published table unit and give its stored form. A definition whose
+/// writer only its own catalog registers resolves nowhere else.
+fn table_unit(pin: &Pin, bytes: &[u8]) -> Result<Vec<u8>, Code> {
+    let mut registry = Registry::default();
+    let files = crate::Store::from([(pin.clone(), bytes.to_vec())]);
+    registry.select_table(
+        pin,
+        &files,
+        &mut Amounts::PORTABLE.clone(),
+        &Cancellation::default(),
+    )?;
+    let spec: crate::TableSpec = unpack(bytes, bytes.len())?;
+    let foreign = spec.assets.iter().any(
+        |asset| matches!(asset, crate::TableAsset::Records { writer, .. } if writer == "tabbed"),
+    );
+    if foreign {
+        assert_eq!(
+            registry.table().expect_err("unregistered writer"),
+            Code::Bind
+        );
+    } else {
+        assert_eq!(registry.table()?.unit.explicit_pin(), Some(pin));
+    }
+    canonical(&spec)
+}
+
+/// Select published losses and give their stored form.
+fn stated_losses(pin: &Pin, bytes: &[u8]) -> Result<Vec<u8>, Code> {
+    let mut registry = Registry::default();
+    let files = crate::Store::from([(pin.clone(), bytes.to_vec())]);
+    let mut left = Amounts::PORTABLE;
+    registry.select_losses(pin, &files, &mut left, &Cancellation::default())?;
+    let plan = registry.losses();
+    assert_eq!(plan.explicit_pin(), Some(pin));
+    canonical(plan.rules())
+}
+
 /// Every published definition and mapping decodes, writes the bytes that it was
 /// read from and matches its pin. The files are fixtures that the publisher
 /// wrote, so the stored form of a definition must not change them.
@@ -220,13 +257,20 @@ fn every_published_definition_decodes_reencodes_and_matches_its_pin() {
         .iter()
         .find(|field| field.name == "storage")
         .expect("storage field");
-    assert!(matches!(
-        (storage.value)().shape,
-        Shape::TaggedEnum {
-            tag: EnumTag::Untagged,
-            ..
-        }
-    ));
+    let Shape::TaggedEnum {
+        tag: EnumTag::Untagged,
+        variants,
+        ..
+    } = (storage.value)().shape
+    else {
+        panic!("expected untagged storage alternatives");
+    };
+    for name in ["Image", "Unit"] {
+        assert!(
+            variants.iter().any(|variant| variant.name == name),
+            "{name}"
+        );
+    }
     let folder =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/definitions");
     let mut checked = 0;
@@ -243,6 +287,13 @@ fn every_published_definition_decodes_reencodes_and_matches_its_pin() {
         let written = if pin.id.starts_with("urn:example:mapping:") {
             let spec: MappingSpec = unpack(&bytes, bytes.len()).expect("a mapping");
             canonical(&spec)
+        } else if pin.id == "urn:example:layouts" || pin.id.ends_with("-catalog") {
+            let catalog: crate::Catalog = unpack(&bytes, bytes.len()).expect("a catalog");
+            canonical(&catalog)
+        } else if pin.id == "urn:example:table-unit" {
+            table_unit(&pin, &bytes)
+        } else if pin.id == "urn:example:losses" {
+            stated_losses(&pin, &bytes)
         } else if matches!(
             pin.id.as_str(),
             "urn:example:preservation-request" | "urn:example:exchange-protocol"
@@ -275,4 +326,106 @@ fn every_published_definition_decodes_reencodes_and_matches_its_pin() {
         checked += 1;
     }
     assert!(checked > 0, "no definition was found in {folder:?}");
+}
+
+/// A target that differs in a property which every definition compares would
+/// give a cell another meaning. The other properties narrow admission.
+#[test]
+fn a_table_definition_compares_the_columns_it_names() {
+    use crate::{ColumnProperty, TableAsset, TableSpec};
+    let column = |scale, high, nullable| crate::Column {
+        name: "v".into(),
+        nullable,
+        kind: crate::Kind::Scaled {
+            scale,
+            low: 0,
+            high,
+        },
+    };
+    let source = [column(1, 9, false)];
+    let mut rules = Registry::default()
+        .table()
+        .expect("the installed table definition")
+        .unit
+        .rules()
+        .clone();
+    assert_eq!(rules.mismatch(&source, &[column(1, 5, true)]), None);
+    assert!(rules.mismatch(&source, &[column(2, 9, false)]).is_some());
+    assert!(rules.mismatch(&source, &[]).is_some());
+    rules.exact.insert(ColumnProperty::Interval);
+    assert!(rules.mismatch(&source, &[column(1, 5, false)]).is_some());
+
+    let select = |rules: &TableSpec| {
+        let (pin, bytes) = crate::artifact("urn:example:t", "1", rules)?;
+        let mut left = Amounts::PORTABLE;
+        let mut registry = Registry::default();
+        registry.select_table(
+            &pin,
+            &crate::Store::from([(pin.clone(), bytes)]),
+            &mut left,
+            &Cancellation::default(),
+        )?;
+        registry.table().map(drop)
+    };
+    assert_eq!(select(&rules), Ok(()));
+    let mut silent = rules.clone();
+    silent.exact.remove(&ColumnProperty::Scale);
+    assert_eq!(select(&silent), Err(Code::Schema));
+    let mut double = rules.clone();
+    double.assets.push(TableAsset::Source { profile: 0 });
+    assert_eq!(select(&double), Err(Code::Schema));
+    rules.assets.pop();
+    rules.assets.push(TableAsset::Records {
+        profile: 0,
+        writer: "gzip".into(),
+    });
+    assert_eq!(select(&rules), Err(Code::Capability));
+}
+
+/// A single envelope must admit its own writer and cannot exclude itself.
+#[test]
+fn unit_envelopes_cannot_conflict_with_their_reader() {
+    let registry = Registry::new([Algorithm::ChainedRecords, Algorithm::SinglePayload]);
+    let mut spec = shipped("itp");
+    let Storage::Unit(binding) = &mut spec.storage else {
+        panic!("the storage of a unit");
+    };
+    binding.read = vec![Algorithm::ChainedRecords];
+    binding.write = vec![Algorithm::SinglePayload];
+    assert_eq!(
+        Directions::compile(&registry, spec.clone()).map(drop),
+        Err(Code::Conflict)
+    );
+    let Storage::Unit(binding) = &mut spec.storage else {
+        panic!("the storage of a unit");
+    };
+    binding.write = binding.read.clone();
+    binding.exclusions.insert(crate::Feature::RecordChain);
+    assert_eq!(
+        Directions::compile(&registry, spec).map(drop),
+        Err(Code::Schema)
+    );
+}
+
+/// A unit definition states each profile once, gives well-formed media types
+/// and refuses no mark in a source that nothing reads.
+#[test]
+fn a_unit_definition_with_ambiguous_asset_rules_is_refused() {
+    let spec = shipped("itp");
+    let crate::Storage::Unit(installed) = &spec.storage else {
+        panic!("the storage of a unit");
+    };
+    assert_eq!(installed.check(), Ok(()));
+    let changes: [fn(&mut Vec<crate::AssetRule>); 5] = [
+        |rules| rules[1].profile = rules[0].profile,
+        |rules| rules[0].mark = false,
+        |rules| rules[1].media = Some(Vec::new()),
+        |rules| rules[1].media = Some(vec!["Text/csv".into()]),
+        |rules| rules[1].media = Some(vec!["text/csv".into(); 2]),
+    ];
+    for change in changes {
+        let mut binding = installed.clone();
+        change(&mut binding.assets);
+        assert_eq!(binding.check(), Err(Code::Schema));
+    }
 }

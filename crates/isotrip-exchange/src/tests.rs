@@ -72,6 +72,7 @@ fn run(cmd: &Value, status: &str) -> Value {
             tables: &isotrip_columnar::Operations,
             registry: &isotrip_columnar::registry()
                 .join(isotrip_rdf::registry())
+                .and_then(|r| r.join(isotrip_tree::registry()))
                 .and_then(|r| r.join(super::registry()))
                 .expect("disjoint operations"),
             limits: isotrip_format::Amounts::PORTABLE,
@@ -84,9 +85,43 @@ fn run(cmd: &Value, status: &str) -> Value {
 }
 
 #[test]
+fn discovery_requires_reversible_command_and_contract_bindings() {
+    use isotrip_format::{Direction, Storage, definition};
+    let registry = isotrip_columnar::registry()
+        .join(isotrip_rdf::registry())
+        .and_then(|r| r.join(isotrip_tree::registry()))
+        .and_then(|r| r.join(super::registry()))
+        .expect("operations");
+    let request = written(&physical(false));
+    let docs = &registry.declared_protocol().expect("protocol").documents;
+    for name in [&docs.command, &docs.contract] {
+        let alias = Alias::lookup(name).expect("registered document");
+        let mut spec = definition(&alias).expect("installed document");
+        let Storage::Events(binding) = &mut spec.storage else {
+            panic!("event definition");
+        };
+        binding.write.clear();
+        let reader = registry.compile(spec, Direction::Read).expect("reader");
+        let host = Receiver {
+            documents: DocumentLimits::portable(),
+            tables: &isotrip_columnar::Operations,
+            registry: &registry,
+            limits: Amounts::PORTABLE,
+            storage: &[(alias, reader)],
+        };
+        let reply = json_value(&execute(&request, &host, &Cancellation::default()));
+        assert_eq!(reply["error"]["code"], "E_CAPABILITY", "{name}");
+        let discovered = host.discover();
+        assert_eq!(discovered["directions"], json_value(b"{}"), "{name}");
+        assert_eq!(discovered["actions"], list([]), "{name}");
+    }
+}
+
+#[test]
 fn discovery_and_execution_obey_the_same_receiver_ceilings() {
     let registry = isotrip_columnar::registry()
         .join(isotrip_rdf::registry())
+        .and_then(|r| r.join(isotrip_tree::registry()))
         .and_then(|r| r.join(super::registry()))
         .expect("operations");
     let mut host = Receiver {
@@ -351,6 +386,7 @@ fn source_free_recovery_requires_the_same_authorized_physical_pins() {
     use isotrip_format::{Alias, Directions, definition};
     let registry = isotrip_columnar::registry()
         .join(isotrip_rdf::registry())
+        .and_then(|r| r.join(isotrip_tree::registry()))
         .and_then(|r| r.join(super::registry()))
         .expect("disjoint operations");
     let mut spec =
@@ -445,32 +481,23 @@ fn source_control_and_root_pins_are_separately_bound() {
 }
 
 #[test]
-fn numbers_take_their_admitted_spelling_or_are_refused() {
+fn an_open_value_keeps_integers_and_refuses_a_number_past_binary64() {
     let stop = Cancellation::default();
-    let read = |text: &str| document::read(text, json::Limits::DEFAULT, &stop);
-    for (written, admitted) in [
+    let name = isotrip_format::ProtocolSpec::exchange().documents.command;
+    let alias = Alias::lookup(&name).expect("command registration");
+    let owner = isotrip_tree::events::installed(&alias.pin.id).expect("installed");
+    let read = |text: &str| document::read(&owner, text.as_bytes(), &stop);
+    for (written, kept) in [
         ("18446744073709551615", "18446744073709551615"),
-        ("-9223372036854775808", "-9223372036854775808"),
-        ("18446744073709551616", "1.8446744073709552e+19"),
-        ("-9223372036854775809", "-9.223372036854776e+18"),
-        ("-0", "-0.0"),
+        ("-9223372036854775809", "-9223372036854775809"),
         ("1E2", "100.0"),
         ("0.1000000000000000000000000055", "0.1"),
-        ("123456789012345678901234567890.5", "1.2345678901234568e+29"),
-        ("2.5e-324", "5e-324"),
         ("1e-400", "0.0"),
-        ("1e-99999999999", "0.0"),
-        ("0e99999999999", "0.0"),
     ] {
-        let value = read(written);
-        let Ok(Value::Number(number)) = &value else {
-            panic!("{written} is admitted as a number");
-        };
-        assert_eq!(number.lexeme(), admitted, "{written}");
+        let value = read(&format!(r#"{{"n":[{written}]}}"#)).expect(written);
+        assert_eq!(json::write_compact(&value), format!(r#"{{"n":[{kept}]}}"#));
     }
-    for refused in ["1e400", "1e99999999999"] {
-        assert_eq!(read(refused).err(), Some(Refusal::Invalid), "{refused}");
-    }
+    assert!(read("[1e400]").is_err());
 }
 
 /// A cancelled compilation of bindings is refused before it reads a
@@ -480,11 +507,23 @@ fn a_cancelled_compilation_of_bindings_is_refused_without_a_declaration() {
     let none = || Value::Array(Vec::new());
     let stop = Cancellation::default();
     assert!(
-        bindings(none(), none(), Amounts::PORTABLE, &stop)
-            .is_ok_and(|profiles| profiles.is_empty())
+        bindings_in(
+            none(),
+            none(),
+            &isotrip_format::Registry::default(),
+            Amounts::PORTABLE,
+            &stop
+        )
+        .is_ok_and(|profiles| profiles.is_empty())
     );
     stop.cancel();
-    let Err(refused) = bindings(none(), none(), Amounts::PORTABLE, &stop) else {
+    let Err(refused) = bindings_in(
+        none(),
+        none(),
+        &isotrip_format::Registry::default(),
+        Amounts::PORTABLE,
+        &stop,
+    ) else {
         panic!("a cancelled compilation returns no profiles");
     };
     assert_eq!(refused.code, "E_CANCEL");

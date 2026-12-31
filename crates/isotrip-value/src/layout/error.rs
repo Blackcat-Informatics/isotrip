@@ -126,9 +126,10 @@ pub enum LayoutError {
         /// The first shared bit.
         bit: u64,
     },
-    /// Deciding whether two interleaved arrays share a bit would examine more
-    /// work than the declaration may spend: the candidate offsets of the pair,
-    /// or the elements of its shorter array when that is fewer.
+    /// Proving that no two occupants share a bit needs more checks than the
+    /// caller permits. The proof stopped at this pair, which needs one check for
+    /// each candidate offset, or for each element of its shorter array when
+    /// that is fewer.
     OverlapCheckTooCostly {
         /// The occupant that starts earlier.
         first: Occupant,
@@ -136,7 +137,7 @@ pub enum LayoutError {
         second: Occupant,
         /// The work the pair needs, in checks.
         candidates: u64,
-        /// The most checks one pair may need.
+        /// The most checks that all pairs together may need.
         limit: u64,
     },
     /// A schema field has no placement.
@@ -291,7 +292,7 @@ impl fmt::Display for LayoutError {
                 limit,
             } => write!(
                 f,
-                "{first} and {second} interleave so finely that proving them disjoint needs {candidates} checks, above the limit of {limit}"
+                "{first} and {second} interleave so finely that proving them disjoint needs {candidates} checks, more than the earlier pairs left of {limit}"
             ),
             Self::OutOfBounds {
                 occupant,

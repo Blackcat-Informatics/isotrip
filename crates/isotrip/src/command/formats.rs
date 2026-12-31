@@ -137,8 +137,45 @@ fn store(fields: &mut Fields, limits: Amounts) -> Result<Store> {
     Ok(store)
 }
 
+/// Select the protocol of the exchange. Its operation cannot take the name of
+/// one that the host runs itself.
+fn select_protocol(
+    registry: &mut Registry,
+    key: &str,
+    files: &Store,
+    limits: &mut Amounts,
+    stop: &crate::Cancellation,
+) -> Result<()> {
+    let root = pin(key, limits[Quantity::DeclarationBytes])?;
+    registry.select_protocol(&root, files, limits, stop)?;
+    let operation = &registry.declared_protocol()?.operation;
+    if super::Command::NAMES.contains(&operation.as_str()) {
+        return Err(isotrip_format::Code::Schema.into());
+    }
+    Ok(())
+}
+
+/// Select the definitions of a held table and of the losses of a conversion.
+fn select_records(
+    registry: &mut Registry,
+    [table, losses]: [Option<String>; 2],
+    files: &Store,
+    limits: &mut Amounts,
+    stop: &crate::Cancellation,
+) -> Result<()> {
+    if let Some(key) = table {
+        let root = pin(&key, limits[Quantity::DeclarationBytes])?;
+        registry.select_table(&root, files, limits, stop)?;
+    }
+    if let Some(key) = losses {
+        let root = pin(&key, limits[Quantity::DeclarationBytes])?;
+        registry.select_losses(&root, files, limits, stop)?;
+    }
+    Ok(())
+}
+
 pub(super) fn local(doc: &mut Value, stop: &crate::Cancellation) -> Result<crate::host::Local> {
-    let editing = doc["op"] == "edit" || doc["op"] == "rewrite";
+    let editing = matches!(doc["op"].as_str(), Some("edit" | "rewrite" | "image"));
     let Some(value) = doc.as_object_mut().and_then(|obj| obj.remove("authority")) else {
         return Ok(crate::host::Local {
             tree_limits: isotrip_tree::ceilings(),
@@ -162,18 +199,21 @@ pub(super) fn local(doc: &mut Value, stop: &crate::Cancellation) -> Result<crate
     let catalog = fields.optional("catalog", string).ok_or(Code::Schema)?;
     let contract = fields.optional("contract", string).ok_or(Code::Schema)?;
     let protocol = fields.optional("protocol", string).ok_or(Code::Schema)?;
-    if !aliases.is_empty() || catalog.is_some() || contract.is_some() || protocol.is_some() {
+    let table = fields.optional("table", string).ok_or(Code::Schema)?;
+    let losses = fields.optional("losses", string).ok_or(Code::Schema)?;
+    let selected = [&catalog, &contract, &protocol, &table, &losses];
+    if !aliases.is_empty() || selected.into_iter().any(Option::is_some) {
         let files = store(&mut fields, *limits)?;
+        select_records(registry, [table, losses], &files, limits, stop)?;
+        if let Some(key) = catalog {
+            extend(registry, &key, &files, limits, stop)?;
+        }
         if let Some(key) = protocol {
-            let root = pin(&key, limits[Quantity::DeclarationBytes])?;
-            registry.select_protocol(&root, &files, limits, stop)?;
+            select_protocol(registry, &key, &files, limits, stop)?;
         }
         if let Some(key) = contract {
             let root = pin(&key, limits[Quantity::DeclarationBytes])?;
             registry.select_contract(&root, &files, limits, stop)?;
-        }
-        if let Some(key) = catalog {
-            extend(registry, &key, &files, limits, stop)?;
         }
         for (name, root) in aliases {
             let alias = registry
@@ -297,16 +337,26 @@ impl Context<'_> {
         for (alias, spec) in host.carriers() {
             let (pin, data) = isotrip_format::artifact(&spec.id, &spec.revision, spec.as_ref())?;
             let mut directions = Vec::new();
+            // The headers of a unit file also decide its directions.
+            let unit = match &spec.storage {
+                isotrip_format::Storage::Unit(_) => Some(isotrip_wire::UnitFile::compile(
+                    host,
+                    alias.clone(),
+                    spec.clone(),
+                )?),
+                _ => None,
+            };
             for (direction, name) in [
                 (Direction::Read, "read"),
                 (Direction::Write, "write"),
                 (Direction::Edit, "edit"),
             ] {
-                let available = match direction {
-                    Direction::Read | Direction::Edit => {
+                let available = match (&unit, direction) {
+                    (Some(file), _) => file.plan(direction).map(drop),
+                    (None, Direction::Read | Direction::Edit) => {
                         host.compile(spec.clone(), direction).map(drop)
                     }
-                    Direction::Write => {
+                    (None, Direction::Write) => {
                         isotrip_format::Directions::compile(host, spec.clone()).map(drop)
                     }
                 };
@@ -415,9 +465,7 @@ impl Context<'_> {
                     ("commitment", Field::Hex(&Sha256::digest(&result.report))),
                     (
                         "product",
-                        Field::With(&|sink| {
-                            sink.object(&[(output.part(), Field::Hex(&result.primary))])
-                        }),
+                        Field::Record(&[(output.part(), Field::Hex(&result.primary))]),
                     ),
                     ("report", Field::Hex(&result.report)),
                     ("status", Field::Text("committed")),

@@ -350,11 +350,7 @@ impl Mapping<'_> {
                 reply.insert(protocol.rdf.as_str(), hex::encode(&rdf));
                 reply.insert(
                     protocol.rows.as_str(),
-                    hex::encode(&super::logical::rows(
-                        view,
-                        self.host.limits[Quantity::Product],
-                        stop,
-                    )?),
+                    hex::encode(&super::logical::rows(self, view, stop)?),
                 );
             }
             Some(delivery)
@@ -395,8 +391,14 @@ impl Documents {
         if cmd.action == Action::Recover || cmd.commitment.is_some() {
             ensure(cmd.commitment.as_deref() == Some(&digest(&report)))?;
         }
-        let projected = map.host.documents.parse(&forecast, stop)?;
-        let realized = map.host.documents.parse(&report, stop)?;
+        let projected = map
+            .host
+            .documents
+            .parse(&map.records.projection, &forecast, stop)?;
+        let realized = map
+            .host
+            .documents
+            .parse(&map.records.realization, &report, stop)?;
         let projection = digest(&forecast);
         ensure(
             realized["request"] == map.request
@@ -430,11 +432,18 @@ impl Documents {
         })
     }
 
-    fn verify(&self, map: &Mapping<'_>, view: &Projection) -> Result<()> {
+    fn verify(&self, map: &Mapping<'_>, view: &Projection, stop: &Cancellation) -> Result<()> {
         let (primary, witness) = seals(self.delivery.as_ref());
+        // The receiver declares the white space of a ledger, so both sides
+        // take one spelling before they are compared.
+        let spelled = |owner, ledger: Vec<u8>| {
+            let ledger = map.host.documents.parse(owner, &ledger, stop)?;
+            canonical(ledger, map.host.limits[Quantity::Product])
+        };
+        let realized = map.realization(view, &self.projection, primary, witness, stop)?;
         ensure(
-            self.projected == map.projection(view)?
-                && self.realized == map.realization(view, &self.projection, primary, witness)?,
+            self.projected == spelled(&map.records.projection, map.projection(view, stop)?)?
+                && self.realized == spelled(&map.records.realization, realized)?,
         )
     }
 }
@@ -446,7 +455,7 @@ fn verify(
     stop: &Cancellation,
 ) -> Result<Object> {
     let docs = Documents::read(cmd, map, stop)?;
-    docs.verify(map, view)?;
+    docs.verify(map, view, stop)?;
     if let Some(delivery) = &docs.delivery {
         let delivered = map.forward(view, &delivery.primary, stop)?;
         if map.to.is_some() {
@@ -466,7 +475,7 @@ fn verify(
                 stop,
             )?;
             ensure(
-                required(cmd.rows.as_deref(), limit)? == super::logical::rows(view, limit, stop)?,
+                required(cmd.rows.as_deref(), limit)? == super::logical::rows(map, view, stop)?,
             )?;
         } else {
             ensure(cmd.rows.is_none() && cmd.rdf.is_none())?;
@@ -497,17 +506,19 @@ fn recover(
     let docs = Documents::read(cmd, map, stop)?;
     let delivery = docs.delivery.as_ref().ok_or(Error::Evidence)?;
     let (source, returned) = map.inverse(delivery, None, stop)?;
-    docs.verify(map, &returned)?;
+    docs.verify(map, &returned, stop)?;
     Ok(Object::new()
         .with("status", "recovered")
         .with(protocol.source.as_str(), hex::encode(&source)))
 }
 
 pub(super) fn run(bytes: &[u8], host: &Receiver<'_>, stop: &Cancellation) -> Result<Object> {
-    let value = host.documents.object(bytes, stop)?;
     let protocol = &host.registry.exchange_protocol()?.rules;
+    let value = host
+        .documents
+        .parse(&host.record(&protocol.documents.command)?, bytes, stop)?;
     let mut cmd = Command::read(value, protocol).ok_or(Error::Schema)?;
-    if cmd.op != "profile" {
+    if cmd.op != protocol.operation {
         return Err(Error::Schema);
     }
     let contract = decode(&cmd.contract, host.limits[Quantity::DeclarationBytes])?;
@@ -536,7 +547,9 @@ pub(super) fn run(bytes: &[u8], host: &Receiver<'_>, stop: &Cancellation) -> Res
         return Err(Error::Schema);
     }
     let mut reply = if cmd.action == Action::Plan {
-        let projected = host.documents.evidence(map.projection(&view)?, stop)?;
+        let projected = host
+            .documents
+            .evidence(map.projection(&view, stop)?, stop)?;
         let method = map.method();
         Object::new()
             .with(

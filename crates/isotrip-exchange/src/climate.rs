@@ -3,18 +3,12 @@
 
 //! Logical row evidence under a receiver-selected language 1 profile.
 use super::contract::Mapping;
-use super::document::{items, string, tuple};
-use super::logical::{array, tree};
-use super::{
-    Cancellation, Digest, Error, Profile, Projection, Result, Sha256, Source, Value, bounded,
-    ensure,
-};
-use isotrip_format::{Column, Kind, ProjectionSpec, Quantity, Row, Table};
+use super::logical::{Rows, Written};
+use super::records::Residual;
+use super::{Cancellation, Digest, Error, Profile, Projection, Result, Sha256, Source, ensure};
+use isotrip_format::{Column, Kind, ProjectionSpec, Row, Table};
 use isotrip_profile::Field;
-use purrdf_lex::json;
-use purrdf_lex::json_escape::{JsonEscapes, push_string};
 use std::collections::BTreeSet;
-use std::fmt::Write as _;
 
 struct Selection {
     positions: Vec<usize>,
@@ -131,26 +125,20 @@ pub(super) fn residual(
     stop: &Cancellation,
 ) -> Result<Vec<u8>> {
     let bound = Selection::bind(map.selection()?, view.fields())?;
-    let mut out = String::from("[");
-    push_string(
-        &mut out,
-        &map.selection()?.residual,
-        JsonEscapes::ShortForms,
-    );
-    out.push(',');
-    array(&mut out, view.rows().iter().enumerate(), |out, (r, row)| {
+    let rows = view.rows().iter().enumerate().map(|(r, row)| {
         stop.check()?;
-        let _ = write!(out, "[\"{r}\",");
         let omitted = row
             .iter()
             .enumerate()
             .filter(|(i, _)| !bound.positions.contains(i));
-        array(out, omitted.map(|(_, cell)| cell), tree)?;
-        out.push(']');
-        Ok(())
-    })?;
-    out.push(']');
-    bounded(out, map.host.limits[Quantity::Product])
+        let cells = omitted.map(|(_, cell)| Written::try_from(cell));
+        Ok((r.to_string().into(), cells.collect::<Result<_>>()?))
+    });
+    let witness = Residual(
+        map.selection()?.residual.as_str().into(),
+        rows.collect::<Result<_>>()?,
+    );
+    Ok(map.records.residual.encode(&witness, stop)?)
 }
 
 pub(super) fn flat(map: &Mapping<'_>, view: &Projection, stop: &Cancellation) -> Result<Vec<u8>> {
@@ -178,17 +166,6 @@ pub(super) fn check(
     ensure(bound.read(map, primary, stop)? == bound.select(view.rows(), stop)?)
 }
 
-type Residual = Vec<(String, Vec<Value>)>;
-
-fn context(value: Value) -> Option<(String, Residual)> {
-    let [format, rows] = tuple(value)?;
-    let rows = items(rows, |row| {
-        let [ordinal, cells] = tuple(row)?;
-        Some((string(ordinal)?, items(cells, Some)?))
-    })?;
-    Some((string(format)?, rows))
-}
-
 fn reassemble(
     map: &Mapping<'_>,
     bound: &Selection,
@@ -197,29 +174,23 @@ fn reassemble(
     witness: &[u8],
     stop: &Cancellation,
 ) -> Result<Vec<u8>> {
-    let (format, items) = context(map.host.documents.parse(witness, stop)?).ok_or(Error::Schema)?;
+    map.host.documents.admit(witness, stop)?;
+    let Residual(format, items) = map.records.residual.decode(witness, stop)?;
     ensure(format == map.selection()?.residual && lines.len() == items.len())?;
-    let mut out = String::new();
-    array(
-        &mut out,
-        items.into_iter().zip(lines).enumerate(),
-        |out, (r, ((written, cells), line))| {
-            stop.check()?;
-            ensure(written == r.to_string() && cells.len() + line.len() == width)?;
-            let mut omitted = cells.into_iter();
-            array(out, 0..width, |out, i| {
-                if let Some(j) = bound.positions.iter().position(|&p| p == i) {
-                    tree(out, line.get(j).ok_or(Error::Evidence)?)
-                } else {
-                    let mut cell = omitted.next().ok_or(Error::Evidence)?;
-                    cell.sort_keys();
-                    json::write_into(out, &cell, json::Format::COMPACT);
-                    Ok(())
-                }
+    let rows = items.into_iter().zip(lines).enumerate();
+    let rows = rows.map(|(r, ((written, cells), line))| {
+        stop.check()?;
+        ensure(written == r.to_string() && cells.len() + line.len() == width)?;
+        let mut omitted = cells.into_iter();
+        (0..width)
+            .map(|i| match bound.positions.iter().position(|&p| p == i) {
+                Some(j) => Written::try_from(line.get(j).ok_or(Error::Evidence)?),
+                None => omitted.next().ok_or(Error::Evidence),
             })
-        },
-    )?;
-    bounded(out, map.host.limits[Quantity::Product])
+            .collect()
+    });
+    let rows: Rows<'_> = rows.collect::<Result<_>>()?;
+    Ok(map.records.rows.encode(&rows, stop)?)
 }
 
 pub(super) fn recover(

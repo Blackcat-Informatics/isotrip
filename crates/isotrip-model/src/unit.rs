@@ -6,6 +6,7 @@
 use std::{convert::Infallible, fmt::NumBuffer, num::NonZeroU64, sync::Arc};
 
 use isotrip_core::Budget;
+use isotrip_format::{AssetContent, AssetRule};
 use isotrip_gpd::{Bounds, Engine, Typed};
 use purrdf_core::{
     BlankScope, QuadIds, RdfDataset, RdfDatasetBuilder, TermId,
@@ -194,6 +195,8 @@ pub struct UnitOptions<'a> {
     pub bounds: Bounds,
     /// Required pins. Empty means no external schema commitment.
     pub expected: &'a [(usize, &'a str)],
+    /// The assets that the unit admits.
+    pub profiles: &'a Arc<[AssetRule]>,
     /// The operation that divides a source of the lines profile, under the
     /// invariant that [`LineOperation`] states. Without one, such a source is
     /// refused with `E_CAPABILITY`.
@@ -210,6 +213,7 @@ impl From<Limits> for UnitOptions<'_> {
             input,
             bounds: Bounds::default(),
             expected: &[],
+            profiles: AssetRule::installed(),
             lines: None,
             tree: None,
             matrix: None,
@@ -235,6 +239,7 @@ pub struct Unit {
     explicit: Arc<RdfDataset>,
     expanded: Arc<RdfDataset>,
     assets: Vec<Asset>,
+    profiles: Arc<[AssetRule]>,
     names: Vec<String>,
     typed: std::collections::BTreeMap<usize, Typed>,
     document_source: Option<Arc<DocumentSource>>,
@@ -278,13 +283,15 @@ impl Unit {
         limits: impl Into<UnitOptions<'a>>,
         stop: &Cancellation,
     ) -> Result<Self, UnitError> {
-        let (builder, generated) = prepare(&explicit, &assets, limits.into(), stop)?;
+        let options = limits.into();
+        let (builder, generated) = prepare(&explicit, &assets, options, stop)?;
         let expanded = expand(builder, &explicit, &generated.names, stop)?;
         stop.check()?;
         Ok(Self {
             explicit,
             expanded,
             assets,
+            profiles: Arc::clone(options.profiles),
             names: generated.names,
             typed: generated.typed,
             document_source: None,
@@ -329,10 +336,18 @@ impl Unit {
             explicit,
             expanded,
             assets,
+            profiles: Arc::clone(options.profiles),
             names: generated.names,
             typed: generated.typed,
             document_source: None,
         })
+    }
+
+    /// The rules that admitted the assets of this unit. They decide how each
+    /// source is read.
+    #[must_use]
+    pub fn profiles(&self) -> &Arc<[AssetRule]> {
+        &self.profiles
     }
 
     /// Require recovery to reopen the sole document asset with this reader.
@@ -382,20 +397,27 @@ impl Unit {
         let mut engine = Engine::new(&mut budget, options.bounds);
         let value = engine.read_view(view, options.expected.first().map(|(_, pin)| *pin))?;
         let json = engine.representative(&value)?;
-        let binding = engine.write_binding(1, 1, json.as_bytes(), value.declaration().text())?;
-        let asset = |profile, source: String| Asset {
-            profile,
-            media: "application/json".to_owned(),
-            source: source.into_bytes(),
-        };
+        let values = AssetRule::reading(options.profiles, AssetContent::Values)
+            .ok_or(UnitError::Profile {
+                key: 1,
+                reason: "no rule reads a tree of values",
+            })?
+            .profile;
+        let binding =
+            engine.write_binding(1, values, json.as_bytes(), value.declaration().text())?;
+        let values = Asset::reading(options.profiles, AssetContent::Values, json.into_bytes())
+            .ok_or(UnitError::Profile {
+                key: 1,
+                reason: "no rule reads a tree of values",
+            })?;
+        let typed = Asset::reading(options.profiles, AssetContent::Typed, binding.into_bytes())
+            .ok_or(UnitError::Profile {
+                key: 2,
+                reason: "no rule binds a typed value",
+            })?;
         options.input = budget.remaining();
         let empty = freeze(RdfDatasetBuilder::new())?;
-        let unit = Self::attach(
-            empty,
-            vec![asset(1, json), asset(4, binding)],
-            options,
-            stop,
-        )?;
+        let unit = Self::attach(empty, vec![values, typed], options, stop)?;
         if unit.typed(1) != Some(&value) {
             return Err(isotrip_gpd::Error::Type("inverse mismatch").into());
         }

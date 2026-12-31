@@ -1,0 +1,30 @@
+{
+  "op": "image",
+  "carrier": "reading",
+  "source": "000000000000",
+  "set": [
+    {
+      "field": "temperature",
+      "index": "0",
+      "term": {
+        "datatype": "http://www.w3.org/2001/XMLSchema#short",
+        "literal": "-40"
+      }
+    },
+    {
+      "field": "level",
+      "index": "0",
+      "term": {
+        "reference": "urn:example:level:high"
+      }
+    },
+    {
+      "field": "load",
+      "index": "0",
+      "term": {
+        "datatype": "http://www.w3.org/2001/XMLSchema#decimal",
+        "literal": "-12.3"
+      }
+    }
+  ]
+}

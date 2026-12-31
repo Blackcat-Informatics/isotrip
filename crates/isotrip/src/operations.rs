@@ -3,7 +3,9 @@
 
 //! Receiver-selected presets and bounded inspection.
 
+use super::evidence::{Document, Inspected, Inspection};
 use super::{Cancellation, Code, Context, Method, Observations, PriorStore, Result};
+use super::{Failure, Open};
 use crate::convert::Direction;
 use crate::routes::{ASSETS, FILES};
 use purrdf_lex::json::{Object, Value};
@@ -11,9 +13,16 @@ use purrdf_lex::json::{Object, Value};
 /// Each physical direction that a `transcode` request can execute, and
 /// whether the request must declare a binding in `roots` and `store`.
 fn columnar(stop: &Cancellation, local: &crate::host::Local) -> Result<Vec<Value>> {
-    Ok(crate::convert::Engine::new(stop)
-        .with_physical(local.physical()?)
-        .routes()
+    // Every conversion states its report, so none runs without its definition.
+    if !available(&local.report())? {
+        return Ok(Vec::new());
+    }
+    let engine = crate::convert::Engine::new(stop).with_physical(local.physical()?);
+    let served = engine.table_routes().map_err(|error| {
+        let code = error.downcast_ref::<isotrip_format::Code>();
+        code.map_or_else(|| Code::Bind.into(), |code| Failure::from(*code))
+    })?;
+    Ok(served
         .into_iter()
         .map(|route| {
             let direction = match route.direction {
@@ -34,6 +43,16 @@ fn columnar(stop: &Cancellation, local: &crate::host::Local) -> Result<Vec<Value
             )
         })
         .collect())
+}
+
+/// Whether the receiver has a definition. One that it withdrew or excluded is
+/// absent, and any other error refuses the discovery.
+fn available<T>(definition: &std::result::Result<T, isotrip_format::Code>) -> Result<bool> {
+    match definition {
+        Ok(_) => Ok(true),
+        Err(isotrip_format::Code::Capability | isotrip_format::Code::Excluded) => Ok(false),
+        Err(code) => Err((*code).into()),
+    }
 }
 
 /// Local budgets for a host command. Supply these independently of the request.
@@ -91,6 +110,8 @@ impl<'a> CommandLimits<'a> {
             file,
             datasets: isotrip_rdf::installed(),
             batches: Ok(isotrip_columnar::Matrices::installed()),
+            evidence: Ok(super::EvidenceDefinitions::installed()),
+            replies: super::ReplyDefinition::installed(),
             rdf: self.rdf,
             store,
             methods,
@@ -162,13 +183,9 @@ impl<'a> Context<'a> {
                 add(&mapping.forward, &mapping.text, &mapping.sequences);
                 add(&mapping.reverse, &mapping.sequences, &mapping.text);
             }
-            match local.batches() {
-                Ok(_) => {
-                    add(&mapping.columns, &mapping.sequences, &mapping.batches);
-                    add(&mapping.columns, &mapping.batches, &mapping.sequences);
-                }
-                Err(isotrip_format::Code::Capability | isotrip_format::Code::Excluded) => (),
-                Err(code) => return Err(code.into()),
+            if available(&local.batches())? {
+                add(&mapping.columns, &mapping.sequences, &mapping.batches);
+                add(&mapping.columns, &mapping.batches, &mapping.sequences);
             }
         }
         let native = self
@@ -203,6 +220,10 @@ impl<'a> Context<'a> {
                 add(from.route(), &from.alias().name, &to.alias().name);
             }
         }
+        // Every route reads a control and states its evidence.
+        if !available(&self.evidence)? {
+            routes.clear();
+        }
         let roles = ["reader", "writer", "converter", "verifier", "predicate-1"];
         let reply = Object::new()
             .with("build", env!("CARGO_PKG_VERSION"))
@@ -219,7 +240,16 @@ impl<'a> Context<'a> {
             .with("dependencies", Value::array(["prior"]))
             .with("ledger", "isotrip-ledger-1")
             .with("limits", self.advertised_limits()?);
-        self.json(reply.into())
+        let mut reply = Value::from(reply);
+        reply.sort_keys();
+        let bytes = self
+            .replies
+            .write(&Open(&reply), self.limits.bytes, self.depth, self.stop)
+            .map_err(|error| Failure::from(&error));
+        self.check()?;
+        let bytes = bytes?;
+        self.hold_document(&bytes, Code::Evidence)?;
+        Ok(bytes)
     }
 
     /// Inspect the complete selected file without delivering any projection.
@@ -236,24 +266,26 @@ impl<'a> Context<'a> {
         }
         let mut facts = Observations::default();
         let unit = self.open(c, &c.from, bytes, &mut facts)?;
-        let assets = unit.assets().iter().map(|a| {
-            Value::from(
-                Object::new()
-                    .with("profile", a.profile.to_string())
-                    .with("media", a.media.as_str())
-                    .with("bytes", a.source.len().to_string()),
-            )
+        let assets = unit.assets().iter().map(|a| Inspected {
+            bytes: a.source.len().to_string(),
+            media: a.media.as_str().into(),
+            profile: a.profile.to_string(),
         });
-        let reply = Object::new()
-            .with("status", "complete")
-            .with("verified", Value::array(["unit"]))
-            .with("omitted", Value::Array(Vec::new()))
-            .with("input", request.input.as_str())
-            .with("assets", Value::array(assets))
-            .with("dependencies", Value::array(facts.dependencies.iter()))
-            .with("types", facts.types.clone())
-            .with("explicit", unit.explicit().rdf_row_count().to_string())
-            .with("expanded", unit.expanded().rdf_row_count().to_string());
-        self.json(reply.into())
+        let reply = Inspection {
+            assets: assets.collect(),
+            dependencies: facts
+                .dependencies
+                .iter()
+                .map(|d| d.as_str().into())
+                .collect(),
+            expanded: unit.expanded().rdf_row_count().to_string(),
+            explicit: unit.explicit().rdf_row_count().to_string(),
+            input: request.input.as_str().into(),
+            omitted: Vec::new(),
+            status: "complete".into(),
+            types: facts.types,
+            verified: vec!["unit".into()],
+        };
+        self.document(Document::Inspection, &reply)
     }
 }

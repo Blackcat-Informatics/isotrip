@@ -1051,8 +1051,8 @@ fn a_document_definition_admits_or_excludes_wide_integers() -> Outcome<()> {
 mod events {
     use super::{ItemCodec, Loose, Model, ModelErrorKind, Outcome, encode};
     use isotrip_format::{
-        Alias, Amounts, Cancellation, Code, EventRules, Feature, FormatSpec, Presence, Quantity,
-        Storage, definition,
+        Alias, Amounts, Cancellation, Code, EventRules, Feature, FormatSpec, MemberLayout,
+        Presence, Quantity, Storage, definition,
     };
     use isotrip_tree::events::Binding;
 
@@ -1124,6 +1124,176 @@ mod events {
                 .code(),
             Code::Cancel
         );
+        Ok(())
+    }
+
+    #[test]
+    fn named_members_take_their_layout_and_exclusions_from_the_definition() -> Outcome<()> {
+        #[derive(Model, Debug, PartialEq)]
+        struct Row {
+            code: String,
+            at: Option<u32>,
+        }
+        let stop = Cancellation::default();
+        let alias = Alias::lookup("loss-matrix")?;
+        let mut spec = definition(&alias).ok_or("missing member definition")?;
+        let rows = vec![Row {
+            code: "a".into(),
+            at: None,
+        }];
+        let compact = br#"[{"code":"a","at":null}]"#;
+        let lines = b"[\n  {\n    \"code\": \"a\",\n    \"at\": null\n  }\n]\n";
+        let binding = compile(alias.clone(), spec.clone())?;
+        assert_eq!(binding.encode(&rows, &stop)?, lines);
+        assert_eq!(binding.rewrite(compact, &stop)?, lines);
+        assert_eq!(binding.decode::<Vec<Row>>(lines, &stop)?, rows);
+        let deep = "[".repeat(200) + &"]".repeat(200);
+        for (error, code) in [
+            (
+                binding.encode(&isotrip_value::Bytes(vec![1]), &stop),
+                Code::Excluded,
+            ),
+            (binding.rewrite(br#"{"a":1,"a":2}"#, &stop), Code::Type),
+            (binding.rewrite(deep.as_bytes(), &stop), Code::Limit),
+        ] {
+            assert_eq!(error.expect_err("a refused value").code(), code);
+        }
+        spec.revision = "2".into();
+        let layout = |spec: &mut FormatSpec, layout| {
+            let Storage::Events(binding) = &mut spec.storage else {
+                return Err("expected event mapping");
+            };
+            binding.rules = EventRules::Members(layout);
+            Ok(())
+        };
+        layout(&mut spec, MemberLayout::Compact)?;
+        let binding = compile(alias.clone(), spec.clone())?;
+        assert_eq!(binding.rewrite(lines, &stop)?, compact);
+        let indented = b"[\n {\n  \"code\": \"a\",\n  \"at\": null\n }\n]\n";
+        layout(&mut spec, MemberLayout::Indented { indent: 1 })?;
+        let binding = compile(alias.clone(), spec.clone())?;
+        assert_eq!(binding.rewrite(compact, &stop)?, indented);
+        assert_eq!(binding.rewrite(b"[ ]", &stop)?, b"[]\n");
+        let none = MemberLayout::Lines {
+            indent: 2,
+            levels: 0,
+        };
+        layout(&mut spec, none)?;
+        assert!(matches!(compile(alias, spec), Err(Code::Schema)));
+        Ok(())
+    }
+
+    #[test]
+    fn cancelled_records_leave_the_transport_untouched() -> Outcome<()> {
+        let alias = Alias::lookup("record-lines")?;
+        let spec = definition(&alias).ok_or("missing stream definition")?;
+        let binding = compile(alias, spec)?;
+        let wire = &b"1\n2\n"[..];
+        let (mut records, mut source) = (binding.records()?, wire);
+        let cancelled = Cancellation::default();
+        cancelled.cancel();
+        let refusal = records.read::<u8>(&mut source, &cancelled);
+        assert_eq!(refusal.expect_err("cancelled").code(), Code::Cancel);
+        assert_eq!(source, wire);
+        {
+            let next = std::pin::pin!(records.read_async::<u8>(
+                async |_: &mut [u8]| panic!("cancelled transport read"),
+                &cancelled
+            ));
+            let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+            let std::task::Poll::Ready(Err(error)) = next.poll(&mut context) else {
+                return Err("a cancelled async read".into());
+            };
+            assert_eq!(error.code(), Code::Cancel);
+        }
+        assert_eq!(
+            binding
+                .rewrite(&[], &cancelled)
+                .expect_err("cancelled")
+                .code(),
+            Code::Cancel
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_stream_definition_frames_each_record_and_bounds_it() -> Outcome<()> {
+        #[derive(Model, Debug, PartialEq)]
+        struct Row<'a> {
+            code: &'a str,
+        }
+        let stop = Cancellation::default();
+        let rows = [Row { code: "a" }, Row { code: "b" }];
+        for (name, wire) in [
+            ("record-lines", &b"{\"code\":\"a\"}\n{\"code\":\"b\"}\n"[..]),
+            (
+                "record-frames",
+                b"\x08\0\0\0\0\0\0\0\xa1\x64code\x61a\x08\0\0\0\0\0\0\0\xa1\x64code\x61b",
+            ),
+        ] {
+            let alias = Alias::lookup(name)?;
+            let mut spec = definition(&alias).ok_or("missing stream definition")?;
+            let binding = compile(alias.clone(), spec.clone())?;
+            let (mut writer, mut product) = (binding.record_writer()?, Vec::new());
+            for row in &rows {
+                writer.stage(row, &stop)?;
+                writer.drain(&mut product)?;
+            }
+            assert_eq!(product, wire);
+            assert_eq!(binding.rewrite(wire, &stop)?, wire);
+            let (mut records, mut source) = (binding.records()?, wire);
+            assert_eq!(
+                records.read::<Row<'_>>(&mut source, &stop)?.as_ref(),
+                Some(&rows[0])
+            );
+            {
+                let next = std::pin::pin!(records.read_async::<Row<'_>>(
+                    async |out: &mut [u8]| std::io::Read::read(&mut source, out),
+                    &stop
+                ));
+                let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+                let std::task::Poll::Ready(row) = next.poll(&mut context) else {
+                    return Err("a suspended transport".into());
+                };
+                assert_eq!(row?.as_ref(), Some(&rows[1]));
+            }
+            assert_eq!(records.read::<Row<'_>>(&mut source, &stop)?, None);
+            // One root is not a stream.
+            for refused in [
+                binding.encode(&rows[0], &stop).map(drop),
+                binding.decode::<Row<'_>>(wire, &stop).map(drop),
+            ] {
+                assert_eq!(refused.expect_err("a stream").code(), Code::Bind);
+            }
+            let mut limits = Amounts::PORTABLE;
+            limits.set_named("Input", "7")?;
+            let narrow = Binding::compile(
+                &isotrip_tree::registry(),
+                alias.clone(),
+                spec.clone().into(),
+                limits,
+            )?;
+            let refused = narrow
+                .records()?
+                .read::<Row<'_>>(&mut &wire[..], &stop)
+                .expect_err("a record over the ceiling");
+            assert_eq!(refused.code(), Code::Limit);
+            if name == "record-frames" {
+                let refused = binding.rewrite(&wire[..wire.len() - 1], &stop);
+                assert_eq!(refused.expect_err("a short frame").code(), Code::Type);
+            } else {
+                let Storage::Events(rules) = &mut spec.storage else {
+                    return Err("expected event mapping".into());
+                };
+                rules.rules = EventRules::Members(MemberLayout::Indented { indent: 1 });
+                assert!(matches!(compile(alias, spec), Err(Code::Schema)));
+            }
+        }
+        let single = compile(
+            Alias::lookup("loss-matrix")?,
+            definition(&Alias::lookup("loss-matrix")?).ok_or("missing definition")?,
+        )?;
+        assert_eq!(single.records().expect_err("one root").code(), Code::Bind);
         Ok(())
     }
 

@@ -242,10 +242,40 @@ record has a separate choice for quoting empty fields.
 
 Profile 02 uses the installed matrix registration. A replacement definition
 for that registration must preserve its delimiter, quote and canonical
-ending to admit a Profile 02 asset. The record companion of a typed file
-also keeps the installed spelling of empty cells so another receiver can
-verify the same bytes. A separate export of named records uses the selected
-writer's empty-cell rule.
+ending to admit a Profile 02 asset. The record companion of a typed file under
+that profile also keeps the installed spelling of empty cells so another
+receiver can verify the same bytes. A separate export of named records uses
+the selected writer's empty-cell rule.
+
+A table definition states how a unit holds a physical table. `assets` lists
+the assets in order: the source file once, and the rows as text at most
+once. Each has its asset profile, and the text names the registration that
+writes it. A unit holds a table only if every asset has the stated place,
+profile and media type. A unit that holds a table in the form of another
+definition is refused, since an export would pass its rows over. Text beside
+the source file counts as its rows if a registered matrix has its media type
+or no registration of the receiver has it. `columns`
+is the fewest columns of an admitted table. `exact` lists the column
+properties that a source shares with a declared target binding. Name, kind
+and scale are always among them, since a cell would otherwise change its
+meaning. `omissions` lists the distinctions that the text of a table may
+omit, a null and the structure of a list. Each one that a text omits is a
+loss at its cell, and a table that holds another one has no text. `direct`
+permits a transfer between two tables without a unit. `E_EXCLUDED` names
+the definition that excludes a table. The installed definition is implicit.
+A step that reads or writes a typed file, or writes text, under a supplied
+one names its pin, and a replay under another definition is refused.
+
+A loss definition states what a conversion can lose. Each rule in `losses`
+names one loss of an operation, such as a null cell or the language of a
+literal, and gives its `code` and `note` in a report, its `distinction` and
+its `targets`: `Rows` for a physical table, `Records` for a matrix or an
+ordered document and `Dataset` for an RDF syntax. A code holds lower-case
+ASCII letters, digits and hyphens, and no two rules share a loss or a code.
+A conversion that needs a loss without a rule for its target is refused with
+`E_LOSS`, whatever its preset permits. The installed definition is implicit. A
+step that writes one of these targets under a supplied definition names its
+pin, and a replay under another definition is refused.
 
 The matrix mapping names the text, sequence and batch endpoints, their
 directions, the two compared features and the spelling witness. It orders
@@ -268,8 +298,9 @@ ceiling. The document cover depth applies only to the cover.
 
 The traversal offers `RepeatedKey` through `RepeatedKeys`. The typed
 object mapping requires unique text keys. Its exclusions cover byte
-strings, temporal values, other tag representations, non-text keys,
-non-finite numbers and present nulls. The matrix mapping requires
+strings, temporal values, enum tags that are neither external nor
+internal, non-text keys, non-finite numbers and present nulls. An
+internal tag is the first member of its object. The matrix mapping requires
 rectangular rows of text. Neither mapping requires an RDF projection.
 
 The [edit direction](../../docs/capabilities/README.md#edit-a-document)
@@ -392,6 +423,7 @@ source spelling. This route offers no source cover, edit or byte recovery.
 | --- | --- | --- |
 | `NamedElements` | Entry zero is the root of the [layout](../../crates/isotrip-events/XML.md). Expanded names bind attributes and children to fields. Content holds scalar text, consecutive child groups or an ordered sequence of variants. | `OrderedText` admits nonempty character runs among children. |
 | `TypedItems` | Maps preserve typed keys. Text and bytes remain distinct. Integers include bignums in the model range. A writer orders keys by their encoded bytes and refuses duplicate encodings. | `BinaryScalar` admits byte strings as values or keys. |
+| `NamedMembers` | A record is an object with unique text member names in the order of the model. An absent option is null. An enum is its variant name, or an object with that one member. | None. |
 
 An element layout must resolve every child reference and distinguish every
 mapped field, expanded name and ordered variant in its scope. The emitted
@@ -401,12 +433,132 @@ absence to an empty array and presence to a one-member array.
 leaves ordinary arrays as arrays. The bootstrap in section 6 uses
 the fixed item mapping independently of the installed catalog.
 
+The [exchange protocol](../../examples/profile-exchange.md#select-a-command-protocol)
+assigns its six document roles to registrations of single roots with named
+members. A role selects its registration before applying local storage
+overrides.
+
+For named members the definition also declares the white space of a product.
+`Compact` writes none. `Lines` states the spaces for each level and the
+number of levels that break into lines, which is at least one. The root is
+at level one. An array or object at a broken level starts each element or
+member on its own line and closes on its own line, also when it is empty. A
+deeper one stays on one line with a space after each comma. A space follows
+each colon, and a newline ends the document. Options and newtypes add no
+level. `Indented` states the spaces for each level and breaks every level
+in the same way, but an empty array or object stays on one line. A reader
+accepts any white space that the grammar permits.
+
+A definition can also declare the `framing` of a stream of roots. Its steps
+then name `FramedRecords` before the traversal, and one alias describes the
+whole stream. Without a framing the source is one root.
+
+| Framing | Boundary |
+| --- | --- |
+| `Lines` | One record on each line. A writer ends each with a newline. A reader also accepts CRLF and a last line without an end. A layout that breaks lines is invalid here. |
+| `LengthPrefixed` | The length of the record in octets, in eight little-endian octets, then the record. |
+
+A program reads and writes such a stream one record at a time, with a
+blocking or an asynchronous transport. The ceilings below apply to each
+record. A rewrite holds the whole stream and applies the input and product
+ceilings to it as well. An empty stream has no record. The catalog registers
+`record-lines`, compact named members on lines, and `record-frames`, typed
+items after their length.
+
 The receiver and the declaration cap input and product bytes, depth, event
 count and staging storage. Each scan charges source octets and events to
 `Work`. The same ceiling bounds candidate comparisons during a layout
 projection. Item staging includes an allowance for the native compound
 index before parsing. Element staging bounds the projected model, with
 native parsing bounded separately by input size and depth.
+
+### Placed fields
+
+An [image definition](../../crates/isotrip-format/src/image.rs) declares a
+fixed octet image: the schema of its fields, its size, the bit position of
+every field and the reserved bits. It also declares the RDF term of each
+field that has one, and whether a write admits only canonical literals
+(`Exact`) or every spelling in the lexical space (`Value`). Its steps name
+`PlacedFields`, followed by `FieldTerms` where it declares a term.
+
+A literal names an XSD datatype whose value space holds every stored value
+of its field. A reference reads an enum code as the IRI of its entry. A
+presence map follows the field that it governs and has no term of its own.
+The exclusion `OptionalValue` refuses an absent element, also of a field
+without a term.
+
+The receiver's `Work` ceiling bounds the proof that no two fields share a
+bit, over all pairs of fields together, and the image fits the `Input` and `Product` ceilings. A layout has a
+schema pin and a layout pin, independent of the definition that carries it.
+Both pins must match the selected binding on every field access, presence
+check and move. A move validates the source terms even when no field changes.
+
+The installed catalog registers no image. A receiver catalog names one, and
+`image` reads and writes it: the command opens the `source` octets under
+`carrier`, applies each change in `set`, checks the elements that the
+definition requires, moves the image to the layout of `to` where that is
+present, and replies with the octets and the term of
+every element with a term. A move names the fields that it carried, initialized,
+dropped and truncated. The command admits at most `Values` elements, whose
+terms hold at most `Text` bytes.
+
+### Unit files
+
+A [unit file definition](../../crates/isotrip-format/src/unit.rs) states how
+a file carries one complete unit. `headers` holds the first octets of each
+envelope, which state its edition. `assets` holds one rule for each asset
+profile that the unit admits: its media types, how its source is read and
+whether it may start with a byte order mark.
+
+A reader names one envelope operation. A writer names that same operation
+and emits its envelope. An empty writer traversal withdraws writing.
+The installed definition selects `DirectoryRecords`. A registration under
+a distinct name can select a chain or a single payload in both directions.
+Replacing the storage under an existing name preserves its operation.
+
+For the headers of revision `00 02`, a definition may omit a profile,
+restrict its media types or forbid an initial byte order mark in line assets.
+It must preserve each remaining assignment and its interpretation from
+[the binary specification, §9.1](../protocol/isotrip-specification-0.3.md).
+Binding a definition that extends these rules fails with `E_BIND`.
+A directory reader also admits the two other envelopes when the receiver
+registers their operations and the definition permits them. A chain or
+single payload reader admits only its own envelope. Another known header
+gives `E_EXCLUDED`. An exclusion of the selected operation gives `E_SCHEMA`.
+
+| Envelope | Operation | Exclusion |
+| --- | --- | --- |
+| Records and a closing directory | `DirectoryRecords` | none |
+| Records that each commit to the one before | `ChainedRecords` | `RecordChain` |
+| One payload without records | `SinglePayload` | `SinglePayload` |
+
+The registered reader checks the following features where they occur,
+after verifying the envelope and before expanding the affected body.
+Directory and chain readers share all three operations. A single payload
+can use only the last. An explicit exclusion gives `E_EXCLUDED` even if
+the receiver lacks the operation. Otherwise a missing operation gives
+`E_CAPABILITY`. Both identify the body offset and the record when present.
+
+| Body | Operation | Exclusion |
+| --- | --- | --- |
+| MAP and its parts | `AssembleParts` | `MappedAsset` |
+| TABLE or TABLEPART | `RestoreColumns` | `ColumnAsset` |
+| Compressed record or single payload | `ExpandFrame` | `CompressedBody` |
+
+Use `UnitFile::select` and `SelectedUnit::open` to apply the same
+registration to the header, body operations and asset rules of a
+self-contained file. The physical `Reader` and `unpack` interfaces take
+an explicit mode and impose no registration restrictions.
+
+The single payload carries no assets. Its writer refuses a unit with
+assets with `E_SELECTION`. No writer falls back to another envelope.
+
+The [binary specification](../../reference/isotrip-0.3/isotrip-specification-0.3.md) fixes the octets inside
+an envelope. The catalog registers `itp`. The first registration of a unit
+file also carries the witness of each conversion. A registration whose
+headers the receiver does not implement keeps its name and its place, and
+each conversion that uses it is refused with `E_CAPABILITY`. A conversion
+that needs no witness still runs.
 
 ### Dataset documents
 

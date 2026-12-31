@@ -157,6 +157,15 @@ of the envelope markers and terminal read operation. Keep the complete
 writer and edit traversals or omit either to withdraw it. Reversible exchanges
 require both directions.
 
+To change how a unit holds a table, include `authority.table`, the exact
+pin of a [table definition](../spec/formats/README.md#8-structural-language-1), with its
+artifact in `authority.store`.
+
+To state the losses of a conversion under other codes, or to refuse one,
+include `authority.losses`, the exact pin of a
+[loss definition](../spec/formats/README.md#8-structural-language-1), with
+its artifact in `authority.store`.
+
 In a profile contract, list the profile closures in `context`, then the
 additional catalog pin if its mapping is selected, then each selected
 storage override in root order. Encode each pin as the identifier,
@@ -231,24 +240,27 @@ definition and its pin through `authority.store` and select the pin in
 | --- | --- | --- |
 | `xml` | [Ordered content](../crates/isotrip/tests/event-elements.xml) | `xml` maps the root to `note` in `urn:example:notes`. The rewrite keeps the text on either side of the child. `xml-narrow` excludes those runs. |
 | `cbor` | [Typed keys](../crates/isotrip/tests/event-items.cbor) | `cbor` orders the map by encoded key and preserves the byte string. `cbor-narrow` excludes that value. |
+| `loss-ledger` | [Ledger of losses](../crates/isotrip/tests/loss-ledger.json) | `loss-ledger` removes the white space between tokens. A rewrite without it restores the source. |
 
 The narrow definitions return `E_EXCLUDED` with their identifier in
 `record`. Withdrawing `OrderedText` or `BinaryScalar` from the corresponding
-wide definition returns `E_CAPABILITY`.
+wide definition returns `E_CAPABILITY`, as does withdrawing `NamedMembers`
+from either ledger definition.
 
-## Supply a layer or lines
+## Supply a layer, lines or a unit file
 
-The installed catalog holds the definitions `bytes`, `gzip` and `lines`. A
+The installed catalog holds the definitions `bytes`, `gzip`, `lines` and `itp`. A
 `transcode` request narrows or replaces one of them with `authority.storage`,
 which maps the short name to the exact pin of a definition, and with the
-definition in `authority.store`. The publisher writes five such definitions
-beside the others.
+definition in `authority.store`. The publisher writes such definitions beside the others, including
+the unit files that admit other assets.
 
 | Definitions | Identity | Request | Result |
 | --- | --- | --- | --- |
 | `members` and `single-member` | `urn:example:members` | `from` `gzip`, `to` `bytes`, with the file [`two-members.gz`](../crates/isotrip/tests/two-members.gz) as `source` | `members` converts both members. `single-member` excludes a further member and refuses with `E_EXCLUDED` and its identity in `record`. |
 | `stored-members` and `members` | `urn:example:members` | `from` `bytes`, `to` `bytes.gz`, with any octets as `source`, then `from` `bytes.gz`, `to` `bytes` with the product | `stored-members` states level 0, and its layer holds the source octets verbatim. `members` states level 6 and codes them. Each layer reads back to the source. |
 | `text-lines` and `ended-lines` | `urn:example:lines` | `from` `itp`, `to` `nq`, with the archive [`unterminated-line.itp`](../crates/isotrip/tests/unterminated-line.itp) as `source` | `text-lines` admits the last line without a separator. `ended-lines` excludes it and refuses with `E_EXCLUDED` and its identity in `record`. |
+| `itp`, `itp-narrow` and `itp-edition` | `urn:example:unit-file` | `from` `itp`, `to` `nq`, with the archive [`unterminated-line.itp`](../crates/isotrip/tests/unterminated-line.itp) or [`s-one.itp`](../reference/isotrip-0.3/wire-00-02/vectors/s-one.itp) as `source` | `itp` admits both. `itp-narrow` admits the first and refuses the second, a chain, with `E_EXCLUDED`. `itp-edition` states headers that no reader implements, so both are refused with `E_CAPABILITY`. |
 
 `without` set to `["Members"]` or `["Lines"]` withdraws the operation and
 gives `E_CAPABILITY`. `limits` with `Decoded` below the decoded size of the
@@ -277,8 +289,8 @@ top-level `store`. Run `discover` with the same authority and read
 `profile.contractDefinition` and `profile.directions`.
 
 The publisher writes `request` and `request-narrow`. Both name the input
-digest `sourceDigest`, accept an omitted empty waiver list and spell the
-residual method `joinByRow`. The first admits that method. The second
+digest `sourceDigest`, accept an omitted empty waiver list, admit the
+waiver `Layout` and spell the residual method `joinByRow`. The first admits that method. The second
 excludes it. Grant `residual` in the command to allow the first request.
 Keep the declaration and pin for replay. Withdrawing `ClosedRecord`
 removes the interpreted directions.

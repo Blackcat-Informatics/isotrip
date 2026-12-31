@@ -37,7 +37,7 @@ mod write;
 
 pub use edit::{EditError, ResourceEdit, ResourceEditPlan, open_resource_edit};
 pub use error::{Fault, FieldFailure, FieldFault, FieldLocation, ReadError, ValueError};
-pub use layout::{LayoutBinding, LayoutTermError, TermFidelity};
+pub use layout::{LayoutBinding, LayoutTermError};
 pub use literal::ModelLiteral;
 pub use read::{ResourceReader, read_resource};
 pub use write::{ResourceWriter, write_resource};

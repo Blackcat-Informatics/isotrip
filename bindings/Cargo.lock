@@ -47,6 +47,7 @@ dependencies = [
  "isotrip-profile",
  "isotrip-rdf",
  "isotrip-tree",
+ "isotrip-value",
  "isotrip-wire",
  "purrdf-core",
  "purrdf-lex",
@@ -137,6 +138,8 @@ dependencies = [
  "isotrip-model",
  "isotrip-profile",
  "isotrip-rdf",
+ "isotrip-tree",
+ "isotrip-value",
  "purrdf-lex",
  "purrdf-xsd",
  "thin-rust-hex",
@@ -183,10 +186,9 @@ name = "isotrip-ledger"
 version = "0.2.0"
 dependencies = [
  "isotrip-format",
- "purrdf-core",
+ "isotrip-value",
  "purrdf-events",
  "purrdf-hash",
- "purrdf-iri",
  "purrdf-lex",
  "thin-rust-error",
  "thin-rust-hex",
@@ -376,6 +378,7 @@ name = "isotrip-wire"
 version = "0.2.0"
 dependencies = [
  "isotrip-core",
+ "isotrip-format",
  "isotrip-matrix",
  "isotrip-model",
  "purrdf-core",

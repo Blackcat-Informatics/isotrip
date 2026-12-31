@@ -3,15 +3,15 @@
 
 //! Stable byte-oriented boundary shared by file and foreign hosts.
 mod formats;
+mod images;
 mod outlines;
 use super::control::methods;
 use super::{
-    Artifacts, Cancellation, Code, Context, Exchange, Failure, Field, Method, ORDER, PriorStore,
-    Result, Sink, Step,
+    Artifacts, Cancellation, Code, Context, Exchange, Failure, Field, Members, Method, ORDER,
+    PriorStore, Result, Step,
 };
-use isotrip_exchange::document::{self, Fields, items, members, string, strings};
-use purrdf_lex::allocation::{Memory, Resident};
-use purrdf_lex::json::{self, Object, Value, record};
+use isotrip_exchange::document::{Fields, items, members, string, strings};
+use purrdf_lex::json::{Object, Value, record};
 use std::collections::BTreeMap;
 use thin_rust_hex as hex;
 
@@ -154,6 +154,28 @@ impl Command {
         matches!(self, Self::Transcode { .. } | Self::RecoverTranscode(_))
     }
 
+    /// The operations that this host runs itself. A selected protocol cannot
+    /// take one of their names.
+    const NAMES: [&str; 17] = [
+        "author",
+        "compose",
+        "convert",
+        "discover",
+        "edit",
+        "format",
+        "image",
+        "inspect",
+        "mask",
+        "outline",
+        "plan",
+        "recover",
+        "recover_transcode",
+        "rewrite",
+        "transcode",
+        "verify",
+        "verifychain",
+    ];
+
     /// The command named by its `op` member, with its closed member set.
     fn read(value: Value) -> Option<Self> {
         let mut fields = Fields::of(value)?;
@@ -228,29 +250,21 @@ fn product(bytes: Option<&[u8]>) -> Field<'_> {
 }
 
 impl Context<'_> {
-    /// The compact reply object with `members`, given in name order.
+    /// The reply object with `members`, given in name order.
     fn reply(&self, members: &[(&str, Field<'_>)]) -> Result<Vec<u8>> {
         self.reply_within(self.command_bytes, members)
     }
 
-    /// The compact reply object with `members`, given in name order, of at
-    /// most `limit` bytes.
+    /// The reply object with `members`, given in name order, of at most
+    /// `limit` bytes.
     fn reply_within(&self, limit: usize, members: &[(&str, Field<'_>)]) -> Result<Vec<u8>> {
-        let size = members.iter().fold(2_usize, |size, (name, field)| {
-            size.saturating_add(name.len() + 4)
-                .saturating_add(field.reserve())
-        });
-        let mut out = String::with_capacity(size.min(limit));
-        let mut resident = Resident;
-        let written = Sink {
-            limit: limit as u64,
-            memory: &mut Memory::resume(&mut resident, out.capacity()),
-            out: &mut out,
-        }
-        .object(members);
-        written.map_err(|_refused| Code::Limit)?;
         self.check()?;
-        Ok(out.into_bytes())
+        let reply = self
+            .replies
+            .write(&Members(members), limit, self.depth, self.stop)
+            .map_err(|error| Failure::from(&error));
+        self.check()?;
+        reply
     }
 
     /// The reply for `exchange`, with the step `triples` of a composed path.
@@ -304,17 +318,15 @@ impl Context<'_> {
     /// order.
     fn ledger_value(
         &self,
+        definition: &isotrip_tree::events::Binding,
         text: std::result::Result<String, crate::convert::Error>,
     ) -> Result<Value> {
-        let text = text.map_err(|_conflict| Code::Evidence)?;
+        let text = text.map_err(|error| unwritten(&error))?;
         if text.len() > self.command_bytes.min(self.limits.bytes) {
             return Err(Code::Limit.into());
         }
-        let mut limits = self.reading();
-        limits.unique_members = false;
-        let mut ledger = document::read(&text, limits, self.stop)
-            .map_err(|refusal| super::refused(refusal, Code::Evidence))?;
-        record::sorted_last_wins(&mut ledger);
+        let mut ledger = self.parse(definition, text.as_bytes(), Code::Evidence, Some)?;
+        ledger.sort_keys();
         Ok(ledger)
     }
 
@@ -323,12 +335,21 @@ impl Context<'_> {
     /// product accompanies it. Evidence that does not fit the reply, or that
     /// cannot be rendered, is `null`: the diagnostic is the part that the
     /// reply must keep.
-    fn refusal(&self, refusal: &crate::convert::Refusal) -> Result<Vec<u8>> {
-        self.refusal_within(self.command_bytes, refusal)
+    fn refusal(
+        &self,
+        definition: &isotrip_tree::events::Binding,
+        refusal: &crate::convert::Refusal,
+    ) -> Result<Vec<u8>> {
+        self.refusal_within(self.command_bytes, definition, refusal)
     }
 
     /// [`Self::refusal`] with a reply of at most `limit` bytes.
-    fn refusal_within(&self, limit: usize, refusal: &crate::convert::Refusal) -> Result<Vec<u8>> {
+    fn refusal_within(
+        &self,
+        limit: usize,
+        definition: &isotrip_tree::events::Binding,
+        refusal: &crate::convert::Refusal,
+    ) -> Result<Vec<u8>> {
         let mut error = Value::from(
             Object::new()
                 .with("code", refusal.code)
@@ -340,16 +361,18 @@ impl Context<'_> {
                 .with("step", refusal.step),
         );
         error.sort_keys();
-        let with_evidence = self.ledger_value(refusal.json()).and_then(|ledger| {
-            self.reply_within(
-                limit,
-                &[
-                    ("error", Field::Value(&error)),
-                    ("ledger", Field::Value(&ledger)),
-                    ("status", Field::Text("refused")),
-                ],
-            )
-        });
+        let with_evidence = self
+            .ledger_value(definition, refusal.records_under(definition))
+            .and_then(|ledger| {
+                self.reply_within(
+                    limit,
+                    &[
+                        ("error", Field::Value(&error)),
+                        ("ledger", Field::Value(&ledger)),
+                        ("status", Field::Text("refused")),
+                    ],
+                )
+            });
         match with_evidence {
             Err(failure) if failure.code != "E_CANCEL" => self.reply_within(
                 limit,
@@ -392,17 +415,18 @@ impl Context<'_> {
             })?,
             _ => return Err(Code::Bind.into()),
         };
+        let definition = local.report()?;
         let engine = self.transcode_engine(local)?;
         let converted =
             match crate::compound::transcode_with(engine, from, to, &decode(source)?, &bindings) {
                 Ok(converted) => converted,
-                Err(error) => return self.transcode_error(error),
+                Err(error) => return self.transcode_error(&definition, error),
             };
         let report = converted
             .ledger
-            .json()
-            .map_err(|_conflict| Code::Evidence)?;
-        let ledger = self.ledger_value(Ok(report.clone()))?;
+            .records_under(&definition)
+            .map_err(|error| unwritten(&error))?;
+        let ledger = self.ledger_value(&definition, Ok(report.clone()))?;
         let reader = match converted.document_reader() {
             Some((alias, pin)) if converted.witness.is_some() => Value::from(
                 Object::new()
@@ -445,6 +469,7 @@ impl Context<'_> {
         let primary = decode(&delivery.primary)?;
         let witness = decode(&delivery.witness)?;
         let report = decode(&delivery.report)?;
+        let definition = local.report()?;
         let engine = self.transcode_engine(local)?;
         let recovered = match Self::replay_transcode(
             &engine,
@@ -453,7 +478,7 @@ impl Context<'_> {
             delivery.reader,
         ) {
             Ok(recovered) => recovered,
-            Err(error) => return self.transcode_error(error),
+            Err(error) => return self.transcode_error(&definition, error),
         };
         let unchecked = recovered.unchecked.join("; ");
         let verification = if recovered.verified() {
@@ -462,7 +487,7 @@ impl Context<'_> {
             Field::Text("withheld")
         };
         let media = ("media", Field::Text(&recovered.media));
-        let original = recovered.unit.assets().first();
+        let original = recovered.original();
         let mut fields = Vec::with_capacity(6);
         match (recovered.restored, original) {
             (crate::convert::Restored::Source, Some(asset)) => fields.extend([
@@ -526,7 +551,11 @@ impl Context<'_> {
         Ok(recovered)
     }
 
-    fn transcode_error(&self, error: crate::convert::Error) -> Result<Vec<u8>> {
+    fn transcode_error(
+        &self,
+        definition: &isotrip_tree::events::Binding,
+        error: crate::convert::Error,
+    ) -> Result<Vec<u8>> {
         let error = match error.downcast::<isotrip_columnar::Error>() {
             Ok(physical) => return Err((*physical).into()),
             Err(other) => other,
@@ -565,38 +594,26 @@ impl Context<'_> {
             Ok(code) => return Err((*code).into()),
             Err(other) => other,
         };
-        // Keep archive diagnostics for the selected reader and its limits.
-        let error: crate::convert::Error = match error.downcast::<isotrip_wire::Error>() {
-            Ok(wire)
-                if matches!(
-                    wire.code,
-                    isotrip_wire::Code::Limit
-                        | isotrip_wire::Code::Cancel
-                        | isotrip_wire::Code::Utf8
-                ) || super::lines_refusal(&wire).is_some()
-                    || matches!(
-                        wire.unit(),
-                        Some(
-                            isotrip_model::UnitError::Tree { .. }
-                                | isotrip_model::UnitError::Matrix { .. }
-                        )
-                    ) =>
-            {
-                return Err((*wire).into());
-            }
-            Ok(wire) => wire,
+        // A selected wire operation knows the error and its location.
+        let error = match error.downcast::<isotrip_wire::Error>() {
+            Ok(wire) => return Err((*wire).into()),
             Err(other) => other,
         };
-        if matches!(
-            error.downcast_ref::<crate::convert::TypedRefusal>(),
-            Some(crate::convert::TypedRefusal::Unsupplied { .. })
-        ) {
-            return Err(isotrip_format::Code::Capability.into());
+        match error.downcast_ref::<crate::convert::TypedRefusal>() {
+            Some(crate::convert::TypedRefusal::Unsupplied { .. }) => {
+                return Err(isotrip_format::Code::Capability.into());
+            }
+            Some(crate::convert::TypedRefusal::Excluded { definition, .. }) => {
+                let mut failure = Failure::from(isotrip_format::Code::Excluded);
+                failure.record = Some(definition.id.clone());
+                return Err(failure);
+            }
+            _ => (),
         }
         let refusal = error
             .downcast::<crate::convert::Refusal>()
             .map_err(|_failure| Code::Route)?;
-        self.refusal(&refusal)
+        self.refusal(definition, &refusal)
     }
 
     fn edit(&self, doc: Value, local: &crate::host::Local) -> Result<Vec<u8>> {
@@ -760,11 +777,31 @@ impl Context<'_> {
     }
 }
 
-/// Compact reply bytes with every object in name order.
-fn compact(reply: Object) -> Vec<u8> {
-    let mut reply = Value::from(reply);
-    reply.sort_keys();
-    json::write_compact(&reply).into_bytes()
+/// The reply that states `error`. It stands outside the ceilings and the
+/// cancellation of its command.
+fn refusal_reply(error: &Failure) -> Vec<u8> {
+    let mut diagnostic = error.value();
+    diagnostic.sort_keys();
+    let members = [
+        ("error", Field::Value(&diagnostic)),
+        ("status", Field::Text("error")),
+    ];
+    #[expect(
+        clippy::expect_used,
+        reason = "The installed definition writes a record of three texts."
+    )]
+    super::ReplyDefinition::installed()
+        .write(&Members(&members), usize::MAX, 4, &Cancellation::default())
+        .expect("INVARIANT: the installed definition writes a diagnostic")
+}
+
+/// Why a report was not written: a ceiling or an exclusion of its definition,
+/// or evidence that no report can state.
+fn unwritten(error: &crate::convert::Error) -> Failure {
+    match error.downcast_ref::<isotrip_tree::Error>() {
+        Some(refused) => refused.into(),
+        None => Code::Evidence.into(),
+    }
 }
 
 /// Remove the member `name` and decode it; absence and refusal are `E_ROUTE`.
@@ -779,41 +816,26 @@ fn parse_field<T>(
         .ok_or_else(|| Code::Route.into())
 }
 
-fn authority(doc: &mut Value, stop: &Cancellation) -> Result<crate::host::Local> {
-    if matches!(
-        doc["op"].as_str(),
-        Some(
-            "profile"
-                | "discover"
-                | "transcode"
-                | "recover_transcode"
-                | "edit"
-                | "rewrite"
-                | "outline"
-                | "author"
-                | "mask"
-                | "inspect"
-                | "plan"
-                | "convert"
-                | "verify"
-                | "recover"
-                | "compose"
-                | "verifychain"
-        )
-    ) {
-        formats::local(doc, stop)
-    } else {
-        Ok(crate::host::Local::installed(
-            isotrip_format::Amounts::default(),
-        ))
+/// Move the `priors` member of a command, when it has one, into `store`.
+fn admit_priors(doc: &mut Value, store: &mut PriorStore) -> Result<()> {
+    if doc.get("priors").is_none() {
+        return Ok(());
     }
+    let priors: BTreeMap<String, String> = parse_field(doc, "priors", |v| {
+        Some(members(v, string)?.into_iter().collect())
+    })?;
+    for (pin, bytes) in priors {
+        let digest = hex::decode_32_canonical(&pin).ok_or(Code::Prior)?;
+        store.insert(digest, decode(&bytes)?);
+    }
+    Ok(())
 }
 
 fn run(command: &[u8], stop: &Cancellation, limits: &super::CommandLimits<'_>) -> Result<Vec<u8>> {
     let mut store = PriorStore::new();
     let mut parser = limits.context(stop, &store, &[], &[]);
     parser.limits.bytes = limits.bytes;
-    let mut doc = parser.parse(command, Code::Route, Some)?;
+    let mut doc = parser.parse(super::evidence::commands(), command, Code::Route, Some)?;
     if doc.as_object().is_none()
         || doc
             .get("outer")
@@ -827,17 +849,22 @@ fn run(command: &[u8], stop: &Cancellation, limits: &super::CommandLimits<'_>) -
     if doc["op"] == "format" {
         return parser.formats(doc);
     }
-    let local = authority(&mut doc, stop)?;
+    let local = formats::local(&mut doc, stop)?;
+    let replies = local.replies()?;
+    parser.replies = &replies;
     if matches!(doc["op"].as_str(), Some("outline" | "author" | "mask")) {
         return parser.outline(doc, &local);
     }
     if doc["op"] == "rewrite" {
         return parser.rewrite(doc, &local);
     }
+    if doc["op"] == "image" {
+        return parser.image(doc, &local);
+    }
     if doc["op"] == "edit" {
         return parser.edit(doc, &local);
     }
-    if doc["op"] == "profile" {
+    if doc["op"] == local.registry.declared_protocol()?.operation {
         return Ok(isotrip_exchange::execute(
             &parser.written(&doc, false)?,
             &local.receiver(parser.exchange),
@@ -858,18 +885,13 @@ fn run(command: &[u8], stop: &Cancellation, limits: &super::CommandLimits<'_>) -
     if recovers && doc.get("priors").is_some() {
         return Err(Code::Evidence.into());
     }
-    if doc.get("priors").is_some() {
-        let priors: BTreeMap<String, String> = parse_field(&mut doc, "priors", |v| {
-            Some(members(v, string)?.into_iter().collect())
-        })?;
-        for (pin, bytes) in priors {
-            let digest = hex::decode_32_canonical(&pin).ok_or(Code::Prior)?;
-            store.insert(digest, decode(&bytes)?);
-        }
-    }
+    admit_priors(&mut doc, &mut store)?;
     let waivers = waivers.iter().map(String::as_str).collect::<Vec<_>>();
     let mut context = limits.context(stop, &store, &methods, &waivers);
+    context.replies = &replies;
     let command = Command::read(doc).ok_or(Code::Route)?;
+    let evidence = local.evidence();
+    context.evidence = evidence.as_ref().map_err(|code| *code);
     let datasets;
     if !command.transcodes() {
         datasets = local.datasets()?;
@@ -914,11 +936,7 @@ impl super::CommandLimits<'_> {
             }
         }) {
             Ok(bytes) => bytes,
-            Err(error) => compact(
-                Object::new()
-                    .with("error", error.value())
-                    .with("status", "error"),
-            ),
+            Err(error) => refusal_reply(&error),
         }
     }
 }
@@ -926,8 +944,13 @@ impl super::CommandLimits<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use purrdf_lex::json;
 
     type Check = std::result::Result<(), Box<dyn std::error::Error>>;
+
+    fn written(command: Object) -> Vec<u8> {
+        json::write_compact(&command.into()).into_bytes()
+    }
 
     #[test]
     fn local_command_limits_apply_before_dispatch_and_to_complete_replies() -> Check {
@@ -959,7 +982,7 @@ mod tests {
         let stop = Cancellation::default();
         let mut limits = crate::CommandLimits::portable();
         let run = |limits: &crate::CommandLimits<'_>, from: &str, to: &str, source: &str| {
-            let command = compact(
+            let command = written(
                 Object::new()
                     .with("op", "transcode")
                     .with("from", from)
@@ -1001,13 +1024,17 @@ mod tests {
         .expect_err("a strict conversion that loses a datatype")
         .downcast::<crate::convert::Refusal>()
         .map_err(|_other| "expected a refusal")?;
-        let whole = json::read_slice(&context.refusal(&refusal)?, json::Limits::DEFAULT)?;
+        let definition = isotrip_tree::events::installed(crate::convert::REPORT_DEFINITION)?;
+        let whole = json::read_slice(
+            &context.refusal(&definition, &refusal)?,
+            json::Limits::DEFAULT,
+        )?;
         assert_eq!(whole["status"], "refused");
         assert_eq!(whole["ledger"]["steps"].as_array().map(Vec::len), Some(2));
         // Under a bound of a few hundred bytes the evidence no longer fits,
         // and the reply keeps the same diagnostic with a `null` ledger.
         let bound = 400;
-        let reply = context.refusal_within(bound, &refusal)?;
+        let reply = context.refusal_within(bound, &definition, &refusal)?;
         assert!(reply.len() <= bound);
         let tight = json::read_slice(&reply, json::Limits::DEFAULT)?;
         assert_eq!(tight["status"], "refused");
@@ -1016,7 +1043,7 @@ mod tests {
         assert_eq!(tight["error"]["code"], "E_LOSS");
         // A bound that the diagnostic itself exceeds is the plain limit.
         let failure = context
-            .refusal_within(40, &refusal)
+            .refusal_within(40, &definition, &refusal)
             .expect_err("a diagnostic that does not fit");
         assert_eq!(failure.code, "E_LIMIT");
         Ok(())

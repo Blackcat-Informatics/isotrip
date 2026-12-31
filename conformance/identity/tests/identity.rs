@@ -7,6 +7,9 @@
 use purrdf_core::ir::RdfDataset;
 use purrdf_rdf::{SerializeGraph, serialize_dataset};
 
+/// The candidate ceiling of the overlap proof that these layouts need.
+const CANDIDATES: u64 = 1 << 22;
+
 const SOURCE: &str = "https://example.org/source";
 
 /// Every statement of a projection, so equal text means equal node identities.
@@ -176,7 +179,7 @@ fn markdown_section_unit_structure_and_citation() {
 #[test]
 fn layout_schema_and_physical_pins() {
     macro_rules! pins {
-        ($model:ident) => {{
+        ($model:ident $(, $checks:expr)?) => {{
             use $model::layout::{
                 FieldSpec, KindSpec, Layout, LayoutSpec, PhysicalSpec, PlacementSpec, SchemaSpec,
             };
@@ -202,13 +205,13 @@ fn layout_schema_and_physical_pins() {
                     placements: vec![place(1, 0), place(2, 128)],
                     reserved: vec![],
                 },
-            })
+            } $(, $checks)?)
             .unwrap();
             let pins = layout.pins();
             (pins.schema.to_string(), pins.layout.to_string())
         }};
     }
-    let minted = pins!(isotrip_value);
+    let minted = pins!(isotrip_value, CANDIDATES);
     assert_ne!(minted.0, minted.1);
     assert_eq!(minted, pins!(purrdf_model));
 }

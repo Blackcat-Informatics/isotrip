@@ -3,8 +3,11 @@
 
 //! Bounded composition with independent verification at each join.
 
-use super::{Artifacts, Code, Context, Control, Exchange, Method, Recipe, Result};
-use purrdf_lex::json::{Object, Value};
+use super::evidence::{Document, Reference, Report};
+use super::{
+    Artifacts, Code, Context, Control, Digests, Exchange, Failure, Method, Recipe, Request, Result,
+};
+use purrdf_lex::json::Value;
 use std::collections::BTreeSet;
 
 /// An ordered handoff, including the evidence files at this step.
@@ -26,33 +29,29 @@ pub struct Chain {
 }
 
 impl Control {
-    pub(super) fn direct(&mut self, context: &Context<'_>, report: &mut Value) -> Result<()> {
+    /// Take the path of this control and the steps of `report`, which must
+    /// name the same requests, and check the direct route.
+    pub(super) fn direct(&mut self, context: &Context<'_>, report: &mut Report<'_>) -> Result<()> {
         if let Some(via) = self.parameters.remove("via") {
             if self.route != "itp-repack-1" && context.spelling(self).is_none() {
                 return Err(Code::Chain.into());
             }
             let path = via.as_array().ok_or(Code::Chain)?;
-            let entries = report
-                .as_object_mut()
-                .and_then(|doc| doc.remove("steps"))
-                .ok_or(Code::Chain)?;
-            let entries = entries.as_array().ok_or(Code::Chain)?;
-            if path.len() < 2 || path.len() != entries.len() {
+            let steps = report.steps.take().ok_or(Code::Chain)?;
+            if path.len() < 2 || path.len() != steps.len() {
                 return Err(Code::Chain.into());
             }
-            let valid = |value: &Value| {
+            let valid = |value: &str| {
                 value
-                    .as_str()
-                    .and_then(|s| s.strip_prefix("file-sha256:"))
+                    .strip_prefix("file-sha256:")
                     .is_some_and(super::control::digest)
             };
             let mut seen = BTreeSet::new();
-            for (request, step) in path.iter().zip(entries) {
-                if !valid(request)
-                    || !seen.insert(request.as_str())
-                    || step["request"] != *request
-                    || !valid(&step["report"])
-                    || step.as_object().is_none_or(|map| map.len() != 2)
+            for (request, step) in path.iter().zip(&steps) {
+                if *request != step.request.as_ref()
+                    || !valid(&step.request)
+                    || !seen.insert(&step.request)
+                    || !valid(&step.report)
                 {
                     return Err(Code::Chain.into());
                 }
@@ -92,26 +91,39 @@ impl Control {
 }
 
 impl Context<'_> {
-    fn step_evidence(
+    /// The digests of the contract, projection and realization of each step.
+    fn step_digests(&self, steps: &[Step<'_>]) -> Result<Vec<u8>> {
+        let digests = steps
+            .iter()
+            .map(|Step { artifacts: a, .. }| {
+                Ok([
+                    self.hash(a.contract)?,
+                    self.hash(a.projection)?,
+                    self.hash(a.realization)?,
+                ])
+            })
+            .collect::<Result<Vec<_>>>()?;
+        self.document(Document::Steps, &digests)
+    }
+
+    /// The report of a composed path, which names each step.
+    fn composed_report(
         &self,
-        step: &Step<'_>,
-        reports: &mut Vec<Value>,
-        ledgers: &mut Vec<Value>,
-    ) -> Result<()> {
-        let a = step.artifacts;
-        let request = self.commit(step.control)?;
-        let report = self.commit(a.report)?;
-        reports.push(
-            Object::new()
-                .with("request", request)
-                .with("report", report)
-                .into(),
-        );
-        let contract = self.hash(a.contract)?;
-        let projection = self.hash(a.projection)?;
-        let realization = self.hash(a.realization)?;
-        ledgers.push(Value::array([contract, projection, realization]));
-        Ok(())
+        request: &Request<'_>,
+        recipe: &Recipe<'_>,
+        steps: &[Step<'_>],
+        digests: &mut Digests,
+    ) -> Result<Vec<u8>> {
+        let delivery = recipe.delivery();
+        let mut report = self.report_record(request, &recipe.facts, &delivery, digests)?;
+        let steps = steps.iter().map(|step| {
+            Ok(Reference {
+                request: self.commit(step.control)?.into(),
+                report: self.commit(step.artifacts.report)?.into(),
+            })
+        });
+        report.steps = Some(steps.collect::<Result<_>>()?);
+        self.document(Document::Report, &report)
     }
 
     fn check_path<'a>(
@@ -151,10 +163,7 @@ impl Context<'_> {
             }
             let method = self
                 .verified(step.control, current, a)
-                .map_err(|e| match e.code.as_str() {
-                    "E_LIMIT" | "E_CANCEL" => e,
-                    _ => Code::Chain.into(),
-                })?
+                .map_err(broken)?
                 .ok_or(Code::Chain)?;
             if (i == 0 && Some(method) != recipe.method)
                 || (i > 0 && method != Method::Intrinsic)
@@ -179,15 +188,13 @@ impl Context<'_> {
         Ok(())
     }
 
-    /// Verify and bind a repack path or alternating CSV and matrix path.
-    /// The first step carries any syntax witness or waiver. Later steps
-    /// must be intrinsic. The direct inverse consumes only the final
-    /// product and the first step's declared witness, if any.
-    ///
-    /// # Errors
-    /// Rejects invalid chains, unauthorized methods or dependencies, refused
-    /// steps, changed controls or products, limits and failed comparisons.
-    pub fn compose(&self, outer: &[u8], source: &[u8], steps: &[Step<'_>]) -> Result<Chain> {
+    /// The verified path of `outer` from `source` through `steps`.
+    fn path<'a>(
+        &self,
+        outer: &'a [u8],
+        source: &'a [u8],
+        steps: &[Step<'a>],
+    ) -> Result<(Request<'a>, Recipe<'a>)> {
         let mut request = self.request(outer, source)?;
         let via = request
             .control
@@ -203,24 +210,26 @@ impl Context<'_> {
             return Err(Code::Chain.into());
         }
         self.check_path(&request.control, via, source, steps, &mut recipe)?;
+        self.compare(&request.control, source, &recipe.delivery()?)?;
+        Ok((request, recipe))
+    }
+
+    /// Verify and bind a repack path or alternating CSV and matrix path.
+    /// The first step carries any syntax witness or waiver. Later steps
+    /// must be intrinsic. The direct inverse consumes only the final
+    /// product and the first step's declared witness, if any.
+    ///
+    /// # Errors
+    /// Rejects invalid chains, unauthorized methods or dependencies, refused
+    /// steps, changed controls or products, limits and failed comparisons.
+    pub fn compose(&self, outer: &[u8], source: &[u8], steps: &[Step<'_>]) -> Result<Chain> {
+        let (request, recipe) = self.path(outer, source, steps)?;
         let (plan, mut digests) = self.forecast(&request, &recipe)?;
-        let delivery = recipe.delivery()?;
-        self.compare(&request.control, source, &delivery)?;
-        let mut reports = Vec::new();
-        let mut ledgers = Vec::new();
-        for step in steps {
-            self.step_evidence(step, &mut reports, &mut ledgers)?;
-        }
-        let triples = self.json(Value::Array(ledgers))?;
-        let mut report =
-            self.report_document(&request, &recipe.facts, &Ok(delivery), &mut digests)?;
-        report.insert("steps", reports);
-        let mut report = Value::from(report);
-        report.sort_keys();
-        let report = self.written(&report, true)?;
-        let steps = self.hash(&triples)?;
+        let triples = self.step_digests(steps)?;
+        let report = self.composed_report(&request, &recipe, steps, &mut digests)?;
+        let bound = self.hash(&triples)?;
         let realization =
-            self.realize(&recipe, &plan.projection, &report, &digests, Some(&steps))?;
+            self.realize(&recipe, &plan.projection, &report, &digests, Some(&bound))?;
         self.check()?;
         let exchange = Exchange {
             plan,
@@ -235,7 +244,9 @@ impl Context<'_> {
         })
     }
 
-    /// Reopen all steps and compare the exact composed evidence to the declared path.
+    /// Reopen all steps and compare the composed evidence with the declared
+    /// path. The products must be equal in bytes. The documents must state
+    /// equal values and link the delivered bytes, as [`Self::verify`] requires.
     ///
     /// # Errors
     /// Returns the same errors as [`Self::compose`] or a broken evidence link.
@@ -247,18 +258,37 @@ impl Context<'_> {
         triples: &[u8],
         artifacts: Artifacts<'_>,
     ) -> Result<()> {
-        let chain = self.compose(outer, source, steps)?;
-        let expected = chain.exchange.artifacts();
-        if chain.steps != triples
-            || expected.report != artifacts.report
-            || expected.primary != artifacts.primary
-            || expected.witness != artifacts.witness
-            || expected.contract != artifacts.contract
-            || expected.projection != artifacts.projection
-            || expected.realization != artifacts.realization
-        {
+        let (request, recipe) = self.path(outer, source, steps)?;
+        let witness = recipe.witness.as_ref().map(|w| w.bytes.as_ref());
+        if artifacts.primary != Some(recipe.primary.as_ref()) || artifacts.witness != witness {
             return Err(Code::Chain.into());
         }
+        let (plan, mut digests) = self.forecast(&request, &recipe)?;
+        let expected = self.step_digests(steps)?;
+        self.same_document(Document::Steps, &expected, triples)
+            .map_err(broken)?;
+        self.linked(&recipe, plan, &mut digests, artifacts)
+            .map_err(broken)?;
+        let report = self.composed_report(&request, &recipe, steps, &mut digests)?;
+        self.same_document(Document::Report, &report, artifacts.report)
+            .map_err(broken)?;
+        let realization = self.realize(
+            &recipe,
+            artifacts.projection,
+            artifacts.report,
+            &digests,
+            Some(&self.hash(triples)?),
+        )?;
+        self.same_document(Document::Realization, &realization, artifacts.realization)
+            .map_err(broken)?;
         self.check()
+    }
+}
+
+/// The refusal of a path whose evidence fails with `failure`.
+fn broken(failure: Failure) -> Failure {
+    match failure.code.as_str() {
+        "E_LIMIT" | "E_CANCEL" => failure,
+        _ => Code::Chain.into(),
     }
 }

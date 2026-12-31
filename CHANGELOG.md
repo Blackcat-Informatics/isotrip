@@ -5,6 +5,184 @@
 
 ## Packages 0.2.0
 
+- A definition states the envelopes of a unit file, and the catalog registers
+  it as `itp`. A receiver can supply another definition or withdraw an
+  envelope. `convert::Format::Unit` replaces `Format::Itp`, and
+  `Format::unit` gives the installed registration. A step that reads or
+  writes an archive, its witness included, names its definition in `pins`. A
+  report with such a step has other bytes, so recover an older one with the
+  release that wrote it. `Step::witness_file` holds the name and the pin.
+  `Recovered::media` gives the registered media type of an archive and of
+  an RDF syntax, where it gave `application/octet-stream` before, and
+  `Endpoint::reserved` no longer holds `itp`. A header that no envelope
+  has is refused with `E_TYPE`. A program that builds its own registry for
+  the engine joins `isotrip_wire::registry()` before it writes a witness. The
+  catalog root changes.
+
+- The definition of a unit file states the assets that a unit admits. Each
+  `AssetRule` gives a profile octet, its media types, how the unit reads the
+  source and whether a byte order mark can start it. For revision `00 02`
+  a definition may restrict admission. A new profile code or a change to the
+  meaning of a code fails with `E_BIND`. `UnitOptions::profiles`
+  holds the rules, and `UnitFile::asset_rules` gives those of a registration.
+  `Unit::profiles` gives the rules that admitted a unit. A file whose rules
+  read an asset of the unit in another way refuses the unit.
+  `Asset::reading` and `Asset::content` replace `Asset::matrix`,
+  `Asset::is_matrix` and `Asset::accepts_media`. `assets::encode` and
+  `assets::decode_with` take the rules. The installed definition keeps the
+  bytes of every unit. The catalog root changes. A unit's sources and maps are
+  stored under the profile that its rules give, and `write_unit` refuses an
+  asset that a file reads in another way. The records that a typed binding
+  reads and writes still need profiles 1 and 2, until the typed-value slice.
+
+- A declaration states the losses between pairs of representations.
+  `PairSpec::read` reads one, `LossProfile::declared` selects it, and
+  `LossProfile::contract` and `LossProfile::matrix` give the losses of one
+  pair and of all. The builtin registry is such a declaration and keeps the
+  bytes of its matrix. The functions `*_loss_ledger`, `rdf_gts_loss_matrix_json`,
+  `canonical_codec_name`, `supports_quads`, `supports_stars` and
+  `is_projection`, the constants `LOSS_*` and the lists `*_CODECS` of
+  `isotrip-ledger` are removed. `contract` also lists
+  `empty-named-graph-dropped`, which `pair_loss_ledger` left out. For a name
+  or a pair that the registry does not hold, `contract` gives an empty
+  ledger where `pair_loss_ledger` panicked, so check a name with
+  `LossProfile::registered_pairs`.
+
+- A loss definition states each loss of a conversion: its code, its meaning,
+  its distinction and the targets that can realize it. A receiver supplies
+  one as `authority.losses` or with `Registry::select_losses`, and
+  `Physical::losses` gives it to the engine. A loss without a rule for the
+  target is refused with `E_LOSS`. The module `isotrip_ledger::conversion`
+  and the items `SCALE`, `TYPED_FILE`, `isotrip_profile`, `typed_profile`,
+  `dataset_profile` and `record_profile` are removed. `LossProfile::of`
+  builds a profile from its definitions alone. RDF report identifiers
+  include the declared distinctions and the witness registration name.
+  A refusal for a missing rule names the loss in JSON and emits no RDF
+  entry for that unregistered loss. `TablePlan::unit` holds the table definition as a
+  `RecordChoice`, which has the methods `rules` and `explicit_pin`.
+
+- A table definition states how a unit holds a physical table: its assets,
+  their profiles and the writer of its records, the fewest columns, the
+  column properties that a target shares and the distinctions that the text
+  may omit. A receiver supplies one as `authority.table` or with
+  `Registry::select_table`. A table without a column is refused with
+  `E_EXCLUDED`. So is a unit of one or two assets that holds a table in
+  another form, which an export passed over before. UTF-8 text beside a
+  typed file counts as such a form if no registration has its media type,
+  so an unregistered HTML or SVG asset there is refused too. A host names
+  its registrations with `Physical::registered`. Discovery lists a
+  direction of a physical table only if a conversion can use it, which
+  `Engine::table_routes` states.
+
+- Definitions own the bytes of a command, a control, an exchange command and
+  an exchange contract: `host-command`, `host-control`, `exchange-command`
+  and `exchange-contract`. A receiver can select a narrower control. The
+  edition of `host-control` states the revision that a control names. An
+  integer in an open member keeps every digit, where one outside 64 bits
+  took a `binary64` spelling before.
+
+- `ProtocolSpec` declares the `operation` that reaches the exchange and
+  the `documents` that bind each exchange role to a registration.
+  `ContractSpec` declares the `waivers` that a request may claim.
+  The installed definitions use `profile`, six named registrations and
+  no waivers. Supplied declarations must state these choices. Their pins
+  change. The pins of the installed `contract/rows` and `protocol/exchange`
+  also change under revision 1. A protocol cannot take the name of an
+  operation that the host runs itself. A command with an unknown operation
+  and an invalid `authority` is refused with `E_SCHEMA` instead of
+  `E_ROUTE`. `isotrip_exchange::bindings_in` replaces `bindings`,
+  `document::read` takes a definition and `document::admit` is removed.
+
+- `convert::ReportForm` names the form of a conversion report by its
+  registration, and `Ledger::report` and `Refusal::report` render it. The
+  command line takes the extension of a ledger path from it, so the names
+  of the registered report and of its dataset grammar are also accepted.
+
+- A definition can declare a fixed image: the layout of its fields and the
+  RDF term of each one. A receiver catalog registers it and the `image`
+  command reads, writes and moves it. `isotrip-tree` compiles it as
+  `image::Binding`. `Layout::compile`, `compile_shared` and `compile_pinned`
+  now take the ceiling of the overlap proof from the caller. It covers all
+  pairs of fields together, and replaces a fixed ceiling of 4,194,304 for
+  each pair. `isotrip_rdf::resource::LayoutBinding` is built
+  from declared `FieldTerm`s instead of a `Mapping`, and its methods and
+  errors name a field by its identifier. `TermFidelity` is now
+  `isotrip_format::TermSpelling`, stated when the binding is built.
+
+- An event definition can declare the framing of a stream of records, as
+  lines or after a length. The catalog registers `record-lines` and
+  `record-frames`, and `rewrite` accepts both names. In `isotrip-tree`,
+  `events::Binding::records` and `record_writer` read and write a stream.
+  `isotrip_value::stream` keeps the boundaries only: `Writer::stage_bytes`
+  replaces `Writer::stage`, and a caller of `Reader::read` or `read_async`
+  decodes the record that `next_bytes` or `next_bytes_async` returns. A
+  length over the ceiling is now an input limit error.
+
+- An event definition can declare records as objects with named members and
+  the [white space](spec/formats/README.md#single-root-event-mappings) of a
+  product. The catalog registers `loss-matrix` and `loss-ledger`, and
+  `rewrite` accepts both names. Every earlier definition keeps its bytes and
+  its pin. The catalog root changes.
+
+- The installed `conversion-report` definition writes the JSON report of a
+  conversion. It is compact throughout, so the ledgers inside it lose their
+  line breaks and spaces. The members, their order and version 3 stay. A
+  receiver can select another definition, which `Ledger::records_under` and
+  `Refusal::records_under` also take. A `transcode` now requires the
+  `NamedMembers` operation.
+
+- Definitions own the bytes of the ledgers, report, step digests and
+  inspection reply that a host writes. The catalog registers `host-contract`,
+  `host-projection`, `host-realization`, `host-report`, `host-steps` and
+  `host-inspection`. The bytes under them stay the same except for the report
+  of a composed path, which now has its members in report order. A transfer
+  now requires the `NamedMembers` operation. `isotrip::Context` has a new
+  public field `evidence` for the selected `EvidenceDefinitions`.
+
+- `verify_chain` compares the documents of a composed path by value and checks
+  the digests that link them, as `verify` does. It accepts evidence that
+  release 0.2.0 wrote. `recover` reads a report through its definition: a
+  report with a member of the wrong type is refused with `E_EVIDENCE`, also
+  in `steps`, and a `null` optional member counts as absent.
+
+- The `host-reply` definition writes the replies of a command, and discovery.
+  The bytes under it stay the same. A command can select another layout for
+  its reply; an error reply keeps the installed one. A reply does not depend
+  on the operations that a command withdraws. `isotrip::Context` has a new
+  public field `replies` for the selected `ReplyDefinition`.
+
+- A definition of records with named members can declare the `Indented`
+  layout, which breaks every level into lines and keeps an empty list on one.
+
+- Definitions own the bytes of the exchange documents. The catalog registers
+  `exchange-projection`, `exchange-realization`, `exchange-rows` and
+  `exchange-residual`, and a receiver can supply another layout for each.
+  The bytes under the installed definitions stay the same. An exchange now
+  requires the `NamedMembers` operation: a program that builds its own
+  `isotrip_exchange::Receiver` joins `isotrip_tree::registry()`. Without the
+  operation, discovery lists no exchange and a command is refused with
+  `E_CAPABILITY`.
+
+- `isotrip-ledger` states its documents as typed values, and the installed
+  definitions write them. `loss_matrix` replaces `loss_matrix_json`, and
+  `LossLedger::document` and `document_in` replace `render_json` and
+  `render_json_in`. The bytes stay the same. The variants of `LossTerm`,
+  `LossGraphName`, `LossSubject` and `LossValue` that held one unnamed value
+  now name it, as in `LossTerm::Iri { value }`.
+
+- The enum adapter of `isotrip-value` writes and reads an enum with an
+  internal tag (`#[model(tag = "kind")]`) as a record whose first field is the
+  tag. A reader refuses the tag in a later place. Adjacent and untagged enums
+  stay refused.
+
+- `isotrip_tree::events::installed` opens a registered event definition by its
+  identity.
+
+- `isotrip_value::json::Layout` selects compact or broken lines for a JSON
+  writer. Compact stays the default. Without a requested shape the JSON
+  reader reports the member names of an object as fields, as it opens the
+  object as a record.
+
 - `isotrip-tree` decodes the escapes of JSON member names and scalar text with
   `thin-rust-json`. It accepts and refuses the same text, with the same errors
   and byte positions.
@@ -519,10 +697,9 @@
   value beyond the ceiling is copied. `Step` gains the public field
   `operation`, and each step of version 2 of the JSON report gains the member
   `operation`: `exact`, `original`, `projection` or `typed`. A strict typed
-  conversion returns a `Refusal` with its evidence. The isotrip
-  loss profile, `isotrip_ledger::isotrip_profile`, registers
-  `decimal-spelling-normalized` and the losses of a typed file beside the
-  builtin registry. `ParquetReader`, `ParquetCell`, `with_parquet_reader`
+  conversion returns a `Refusal` with its evidence. A typed file has the
+  loss `decimal-spelling-normalized` beside those of a named record.
+  `ParquetReader`, `ParquetCell`, `with_parquet_reader`
   and `parquet_records` are removed.
 - [Prepared mappings](docs/capabilities/README.md#prepared-mappings):
   `Engine::prepare` prepares a declared mapping once into an immutable

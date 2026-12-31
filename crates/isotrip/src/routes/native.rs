@@ -65,7 +65,7 @@ impl Control {
 impl Context<'_> {
     /// Bind both endpoint pins in source then target order when either
     /// grammar differs from the installed distribution.
-    pub(crate) fn dataset_context(&self, c: &Control) -> Result<Option<Value>> {
+    pub(crate) fn dataset_context(&self, c: &Control) -> Result<Option<Vec<[String; 3]>>> {
         if self.matrix_route(c)?.is_some() || !self.native_route(c)? {
             return Ok(None);
         }
@@ -83,13 +83,15 @@ impl Context<'_> {
             pins.push(pin);
         }
         Ok(custom.then(|| {
-            Value::array(pins.into_iter().map(|pin| {
-                Value::array([
-                    pin.id.as_str(),
-                    pin.revision.as_str(),
-                    &thin_rust_hex::encode(&pin.digest),
-                ])
-            }))
+            pins.into_iter()
+                .map(|pin| {
+                    [
+                        pin.id.clone(),
+                        pin.revision.clone(),
+                        thin_rust_hex::encode(&pin.digest),
+                    ]
+                })
+                .collect()
         }))
     }
 

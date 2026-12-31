@@ -111,10 +111,11 @@ note = 'The document names the suffix of gzip, and the suffix of any registered 
 [[route]]
 id = 'route:loss-ledger:climate-flat'
 path = 'spec/loss-ledger/README.md'
-anchor = '**Climate.** Use `climate-flat-1`'
+anchor = '**Declared projection.** An import of the registered catalog'
 count = 1
-state = 'bypass'
-note = 'The climate ledger fixes the witness grammar and the allowed methods in prose.'
+state = 'definition'
+case = 'case:climate:delimited-inverse'
+note = 'The import declares the fields, the layout, the methods and the witness names.'
 
 [[route]]
 id = 'route:profiles:codec-storage-table'

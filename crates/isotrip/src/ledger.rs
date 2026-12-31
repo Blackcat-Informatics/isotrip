@@ -3,8 +3,13 @@
 
 //! Ledger language 1 occurrence accounting for edition 0.3 operations.
 
-use super::{Code, Context, Field, Method, Plan, Recipe, Request, Result, Sink, Written};
-use purrdf_lex::json::{Object, Value};
+use super::evidence::{Contract, Document, Entry, Forecast, Positions, Realized};
+use super::{Code, Context, Failure, Method, Plan, Recipe, Request, Result};
+use isotrip_format::{Amounts, Quantity};
+use isotrip_tree::events::Binding;
+use isotrip_value::{Decode, Encode};
+use std::borrow::Cow;
+use std::sync::Arc;
 
 const LANGUAGE: &str = "isotrip-ledger-1";
 
@@ -72,10 +77,11 @@ pub(super) struct Digests {
     pub(super) witness: Option<String>,
 }
 
-impl Sink<'_, '_> {
-    /// Each gap as `[key, "0", certainty, primary, remaining]`.
-    fn entries(&mut self, gaps: &[Gap], verified: bool) -> Written {
-        self.list(gaps, |sink, gap| {
+/// Each gap as `[key, "0", certainty, primary, remaining]`.
+fn entries(gaps: &[Gap], verified: bool) -> Vec<Entry<'_>> {
+    let positions = |positions| Positions(Cow::Borrowed(positions));
+    gaps.iter()
+        .map(|gap| {
             let certainty = if verified {
                 "verified"
             } else if gap.primary.is_some() {
@@ -88,34 +94,15 @@ impl Sink<'_, '_> {
                 Remaining::Nothing => Some(&[][..]),
                 Remaining::All => gap.primary.as_deref(),
             };
-            sink.piece("[")?;
-            sink.text(&gap.key)?;
-            sink.piece(",\"0\",")?;
-            sink.text(certainty)?;
-            sink.piece(",")?;
-            sink.positions(gap.primary.as_deref())?;
-            sink.piece(",")?;
-            sink.positions(remaining)?;
-            sink.piece("]")
+            Entry(
+                gap.key.as_str().into(),
+                "0".into(),
+                certainty.into(),
+                gap.primary.as_deref().map(positions),
+                remaining.map(positions),
+            )
         })
-    }
-
-    /// `null`, or each position as `["row", "column"]`.
-    fn positions(&mut self, positions: Option<&[(usize, Column)]>) -> Written {
-        let Some(positions) = positions else {
-            return self.piece("null");
-        };
-        self.list(positions, |sink, &(row, column)| {
-            sink.piece("[")?;
-            sink.ordinal(row)?;
-            sink.piece(",")?;
-            match column {
-                Column::Cell(j) => sink.ordinal(j),
-                Column::Ending => sink.piece("\"ending\""),
-            }?;
-            sink.piece("]")
-        })
-    }
+        .collect()
 }
 
 impl Context<'_> {
@@ -133,31 +120,32 @@ impl Context<'_> {
             .facts
             .exclusions
             .iter()
-            .map(super::control::Feature::key)
-            .collect::<Vec<_>>();
+            .map(|feature| feature.key().into())
+            .collect();
         let control = self.hash(request.bytes)?;
         let context = if recipe.failure.is_none() {
             self.dataset_context(c)?
         } else {
             None
         };
-        let contract = Object::new()
-            .with("language", LANGUAGE)
-            .with("stage", "stageContract")
-            .with("mapping", c.route.as_str())
-            .with(
-                "context",
-                context.unwrap_or_else(|| Value::Array(Vec::new())),
-            )
-            .with("input", request.input.strip_prefix("file-sha256:"))
-            .with("scope", c.scope.as_str())
-            .with("forward", Value::array([forward]))
-            .with("recover", c.recover.as_str())
-            .with("methods", Value::array(c.methods.iter().map(|m| m.name())))
-            .with("allowLoss", Value::array(c.allow_loss.iter()))
-            .with("control", control.as_str())
-            .with("exclusions", exclusions);
-        let contract = self.json(contract.into())?;
+        let contract = Contract {
+            allow_loss: c.allow_loss.iter().map(|k| k.as_str().into()).collect(),
+            context: context.unwrap_or_default(),
+            control: control.as_str().into(),
+            exclusions,
+            forward: [forward.into()],
+            input: request
+                .input
+                .strip_prefix("file-sha256:")
+                .map(Cow::Borrowed),
+            language: LANGUAGE.into(),
+            mapping: c.route.as_str().into(),
+            methods: c.methods.iter().map(|m| m.name().into()).collect(),
+            recover: c.recover.as_str().into(),
+            scope: c.scope.as_str().into(),
+            stage: "stageContract".into(),
+        };
+        let contract = self.document(Document::Contract, &contract)?;
         let digests = Digests {
             control,
             contract: self.hash(&contract)?,
@@ -176,23 +164,16 @@ impl Context<'_> {
 
     /// The projected ledger of `recipe` for the contract with digest `request`.
     pub(super) fn projection(&self, recipe: &Recipe<'_>, request: &str) -> Result<Vec<u8>> {
-        self.serialize(false, |sink| {
-            sink.object(&[
-                ("coverage", Field::Text(recipe.coverage())),
-                (
-                    "entries",
-                    Field::With(&|sink| sink.entries(&recipe.gaps, false)),
-                ),
-                ("language", Field::Text(LANGUAGE)),
-                ("method", recipe.method.map(Method::name).into()),
-                ("request", Field::Text(request)),
-                ("stage", Field::Text("stageProjected")),
-                (
-                    "witness",
-                    recipe.witness.as_ref().map(|w| w.format.as_str()).into(),
-                ),
-            ])
-        })
+        let ledger = Forecast {
+            coverage: recipe.coverage().into(),
+            entries: entries(&recipe.gaps, false),
+            language: LANGUAGE.into(),
+            method: recipe.method.map(|m| m.name().into()),
+            request: request.into(),
+            stage: "stageProjected".into(),
+            witness: recipe.witness.as_ref().map(|w| w.format.as_str().into()),
+        };
+        self.document(Document::Projection, &ledger)
     }
 
     /// The realized ledger linking the forecast contract, `projection` and `report`.
@@ -220,35 +201,66 @@ impl Context<'_> {
             None
         };
         let report = self.hash(report)?;
-        let entries = |sink: &mut Sink<'_, '_>| sink.entries(&recipe.gaps, committed);
-        let pair = |sink: &mut Sink<'_, '_>| match witness {
-            Some((format, hex)) => sink.list([format, hex], Sink::text),
-            None => sink.piece("null"),
+        let ledger = Realized {
+            coverage: recipe.coverage().into(),
+            entries: entries(&recipe.gaps, committed),
+            error: recipe.failure.as_ref().map(|f| f.code.as_str().into()),
+            language: LANGUAGE.into(),
+            method: recipe.method.map(|m| m.name().into()),
+            primary: primary.map(Cow::Borrowed),
+            projection: projection.into(),
+            report: report.into(),
+            request: digests.contract.as_str().into(),
+            stage: "stageRealized".into(),
+            status: if committed { "committed" } else { "refused" }.into(),
+            steps: steps.map(Cow::Borrowed),
+            witness: witness.map(|(format, hex)| [format.into(), hex.into()]),
         };
-        let mut members = vec![
-            ("coverage", Field::Text(recipe.coverage())),
-            ("entries", Field::With(&entries)),
-            (
-                "error",
-                recipe.failure.as_ref().map(|f| f.code.as_str()).into(),
-            ),
-            ("language", Field::Text(LANGUAGE)),
-            ("method", recipe.method.map(Method::name).into()),
-            ("primary", primary.into()),
-            ("projection", Field::Text(&projection)),
-            ("report", Field::Text(&report)),
-            ("request", Field::Text(&digests.contract)),
-            ("stage", Field::Text("stageRealized")),
-            (
-                "status",
-                Field::Text(if committed { "committed" } else { "refused" }),
-            ),
-        ];
-        if let Some(steps) = steps {
-            members.push(("steps", Field::Text(steps)));
-        }
-        members.push(("witness", Field::With(&pair)));
-        self.serialize(false, |sink| sink.object(&members))
+        self.document(Document::Realization, &ledger)
+    }
+}
+
+impl Context<'_> {
+    /// The definition of `document` that the receiver selected.
+    pub(super) fn evidence_binding(&self, document: Document) -> Result<Binding> {
+        let definitions = self.evidence?;
+        let (alias, spec) = &definitions.selected[document as usize];
+        let mut limits = Amounts::MAX;
+        limits.set(Quantity::Product, self.limits.bytes);
+        limits.set(Quantity::Depth, self.depth);
+        Ok(Binding::compile(
+            &definitions.registry,
+            alias.clone(),
+            Arc::clone(spec),
+            limits,
+        )?)
+    }
+
+    /// Write `value` through the definition of `document` under the ceilings of
+    /// this context, then check it reads back.
+    pub(super) fn document(&self, document: Document, value: &impl Encode) -> Result<Vec<u8>> {
+        self.check()?;
+        let bytes = self
+            .evidence_binding(document)?
+            .encode(value, self.stop)
+            .map_err(|error| Failure::from(&error));
+        self.check()?;
+        let bytes = bytes?;
+        self.hold_document(&bytes, Code::Evidence)?;
+        Ok(bytes)
+    }
+
+    /// Read `bytes`, which the caller admitted under the ceilings of this
+    /// context, through the definition of `document`. A value outside its
+    /// record is `E_EVIDENCE`.
+    pub(super) fn evidence_of<'b, T: Decode<'b>>(
+        &self,
+        document: Document,
+        bytes: &'b [u8],
+    ) -> Result<T> {
+        let read = self.evidence_binding(document)?.decode(bytes, self.stop);
+        self.check()?;
+        read.map_err(|error| super::evidence::unread(&error, Code::Evidence))
     }
 }
 

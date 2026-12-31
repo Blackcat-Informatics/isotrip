@@ -31,11 +31,11 @@ impl Records {
     fn assets(
         &mut self,
         unit: &Unit,
-        limits: assets::AssetLimits,
+        limits: &FileLimits<'_>,
         stop: &Cancellation,
     ) -> Result<(), Error> {
-        let mut sources = limits.assets.start(stop);
-        let mut bodies = limits.bodies.start(stop);
+        let mut sources = limits.assets.assets.start(stop);
+        let mut bodies = limits.assets.bodies.start(stop);
         for (i, asset) in unit.assets().iter().enumerate() {
             sources
                 .charge(1, asset.media.len())
@@ -49,7 +49,7 @@ impl Records {
                     .min(self.frames.raw_record)
                     .min(self.frames.raw_total),
             };
-            let bytes = assets::encode(asset, fields, stop)?;
+            let bytes = assets::encode(asset, limits.unit.profiles, fields, stop)?;
             bodies
                 .charge(1, bytes.len())
                 .map_err(|e| Error::interrupt(e, 0))?;
@@ -105,6 +105,14 @@ pub fn write_unit(
 ) -> Result<Vec<u8>, Error> {
     checkpoint(stop, 0)?;
     limits.reserve()?;
+    // The unit states its assets under the rules that admitted it. Another
+    // reading of a source would change the expanded view without a loss.
+    if unit.assets().iter().any(|asset| {
+        let target = asset.content(limits.unit.profiles);
+        target.is_some() && target != asset.content(unit.profiles())
+    }) {
+        return Err(Code::Profile.at(0));
+    }
     Unit::validate(unit.explicit(), unit.assets(), limits.unit, stop)
         .map_err(|e| admission(e, 0))?;
     let bytes = stage(unit, mode, &limits, stop)?;
@@ -172,7 +180,7 @@ fn stage(
         }
         Mode::Archive => rdf::write::archive::archive(data, rdf, stop, &mut records)?,
     }
-    records.assets(unit, limits.assets, stop)?;
+    records.assets(unit, limits, stop)?;
     if mode == Mode::Stream {
         records.add(0x7f, 0, Vec::new())?;
     }

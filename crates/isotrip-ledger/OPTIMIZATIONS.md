@@ -6,8 +6,9 @@
 ## Automatic
 
 `LossProfile::builtin` borrows the shared registry. Runtime `record` appends
-in occurrence order. `render_json_in` sorts references to the entries for
-deterministic output.
+in occurrence order. `document_in` sorts references to the entries for
+deterministic output. The document borrows each name and note and clones each
+site, subject and detail list.
 
 ## Opt-in
 
@@ -18,7 +19,8 @@ Account for the entries’ owned fields separately.
 ## Maximum throughput
 
 Build an extended profile once when custom directions apply to many
-conversions. Inspect `entries()` directly for counts and filters. Render the
+conversions. Call `contract` once for each pair, since it copies the
+names of the pair. Inspect `entries()` directly for counts and filters. Render the
 versioned report once per destination format.
 
 ## Minimum memory

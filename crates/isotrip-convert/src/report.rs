@@ -1,24 +1,60 @@
 // SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
-use super::{Preset, Result};
-use isotrip_ledger::{
-    LossDetail, LossEntry, LossGraphName, LossLedger, LossSite, LossSubject, LossValue,
-    isotrip_profile,
+use super::report_document::{
+    self, CarriedRecord, CountRecord, PinRecord, ReaderRecord, RefusalRecord, Report, Returned,
+    StepRecord,
 };
+use super::{Preset, Result};
+use isotrip_format::{LossPlan, LossRule, LossTarget};
+use isotrip_ledger::{
+    LossDefinition, LossDetail, LossEntry, LossGraphName, LossLedger, LossProfile, LossSite,
+    LossSubject, LossValue,
+};
+use isotrip_tree::events;
 use isotrip_wire::Hex;
+use std::borrow::Cow;
 use std::collections::BTreeMap;
-use std::{fmt::Write as _, sync::Arc};
+use std::sync::{Arc, LazyLock};
 use thin_rust_sha2::Sha256;
 
-pub(super) use isotrip_ledger::conversion::{
-    ASSET, DATATYPE, DIRECTION, EMPTY, IDENTITY, LANGUAGE, LIST, MISSING, NULL, SCHEMA, TERM,
-    TRIPLE, UNMAPPED,
-};
-pub(super) use isotrip_ledger::{SCALE, TYPED_FILE};
+pub(super) use isotrip_format::ConversionLoss as Loss;
 
-/// A registered loss code and its note.
-pub(super) type Definition = (&'static str, &'static str);
+/// The losses that a newly bound typed file can realize, written from a unit
+/// or from another typed file.
+pub(super) const TYPED_FILE: &[Loss] = &[
+    Loss::Asset,
+    Loss::Term,
+    Loss::Datatype,
+    Loss::Language,
+    Loss::Direction,
+    Loss::EmptyGraph,
+    Loss::TripleTerm,
+    Loss::Unmapped,
+    Loss::Identity,
+    Loss::Scale,
+];
+
+/// The loss definition of a receiver that selects none.
+pub(super) static INSTALLED_LOSSES: LazyLock<LossPlan> =
+    LazyLock::new(|| isotrip_format::Registry::default().losses());
+
+/// The installed code of a loss.
+#[cfg(test)]
+pub(super) fn code(loss: Loss) -> &'static str {
+    let mut rules = INSTALLED_LOSSES.rules().losses.iter();
+    rules
+        .find(|rule| rule.loss == loss)
+        .map_or("", |rule| rule.code.as_str())
+}
+
+/// The losses that the selected definition states for the target of a step.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Stated {
+    plan: LossPlan,
+    target: LossTarget,
+    profile: LossProfile,
+}
 
 /// The member of a loss entry that states how many occurrences it covers.
 const COUNT: &str = "count";
@@ -63,7 +99,7 @@ impl Operation {
 /// One loss at a place in the selected source: what was lost, what it
 /// concerned and the graph that held it.
 pub(super) struct Occurrence {
-    pub(super) definition: Definition,
+    pub(super) loss: Loss,
     pub(super) subject: LossSubject,
     pub(super) graph: Option<LossGraphName>,
 }
@@ -71,14 +107,9 @@ pub(super) struct Occurrence {
 impl Occurrence {
     /// One occurrence at a numbered place of the source, such as an assertion
     /// row or an asset, counted from one.
-    pub(super) fn at(
-        definition: Definition,
-        kind: &str,
-        index: usize,
-        graph: Option<LossGraphName>,
-    ) -> Self {
+    pub(super) fn at(loss: Loss, kind: &str, index: usize, graph: Option<LossGraphName>) -> Self {
         Self {
-            definition,
+            loss,
             subject: LossSubject::Resource {
                 kind: kind.to_owned(),
                 identifier: index.to_string(),
@@ -90,13 +121,13 @@ impl Occurrence {
 
 /// One occurrence for each of `count` omitted assets.
 pub(super) fn omitted(count: usize) -> impl Iterator<Item = Occurrence> {
-    (1..=count).map(|index| Occurrence::at(ASSET, "asset", index, None))
+    (1..=count).map(|index| Occurrence::at(Loss::Asset, "asset", index, None))
 }
 
 /// The number that an entry states, when it states one.
 fn counted(entry: &LossEntry) -> Option<u64> {
     entry.detail.iter().find_map(|detail| match detail.value {
-        LossValue::Count(count) if detail.name == COUNT => Some(count),
+        LossValue::Count { count } if detail.name == COUNT => Some(count),
         _ => None,
     })
 }
@@ -138,8 +169,9 @@ pub type Definitions = Vec<(super::Direction, Arc<super::Pin>)>;
 ///
 /// A step holds four records, each written at its own moment:
 ///
-/// 1. `contract` is what the registry allows for the pair, written before the
-///    input is read.
+/// 1. `contract` is what the selected loss definition states for the target,
+///    of the losses that the route can cause, written before the input is
+///    read.
 /// 2. `projected` is what inspection of the admitted input predicts, one entry
 ///    for each code with the number of occurrences, written before the target
 ///    exists.
@@ -159,7 +191,7 @@ pub struct Step {
     pub from: String,
     /// Target interpretation.
     pub to: String,
-    local: Option<Arc<isotrip_ledger::LossProfile>>,
+    stated: Option<Arc<Stated>>,
     /// The exact definitions that select the readers and writers of the step,
     /// in the order they apply.
     pub definitions: Definitions,
@@ -184,6 +216,9 @@ pub struct Step {
     pub primary: String,
     /// SHA-256 of the recovery archive, if any.
     pub witness: Option<String>,
+    /// The name of the registration that writes the recovery archive and the
+    /// pin of its definition, if there is an archive.
+    pub witness_file: Option<(String, Arc<super::Pin>)>,
 }
 
 impl Step {
@@ -191,7 +226,7 @@ impl Step {
         Self {
             from: from.into(),
             to: to.into(),
-            local: None,
+            stated: None,
             definitions: Vec::new(),
             preset,
             operation: Operation::Projection,
@@ -201,53 +236,113 @@ impl Step {
             returned: None,
             primary: String::new(),
             witness: None,
+            witness_file: None,
         }
     }
 
-    pub(super) fn for_target(format: &super::Format, preset: Preset) -> Result<Self> {
-        let mut step = Self::new("unit", format.name(), preset);
-        let profile = isotrip_profile();
-        step.local = match format {
-            super::Format::Typed(alias)
-                if profile
-                    .description("unit", format.name(), SCALE.0)
-                    .is_none() =>
-            {
-                Some(Arc::new(isotrip_ledger::typed_profile(alias)?))
-            }
-            super::Format::Rdf(alias)
-                if profile
-                    .description("unit", format.name(), ASSET.0)
-                    .is_none() =>
-            {
-                Some(Arc::new(isotrip_ledger::dataset_profile(alias)?))
-            }
-            super::Format::Matrix(alias) | super::Format::Tree(alias)
-                if profile
-                    .description("unit", format.name(), ASSET.0)
-                    .is_none() =>
-            {
-                Some(Arc::new(isotrip_ledger::record_profile(alias)?))
-            }
-            _ => None,
-        };
+    /// Begin a step whose target realizes the losses that `plan` states for it.
+    pub(super) fn stated(
+        from: &str,
+        to: &str,
+        preset: Preset,
+        plan: &LossPlan,
+        target: LossTarget,
+    ) -> Result<Self> {
+        let rules = plan.rules().losses.iter();
+        let definitions = rules
+            .filter(|rule| rule.targets.contains(&target))
+            .map(|rule| LossDefinition {
+                from: from.to_owned().into(),
+                to: to.to_owned().into(),
+                code: rule.code.clone().into(),
+                description: rule.note.clone().into(),
+            });
+        let mut step = Self::new(from, to, preset);
+        step.stated = Some(Arc::new(Stated {
+            plan: plan.clone(),
+            target,
+            profile: LossProfile::of(definitions)?,
+        }));
         Ok(step)
     }
 
-    fn profile(&self) -> &isotrip_ledger::LossProfile {
-        self.local.as_deref().unwrap_or_else(|| isotrip_profile())
+    pub(super) fn for_target(
+        format: &super::Format,
+        preset: Preset,
+        plan: &LossPlan,
+    ) -> Result<Self> {
+        match format.loss_target() {
+            Some(target) => Self::stated("unit", format.name(), preset, plan, target),
+            None => Ok(Self::new("unit", format.name(), preset)),
+        }
     }
 
-    /// Write the contract and begin an empty prediction.
-    pub(super) fn permit(&mut self, definitions: &[Definition]) {
+    /// State the installed losses for a target of a fixed name.
+    pub(super) fn state_installed(&mut self, target: LossTarget) {
+        self.stated = Some(Arc::new(Stated {
+            plan: INSTALLED_LOSSES.clone(),
+            target,
+            profile: LossProfile::builtin(),
+        }));
+    }
+
+    fn profile(&self) -> &LossProfile {
+        static NONE: LazyLock<LossProfile> = LazyLock::new(LossProfile::default);
+        self.stated.as_deref().map_or(&NONE, |s| &s.profile)
+    }
+
+    /// The code and the note of `loss`. A loss without a rule has the name of
+    /// its variant, so that its refusal can state it. That name starts with a
+    /// capital letter, which no code of a definition can hold, so no other rule
+    /// admits the loss.
+    pub(super) fn spelled(&self, loss: Loss) -> (Cow<'static, str>, Cow<'static, str>) {
+        fn rule(plan: &LossPlan, loss: Loss) -> Option<&LossRule> {
+            plan.rules().losses.iter().find(|rule| rule.loss == loss)
+        }
+        let plan = self.stated.as_deref().map(|stated| &stated.plan);
+        // The installed text lives as long as the program, so a large dataset
+        // copies it for no occurrence.
+        if plan.is_some_and(|plan| plan.explicit_pin().is_none())
+            && let Some(rule) = rule(&INSTALLED_LOSSES, loss)
+        {
+            return (rule.code.as_str().into(), rule.note.as_str().into());
+        }
+        match plan.and_then(|plan| rule(plan, loss)) {
+            Some(rule) => (rule.code.clone().into(), rule.note.clone().into()),
+            None => (
+                format!("{loss:?}").into(),
+                "The loss definition has no rule for this loss.".into(),
+            ),
+        }
+    }
+
+    /// The distinction that the loss with `code` takes away.
+    pub(super) fn distinction(&self, code: &str) -> Option<isotrip_format::Distinction> {
+        let stated = self.stated.as_deref()?;
+        stated
+            .plan
+            .rules()
+            .stated(code)
+            .map(|rule| rule.distinction)
+    }
+
+    /// Write the contract and begin an empty prediction. The contract permits
+    /// those of `losses` that the definition states for the target.
+    pub(super) fn permit(&mut self, losses: &[Loss]) {
+        let admitted = |loss: &&Loss| {
+            let stated = self.stated.as_deref();
+            stated.is_some_and(|s| s.plan.rules().rule(**loss, s.target).is_some())
+        };
         self.contract = LossLedger::contract(
-            definitions
+            losses
                 .iter()
-                .map(|&(code, note)| LossEntry {
+                .filter(admitted)
+                .map(|&loss| self.spelled(loss))
+                .map(|(code, note)| LossEntry {
                     from: self.from.clone().into(),
                     to: self.to.clone().into(),
-                    code: code.into(),
-                    note: note.into(),
+                    code,
+                    note,
                     site: LossSite::Unspecified,
                     subject: LossSubject::Absent,
                     detail: Vec::new(),
@@ -259,18 +354,19 @@ impl Step {
 
     /// Add `count` predicted occurrences of one loss. A prediction of none
     /// states nothing, because the projection already says that it is empty.
-    pub(super) fn predict(&mut self, (code, note): Definition, count: usize) {
+    pub(super) fn predict(&mut self, loss: Loss, count: usize) {
         let Ok(count) = u64::try_from(count) else {
             return;
         };
         if count == 0 {
             return;
         }
+        let (code, note) = self.spelled(loss);
         let projected = Arc::make_mut(self.projected.get_or_insert_default());
         let mut entries = projected.entries().to_vec();
         if let Some(entry) = entries.iter_mut().find(|entry| entry.code == code) {
             if let Some(detail) = entry.detail.iter_mut().find(|detail| detail.name == COUNT)
-                && let LossValue::Count(known) = &mut detail.value
+                && let LossValue::Count { count: known } = &mut detail.value
             {
                 *known = known.saturating_add(count);
             }
@@ -278,8 +374,8 @@ impl Step {
             entries.push(LossEntry {
                 from: self.from.clone().into(),
                 to: self.to.clone().into(),
-                code: code.into(),
-                note: note.into(),
+                code,
+                note,
                 site: LossSite::Stage {
                     name: self.to.clone(),
                 },
@@ -294,20 +390,12 @@ impl Step {
         *projected = rebuilt;
     }
 
-    /// Predict one occurrence for each asset that the target omits.
-    pub(super) fn assets(&mut self, count: usize) {
-        if self.contract.is_empty() {
-            self.permit(&[ASSET]);
-        }
-        self.predict(ASSET, count);
-    }
-
     /// Record what the examined target lost: one entry for each occurrence.
     pub(super) fn observe(&mut self, occurrences: impl IntoIterator<Item = Occurrence>) {
         let permission = self.preset.name();
         let mut observed = LossLedger::new();
         for occurrence in occurrences {
-            let (code, note) = occurrence.definition;
+            let (code, note) = self.spelled(occurrence.loss);
             let mut detail = vec![LossDetail::count(COUNT, 1)];
             if let Some(graph) = occurrence.graph {
                 detail.push(LossDetail::graph("graph", graph));
@@ -316,8 +404,8 @@ impl Step {
             observed.record(LossEntry {
                 from: self.from.clone().into(),
                 to: self.to.clone().into(),
-                code: code.into(),
-                note: note.into(),
+                code,
+                note,
                 site: LossSite::Stage {
                     name: self.to.clone(),
                 },
@@ -574,14 +662,21 @@ impl Refusal {
     /// # Errors
     /// Reject occurrences that cannot be rendered.
     pub fn json(&self) -> Result<String> {
-        render(&self.evidence, Some(self))
+        render(installed()?, &self.evidence, Some(self))
+    }
+
+    /// Render the evidence and the refusal as [`Ledger::records_under`] does.
+    /// # Errors
+    /// Reject occurrences that cannot be rendered and a withdrawn writer.
+    pub fn records_under(&self, definition: &events::Binding) -> Result<String> {
+        render(definition, &self.evidence, Some(self))
     }
 
     /// Render the evidence and the refusal as an RDF report.
     /// # Errors
     /// Reject a report that the RDF writer cannot verify.
     pub fn trig(&self) -> Result<String> {
-        crate::rdf_report::trig(&self.evidence, Some(self))
+        crate::rdf_report::dataset(&self.evidence, Some(self))
     }
 }
 
@@ -928,89 +1023,47 @@ impl Ledger {
     /// Render the ordered report: the operation and the four records of each
     /// step, the losses that stand from earlier steps and the count view. A
     /// `returned` record with the same entries as `realized` is the string
-    /// `"realized"`. Each step is checked and rendered in the isotrip loss
-    /// profile.
+    /// `"realized"`. Each step is checked and rendered in the losses that its
+    /// own definition states.
     /// # Errors
-    /// Reject occurrences outside the isotrip loss profile.
+    /// Reject occurrences that the definition of their step does not state.
     pub fn json(&self) -> Result<String> {
-        render(self, None)
+        render(installed()?, self, None)
+    }
+
+    /// Render the report of [`Ledger::json`] through `definition`, which a
+    /// receiver selected in place of the installed one. A recovery needs the
+    /// same definition, since it compares the exact bytes.
+    /// # Errors
+    /// Reject occurrences that the definition of their step does not state and
+    /// a withdrawn writer.
+    pub fn records_under(&self, definition: &events::Binding) -> Result<String> {
+        render(definition, self, None)
     }
 }
 
-fn quote(text: &str) -> Result<String> {
-    let mut out = Vec::new();
-    isotrip_value::encode(&isotrip_value::json::Json::default(), &text, &mut out)?;
-    Ok(String::from_utf8(out)?)
+/// The installed definition of a conversion report.
+pub(super) fn installed() -> std::result::Result<&'static events::Binding, isotrip_format::Code> {
+    static INSTALLED: LazyLock<std::result::Result<events::Binding, isotrip_format::Code>> =
+        LazyLock::new(|| events::installed(report_document::DEFINITION));
+    INSTALLED.as_ref().map_err(|code| *code)
 }
 
-fn ledger_json(profile: &isotrip_ledger::LossProfile, ledger: Option<&Arc<LossLedger>>) -> String {
-    ledger.map_or_else(
-        || "null".to_owned(),
-        |ledger| ledger.render_json_in(profile),
-    )
-}
-
-/// The members of the `carried` array of step `i`.
-fn carried_json(ledger: &Ledger, i: usize) -> Result<String> {
-    let mut carried = String::new();
-    for (n, group) in ledger.carried(i).into_iter().enumerate() {
-        if n > 0 {
-            carried.push(',');
-        }
-        write!(
-            carried,
-            r#"{{"origin":{},"code":{}"#,
-            group.origin,
-            quote(group.code)?
-        )?;
-        if let Some(count) = group.count {
-            write!(carried, r#","count":{count}"#)?;
-        }
-        if let Some(archive) = group.archive {
-            write!(carried, r#","archive":"{archive}""#)?;
-        }
-        carried.push('}');
-    }
-    Ok(carried)
-}
-
-impl Ledger {
-    /// The exact report bytes that [`Ledger::json`] renders.
-    pub(crate) fn report_bytes(&self) -> Result<Vec<u8>> {
-        render(self, None).map(String::into_bytes)
-    }
-}
-
-/// The definitions of a step, each as its direction and its canonical pin.
-fn pins_text(step: &Step) -> Result<String> {
-    let mut out = String::from("[");
-    for (i, (direction, pin)) in step.definitions.iter().enumerate() {
-        if i > 0 {
-            out.push(',');
-        }
-        let direction = match direction {
-            super::Direction::Read => "read",
-            super::Direction::Write => "write",
-            super::Direction::Edit => "edit",
-        };
-        write!(
-            out,
-            r#"{{"direction":"{direction}","pin":"{}"}}"#,
-            Hex(&isotrip_format::canonical(pin.as_ref())?)
-        )?;
-    }
-    out.push(']');
-    Ok(out)
-}
-
-/// The `primary` of each step that a rendered report states, in order. A quote
-/// inside a string is escaped, so the marker occurs only as a member name.
-pub(super) fn step_digests(report: &[u8]) -> impl Iterator<Item = &str> {
-    std::str::from_utf8(report)
-        .unwrap_or_default()
-        .split(r#""primary":""#)
-        .skip(1)
-        .map_while(|rest| rest.split('"').next())
+/// The `primary` of each step that `report` states under `definition`, in
+/// order. A report that the definition does not read claims nothing true.
+pub(super) fn step_digests(
+    definition: &events::Binding,
+    report: &[u8],
+    stop: &isotrip_format::Cancellation,
+) -> Result<impl Iterator<Item = String> + use<>> {
+    let claims: report_document::Claims =
+        definition
+            .decode(report, stop)
+            .map_err(|error| match error.code() {
+                isotrip_format::Code::Type => isotrip_format::Code::Evidence.into(),
+                _ => super::Error::from(error),
+            })?;
+    Ok(claims.steps.into_iter().map(|step| step.primary))
 }
 
 /// Whether `text` spells a SHA-256 in lowercase hexadecimal.
@@ -1018,90 +1071,134 @@ fn digest_text(text: &str) -> bool {
     text.len() == 64 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-fn render(ledger: &Ledger, refusal: Option<&Refusal>) -> Result<String> {
-    let mut out = String::from(r#"{"version":3,"status":"#);
-    match refusal {
-        None => out.push_str(r#""committed""#),
-        Some(refusal) => write!(
-            out,
-            r#""refused","refusal":{{"code":"{}","loss":{},"step":{},"occurrence":{},"reason":{}}}"#,
-            refusal.code,
-            quote(&refusal.loss)?,
-            refusal.step,
-            quote(&refusal.occurrence)?,
-            quote(&refusal.reason)?,
-        )?,
+/// The records of the definitions that select a step, each with its direction
+/// and canonical pin.
+fn pin_records(step: &Step) -> Result<Vec<PinRecord>> {
+    // A target that is an archive already names the definition of its witness.
+    let witness = step
+        .witness_file
+        .iter()
+        .map(|(_, pin)| (super::Direction::Write, Arc::clone(pin)))
+        .filter(|written| !step.definitions.contains(written));
+    step.definitions
+        .iter()
+        .cloned()
+        .chain(witness)
+        .map(|(direction, pin)| {
+            let direction = match direction {
+                super::Direction::Read => "read",
+                super::Direction::Write => "write",
+                super::Direction::Edit => "edit",
+            };
+            Ok(PinRecord {
+                direction: direction.to_owned(),
+                pin: Hex(&isotrip_format::canonical(pin.as_ref())?).to_string(),
+            })
+        })
+        .collect()
+}
+
+fn step_record<'a>(
+    ledger: &'a Ledger,
+    i: usize,
+    step: &'a Step,
+    checked: bool,
+) -> Result<StepRecord<'a>> {
+    let profile = step.profile();
+    // Refusal evidence may hold the very loss that the registry lacks.
+    if checked {
+        for observed in [&step.realized, &step.returned].into_iter().flatten() {
+            isotrip_ledger::check_ledger_sound_in(profile, observed, &step.from, &step.to)
+                .map_err(isotrip_ledger::LossSoundnessError::into_owned)?;
+        }
     }
-    out.push_str(r#","steps":["#);
-    for (i, s) in ledger.steps.iter().enumerate() {
-        let profile = s.profile();
-        // Refusal evidence may hold the very loss that the registry lacks.
-        if refusal.is_none() {
-            for observed in [&s.realized, &s.returned].into_iter().flatten() {
-                isotrip_ledger::check_ledger_sound_in(profile, observed, &s.from, &s.to)
-                    .map_err(isotrip_ledger::LossSoundnessError::into_owned)?;
-            }
-        }
-        if i > 0 {
-            out.push(',');
-        }
-        let witness = s
-            .witness
-            .as_ref()
-            .map_or_else(|| "null".into(), |v| format!(r#""{v}""#));
-        let carried = carried_json(ledger, i)?;
-        let pins = pins_text(s)?;
-        let contract = s.contract.render_json_in(profile);
-        let projected = ledger_json(profile, s.projected.as_ref());
-        let realized = ledger_json(profile, s.realized.as_ref());
-        // A record with the same entries as `realized` names it instead, so
-        // that no occurrence is written twice.
-        let returned = if s.returned.is_some() && s.returned == s.realized {
-            r#""realized""#.to_owned()
+    let document = |record: Option<&'a Arc<LossLedger>>| record.map(|r| r.document_in(profile));
+    let returned = if step.returned.is_some() && step.returned == step.realized {
+        Returned::Realized
+    } else {
+        Returned::Record(document(step.returned.as_ref()))
+    };
+    let carried = ledger
+        .carried(i)
+        .into_iter()
+        .map(|group| {
+            Ok(CarriedRecord {
+                origin: u64::try_from(group.origin)?,
+                code: group.code.to_owned(),
+                count: group.count,
+                archive: group.archive.map(str::to_owned),
+            })
+        })
+        .collect::<Result<_>>()?;
+    Ok(StepRecord {
+        from: step.from.clone(),
+        to: step.to.clone(),
+        preset: format!("{:?}", step.preset),
+        operation: step.operation.name().to_owned(),
+        primary: step.primary.clone(),
+        witness: step.witness.clone(),
+        pins: pin_records(step)?,
+        contract: step.contract.document_in(profile),
+        projected: document(step.projected.as_ref()),
+        realized: document(step.realized.as_ref()),
+        returned,
+        carried,
+    })
+}
+
+/// The bytes that `definition` gives the report of `ledger`.
+fn render(
+    definition: &events::Binding,
+    ledger: &Ledger,
+    refusal: Option<&Refusal>,
+) -> Result<String> {
+    let steps = ledger
+        .steps
+        .iter()
+        .enumerate()
+        .map(|(i, step)| step_record(ledger, i, step, refusal.is_none()))
+        .collect::<Result<_>>()?;
+    let reader = match &ledger.reader {
+        None => None,
+        Some((alias, pin)) => Some(ReaderRecord {
+            carrier: alias.name.clone(),
+            pin: Hex(&isotrip_format::canonical(pin)?).to_string(),
+        }),
+    };
+    let report = Report {
+        version: report_document::VERSION,
+        status: if refusal.is_none() {
+            "committed"
         } else {
-            ledger_json(profile, s.returned.as_ref())
-        };
-        out.reserve(contract.len() + projected.len() + realized.len() + returned.len() + 360);
-        write!(
-            out,
-            r#"{{"from":"{}","to":"{}","preset":"{:?}","operation":"{}","primary":"{}","witness":{witness},"pins":{pins},"contract":{contract},"projected":{projected},"realized":{realized},"returned":{returned},"carried":[{carried}]}}"#,
-            s.from,
-            s.to,
-            s.preset,
-            s.operation.name(),
-            s.primary
-        )?;
-    }
-    out.push_str(r#"],"reader":"#);
-    match &ledger.reader {
-        None => out.push_str("null"),
-        Some((alias, pin)) => write!(
-            out,
-            r#"{{"carrier":{},"pin":"{}"}}"#,
-            quote(&alias.name)?,
-            Hex(&isotrip_format::canonical(pin)?),
-        )?,
-    }
-    out.push_str(r#","counts":["#);
-    for (n, row) in ledger.counts().into_iter().enumerate() {
-        if n > 0 {
-            out.push(',');
+            "refused"
         }
-        write!(
-            out,
-            r#"{{"from":{},"to":{},"code":{},"note":{}"#,
-            quote(&row.from)?,
-            quote(&row.to)?,
-            quote(&row.code)?,
-            quote(&row.note)?
-        )?;
-        if let Some(count) = row.count {
-            write!(out, r#","count":{count}"#)?;
-        }
-        out.push('}');
-    }
-    out.push_str("]}");
-    Ok(out)
+        .to_owned(),
+        refusal: match refusal {
+            None => None,
+            Some(refusal) => Some(RefusalRecord {
+                code: refusal.code.to_owned(),
+                loss: refusal.loss.clone(),
+                step: u64::try_from(refusal.step)?,
+                occurrence: refusal.occurrence.clone(),
+                reason: refusal.reason.clone(),
+            }),
+        },
+        steps,
+        reader,
+        counts: ledger
+            .counts()
+            .into_iter()
+            .map(|row| CountRecord {
+                from: row.from,
+                to: row.to,
+                code: row.code,
+                note: row.note,
+                count: row.count,
+            })
+            .collect(),
+    };
+    let bytes = definition.encode(&report, &isotrip_format::Cancellation::default())?;
+    Ok(String::from_utf8(bytes)?)
 }
 
 impl Ledger {
@@ -1111,6 +1208,65 @@ impl Ledger {
     /// # Errors
     /// Reject a report that the RDF writer cannot verify.
     pub fn trig(&self) -> Result<String> {
-        crate::rdf_report::trig(self, None)
+        crate::rdf_report::dataset(self, None)
+    }
+}
+
+/// A form of a report, which a registered definition names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReportForm {
+    /// Records with named members.
+    Records,
+    /// An RDF dataset with a named graph.
+    Dataset,
+}
+
+impl ReportForm {
+    /// The form that `name` states: a name of the registered dataset grammar, or
+    /// a name or the media type suffix of the registered report.
+    #[must_use]
+    pub fn named(name: &str) -> Option<Self> {
+        let dataset = isotrip_rdf::internal(isotrip_format::DatasetUse::Exchange);
+        if dataset.alias().recognizes(name) {
+            return Some(Self::Dataset);
+        }
+        isotrip_format::catalog()
+            .carriers()
+            .filter(|(_, spec)| spec.id == report_document::DEFINITION)
+            .any(|(alias, _)| {
+                let suffix = alias.media.rsplit_once('+').map(|(_, suffix)| suffix);
+                alias.recognizes(name) || suffix == Some(name)
+            })
+            .then_some(Self::Records)
+    }
+}
+
+fn formed(form: ReportForm, ledger: &Ledger, refusal: Option<&Refusal>) -> Result<String> {
+    match form {
+        ReportForm::Records => render(installed()?, ledger, refusal),
+        ReportForm::Dataset => crate::rdf_report::dataset(ledger, refusal),
+    }
+}
+
+impl Ledger {
+    /// Render the report in `form` under the installed definition. A receiver
+    /// that selected another one uses [`Ledger::records_under`].
+    /// # Errors
+    /// Reject occurrences that cannot be rendered and a dataset that its writer
+    /// cannot verify.
+    pub fn report(&self, form: ReportForm) -> Result<String> {
+        formed(form, self, None)
+    }
+}
+
+impl Refusal {
+    /// Render the evidence and the refusal in `form` under the installed
+    /// definition. A receiver that selected another one uses
+    /// [`Refusal::records_under`].
+    /// # Errors
+    /// Reject occurrences that cannot be rendered and a dataset that its writer
+    /// cannot verify.
+    pub fn report(&self, form: ReportForm) -> Result<String> {
+        formed(form, &self.evidence, Some(self))
     }
 }

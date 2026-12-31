@@ -7,7 +7,8 @@
 
 use super::octets_engine;
 use super::*;
-use crate::report::{Definition, E_EVIDENCE, E_LOSS, Occurrence};
+use crate::report::{E_EVIDENCE, E_LOSS, Loss, Occurrence, code};
+use isotrip_format::LossTarget;
 use isotrip_ledger::{LossGraphName, LossValue};
 use purrdf_core::TermRef;
 use std::collections::{BTreeMap, BTreeSet};
@@ -47,11 +48,18 @@ fn counts(ledger: &Ledger, to: &str) -> BTreeMap<String, Option<u64>> {
         .collect()
 }
 
-fn known(pairs: &[(Definition, u64)]) -> BTreeMap<String, Option<u64>> {
+fn known(pairs: &[(Loss, u64)]) -> BTreeMap<String, Option<u64>> {
     pairs
         .iter()
-        .map(|&((code, _), count)| (code.to_owned(), Some(count)))
+        .map(|&(loss, count)| (code(loss).to_owned(), Some(count)))
         .collect()
+}
+
+/// A step that states the installed losses for a target of this kind.
+fn permitting(to: &str, target: LossTarget) -> Step {
+    let mut step = Step::new("unit", to, Preset::Useful);
+    step.state_installed(target);
+    step
 }
 
 fn observed(step: &Step) -> Result<&LossLedger> {
@@ -222,13 +230,13 @@ fn carried_agree(json: &BTreeMap<String, String>, rdf: &Statements, report: &str
 
 #[test]
 fn observation_is_compared_with_the_contract_and_the_prediction() {
-    let checked = |contract: &[Definition], predicted: usize, observed: &[Definition]| {
-        let mut step = Step::new("unit", "json", Preset::Useful);
+    let checked = |contract: &[Loss], predicted: usize, observed: &[Loss]| {
+        let mut step = permitting("json", LossTarget::Records);
         if contract.is_empty() {
             step.exact();
         } else {
             step.permit(contract);
-            step.predict(report::TERM, predicted);
+            step.predict(Loss::Term, predicted);
         }
         step.observe(
             observed
@@ -240,11 +248,11 @@ fn observation_is_compared_with_the_contract_and_the_prediction() {
             .check(&step)
             .map_err(|refused| (refused.code, refused.reason, refused.loss))
     };
-    let refused = |code, reason: &str, loss: Definition| {
-        Err::<(), _>((code, reason.to_owned(), loss.0.to_owned()))
+    let refused = |kind, reason: &str, loss: Loss| {
+        Err::<(), _>((kind, reason.to_owned(), code(loss).to_owned()))
     };
-    let term = report::TERM;
-    let allowed = [term, report::LANGUAGE];
+    let term = Loss::Term;
+    let allowed = [term, Loss::Language];
     assert_eq!(checked(&allowed, 2, &[term, term]), Ok(()));
     assert_eq!(
         checked(&allowed, 1, &[term, term]),
@@ -252,8 +260,8 @@ fn observation_is_compared_with_the_contract_and_the_prediction() {
     );
     assert_eq!(checked(&[term], 1, &[term]), Ok(()));
     assert_eq!(
-        checked(&[term], 1, &[term, report::LANGUAGE]),
-        refused(E_LOSS, "undeclared loss", report::LANGUAGE)
+        checked(&[term], 1, &[term, Loss::Language]),
+        refused(E_LOSS, "undeclared loss", Loss::Language)
     );
     assert_eq!(checked(&[], 0, &[]), Ok(()));
     assert_eq!(
@@ -285,32 +293,26 @@ fn a_permitted_loss_that_does_not_occur_counts_zero_and_an_unobserved_one_counts
     assert_eq!(step.contract.entries().len(), 1);
     assert!(step.projected.as_deref().is_some_and(LossLedger::is_empty));
     assert!(observed(step)?.is_empty());
-    assert_eq!(
-        counts(&exact.ledger, "trig12"),
-        known(&[(report::ASSET, 0)])
-    );
+    assert_eq!(counts(&exact.ledger, "trig12"), known(&[(Loss::Asset, 0)]));
     assert_eq!(scalars(&exact.ledger.json()?)?["/counts/0/count"], "0");
     let covered = engine.read(Format::matrix(), b"a\r\n1\r\n")?;
     let lossy = engine.export(&covered, &trig, Preset::Useful)?;
-    assert_eq!(
-        counts(&lossy.ledger, "trig12"),
-        known(&[(report::ASSET, 1)])
-    );
+    assert_eq!(counts(&lossy.ledger, "trig12"), known(&[(Loss::Asset, 1)]));
     let strict = refusal(
         engine
             .export(&covered, &trig, Preset::Strict)
             .expect_err("a strict asset drop"),
     )?;
     assert_eq!(strict.code, E_LOSS);
-    let mut unexamined = Step::new("unit", "json", Preset::Useful);
-    unexamined.permit(&[report::TERM]);
+    let mut unexamined = permitting("json", LossTarget::Records);
+    unexamined.permit(&[Loss::Term]);
     let refused = Ledger::default()
         .check(&unexamined)
         .expect_err("an unexamined target");
     assert_eq!(refused.code, E_EVIDENCE);
-    assert_eq!(counts(&refused.evidence, "json")[report::TERM.0], None);
+    assert_eq!(counts(&refused.evidence, "json")[code(Loss::Term)], None);
     let json = scalars(&refused.json()?)?;
-    assert_eq!(json["/counts/0/code"], report::TERM.0);
+    assert_eq!(json["/counts/0/code"], code(Loss::Term));
     assert!(!json.contains_key("/counts/0/count"));
     Ok(())
 }
@@ -330,13 +332,13 @@ fn losses_are_partitioned_by_cause_once_per_occurrence() -> Result<()> {
     assert_eq!(
         counts(&all.ledger, "json"),
         known(&[
-            (report::ASSET, 0),
-            (report::TERM, 7),
-            (report::DATATYPE, 0),
-            (report::LANGUAGE, 1),
-            (report::DIRECTION, 1),
-            (report::TRIPLE, 2),
-            (report::EMPTY, 1),
+            (Loss::Asset, 0),
+            (Loss::Term, 7),
+            (Loss::Datatype, 0),
+            (Loss::Language, 1),
+            (Loss::Direction, 1),
+            (Loss::TripleTerm, 2),
+            (Loss::EmptyGraph, 1),
         ])
     );
     let fields = [field("label", "urn:label"), field("code", "urn:code")];
@@ -352,24 +354,24 @@ fn losses_are_partitioned_by_cause_once_per_occurrence() -> Result<()> {
     assert_eq!(
         counts(&mapped.ledger, "csv"),
         known(&[
-            (report::ASSET, 0),
-            (report::TERM, 3),
-            (report::DATATYPE, 0),
-            (report::LANGUAGE, 1),
-            (report::DIRECTION, 1),
-            (report::TRIPLE, 0),
-            (report::EMPTY, 1),
-            (report::SCHEMA, 1),
-            (report::UNMAPPED, 4),
-            (report::MISSING, 1),
-            (report::IDENTITY, 2),
+            (Loss::Asset, 0),
+            (Loss::Term, 3),
+            (Loss::Datatype, 0),
+            (Loss::Language, 1),
+            (Loss::Direction, 1),
+            (Loss::TripleTerm, 0),
+            (Loss::EmptyGraph, 1),
+            (Loss::Schema, 1),
+            (Loss::Unmapped, 4),
+            (Loss::Missing, 1),
+            (Loss::Identity, 2),
         ])
     );
     // Each assertion is charged once: as carried text or as unmapped.
     let realized = observed(&mapped.ledger.steps()[0])?;
     let mut rows = BTreeMap::new();
     for entry in realized.entries() {
-        if entry.code == report::TERM.0 || entry.code == report::UNMAPPED.0 {
+        if entry.code == code(Loss::Term) || entry.code == code(Loss::Unmapped) {
             *rows.entry(entry.subject.text()).or_insert(0) += 1;
         }
     }
@@ -381,17 +383,21 @@ fn losses_are_partitioned_by_cause_once_per_occurrence() -> Result<()> {
             .iter()
             .filter(|entry| entry.code == code)
             .filter(|entry| {
-                entry
-                    .detail
-                    .iter()
-                    .any(|detail| detail.value == LossValue::Graph(graph.clone()))
+                entry.detail.iter().any(|detail| {
+                    detail.value
+                        == LossValue::Graph {
+                            graph: graph.clone(),
+                        }
+                })
             })
             .count()
     };
-    let excluded = LossGraphName::Iri("urn:excluded".to_owned());
-    assert_eq!(in_graph(report::UNMAPPED.0, &excluded), 3);
-    assert_eq!(in_graph(report::UNMAPPED.0, &LossGraphName::Default), 1);
-    assert_eq!(in_graph(report::DIRECTION.0, &LossGraphName::Default), 1);
+    let excluded = LossGraphName::Iri {
+        value: "urn:excluded".to_owned(),
+    };
+    assert_eq!(in_graph(code(Loss::Unmapped), &excluded), 3);
+    assert_eq!(in_graph(code(Loss::Unmapped), &LossGraphName::Default), 1);
+    assert_eq!(in_graph(code(Loss::Direction), &LossGraphName::Default), 1);
     Ok(())
 }
 
@@ -432,7 +438,7 @@ fn irreversible_losses_survive_gzip_and_a_later_repack() -> Result<()> {
         &first.ledger,
         &packed,
         &first.primary,
-        &Format::Itp.into(),
+        &Format::unit().into(),
         Preset::Useful,
     )?;
     assert_eq!(
@@ -446,7 +452,7 @@ fn irreversible_losses_survive_gzip_and_a_later_repack() -> Result<()> {
     assert_eq!(standing.len(), lost);
     assert!(standing.iter().all(|carried| carried.origin == 1));
     assert_eq!(repacked.ledger.count(), lost);
-    assert_eq!(counts(&repacked.ledger, "json")[report::TERM.0], Some(7));
+    assert_eq!(counts(&repacked.ledger, "json")[code(Loss::Term)], Some(7));
     agree(&engine, &repacked.ledger)?;
     let substituted = refusal(
         engine
@@ -454,7 +460,7 @@ fn irreversible_losses_survive_gzip_and_a_later_repack() -> Result<()> {
                 &first.ledger,
                 &packed,
                 &repacked.primary,
-                &Format::Itp.into(),
+                &Format::unit().into(),
                 Preset::Useful,
             )
             .expect_err("a product of another ledger"),
@@ -480,6 +486,20 @@ fn irreversible_losses_survive_gzip_and_a_later_repack() -> Result<()> {
     );
     assert_eq!(sidecar.ledger.standing(2), []);
     agree(&engine, &sidecar.ledger)?;
+    check_witness_identity(&engine, &sidecar.ledger)
+}
+
+fn check_witness_identity(engine: &Engine<'_>, ledger: &Ledger) -> Result<()> {
+    let mut renamed = ledger.clone();
+    let (name, _) = renamed
+        .steps
+        .iter_mut()
+        .find_map(|step| step.witness_file.as_mut())
+        .ok_or("missing witness registration")?;
+    name.push_str("-other");
+    let original = statements(engine, &ledger.trig()?)?;
+    let changed = statements(engine, &renamed.trig()?)?;
+    assert_ne!(report_node(&original)?, report_node(&changed)?);
     Ok(())
 }
 
@@ -504,7 +524,7 @@ fn a_repack_names_the_archive_of_the_earlier_operation() -> Result<()> {
         &sidecar.ledger,
         &packed,
         &sidecar.primary,
-        &Format::Itp.into(),
+        &Format::unit().into(),
         Preset::Useful,
     )?;
     assert!(again.witness.is_none());
@@ -526,7 +546,7 @@ fn a_repack_names_the_archive_of_the_earlier_operation() -> Result<()> {
     );
     agree(&engine, &again.ledger)?;
     let missing = engine
-        .recover(&again, &Format::Itp.into())
+        .recover(&again, &Format::unit().into())
         .expect_err("a product without the archive of its own operation");
     assert!(missing.to_string().contains("missing recovery archive"));
     engine.recover(&sidecar, &packed)?;
@@ -619,10 +639,10 @@ fn a_target_that_carries_less_than_predicted_is_refused_with_its_evidence() -> R
     assert!(observed(admitted)?.is_empty());
     assert_eq!(written.contract.entries().len(), 1);
     let predicted = written.projected.as_deref().ok_or("no prediction")?;
-    assert_eq!(report::occurrences(predicted, report::ASSET.0), Some(1));
+    assert_eq!(report::occurrences(predicted, code(Loss::Asset)), Some(1));
     assert!(written.realized.is_none() && written.returned.is_none());
     assert_eq!(written.primary, "");
-    assert_eq!(counts(&refused.evidence, "json")[report::ASSET.0], None);
+    assert_eq!(counts(&refused.evidence, "json")[code(Loss::Asset)], None);
     // The loss does not depend on the values. Equal cells lose a column
     // too, and the first record of a larger table is the one refused.
     for table in [&b"a,a\r\n1,1\r\n"[..], b"a,a\r\n1,1\r\n1,2\r\n"] {
@@ -668,10 +688,7 @@ fn a_target_that_carries_less_than_predicted_is_refused_with_its_evidence() -> R
     assert_eq!(carried.primary, br#"[{"a":"1","b":"1"}]"#);
     let carried = engine.convert(&csv, b"a,b\r\n1,2\r\n", &json, Preset::Useful)?;
     assert_eq!(carried.primary, br#"[{"a":"1","b":"2"}]"#);
-    assert_eq!(
-        counts(&carried.ledger, "json"),
-        known(&[(report::ASSET, 1)])
-    );
+    assert_eq!(counts(&carried.ledger, "json"), known(&[(Loss::Asset, 1)]));
     Ok(())
 }
 
@@ -745,7 +762,7 @@ fn exact_routes_keep_the_full_report_and_refusals_deliver_nothing() -> Result<()
     let archived = engine.convert(
         &Format::tree().into(),
         br#"{"a":"1"}"#,
-        &Format::Itp.into(),
+        &Format::unit().into(),
         Preset::Strict,
     )?;
     assert_eq!(archived.ledger.steps().len(), 2);
@@ -760,7 +777,7 @@ fn exact_routes_keep_the_full_report_and_refusals_deliver_nothing() -> Result<()
     let parsed = engine.convert(
         &trig_source(),
         PARTITION.as_bytes(),
-        &Format::Itp.into(),
+        &Format::unit().into(),
         Preset::Strict,
     )?;
     let [admitted, written] = parsed.ledger.steps() else {
@@ -822,8 +839,8 @@ fn exact_routes_keep_the_full_report_and_refusals_deliver_nothing() -> Result<()
 
 #[test]
 fn a_changed_dataset_is_an_evidence_refusal_and_other_errors_pass_through() -> Result<()> {
-    let mut step = Step::new("unit", "nquads12", Preset::Useful);
-    step.permit(&[report::ASSET]);
+    let mut step = permitting("nquads12", LossTarget::Dataset);
+    step.permit(&[Loss::Asset]);
     step.observe(report::omitted(1));
     let refused = refusal(report::refused_by_writer(
         isotrip_rdf::Error::Mismatch.into(),
@@ -840,5 +857,94 @@ fn a_changed_dataset_is_an_evidence_refusal_and_other_errors_pass_through() -> R
     assert!(written.projected.is_some());
     let other = report::refused_by_writer("a failed view".into(), &step);
     assert_eq!(other.to_string(), "a failed view");
+    Ok(())
+}
+
+#[test]
+fn rdf_entries_follow_declared_distinctions_and_omit_unregistered_losses() -> Result<()> {
+    use isotrip_format::{Amounts, Distinction, Registry, Store, artifact};
+    let stop = Cancellation::default();
+    let mut rules = Registry::default().losses().rules().clone();
+    let mut names = BTreeSet::new();
+    for kind in [
+        Some(Distinction::Physical),
+        Some(Distinction::Contextual),
+        None,
+    ] {
+        if let Some(kind) = kind {
+            rules
+                .losses
+                .iter_mut()
+                .find(|r| r.loss == Loss::Asset)
+                .ok_or("asset rule")?
+                .distinction = kind;
+        } else {
+            rules.losses.retain(|r| r.loss != Loss::Asset);
+        }
+        let (pin, bytes) = artifact("urn:example:losses", "1", &rules)?;
+        let files = Store::from([(pin.clone(), bytes)]);
+        let mut registry = Registry::default();
+        registry.select_losses(&pin, &files, &mut Amounts::PORTABLE.clone(), &stop)?;
+        let engine = Engine::new(&stop)
+            .with_physical(Physical::portable_documents().losses(registry.losses()));
+        let result = engine.convert(
+            &Format::matrix().into(),
+            b"a,b\r\n1,2\r\n",
+            &trig_source(),
+            Preset::Useful,
+        );
+        if kind.is_some() {
+            let rdf = statements(&engine, &result?.ledger.trig()?)?;
+            assert!(names.insert(report_node(&rdf)?.to_owned()));
+        } else {
+            let refused = refusal(result.expect_err("missing asset rule"))?;
+            assert_eq!(refused.loss, "Asset");
+            assert_eq!(scalars(&refused.json()?)?["/refusal/loss"], "Asset");
+            let rdf = statements(&engine, &refused.trig()?)?;
+            assert!(rdf.iter().any(|(_, p, _)| p.ends_with("reportSubject")));
+            assert!(rdf.iter().any(|(_, _, o)| o.ends_with("refusalLoss")));
+            assert!(!rdf.iter().any(|(_, _, o)| o == "Asset"));
+        }
+    }
+    Ok(())
+}
+
+/// The RDF report names the distinction that the selected definition gives a
+/// loss, beside the code of that definition.
+#[test]
+fn an_rdf_report_names_the_distinction_of_the_selected_definition() -> Result<()> {
+    use isotrip_format::{Amounts, Pin, Registry, Store};
+    let stop = Cancellation::default();
+    let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/definitions/");
+    let read = |name: &str| std::fs::read(format!("{folder}{name}"));
+    let held = read("losses-renamed.pin")?;
+    let pin: Pin = isotrip_format::unpack(&held, held.len())?;
+    let files = Store::from([(pin.clone(), read("losses-renamed.cbor")?)]);
+    let mut registry = Registry::default();
+    registry.select_losses(&pin, &files, &mut Amounts::PORTABLE.clone(), &stop)?;
+    let supplied =
+        Engine::new(&stop).with_physical(Physical::portable_documents().losses(registry.losses()));
+    for (engine, code, kind) in [
+        (Engine::new(&stop), "source-cover-omitted", "Physical"),
+        (supplied, "example-source-cover-omitted", "Contextual"),
+    ] {
+        let target = Format::Rdf(isotrip_format::Alias::lookup("nquads12")?).into();
+        let product = engine.convert(
+            &Format::matrix().into(),
+            b"a,b\r\n1,2\r\n",
+            &target,
+            Preset::Useful,
+        )?;
+        let rdf = statements(&engine, &product.ledger.trig()?)?;
+        let named: BTreeSet<_> = rdf
+            .iter()
+            .filter(|(node, property, _)| {
+                node.ends_with(&format!(":{code}"))
+                    && *property == format!("{GMEOW}affectedFeature")
+            })
+            .map(|(_, _, kind)| kind.as_str())
+            .collect();
+        assert_eq!(named, [format!("{GMEOW}distinction{kind}").as_str()].into());
+    }
     Ok(())
 }
