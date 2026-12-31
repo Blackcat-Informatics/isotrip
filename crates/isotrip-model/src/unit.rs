@@ -6,7 +6,7 @@
 use std::{convert::Infallible, fmt::NumBuffer, num::NonZeroU64, sync::Arc};
 
 use isotrip_core::Budget;
-use isotrip_format::AssetRule;
+use isotrip_format::{AssetContent, AssetRule};
 use isotrip_gpd::{Bounds, Engine, Typed};
 use purrdf_core::{
     BlankScope, QuadIds, RdfDataset, RdfDatasetBuilder, TermId,
@@ -397,20 +397,27 @@ impl Unit {
         let mut engine = Engine::new(&mut budget, options.bounds);
         let value = engine.read_view(view, options.expected.first().map(|(_, pin)| *pin))?;
         let json = engine.representative(&value)?;
-        let binding = engine.write_binding(1, 1, json.as_bytes(), value.declaration().text())?;
-        let asset = |profile, source: String| Asset {
-            profile,
-            media: "application/json".to_owned(),
-            source: source.into_bytes(),
-        };
+        let values = AssetRule::reading(options.profiles, AssetContent::Values)
+            .ok_or(UnitError::Profile {
+                key: 1,
+                reason: "no rule reads a tree of values",
+            })?
+            .profile;
+        let binding =
+            engine.write_binding(1, values, json.as_bytes(), value.declaration().text())?;
+        let values = Asset::reading(options.profiles, AssetContent::Values, json.into_bytes())
+            .ok_or(UnitError::Profile {
+                key: 1,
+                reason: "no rule reads a tree of values",
+            })?;
+        let typed = Asset::reading(options.profiles, AssetContent::Typed, binding.into_bytes())
+            .ok_or(UnitError::Profile {
+                key: 2,
+                reason: "no rule binds a typed value",
+            })?;
         options.input = budget.remaining();
         let empty = freeze(RdfDatasetBuilder::new())?;
-        let unit = Self::attach(
-            empty,
-            vec![asset(1, json), asset(4, binding)],
-            options,
-            stop,
-        )?;
+        let unit = Self::attach(empty, vec![values, typed], options, stop)?;
         if unit.typed(1) != Some(&value) {
             return Err(isotrip_gpd::Error::Type("inverse mismatch").into());
         }

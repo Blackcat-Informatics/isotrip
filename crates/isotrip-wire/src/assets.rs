@@ -136,7 +136,7 @@ pub fn decode(
 }
 
 /// Reconstruct the complete sequence as in [`decode`], using the supplied
-/// matrix binding for Profile 02. Both sets of ceilings apply. With no
+/// matrix binding for the rows asset. Both sets of ceilings apply. With no
 /// binding, a body requiring the matrix reader fails with a profile error.
 ///
 /// # Errors
@@ -314,8 +314,14 @@ impl AssetLimits {
                 append(&mut source, bytes, at)?;
             }
             0x31 => {
-                index =
-                    Some(self.mapped(fields, bodies, profile, record, &mut source, admission)?);
+                index = Some(self.mapped(
+                    fields,
+                    bodies,
+                    rule.content,
+                    record,
+                    &mut source,
+                    admission,
+                )?);
             }
             _ => {
                 self.table(fields, None, &mut source, admission)?;

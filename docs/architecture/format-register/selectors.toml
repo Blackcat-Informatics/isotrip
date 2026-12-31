@@ -728,11 +728,12 @@ note = 'A table record states no profile. It takes the profile and the media typ
 [[selector]]
 id = 'selector:isotrip-wire:map-layout'
 path = 'crates/isotrip-wire/src/assets/map.rs'
-anchor = '(2, 3, 0) => Layout::Lines,'
+anchor = '(2, AssetContent::Lines, 0) => Layout::Lines,'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:units:asset-admission'
 kind = 'policy'
-note = 'The map record of an asset selects its layout by the pair of its tag and its profile.'
+note = 'The map record of an asset selects its layout by the pair of its tag and the content that its rule states.'
 
 [[selector]]
 id = 'selector:isotrip-wire:map-part'

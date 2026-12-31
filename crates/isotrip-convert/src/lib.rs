@@ -272,7 +272,7 @@ impl<'a> Engine<'a> {
         }
         let data = self.document(format, &source)?;
         let asset = Asset {
-            profile: 0,
+            profile: self.opaque_profile()?,
             media: format.media().to_owned(),
             source,
         };
@@ -329,15 +329,6 @@ impl<'a> Engine<'a> {
     }
 
     fn write_file(&self, file: &UnitFile, unit: &Unit) -> Result<Vec<u8>> {
-        // Another reading of the same source would change the expanded view
-        // without a loss. The writer refuses an asset that the file excludes.
-        let reread = |asset: &Asset| {
-            let target = asset.content(file.asset_rules());
-            target.is_some() && target != asset.content(unit.profiles())
-        };
-        if unit.assets().iter().any(reread) {
-            return Err(isotrip_format::Code::Capability.into());
-        }
         let mut limits = self.file.wire();
         let lines = self.line_reader(limits.unit.input);
         limits.unit.profiles = file.asset_rules();
@@ -483,11 +474,20 @@ impl<'a> Engine<'a> {
         }
     }
 
-    /// The media type of the asset that holds a source of `format`. The rule
-    /// that reads rows gives the type of a row asset.
-    fn asset_media<'m>(&'m self, format: &'m Format) -> Option<&'m str> {
+    /// The profile of an asset whose source the unit does not read. The rules
+    /// of the supplied definition state it.
+    fn opaque_profile(&self) -> Result<u8> {
+        AssetRule::reading(self.asset_rules(), AssetContent::Opaque)
+            .map(|rule| rule.profile)
+            .ok_or_else(|| isotrip_format::Code::Capability.into())
+    }
+
+    /// The media type of the asset that holds a source of `format` under the
+    /// rules that admitted the unit. The rule that reads rows gives the type of
+    /// a row asset.
+    fn asset_media<'m>(rules: &'m [AssetRule], format: &'m Format) -> Option<&'m str> {
         if matches!(format, Format::Matrix(_)) {
-            let rule = AssetRule::reading(self.asset_rules(), AssetContent::Rows)?;
+            let rule = AssetRule::reading(rules, AssetContent::Rows)?;
             return rule.media.as_ref()?.first().map(String::as_str);
         }
         Some(format.media())
@@ -497,7 +497,7 @@ impl<'a> Engine<'a> {
         let [asset] = unit.assets() else {
             return Ok(None);
         };
-        if self.asset_media(format) != Some(&asset.media)
+        if Self::asset_media(unit.profiles(), format) != Some(&asset.media)
             || matches!(format, Format::Matrix(alias) if self.matrix(alias)?.asset().is_err())
         {
             return Ok(None);
@@ -649,7 +649,7 @@ impl<'a> Engine<'a> {
             let bytes = bytes.into_owned();
             let witness = if preset == Preset::Archive {
                 let asset = Asset {
-                    profile: 0,
+                    profile: self.opaque_profile()?,
                     media: source.format.media().to_owned(),
                     source: bytes.clone(),
                 };
@@ -794,7 +794,8 @@ impl<'a> Engine<'a> {
             0
         };
         let original = unit.assets().get(position).filter(|asset| {
-            source.has_documents() && self.asset_media(source) == Some(&asset.media)
+            source.has_documents()
+                && Self::asset_media(unit.profiles(), source) == Some(&asset.media)
         });
         let (restored, expected) = if let Some(original) = original {
             ledger.continues(&original.source)?;

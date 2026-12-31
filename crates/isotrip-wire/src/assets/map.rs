@@ -7,6 +7,7 @@ use super::{
     AssetLimits, Body, Code, Decoder, Error, Source, append, checkpoint, cursor, debit, storage,
     verify,
 };
+use isotrip_format::AssetContent;
 use std::ops::Range;
 
 /// A global position translated to one part.
@@ -128,7 +129,7 @@ impl AssetLimits {
         &mut self,
         mut input: Decoder<'_, '_>,
         bodies: &[Body<'_>],
-        profile: u8,
+        content: AssetContent,
         record: usize,
         source: &mut Vec<u8>,
         admission: Source<'_>,
@@ -145,13 +146,17 @@ impl AssetLimits {
         let digest = input.take(32)?;
         let width_at = input.offset();
         let width = input.u()?;
-        let layout = match (tag, profile, width) {
-            (0, 0..=3, 0) => Layout::Raw,
-            (1, 2, 1..) => {
+        let raw = content != AssetContent::Typed;
+        let layout = match (tag, content, width) {
+            (0, _, 0) if raw => Layout::Raw,
+            (1, AssetContent::Rows, 1..) => {
                 Layout::Csv(usize::try_from(width).map_err(|_width| Code::Limit.at(at))?)
             }
-            (2, 3, 0) => Layout::Lines,
-            (0, 0..=3, _) | (1, 2, _) | (2, 3, _) => return Err(Code::Map.at(width_at)),
+            (2, AssetContent::Lines, 0) => Layout::Lines,
+            (0, _, _) if raw => return Err(Code::Map.at(width_at)),
+            (1, AssetContent::Rows, _) | (2, AssetContent::Lines, _) => {
+                return Err(Code::Map.at(width_at));
+            }
             _ => return Err(Code::Map.at(at)),
         };
         let count_at = input.offset();

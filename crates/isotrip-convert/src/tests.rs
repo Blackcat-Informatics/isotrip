@@ -279,7 +279,7 @@ fn a_parquet_overlay_numbers_its_losses_in_the_order_of_an_archive() -> Result<(
 /// reads one of its assets in another way does not take it.
 #[test]
 fn a_unit_keeps_the_rules_that_admitted_its_assets() -> Result<()> {
-    use isotrip_format::{AssetContent, AssetRule, Code};
+    use isotrip_format::{AssetContent, AssetRule};
     let stop = Cancellation::default();
     let engine = Engine::new(&stop);
     let mut rules = AssetRule::installed().to_vec();
@@ -305,7 +305,8 @@ fn a_unit_keeps_the_rules_that_admitted_its_assets() -> Result<()> {
     let error = engine
         .export(&unit, &archive, Preset::Useful)
         .expect_err("another reading of the asset");
-    assert_eq!(error.downcast_ref::<Code>(), Some(&Code::Capability));
+    let wire = error.downcast_ref::<isotrip_wire::Error>();
+    assert_eq!(wire.map(|e| e.code), Some(isotrip_wire::Code::Profile));
     Ok(())
 }
 

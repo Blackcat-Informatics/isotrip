@@ -499,7 +499,9 @@ terms hold at most `Text` bytes.
 
 A [unit file definition](../../crates/isotrip-format/src/unit.rs) states how
 a file carries one complete unit. `headers` holds the first octets of each
-envelope, which state its edition. Both directions name `DirectoryRecords`.
+envelope, which state its edition. `assets` holds one rule for each asset
+profile that the unit admits: its media types, how its source is read and
+whether it may start with a byte order mark. Both directions name `DirectoryRecords`.
 A reader also admits the two other envelopes while the receiver registers
 their operations and the definition does not exclude them.
 

@@ -28,7 +28,10 @@
   `Asset::reading` and `Asset::content` replace `Asset::matrix`,
   `Asset::is_matrix` and `Asset::accepts_media`. `assets::encode` and
   `assets::decode_with` take the rules. The installed definition keeps the
-  bytes of every unit. The catalog root changes.
+  bytes of every unit. The catalog root changes. A unit's sources and maps are
+  stored under the profile that its rules give, and `write_unit` refuses an
+  asset that a file reads in another way. The records that a typed binding
+  reads and writes still need profiles 1 and 2, until the typed-value slice.
 
 - A declaration states the losses between pairs of representations.
   `PairSpec::read` reads one, `LossProfile::declared` selects it, and

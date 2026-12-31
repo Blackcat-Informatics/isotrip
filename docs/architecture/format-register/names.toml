@@ -242,8 +242,8 @@ bypass = 5
 [[name]]
 path = 'crates/isotrip-model/src/unit.rs'
 token = 'json'
-count = 5
-bypass = 5
+count = 4
+bypass = 4
 
 [[name]]
 path = 'crates/isotrip-profile/src/execute.rs'

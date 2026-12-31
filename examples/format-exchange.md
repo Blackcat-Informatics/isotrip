@@ -252,8 +252,8 @@ from either ledger definition.
 The installed catalog holds the definitions `bytes`, `gzip`, `lines` and `itp`. A
 `transcode` request narrows or replaces one of them with `authority.storage`,
 which maps the short name to the exact pin of a definition, and with the
-definition in `authority.store`. The publisher writes eight such definitions
-beside the others.
+definition in `authority.store`. The publisher writes such definitions beside the others, including
+the unit files that admit other assets.
 
 | Definitions | Identity | Request | Result |
 | --- | --- | --- | --- |

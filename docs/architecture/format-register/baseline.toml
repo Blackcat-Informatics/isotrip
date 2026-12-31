@@ -2165,9 +2165,9 @@ count = 1
 
 [[row]]
 id = 'selector:isotrip-wire:map-layout'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-wire/src/assets/map.rs'
-anchor = '(2, 3, 0) => Layout::Lines,'
+anchor = '(2, AssetContent::Lines, 0) => Layout::Lines,'
 count = 1
 
 [[row]]
@@ -2502,8 +2502,8 @@ bypass = 5
 
 [[name]]
 id = 'name:crates/isotrip-model/src/unit.rs:json'
-count = 5
-bypass = 5
+count = 4
+bypass = 4
 
 [[name]]
 id = 'name:crates/isotrip-profile/src/execute.rs:json'

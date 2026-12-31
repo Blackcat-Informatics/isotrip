@@ -554,6 +554,47 @@ fn supplied_asset_rules_decide_what_a_unit_admits_and_reads() {
     ));
 }
 
+/// A tree of values is read by the rule that admits it under any profile octet,
+/// so its statements follow the rule and not the number.
+#[test]
+fn a_values_asset_is_read_by_its_rule_under_any_profile_octet() {
+    use isotrip_format::{AssetContent, AssetRule};
+    let stop = Cancellation::default();
+    let lines = Framing::shipped(&[]);
+    let installed = options(&lines);
+    let assets = [asset(6, "application/json", b"[1]")];
+    let rule = |content| -> Arc<[AssetRule]> {
+        vec![AssetRule {
+            profile: 6,
+            media: Some(vec!["application/json".into()]),
+            content,
+            mark: true,
+        }]
+        .into()
+    };
+    let (values, opaque) = (rule(AssetContent::Values), rule(AssetContent::Opaque));
+    let refused = Unit::validate(&trig("{}"), &assets, installed, &stop);
+    assert!(matches!(refused, Err(UnitError::Profile { key: 1, .. })));
+    let read = |rules| {
+        Unit::attach(
+            trig("{}"),
+            assets.to_vec(),
+            UnitOptions {
+                profiles: rules,
+                ..installed
+            },
+            &stop,
+        )
+        .expect("admitted")
+    };
+    let tree = read(&values);
+    let octets = read(&opaque);
+    assert_ne!(
+        tree.expanded().rdf_row_count(),
+        octets.expanded().rdf_row_count()
+    );
+}
+
 #[test]
 fn csv_to_typed_to_json_recovers_the_declared_value() {
     let schema =

@@ -105,6 +105,14 @@ pub fn write_unit(
 ) -> Result<Vec<u8>, Error> {
     checkpoint(stop, 0)?;
     limits.reserve()?;
+    // The unit states its assets under the rules that admitted it. Another
+    // reading of a source would change the expanded view without a loss.
+    if unit.assets().iter().any(|asset| {
+        let target = asset.content(limits.unit.profiles);
+        target.is_some() && target != asset.content(unit.profiles())
+    }) {
+        return Err(Code::Profile.at(0));
+    }
     Unit::validate(unit.explicit(), unit.assets(), limits.unit, stop)
         .map_err(|e| admission(e, 0))?;
     let bytes = stage(unit, mode, &limits, stop)?;

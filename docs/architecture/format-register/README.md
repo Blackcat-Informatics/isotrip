@@ -16,18 +16,18 @@ apart from the row of a place that the register missed.
 | direction | 25 | 0 | 109 |
 | limit | 25 | 49 | 0 |
 | route | 22 | 0 | 2 |
-| selector | 42 | 13 | 42 |
-| total | 114 | 62 | 153 |
+| selector | 41 | 13 | 43 |
+| total | 113 | 62 | 154 |
 
-The figure of the register is 114 bypass rows. Name rows are counted
+The figure of the register is 113 bypass rows. Name rows are counted
 apart. Each states how often one source file names one format:
 
 | Name rows | Count |
 | --- | ---: |
 | rows that hold a bypass | 65 |
 | rows that hold none | 7 |
-| occurrences | 370 |
-| occurrences that are bypasses | 353 |
+| occurrences | 369 |
+| occurrences that are bypasses | 352 |
 
 ## What the guard does not find
 
@@ -130,7 +130,7 @@ and a refusal that an outside package raises.
 | `default` | 1 | 0 | 5 |
 | `entry` | 7 | 13 | 5 |
 | `refusal` | 9 | 0 | 7 |
-| `policy` | 11 | 0 | 7 |
+| `policy` | 10 | 0 | 8 |
 
 ## Directions
 
