@@ -1772,7 +1772,7 @@ impl<'a> Engine<'a> {
                     Some(text) => {
                         let list = self.stated_list(column)?;
                         if let Some(list) = list {
-                            cells = cells.saturating_add(text.matches(&list.separator).count());
+                            cells = cells.saturating_add(list.count(text));
                             if cells > limits[Quantity::Cells] {
                                 return Err(beyond(Quantity::Cells).into());
                             }

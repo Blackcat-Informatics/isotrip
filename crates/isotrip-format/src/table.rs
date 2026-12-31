@@ -127,6 +127,15 @@ impl ListText {
             .map(|item| (item != self.null).then(|| item.to_owned()))
             .collect()
     }
+
+    /// The number of [`Self::elements`] of a text, without a copy of any.
+    #[must_use]
+    pub fn count(&self, text: &str) -> usize {
+        if text.is_empty() {
+            return 0;
+        }
+        text.split(&self.separator).count()
+    }
 }
 
 /// The text that a definition states for a null and for a list.

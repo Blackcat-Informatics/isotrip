@@ -418,9 +418,9 @@ fn a_mapping_reads_a_list_only_as_the_table_definition_states() -> Outcome {
         assert_eq!(made.primary, format!("{names:?}").into_bytes());
         Ok(())
     };
-    // One row of two columns, and three elements beyond the first.
-    assert!(run(true, 5).is_ok());
-    let error = run(true, 4).expect_err("a list beyond the cell ceiling");
+    // One row of two columns, and the four elements of its list.
+    assert!(run(true, 6).is_ok());
+    let error = run(true, 5).expect_err("a list beyond the cell ceiling");
     assert!(matches!(
         refusal(&error),
         TypedRefusal::Ceiling {
@@ -428,7 +428,7 @@ fn a_mapping_reads_a_list_only_as_the_table_definition_states() -> Outcome {
             ..
         }
     ));
-    let error = run(false, 5).expect_err("the installed definition reads no list");
+    let error = run(false, 6).expect_err("the installed definition reads no list");
     assert!(matches!(refusal(&error),
         TypedRefusal::Value { column, row: 0, .. } if column == "names"));
     Ok(())
@@ -1668,6 +1668,11 @@ fn a_supplied_plan_that_reads_a_list_runs_under_its_table_definition_alone() -> 
     };
     let (reads, refuses) = (prepare(&stated)?, prepare(&installed)?);
     assert_ne!(reads.identity(), refuses.identity());
+    // The plan holds the pin itself, and only the text of the pin is beside it.
+    assert_eq!(
+        reads.retained_bytes() - refuses.retained_bytes(),
+        pin.id.len() + pin.revision.len()
+    );
     let input = Carrier::unit(&unit, View::Expanded);
     stated.execute(&reads, &input, Preset::Useful)?;
     for (engine, plan) in [(&installed, &reads), (&stated, &refuses)] {

@@ -872,8 +872,8 @@ fn binding_bytes(binding: &Binding) -> usize {
 /// Each target layer binds its registered name in the plan identity.
 /// The other fields of the shared registration belong to the catalog.
 fn bound_bytes(bound: &Bound) -> usize {
+    let text = |pin: &Pin| pin.id.len() + pin.revision.len();
     let pins = bound.pins.as_deref().unwrap_or_default().iter();
-    let pins = pins.chain(&bound.table);
     list_bytes(bound.schema.predicates())
         + bound.dependencies.len() * size_of::<[u8; 32]>()
         + bound
@@ -882,9 +882,9 @@ fn bound_bytes(bound: &Bound) -> usize {
             .iter()
             .map(|layer| size_of::<super::Alias>() + layer.name.len())
             .sum::<usize>()
-        + pins
-            .map(|pin| size_of::<Pin>() + pin.id.len() + pin.revision.len())
-            .sum::<usize>()
+        + pins.map(|pin| size_of::<Pin>() + text(pin)).sum::<usize>()
+        // The plan itself holds this pin, so only its text is beside it.
+        + bound.table.as_ref().map_or(0, text)
 }
 
 fn count(out: &mut Encoder<'_>, n: usize) -> Result<()> {
