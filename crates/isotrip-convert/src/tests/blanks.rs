@@ -541,3 +541,10 @@ fn a_changed_blank_label_is_refused() -> Result<()> {
     }
     Ok(())
 }
+
+/// The tests whose mappings [`identities`] holds to their identities.
+pub(super) const MAPPED: &[fn() -> Result<()>] = &[
+    an_expansion_recovers_through_each_carrier,
+    labelled_blank_subjects_recover_a_mapped_export,
+    reifier_rows_recover_mapped_and_assertion_exports,
+];

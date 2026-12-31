@@ -10,7 +10,7 @@ pub use contract::{
     RecordChoice, RecordPlan,
 };
 mod table;
-pub use table::{ColumnProperty, Omission, TableAsset, TablePlan, TableSpec};
+pub use table::{CellText, ColumnProperty, ListText, Omission, TableAsset, TablePlan, TableSpec};
 mod losses;
 pub use losses::{ConversionLoss, Distinction, LossPlan, LossRule, LossSpec, LossTarget};
 mod catalog;

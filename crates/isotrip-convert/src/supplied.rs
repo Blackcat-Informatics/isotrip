@@ -234,13 +234,15 @@ impl Engine<'_> {
                 terms: binding.terms.clone(),
             });
         }
+        let body = Body::Select(Select {
+            names,
+            bindings,
+            ceilings: supplied.ceilings,
+        });
+        let table = self.list_table(format, &body);
         let plan = Prepared::seal(
             Parts {
-                body: Body::Select(Select {
-                    names,
-                    bindings,
-                    ceilings: supplied.ceilings,
-                }),
+                body,
                 bound: Bound {
                     schema: supplied.schema.clone(),
                     selection: supplied.selection,
@@ -248,6 +250,7 @@ impl Engine<'_> {
                     preset: supplied.preset,
                     target: supplied.target.clone(),
                     pins,
+                    table,
                 },
                 limits: supplied.limits,
                 notes: notes(&ordered),

@@ -364,3 +364,9 @@ fn failed_views_and_cancellation_leave_no_product() -> Result<()> {
     ));
     Ok(())
 }
+
+/// The tests whose mappings [`identities`] holds to their identities.
+pub(super) const MAPPED: &[fn() -> Result<()>] = &[
+    frozen_pack_and_composite_views_export_alike,
+    projections_freeze_a_view_once_and_later_targets_read_the_unit,
+];

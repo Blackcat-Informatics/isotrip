@@ -351,7 +351,7 @@ fn every_committed_definition_regenerates_its_bytes_from_a_graph() {
         );
         count += 1;
     }
-    assert_eq!(count, 112);
+    assert_eq!(count, 113);
 }
 
 /// Rows with a scaled column, written by hand from the graph form.
@@ -822,9 +822,13 @@ fn holds<T: for<'de> Decode<'de> + Encode>(bytes: &[u8]) -> bool {
 }
 
 /// The class of a type comes from its name alone, so every stored type that
-/// one vocabulary covers needs a name of its own. The committed files select
-/// the roots: a file of a further root type decodes as no type of this table,
-/// and a type that no file holds reaches names that the files do not.
+/// one vocabulary covers needs a name of its own.
+///
+/// No code names the root types: the publisher writes each file from a value
+/// of any encodable type, and a file does not state its type. The table below
+/// therefore lists them. Each committed file must decode as exactly one of
+/// them, so a file of a missing root type fails this test. A listed type that
+/// no file holds reaches names that the files do not, which fails it too.
 #[test]
 fn every_stored_type_has_a_name_of_its_own() {
     let stored: [Root; 7] = [
@@ -855,6 +859,6 @@ fn every_stored_type_has_a_name_of_its_own() {
         name_types(root, &mut seen);
     }
     assert_eq!(seen, published, "the types that the committed files reach");
-    assert_eq!(seen.len(), 97, "the types of the vocabulary");
+    assert_eq!(seen.len(), 99, "the types of the vocabulary");
     assert!(seen.keys().all(|name| !name.contains('-')));
 }

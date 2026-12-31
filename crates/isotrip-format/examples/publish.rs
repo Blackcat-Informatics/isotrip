@@ -765,7 +765,8 @@ fn losses(out: &mut Output) -> Result<()> {
 
 /// Two units that hold a table by its source file alone, one with its records
 /// first, two whose text may omit one distinction, one without a direct
-/// transfer and one whose text follows a registration of its own.
+/// transfer, one whose text follows a registration of its own and one that
+/// spells a null and a list in other words and reads a list.
 fn tables(out: &mut Output) -> Result<()> {
     let id = "urn:example:table-unit";
     let installed = isotrip_format::Registry::default()
@@ -800,6 +801,16 @@ fn tables(out: &mut Output) -> Result<()> {
     let mut unit = installed.clone();
     unit.direct = false;
     publish(out, "table-unit-indirect", id, "6", &unit)?;
+    let mut unit = installed.clone();
+    unit.text = Some(isotrip_format::CellText {
+        null: "NA".into(),
+        list: isotrip_format::ListText {
+            separator: "|".into(),
+            null: "-".into(),
+            read: true,
+        },
+    });
+    publish(out, "table-unit-spelled", id, "8", &unit)?;
 
     // Rows under the media type of a registration that only one receiver has.
     let mut spec = definition(&Alias::lookup("csv")?).ok_or(Code::Capability)?;

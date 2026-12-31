@@ -664,3 +664,22 @@ fn a_supplied_product_recovers_unless_its_answer_depends_on_a_blank_label() -> R
     assert!(refused.to_string().contains("mismatch"), "{refused}");
     Ok(())
 }
+
+/// The tests whose mappings [`identities`] holds to their identities.
+pub(super) const MAPPED: &[fn() -> Result<()>] = &[
+    a_ceiling_a_cancellation_and_a_failed_evaluation_return_no_product,
+    a_different_term_for_one_field_is_refused,
+    a_malformed_final_match_releases_no_output,
+    a_record_without_a_bound_value_keeps_its_row,
+    a_replaced_stop_token_refuses_a_supplied_run,
+    a_selection_whose_value_differs_between_two_runs_is_refused,
+    a_supplied_mapping_runs_over_two_inputs_and_carries_its_notes_through,
+    a_supplied_product_recovers_unless_its_answer_depends_on_a_blank_label,
+    an_answer_keeps_only_the_variables_that_a_template_reads,
+    an_unprojected_variable_is_refused_at_preparation,
+    bindings_that_select_one_source_are_reported_as_overlapping,
+    every_assertion_is_charged_when_no_solution_shows_what_it_covers,
+    notes_belong_to_their_binding,
+    selected_terms_restrict_names_and_values,
+    the_item_limit_bounds_the_matches_of_a_supplied_plan,
+];
