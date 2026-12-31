@@ -85,6 +85,39 @@ fn run(cmd: &Value, status: &str) -> Value {
 }
 
 #[test]
+fn discovery_requires_reversible_command_and_contract_bindings() {
+    use isotrip_format::{Direction, Storage, definition};
+    let registry = isotrip_columnar::registry()
+        .join(isotrip_rdf::registry())
+        .and_then(|r| r.join(isotrip_tree::registry()))
+        .and_then(|r| r.join(super::registry()))
+        .expect("operations");
+    let request = written(&physical(false));
+    let docs = &registry.declared_protocol().expect("protocol").documents;
+    for name in [&docs.command, &docs.contract] {
+        let alias = Alias::lookup(name).expect("registered document");
+        let mut spec = definition(&alias).expect("installed document");
+        let Storage::Events(binding) = &mut spec.storage else {
+            panic!("event definition");
+        };
+        binding.write.clear();
+        let reader = registry.compile(spec, Direction::Read).expect("reader");
+        let host = Receiver {
+            documents: DocumentLimits::portable(),
+            tables: &isotrip_columnar::Operations,
+            registry: &registry,
+            limits: Amounts::PORTABLE,
+            storage: &[(alias, reader)],
+        };
+        let reply = json_value(&execute(&request, &host, &Cancellation::default()));
+        assert_eq!(reply["error"]["code"], "E_CAPABILITY", "{name}");
+        let discovered = host.discover();
+        assert_eq!(discovered["directions"], json_value(b"{}"), "{name}");
+        assert_eq!(discovered["actions"], list([]), "{name}");
+    }
+}
+
+#[test]
 fn discovery_and_execution_obey_the_same_receiver_ceilings() {
     let registry = isotrip_columnar::registry()
         .join(isotrip_rdf::registry())

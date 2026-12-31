@@ -1041,8 +1041,10 @@ impl Engine<'_> {
         if unit.assets().len() > 2 || !unit.assets().iter().any(sources) {
             return Ok(None);
         }
-        let plan = self.physical.table()?;
-        if let Some(table) = self.recognize(plan, unit) {
+        let plan = self.physical.table();
+        if let Ok(selected) = plan
+            && let Some(table) = self.recognize(selected, unit)
+        {
             return Ok(Some(table));
         }
         // The text can follow a registration that this receiver lacks, so text
@@ -1059,7 +1061,7 @@ impl Engine<'_> {
             _ => false,
         };
         if foreign {
-            return Err(excluded(&plan.unit.plan.pin, "this form of a unit"));
+            return Err(excluded(&plan?.unit.plan.pin, "this form of a unit"));
         }
         Ok(None)
     }

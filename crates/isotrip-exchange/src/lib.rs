@@ -433,15 +433,14 @@ fn discovery(host: &Receiver<'_>) -> Value {
     let rdf = documents.rdf;
     let limits = host.limits;
     let mut directions = Object::new();
-    let amounts = advertised_limits(limits);
     let intermediate = host
         .intermediary()
         .and_then(|syntax| Ok(syntax.restrict(rdf)?));
     let protocol = host.registry.exchange_protocol();
     let contract = host.registry.row_contract();
-    let records = host.records();
+    let executable = contract.is_ok() && protocol.is_ok() && host.check_documents().is_ok();
     for (import, _) in host.registry.imports() {
-        let (Ok(plan), Ok(_), Ok(_)) = (contract, protocol, &records) else {
+        let (Ok(plan), true) = (contract, executable) else {
             break;
         };
         let mut methods = import
@@ -472,7 +471,7 @@ fn discovery(host: &Receiver<'_>) -> Value {
     let bounds = Object::new()
         .with("file", limits[Input])
         .with("command", documents.bytes)
-        .with("profile", amounts)
+        .with("profile", advertised_limits(limits))
         .with("jsonDepth", documents.depth)
         .with("jsonValues", documents.values)
         .with("modelBytes", rdf.model.bytes)
@@ -485,8 +484,10 @@ fn discovery(host: &Receiver<'_>) -> Value {
     if let Ok(plan) = contract {
         contract::identify(&mut record, "contractDefinition", &plan.pin);
     }
-    let actions = if let Ok(plan) = protocol {
+    if let Ok(plan) = protocol {
         contract::identify(&mut record, "protocolDefinition", &plan.pin);
+    }
+    let actions = if let (Ok(plan), true) = (protocol, executable) {
         Value::array(plan.rules.actions.iter().map(|(name, _)| name.as_str()))
     } else {
         Value::array(Vec::<String>::new())

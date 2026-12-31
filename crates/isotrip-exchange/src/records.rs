@@ -26,6 +26,15 @@ pub(super) struct Records {
 }
 
 impl Receiver<'_> {
+    /// Discovery requires the same request and delivery bindings as execution.
+    pub(super) fn check_documents(&self) -> Result<()> {
+        let docs = &self.registry.declared_protocol()?.documents;
+        self.record(&docs.command)?;
+        self.record(&docs.contract)?;
+        self.records()?;
+        Ok(())
+    }
+
     /// The document definitions under the capabilities, the selected storage
     /// and the ceilings of this receiver. The document limits count the values
     /// of a ledger and of a witness.

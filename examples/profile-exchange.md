@@ -27,7 +27,9 @@ must resolve to a single root of named members in the receiver catalog.
 An unknown name, another model or a stream gives `E_BIND`. Select a
 receiver catalog before calling `Registry::select_protocol` in Rust.
 An override in `authority.storage` applies to every role using its
-registration.
+registration. Each of the six roles needs both a reader and a writer.
+If either is unavailable, discovery lists no actions or directions and
+the exchange returns `E_CAPABILITY` for a missing operation.
 
 The host reserves `op`, `authority`, `roots`, `methods`, `store`, `outer`,
 `steps`, `status` and `error`. The status values and diagnostics remain

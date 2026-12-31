@@ -805,6 +805,13 @@ fn an_original_of_another_model_beside_records_is_no_typed_source() -> Result<()
     let [document, lines, items, batches] = ["json", "lines", "cbor", "arrow"]
         .map(|name| Alias::lookup(name).map(|alias| alias.media.clone()));
     let (document, lines, items, batches) = (document?, lines?, items?, batches?);
+    let host = Physical::portable_documents().tables(Err(isotrip_format::Code::Capability));
+    let limited = Engine::new(&stop).with_physical(host);
+    let error = export_beside_records(&limited, &pages.media, &stop).expect_err("table plan");
+    assert_eq!(
+        error.downcast_ref(),
+        Some(&isotrip_format::Code::Capability)
+    );
     for (media, source, refused) in [
         (
             "text/tab-separated-values",
@@ -822,6 +829,16 @@ fn an_original_of_another_model_beside_records_is_no_typed_source() -> Result<()
             media: media.into(),
             source: source.to_vec(),
         };
+        let limited_result = export_beside(&limited, &pages.media, second.clone(), &stop);
+        if refused {
+            let error = limited_result.expect_err("possible rows");
+            assert_eq!(
+                error.downcast_ref(),
+                Some(&isotrip_format::Code::Capability)
+            );
+        } else {
+            limited_result.map_err(|error| format!("{media}: {error}"))?;
+        }
         let result = export_beside(&engine, &pages.media, second, &stop);
         let excluded = result.as_ref().is_err_and(|error| {
             matches!(
