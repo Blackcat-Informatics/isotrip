@@ -100,8 +100,8 @@ fn trig(text: &str) -> Arc<purrdf_core::RdfDataset> {
 #[test]
 fn carriers_preserve_the_semantic_view_but_have_separate_authority() {
     let stop = Cancellation::default();
-    let parquet = compile("parquet", Amounts::default(), &stop).expect("Parquet");
-    let arrow = compile("arrow", Amounts::default(), &stop).expect("Arrow");
+    let parquet = compile("parquet", Amounts::PORTABLE, &stop).expect("Parquet");
+    let arrow = compile("arrow", Amounts::PORTABLE, &stop).expect("Arrow");
     assert_eq!(
         arrow.closure()[0].pin.id,
         "https://example.org/climate/arrow-carrier"
@@ -132,7 +132,7 @@ fn carriers_preserve_the_semantic_view_but_have_separate_authority() {
 #[test]
 fn inverse_requires_exact_evidence_in_both_graphs() {
     let stop = Cancellation::default();
-    let profile = compile("parquet", Amounts::default(), &stop).expect("profile");
+    let profile = compile("parquet", Amounts::PORTABLE, &stop).expect("profile");
     for change in [
         EXPECTED.replace("gmeow:assessedOver c:data ;", ""),
         EXPECTED.replace("289.300", "289.30"),
@@ -155,7 +155,7 @@ fn inverse_requires_exact_evidence_in_both_graphs() {
 #[test]
 fn missing_premises_do_not_contradict_claims() {
     let stop = Cancellation::default();
-    let profile = compile("parquet", Amounts::default(), &stop).expect("profile");
+    let profile = compile("parquet", Amounts::PORTABLE, &stop).expect("profile");
     for (sample, state, link) in [
         (ROWS.replace("\"C\"", "null"), State::Neither, Some(0)),
         (
@@ -180,7 +180,7 @@ fn missing_premises_do_not_contradict_claims() {
 #[test]
 fn all_cells_and_constraints_are_checked_before_inference() {
     let stop = Cancellation::default();
-    let profile = compile("arrow", Amounts::default(), &stop).expect("profile");
+    let profile = compile("arrow", Amounts::PORTABLE, &stop).expect("profile");
     for (sample, code) in [
         (ROWS.replace("289125", "270999"), Code::Type),
         (ROWS.replace("289300", "0289300"), Code::Type),
@@ -219,8 +219,8 @@ fn pin_authority_and_direction_precede_source_interpretation() {
         codec: Alias::lookup("parquet").expect("installed carrier"),
         direction: Direction::Write,
     }];
-    let profile = Profile::compile(&pin, &store, &write, None, Amounts::default(), &stop)
-        .expect("write only");
+    let profile =
+        Profile::compile(&pin, &store, &write, None, Amounts::PORTABLE, &stop).expect("write only");
     let mut input = source(
         "invalid",
         Alias::lookup("parquet").expect("installed carrier"),
@@ -233,7 +233,7 @@ fn pin_authority_and_direction_precede_source_interpretation() {
             .code,
         Code::Capability
     );
-    let profile = compile("parquet", Amounts::default(), &stop).expect("read");
+    let profile = compile("parquet", Amounts::PORTABLE, &stop).expect("read");
     assert_eq!(
         profile
             .open(input, &stop)
@@ -243,19 +243,19 @@ fn pin_authority_and_direction_precede_source_interpretation() {
     );
     let domain = root(&store, "domain");
     store.get_mut(&domain).expect("domain").push(b' ');
-    let e = Profile::compile(&pin, &store, &write, None, Amounts::default(), &stop)
+    let e = Profile::compile(&pin, &store, &write, None, Amounts::PORTABLE, &stop)
         .expect_err("substituted parent");
     assert_eq!((e.code, &*e.pin), (Code::Bind, &domain));
     store.remove(&domain);
     assert_eq!(
-        Profile::compile(&pin, &store, &write, None, Amounts::default(), &stop)
+        Profile::compile(&pin, &store, &write, None, Amounts::PORTABLE, &stop)
             .expect_err("missing")
             .code,
         Code::Bind
     );
     for name in ["conflict", "disjoint"] {
         assert_eq!(
-            compile(name, Amounts::default(), &stop)
+            compile(name, Amounts::PORTABLE, &stop)
                 .expect_err("incompatible parents")
                 .code,
             Code::Conflict
@@ -290,7 +290,7 @@ fn other(text: &str, stop: &Cancellation) -> Result<Profile> {
         &store,
         &bindings("arrow"),
         None,
-        Amounts::default(),
+        Amounts::PORTABLE,
         stop,
     )
 }
@@ -478,7 +478,7 @@ fn duplicate_imports_count_edges_and_preserve_single_ancestor_contributions() {
     let run = |pin: &Pin, store: &Store, limits| {
         Profile::compile(pin, store, &bindings("arrow"), None, limits, &stop)
     };
-    let compiled = run(&pin, &store, Amounts::default()).expect("shared ancestor");
+    let compiled = run(&pin, &store, Amounts::PORTABLE).expect("shared ancestor");
     let duplicate =
         r#"[["A","1",null,"1970-01-01T00:00:00Z"],["A","2",[],"1970-01-01T00:00:00Z"]]"#;
     let err = project(&compiled, duplicate, false, &stop).expect_err("duplicate inherited key");
@@ -501,12 +501,12 @@ fn duplicate_imports_count_edges_and_preserve_single_ancestor_contributions() {
     );
     let bad = insert(&mut store, "urn:root", &body.replace("\"9\"", "\"10\""));
     assert_eq!(
-        run(&bad, &store, Amounts::default())
+        run(&bad, &store, Amounts::PORTABLE)
             .expect_err("wider child")
             .code,
         Code::Conflict
     );
-    let mut limits = Amounts::default();
+    let mut limits = Amounts::PORTABLE;
     limits.set(Quantity::Edges, 3);
     assert_eq!(
         run(&pin, &store, limits)
@@ -520,7 +520,7 @@ fn duplicate_imports_count_edges_and_preserve_single_ancestor_contributions() {
 #[test]
 fn projection_limits_and_cancellation_withhold_even_empty_products() {
     let stop = Cancellation::default();
-    let mut limits = Amounts::default();
+    let mut limits = Amounts::PORTABLE;
     limits.set(Quantity::Digits, 8);
     let narrow = compile("parquet", limits, &stop).expect("all declaration integers fit");
     let e = project(&narrow, ROWS, false, &stop).expect_err("UTC millisecond count");
@@ -528,7 +528,7 @@ fn projection_limits_and_cancellation_withhold_even_empty_products() {
         (e.location.limit, e.location.field),
         (Some(Quantity::Digits), Some(2))
     );
-    limits = Amounts::default();
+    limits = Amounts::PORTABLE;
     limits.set(Quantity::Quads, 48);
     let profile = compile("parquet", limits, &stop).expect("root");
     let error = project(&profile, ROWS, false, &stop).expect_err("last assertion");
@@ -555,7 +555,7 @@ fn inverse_charges_include_both_ground_statement_sets() {
     let mut store = Store::new();
     let root = insert(&mut store, "urn:stock", OTHER);
     let compile = |limits| Profile::compile(&root, &store, &bindings("arrow"), None, limits, &stop);
-    let profile = compile(Amounts::default()).expect("stock profile");
+    let profile = compile(Amounts::PORTABLE).expect("stock profile");
     let view = project(
         &profile,
         r#"[["red","-2",["x",null],"2020-01-01T00:00:00Z"]]"#,
@@ -566,7 +566,7 @@ fn inverse_charges_include_both_ground_statement_sets() {
     let recovered = profile
         .recover(view.dataset(), false, &stop)
         .expect("verified");
-    let mut exact = Amounts::default();
+    let mut exact = Amounts::PORTABLE;
     for key in [Quantity::Work, Quantity::Scratch] {
         exact.set(key, recovered.charges()[key].max(profile.charges()[key]));
     }
@@ -636,4 +636,46 @@ fn parse_cell_keeps_decimals_exact_and_refuses_inexact_spellings() {
     assert_eq!(when.parse_cell("1970-01-01T00:00:01Z"), Ok(Cell::Utc(1000)));
     assert!(when.parse_cell("1970-01-01T00:00:01.5Z").is_err());
     assert!(field(Kind::List).parse_cell("x").is_err());
+}
+
+/// INVARIANT: the depth that the caller sets bounds the walk of a declaration,
+/// and no depth that a caller can set makes the walk spend the thread's stack.
+#[test]
+fn the_callers_depth_bounds_the_walk_of_a_declaration() {
+    let stop = Cancellation::default();
+    let compile = |body: &str, depth: usize| {
+        let mut store = Store::new();
+        let root = insert(&mut store, "urn:stock", body);
+        let mut limits = Amounts::PORTABLE;
+        limits.set(Quantity::Depth, depth);
+        Profile::compile(&root, &store, &bindings("arrow"), None, limits, &stop)
+    };
+    // The object, the fields, one field and four levels of its type.
+    compile(OTHER, 7).expect("within the depth");
+    let refused = compile(OTHER, 6).expect_err("past the depth");
+    assert_eq!(
+        (refused.code, refused.location.limit),
+        (Code::Limit, Some(Quantity::Depth))
+    );
+
+    let levels = 50_000;
+    let nest = format!(
+        "{}[\"text\"]{}",
+        "[\"sequence\",".repeat(levels),
+        "]".repeat(levels)
+    );
+    for deep in [
+        OTHER.replace("[\"utc\"]", &nest),
+        OTHER.replace("\"imports\":[]", &format!("\"imports\":[],\"more\":{nest}")),
+    ] {
+        assert_eq!(
+            compile(&deep, 100)
+                .expect_err("past the depth")
+                .location
+                .limit,
+            Some(Quantity::Depth)
+        );
+        // A refusal returns here only where no walk has overflowed the stack.
+        assert!(compile(&deep, usize::MAX).is_err());
+    }
 }

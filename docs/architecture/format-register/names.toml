@@ -266,8 +266,8 @@ bypass = 3
 [[name]]
 path = 'crates/isotrip-profile/src/limits.rs'
 token = 'json'
-count = 25
-bypass = 25
+count = 23
+bypass = 23
 
 [[name]]
 path = 'crates/isotrip-profile/src/resolve.rs'

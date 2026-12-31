@@ -34,7 +34,7 @@ fn exchange(directory: &Path, name: &str, codec: Alias) -> Result<(), Box<dyn st
     }
     let id = format!("https://example.org/climate/{name}");
     let root = store.keys().find(|p| p.id == id).ok_or("missing root")?;
-    let profile = Profile::compile(root, &store, &BINDINGS, None, Amounts::default(), &stop)?;
+    let profile = Profile::compile(root, &store, &BINDINGS, None, Amounts::PORTABLE, &stop)?;
     let rows = include_bytes!("../../../profiles/climate/rows.json");
     let expected = profile
         .open(Source::from_bytes(codec.clone(), rows), &stop)?
@@ -71,10 +71,10 @@ fn matrices(directory: &Path) -> Result<(), Box<dyn std::error::Error>> {
     for (stem, cells) in ["empty-matrix", "matrix"].into_iter().zip(cells) {
         let rows: Vec<Vec<String>> = cells.iter().map(|r| r.map(String::from).into()).collect();
         let input = fs::read(directory.join(format!("{stem}.arrow")))?;
-        if Matrices::installed().read(&input, Amounts::default(), &stop)? != rows {
+        if Matrices::installed().read(&input, Amounts::PORTABLE, &stop)? != rows {
             return Err("matrix values changed".into());
         }
-        let output = Matrices::installed().write(&rows, Amounts::default(), &stop)?;
+        let output = Matrices::installed().write(&rows, Amounts::PORTABLE, &stop)?;
         fs::write(directory.join(format!("rust-{stem}.arrow")), output)?;
     }
     Ok(())

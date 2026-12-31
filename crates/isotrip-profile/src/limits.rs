@@ -193,28 +193,37 @@ impl<'s> Meter<'s> {
                 err.caused(e)
             })?;
         self.peak(Quantity::Scratch, ceiling.peak)?;
-        self.charge_json(&value, 1)?;
+        self.charge_json(&value)?;
         Ok(value)
     }
 
-    fn charge_json(&mut self, value: &json::Value, depth: usize) -> Result<()> {
-        self.add(Quantity::Values, 1)?;
-        match value {
-            json::Value::Array(items) => {
-                self.peak(Quantity::Depth, depth)?;
-                for item in items {
-                    self.charge_json(item, depth + 1)?;
-                }
+    /// Charge a parsed document in document order. The open values are held on
+    /// the heap, so that no nesting that the caller admits spends the stack.
+    fn charge_json(&mut self, value: &json::Value) -> Result<()> {
+        let mut open = vec![(None::<&String>, value, 1_usize)];
+        while let Some((key, value, depth)) = open.pop() {
+            if let Some(key) = key {
+                self.add(Quantity::Text, key.len())?;
             }
-            json::Value::Object(object) => {
-                self.peak(Quantity::Depth, depth)?;
-                for (key, child) in object.iter() {
-                    self.add(Quantity::Text, key.len())?;
-                    self.charge_json(child, depth + 1)?;
+            self.add(Quantity::Values, 1)?;
+            match value {
+                json::Value::Array(items) => {
+                    self.peak(Quantity::Depth, depth)?;
+                    open.extend(items.iter().rev().map(|item| (None, item, depth + 1)));
                 }
+                json::Value::Object(object) => {
+                    self.peak(Quantity::Depth, depth)?;
+                    let first = open.len();
+                    open.extend(
+                        object
+                            .iter()
+                            .map(|(key, child)| (Some(key), child, depth + 1)),
+                    );
+                    open[first..].reverse();
+                }
+                json::Value::String(s) => self.add(Quantity::Text, s.len())?,
+                _ => {}
             }
-            json::Value::String(s) => self.add(Quantity::Text, s.len())?,
-            _ => {}
         }
         Ok(())
     }

@@ -24,10 +24,9 @@ impl Profile {
         store: &Store,
         bindings: &[Binding],
         vocabulary: Option<Digest>,
-        mut limits: Amounts,
+        limits: Amounts,
         stop: &Cancellation,
     ) -> Result<Self> {
-        limits.set(Quantity::Depth, limits[Quantity::Depth].min(64));
         let mut m = Meter::new(root, Phase::Resolution, limits, stop)?;
         let mut closure = resolve::resolve(root, store, &mut m)?;
         closure.merge(&mut m)?;

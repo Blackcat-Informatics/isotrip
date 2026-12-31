@@ -159,7 +159,7 @@ fn publish_all(files: Vec<(PathBuf, Vec<u8>)>, stop: &Cancellation) -> Result<()
 }
 
 fn options(args: &[std::ffi::OsString]) -> Result<(Amounts, usize, Option<&Path>), Error> {
-    let mut limits = Amounts::default();
+    let mut limits = Amounts::PORTABLE;
     let mut input = isotrip::convert::portable_limits().0.bytes;
     let mut seen = [false; Quantity::ALL.len()];
     let mut ledger = None;

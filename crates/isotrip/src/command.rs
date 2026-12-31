@@ -1022,7 +1022,7 @@ mod tests {
             "json+strict",
             typed,
             &[],
-            isotrip_format::Amounts::default(),
+            isotrip_format::Amounts::PORTABLE,
             &stop,
         )
         .expect_err("a strict conversion that loses a datatype")

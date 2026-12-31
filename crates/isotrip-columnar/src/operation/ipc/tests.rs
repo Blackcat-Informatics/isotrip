@@ -168,7 +168,7 @@ fn read(extra: Extra) -> Result<Vec<Vec<String>>, Error> {
     frame(&mut stream, &batch(extra), &body);
     stream.extend(CONTINUE);
     stream.extend([0; 4]);
-    Matrices::installed().read(&stream, Amounts::default(), &Cancellation::default())
+    Matrices::installed().read(&stream, Amounts::PORTABLE, &Cancellation::default())
 }
 
 #[test]

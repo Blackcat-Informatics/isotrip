@@ -323,7 +323,7 @@ fn physical(arrow_first: bool) -> Value {
             .find(|p| p.id.ends_with(name))
             .expect("endpoint");
         profiles.push(
-            Profile::compile(pin, &store, &BINDINGS, None, Amounts::default(), &stop)
+            Profile::compile(pin, &store, &BINDINGS, None, Amounts::PORTABLE, &stop)
                 .expect("compile"),
         );
     }

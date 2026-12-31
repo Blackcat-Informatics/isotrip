@@ -42,7 +42,7 @@ fn compile(registry: &Registry, spec: &FormatSpec, direction: Direction) -> Plan
 fn members(spec: &FormatSpec, input: &[u8], registry: &Registry) -> Result<Vec<u8>, Error> {
     let plan = compile(registry, spec, Direction::Read);
     let stop = Cancellation::default();
-    read_octets(&plan, input, Amounts::default(), &stop).map(Cow::into_owned)
+    read_octets(&plan, input, Amounts::PORTABLE, &stop).map(Cow::into_owned)
 }
 
 fn member(content: &[u8]) -> Vec<u8> {
@@ -62,14 +62,14 @@ fn shipped_lines_give_the_ranges_of_the_present_splitter() {
         ("é\n\n", &[(0, 3, "é\n"), (3, 4, "\n")][..]),
     ] {
         let lines =
-            read_lines(&plan, input.as_bytes(), Amounts::default(), &stop).expect("admitted text");
+            read_lines(&plan, input.as_bytes(), Amounts::PORTABLE, &stop).expect("admitted text");
         let found: Vec<_> = lines
             .iter()
             .map(|line| (line.range.start, line.range.end, line.value))
             .collect();
         assert_eq!(found, expected, "{input:?}");
     }
-    let invalid = read_lines(&plan, b"a\n\xff", Amounts::default(), &stop);
+    let invalid = read_lines(&plan, b"a\n\xff", Amounts::PORTABLE, &stop);
     assert!(matches!(invalid, Err(Error::Text(_))));
 }
 
@@ -101,18 +101,18 @@ fn a_definition_that_excludes_a_feature_of_the_text_refuses_it_by_identity() {
             }
         });
         let plan = compile(&registry(), &spec, Direction::Read);
-        let refused = read_lines(&plan, text.as_bytes(), Amounts::default(), &stop)
+        let refused = read_lines(&plan, text.as_bytes(), Amounts::PORTABLE, &stop)
             .expect_err("an excluded feature");
         assert_eq!(refused.code(), Code::Excluded, "{id}");
         assert!(
             matches!(&refused, Error::Excluded { definition, .. } if **definition == *plan.pin()),
             "{id}: {refused}"
         );
-        assert!(read_lines(&shipped_plan, text.as_bytes(), Amounts::default(), &stop).is_ok());
+        assert!(read_lines(&shipped_plan, text.as_bytes(), Amounts::PORTABLE, &stop).is_ok());
 
         let writer = compile(&registry(), &spec, Direction::Write);
         let write = |plan: &Plan, lines: &[&str]| {
-            write_lines(plan, lines.iter().copied(), Amounts::default(), &stop)
+            write_lines(plan, lines.iter().copied(), Amounts::PORTABLE, &stop)
         };
         let refused = write(&writer, held).expect_err("an excluded feature");
         assert_eq!(refused.code(), Code::Excluded, "{id}");
@@ -123,7 +123,7 @@ fn a_definition_that_excludes_a_feature_of_the_text_refuses_it_by_identity() {
         assert!(write(&writer, neighbour).is_ok(), "{id}");
         for lines in [held, neighbour] {
             let written = write(&shipped_writer, lines).expect("no exclusion");
-            let read = read_lines(&shipped_plan, &written, Amounts::default(), &stop)
+            let read = read_lines(&shipped_plan, &written, Amounts::PORTABLE, &stop)
                 .expect("the written text");
             assert!(
                 read.iter().map(|line| line.value).eq(lines.iter().copied()),
@@ -138,7 +138,7 @@ fn written_lines_are_the_lines_that_are_read_back() {
     let plan = compile(&registry(), &shipped("lines"), Direction::Write);
     let stop = Cancellation::default();
     let write =
-        |lines: &[&str]| write_lines(&plan, lines.iter().copied(), Amounts::default(), &stop);
+        |lines: &[&str]| write_lines(&plan, lines.iter().copied(), Amounts::PORTABLE, &stop);
     assert_eq!(
         write(&["a\r\n", "\n", "b"]).expect("framed lines"),
         b"a\r\n\nb"
@@ -314,7 +314,7 @@ fn the_shipped_compression_layer_writes_the_bytes_of_the_one_shot_encoder() {
     let writer = compile(&registry(), &spec, Direction::Write);
     let stop = Cancellation::default();
     let written =
-        write_octets(&writer, &content, Amounts::default(), &stop).expect("a written member");
+        write_octets(&writer, &content, Amounts::PORTABLE, &stop).expect("a written member");
     assert_eq!(written.as_ref(), gzip::compress(&content, Level::DEFAULT));
     assert_eq!(
         members(&spec, &written, &registry()).ok(),
@@ -322,7 +322,7 @@ fn the_shipped_compression_layer_writes_the_bytes_of_the_one_shot_encoder() {
     );
     // The whole extent passes through without a copy.
     let extent = compile(&registry(), &shipped("bytes"), Direction::Write);
-    let passed = write_octets(&extent, &content, Amounts::default(), &stop).expect("octets");
+    let passed = write_octets(&extent, &content, Amounts::PORTABLE, &stop).expect("octets");
     assert!(matches!(passed, Cow::Borrowed(octets) if octets == content));
 }
 
@@ -331,7 +331,7 @@ fn the_shipped_compression_layer_writes_the_bytes_of_the_one_shot_encoder() {
 fn an_entry_refuses_a_plan_of_another_model_or_direction_as_a_missing_capability() {
     let registry = registry();
     let stop = Cancellation::default();
-    let limits = Amounts::default();
+    let limits = Amounts::PORTABLE;
     let lines = compile(&registry, &shipped("lines"), Direction::Read);
     let octets = compile(&registry, &shipped("bytes"), Direction::Read);
     let writer = compile(&registry, &shipped("bytes"), Direction::Write);
@@ -361,7 +361,7 @@ fn each_ceiling_admits_its_bound_and_names_itself_beyond_it() {
     let line = size_of::<crate::Line<'_>>();
     let bounded =
         |quantity: Quantity, bound: usize, operation: &dyn Fn(Amounts) -> Result<(), Error>| {
-            let mut limits = Amounts::default();
+            let mut limits = Amounts::PORTABLE;
             limits.set(quantity, bound);
             assert!(operation(limits).is_ok(), "{quantity:?}");
             limits.set(quantity, bound - 1);
@@ -389,7 +389,7 @@ fn each_ceiling_admits_its_bound_and_names_itself_beyond_it() {
     let opaque = compile(&registry, &shipped("bytes"), Direction::Read);
     let read_extent = |limits: Amounts| read_octets(&opaque, b"abcd", limits, &stop).map(drop);
     bounded(Quantity::Input, 4, &read_extent);
-    let mut limits = Amounts::default();
+    let mut limits = Amounts::PORTABLE;
     limits.set(Quantity::Product, 0);
     assert!(read_extent(limits).is_ok());
     for (quantity, bound) in [
@@ -411,7 +411,7 @@ fn a_cancelled_request_yields_no_result() {
     let registry = registry();
     let stop = Cancellation::default();
     stop.cancel();
-    let limits = Amounts::default();
+    let limits = Amounts::PORTABLE;
     let packed = member(b"a\n");
     let (reader, extent, lines) = (
         compile(&registry, &shipped("gzip"), Direction::Read),

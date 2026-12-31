@@ -249,7 +249,7 @@ fn stored_and_newly_written_files_hold_the_same_rows() {
                 case.parquet,
             ),
         ] {
-            let profile = profile(case.fields, &codec, Amounts::default());
+            let profile = profile(case.fields, &codec, Amounts::PORTABLE);
             let rows = (case.rows)();
             let written = write(&profile, &rows, false, &stop).expect(case.name);
             assert_framed(&codec, &written);
@@ -270,7 +270,7 @@ fn stored_and_newly_written_files_hold_the_same_rows() {
                         )
                         .expect("shipped reader"),
                         bytes,
-                        Amounts::default(),
+                        Amounts::PORTABLE,
                         &stop,
                     )
                     .expect(case.name);
@@ -290,7 +290,7 @@ fn stored_and_newly_written_files_hold_the_same_rows() {
 #[test]
 fn stored_and_newly_written_matrix_streams_hold_the_same_strings() {
     let stop = Cancellation::default();
-    let limits = Amounts::default();
+    let limits = Amounts::PORTABLE;
     for (stored, strings) in [
         (file!("matrix.arrow"), matrix()),
         (file!("matrix-empty.arrow"), Vec::new()),
@@ -768,7 +768,7 @@ fn damaged_streams_are_refused() {
     let profile = profile(
         REQUIRED,
         &Alias::lookup("arrow").expect("installed carrier"),
-        Amounts::default(),
+        Amounts::PORTABLE,
     );
     let file = file!("required.arrow");
     for case in damaged_streams() {
@@ -788,7 +788,7 @@ fn damaged_files_are_refused_by_both_readers() {
     let profile = profile(
         REQUIRED,
         &Alias::lookup("parquet").expect("installed carrier"),
-        Amounts::default(),
+        Amounts::PORTABLE,
     );
     let file = file!("required.parquet");
     for case in damaged_files() {
@@ -806,7 +806,7 @@ fn damaged_files_are_refused_by_both_readers() {
             )
             .expect("shipped reader"),
             &bytes,
-            Amounts::default(),
+            Amounts::PORTABLE,
             &stop,
         )
         .expect_err(case.name);
@@ -826,7 +826,7 @@ fn an_unknown_annotation_names_its_member_and_column() {
     let profile = profile(
         REQUIRED,
         &Alias::lookup("parquet").expect("installed carrier"),
-        Amounts::default(),
+        Amounts::PORTABLE,
     );
     let file = file!("required.parquet");
     // Field 2555 as an empty struct, the member of the public test file
@@ -875,7 +875,7 @@ fn an_unknown_annotation_names_its_member_and_column() {
             )
             .expect("shipped reader"),
             &bytes,
-            Amounts::default(),
+            Amounts::PORTABLE,
             &stop,
         )
         .expect_err("inferred");
@@ -899,7 +899,7 @@ fn a_known_annotation_outside_the_profile_is_not_an_unknown_one() {
     let profile = profile(
         REQUIRED,
         &Alias::lookup("parquet").expect("installed carrier"),
-        Amounts::default(),
+        Amounts::PORTABLE,
     );
     for (name, edit) in [
         ("UUID", Edit::Set(186, &[0xec])),
@@ -920,7 +920,7 @@ fn a_known_annotation_outside_the_profile_is_not_an_unknown_one() {
             )
             .expect("shipped reader"),
             &bytes,
-            Amounts::default(),
+            Amounts::PORTABLE,
             &stop,
         )
         .expect_err(name);
@@ -938,7 +938,7 @@ fn damaged_matrix_streams_are_refused() {
         ("second schema", Edit::Restart(440), Variant::Invalid),
     ] {
         let refused = Matrices::installed()
-            .read(&edit.apply(file), Amounts::default(), &stop)
+            .read(&edit.apply(file), Amounts::PORTABLE, &stop)
             .expect_err(name);
         assert_eq!(variant(&refused), expected, "{name}");
     }
@@ -948,7 +948,7 @@ fn damaged_matrix_streams_are_refused() {
 /// list elements.
 #[test]
 fn a_cell_ceiling_below_the_file_is_refused() {
-    let mut limits = Amounts::default();
+    let mut limits = Amounts::PORTABLE;
     limits.set(Quantity::Cells, 14);
     for (codec, file) in [
         (

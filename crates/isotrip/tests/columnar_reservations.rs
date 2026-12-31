@@ -79,7 +79,7 @@ const CONTINUATION: usize = 134;
 #[test]
 fn a_refused_file_takes_storage_by_its_octets_and_not_by_what_it_declares() {
     let stop = isotrip::convert::Cancellation::default();
-    let limits = Amounts::default();
+    let limits = Amounts::PORTABLE;
     // Replace a span of a page or of the footer and restate the footer
     // length.
     let edit = |at: usize, size: usize, new: &[u8]| {

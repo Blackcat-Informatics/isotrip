@@ -68,7 +68,11 @@ pub(super) fn kind(value: &Json, meter: &mut Meter<'_>) -> Result<(Kind, bool)> 
     );
     let domain = engine.domain_from_json(value).map_err(|e| {
         let err = match e {
-            GpdError::Limit(_) => meter.limit(Quantity::Digits),
+            GpdError::Limit(what) => meter.limit(if what == "declaration depth" {
+                Quantity::Depth
+            } else {
+                Quantity::Digits
+            }),
             GpdError::Interrupted(isotrip_core::Interrupt::Cancelled) => {
                 meter.error(Code::Cancel, "cancelled type")
             }

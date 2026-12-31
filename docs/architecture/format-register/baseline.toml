@@ -1247,20 +1247,6 @@ anchor = 'bounds: Bounds::default(),'
 count = 1
 
 [[row]]
-id = 'limit:isotrip-profile:amounts-default'
-state = 'bypass'
-path = 'crates/isotrip-format/src/limits.rs'
-anchor = 'impl Default for Amounts'
-count = 1
-
-[[row]]
-id = 'limit:isotrip-profile:depth-cap'
-state = 'bypass'
-path = 'crates/isotrip-profile/src/compile.rs'
-anchor = '.min(64)'
-count = 1
-
-[[row]]
 id = 'limit:isotrip-radio:fields'
 state = 'annotation'
 path = 'crates/isotrip-radio/src/lib.rs'
@@ -2487,8 +2473,8 @@ bypass = 3
 
 [[name]]
 id = 'name:crates/isotrip-profile/src/limits.rs:json'
-count = 25
-bypass = 25
+count = 23
+bypass = 23
 
 [[name]]
 id = 'name:crates/isotrip-profile/src/resolve.rs:json'
