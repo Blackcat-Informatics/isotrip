@@ -164,6 +164,15 @@ requires `adjusted_to_utc`. The UTC operation cannot interpret local
 wall time. A layout that needs another representation requires a
 different operation.
 
+The shipped definitions select these representations:
+
+| Cell | Pages | Arrays |
+| --- | --- | --- |
+| Text or enumeration label | `ByteArray` leaf with the string type | UTF-8 text with 32-bit offsets |
+| Decimal | `I32` leaf with precision 8 | Sixteen bytes with precision 8 |
+| Instant | `I64` leaf in milliseconds, with `adjusted_to_utc` set | Eight bytes in milliseconds, with the zone `UTC` |
+| Text list | Three levels: the outer list group, the repeated group `list` and the nullable leaf `element` | List with the nullable text child `element` |
+
 Parquet requires a scale from zero through the coefficient precision.
 An Arrow array can also represent a negative scale or a scale above
 that precision. The latter requires the `ExcessScale` feature. The
