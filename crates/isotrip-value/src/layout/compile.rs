@@ -340,10 +340,9 @@ impl Layout {
     /// the descriptor exists: identifiers and names are unique, references
     /// resolve, widths are 1 to 64 bits, strides cover their elements,
     /// byte-aligned representations are aligned, every span fits the image
-    /// without integer overflow and no two spans share a bit. `candidates`
-    /// bounds the start differences that the proof of one pair of interleaved
-    /// arrays examines, because an untrusted declaration must not spend
-    /// unbounded time.
+    /// without integer overflow and no two spans share a bit. `checks` bounds
+    /// the whole proof that no span shares a bit, over every pair of spans,
+    /// because an untrusted declaration must not spend unbounded time.
     ///
     /// # Errors
     /// Returns the first [`LayoutError`] found, or a storage refusal.
@@ -351,7 +350,7 @@ impl Layout {
         clippy::too_many_lines,
         reason = "Keep the ordered validation steps together with their shared cursor and error positions."
     )]
-    pub fn compile(spec: LayoutSpec, candidates: u64) -> Result<Self, LayoutError> {
+    pub fn compile(spec: LayoutSpec, checks: u64) -> Result<Self, LayoutError> {
         let LayoutSpec { schema, physical } = spec;
         let size_bits = physical
             .size
@@ -421,7 +420,7 @@ impl Layout {
         }
         reserved.sort_unstable_by_key(|(_, region)| (region.bit_offset, region.bits));
         let runs = compile_runs(&accesses, &reserved, size_bits)?;
-        if let Some((first, second, bit)) = first_overlap(&runs, candidates)? {
+        if let Some((first, second, bit)) = first_overlap(&runs, checks)? {
             return Err(LayoutError::Overlap { first, second, bit });
         }
 
@@ -449,9 +448,9 @@ impl Layout {
     /// [`LayoutError::Shared`] if the shared owner cannot be allocated.
     pub fn compile_shared(
         spec: LayoutSpec,
-        candidates: u64,
+        checks: u64,
     ) -> Result<super::SharedLayout, LayoutError> {
-        super::SharedLayout::try_new(Self::compile(spec, candidates)?).map_err(LayoutError::Shared)
+        super::SharedLayout::try_new(Self::compile(spec, checks)?).map_err(LayoutError::Shared)
     }
 
     /// Compile a declaration and require the identities a release pinned.
@@ -461,10 +460,10 @@ impl Layout {
     /// the declaration differs from the pinned schema or layout.
     pub fn compile_pinned(
         spec: LayoutSpec,
-        candidates: u64,
+        checks: u64,
         pinned: &LayoutPins,
     ) -> Result<Self, LayoutError> {
-        let layout = Self::compile(spec, candidates)?;
+        let layout = Self::compile(spec, checks)?;
         for (space, expected, actual) in [
             ("schema", pinned.schema, layout.pins.schema),
             ("layout", pinned.layout, layout.pins.layout),
@@ -1088,11 +1087,8 @@ fn compile_records(
     })
 }
 
-/// Why a pair of progressions could not be decided.
-enum Undecided {
-    /// The pair needs this many candidate differences, above the limit.
-    Costly(u64),
-}
+/// A pair needs this many checks, more than the proof has left.
+struct Costly(u64);
 
 /// The first bit that two occupants share, reported with the occupant that
 /// starts earlier first, or `None` when no bit is shared.
@@ -1101,43 +1097,43 @@ enum Undecided {
 /// its element indices rather than by visiting elements. A pair whose
 /// bounding intervals are disjoint is skipped. A pair of progressions is
 /// checked for each start difference that makes two elements meet and that
-/// the gcd of the strides allows, at most `limit` of them, and
-/// each candidate is solved as a linear congruence. A pair that needs more
-/// candidates is decided element by element when its shorter array has at most
-/// that many elements. A single-element run against a progression is a window
-/// test.
+/// the gcd of the strides allows, and each candidate is solved as a linear
+/// congruence. A pair whose shorter array has fewer elements than that is
+/// decided element by element instead. A single-element run against a
+/// progression is a window test.
+///
+/// Each pair takes one check, and a pair of progressions one more for each
+/// candidate or element that it examines. All pairs share the `limit`.
 ///
 /// # Errors
 ///
-/// [`LayoutError::OverlapCheckTooCostly`] when a pair of progressions needs
-/// more candidate differences than the limit and neither array is short enough
-/// to walk.
+/// [`LayoutError::OverlapCheckTooCostly`] at the first pair that needs more
+/// checks than the earlier pairs left.
 fn first_overlap(
     runs: &[Run],
     limit: u64,
 ) -> Result<Option<(Occupant, Occupant, u64)>, LayoutError> {
     let mut best: Option<(Occupant, Occupant, u64)> = None;
+    let mut left = limit;
     for (index, a) in runs.iter().enumerate() {
         for b in &runs[index + 1..] {
-            if !bounds_meet(a, b) {
-                continue;
-            }
             let (first, second) = if a.start <= b.start {
                 (a.occupant, b.occupant)
             } else {
                 (b.occupant, a.occupant)
             };
-            let bit = match first_shared_bit(a, b, limit) {
-                Ok(Some(bit)) => bit,
-                Ok(None) => continue,
-                Err(Undecided::Costly(candidates)) => {
-                    return Err(LayoutError::OverlapCheckTooCostly {
-                        first,
-                        second,
-                        candidates,
-                        limit,
-                    });
-                }
+            let costly = |Costly(candidates)| LayoutError::OverlapCheckTooCostly {
+                first,
+                second,
+                candidates,
+                limit,
+            };
+            spend(&mut left, 1).map_err(costly)?;
+            if !bounds_meet(a, b) {
+                continue;
+            }
+            let Some(bit) = first_shared_bit(a, b, &mut left).map_err(costly)? else {
+                continue;
             };
             if best.is_none_or(|(_, _, current)| bit < current) {
                 best = Some((first, second, bit));
@@ -1145,6 +1141,12 @@ fn first_overlap(
         }
     }
     Ok(best)
+}
+
+/// Take `checks` from what the proof has left.
+fn spend(left: &mut u64, checks: u64) -> Result<(), Costly> {
+    *left = left.checked_sub(checks).ok_or(Costly(checks))?;
+    Ok(())
 }
 
 /// Whether the bounding intervals of two runs meet.
@@ -1156,7 +1158,7 @@ fn bounds_meet(a: &Run, b: &Run) -> bool {
 /// The first shared bit of two runs, or `None`. Element `i` of a run covers
 /// `[start + i*stride, start + i*stride + width)`. A run of one element has
 /// index zero only, so its stride is immaterial and is taken as one.
-fn first_shared_bit(a: &Run, b: &Run, limit: u64) -> Result<Option<u64>, Undecided> {
+fn first_shared_bit(a: &Run, b: &Run, left: &mut u64) -> Result<Option<u64>, Costly> {
     let (ca, cb) = (i128::from(a.count), i128::from(b.count));
     let (sa, sb) = (i128::from(a.start), i128::from(b.start));
     let (wa, wb) = (i128::from(a.width), i128::from(b.width));
@@ -1166,7 +1168,7 @@ fn first_shared_bit(a: &Run, b: &Run, limit: u64) -> Result<Option<u64>, Undecid
         (1, 1) => (sa < sb + wb && sb < sa + wa).then(|| sa.max(sb)),
         (1, _) => single_against_run(sa, wa, sb, wb, db, cb),
         (_, 1) => single_against_run(sb, wb, sa, wa, da, ca),
-        _ => progressions_share(sa, da, wa, ca, sb, db, wb, cb, limit)?,
+        _ => progressions_share(sa, da, wa, ca, sb, db, wb, cb, left)?,
     };
     Ok(bit.map(|bit| u64::try_from(bit).unwrap_or(u64::MAX)))
 }
@@ -1198,11 +1200,10 @@ fn single_against_run(x0: i128, wx: i128, y0: i128, wy: i128, dy: i128, cy: i128
 /// `i0` of `ca` or more has no solution and is skipped before it is
 /// multiplied, so `i0 * da` stays below `2^64`.
 ///
-/// When the candidate count is over the limit but the shorter array has no
-/// more elements than the limit, the pair is decided element by element
-/// instead: each element of the shorter array is tested against the other
-/// array's progression, and the first shared bit is the least found. Only a
-/// pair over the limit on both routes is refused.
+/// When the shorter array has fewer elements than there are candidates, the
+/// pair is decided element by element instead: each element of the shorter
+/// array is tested against the other array's progression, and the first shared
+/// bit is the least found. The pair takes the cheaper count from `left`.
 #[expect(
     clippy::too_many_arguments,
     reason = "two progressions of four parameters each and their ceiling"
@@ -1220,8 +1221,8 @@ fn progressions_share(
     db: i128,
     wb: i128,
     cb: i128,
-    limit: u64,
-) -> Result<Option<i128>, Undecided> {
+    left: &mut u64,
+) -> Result<Option<i128>, Costly> {
     let offset = sa - sb;
     // Both strides are positive: a progression of two or more elements has a
     // stride of at least its width.
@@ -1237,13 +1238,11 @@ fn progressions_share(
         return Ok(None);
     }
     let candidates = u64::try_from((high - first) / g + 1).unwrap_or(u64::MAX);
-    if candidates > limit {
-        // The shorter progression has few elements when its array is short,
-        // and each of them is decided exactly against the other run.
-        let shorter = u64::try_from(ca.min(cb)).unwrap_or(u64::MAX);
-        if shorter > limit {
-            return Err(Undecided::Costly(candidates.min(shorter)));
-        }
+    let shorter = u64::try_from(ca.min(cb)).unwrap_or(u64::MAX);
+    spend(left, candidates.min(shorter))?;
+    if candidates > shorter {
+        // Each element of the shorter array is decided exactly against the
+        // other run.
         let (few, many) = if ca <= cb {
             ((sa, da, wa, ca), (sb, db, wb, cb))
         } else {

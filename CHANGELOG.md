@@ -24,7 +24,11 @@
   that reaches the exchange, and `ContractSpec` has the new member
   `waivers`, the losses that a request may waive. The installed values are
   `profile` and none. A supplied declaration must state both, so its pin
-  changes. `isotrip_exchange::bindings_in` replaces `bindings`,
+  changes. The pins of the installed `contract/rows` and `protocol/exchange`
+  also change under revision 1. A protocol cannot take the name of an
+  operation that the host runs itself. A command with an unknown operation
+  and an invalid `authority` is refused with `E_SCHEMA` instead of
+  `E_ROUTE`. `isotrip_exchange::bindings_in` replaces `bindings`,
   `document::read` takes a definition and `document::admit` is removed.
 
 - `convert::ReportForm` names the form of a conversion report by its
@@ -36,8 +40,9 @@
   RDF term of each one. A receiver catalog registers it and the `image`
   command reads, writes and moves it. `isotrip-tree` compiles it as
   `image::Binding`. `Layout::compile`, `compile_shared` and `compile_pinned`
-  now take the ceiling of the overlap proof from the caller, which replaces a
-  fixed ceiling of 4,194,304. `isotrip_rdf::resource::LayoutBinding` is built
+  now take the ceiling of the overlap proof from the caller. It covers all
+  pairs of fields together, and replaces a fixed ceiling of 4,194,304 for
+  each pair. `isotrip_rdf::resource::LayoutBinding` is built
   from declared `FieldTerm`s instead of a `Mapping`, and its methods and
   errors name a field by its identifier. `TermFidelity` is now
   `isotrip_format::TermSpelling`, stated when the binding is built.
@@ -59,7 +64,10 @@
 
 - The installed `conversion-report` definition writes the JSON report of a
   conversion. It is compact throughout, so the ledgers inside it lose their
-  line breaks and spaces. The members, their order and version 3 stay.
+  line breaks and spaces. The members, their order and version 3 stay. A
+  receiver can select another definition, which `Ledger::records_under` and
+  `Refusal::records_under` also take. A `transcode` now requires the
+  `NamedMembers` operation.
 
 - Definitions own the bytes of the ledgers, report, step digests and
   inspection reply that a host writes. The catalog registers `host-contract`,

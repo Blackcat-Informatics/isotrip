@@ -13,6 +13,10 @@ use purrdf_lex::json::{Object, Value};
 /// Each physical direction that a `transcode` request can execute, and
 /// whether the request must declare a binding in `roots` and `store`.
 fn columnar(stop: &Cancellation, local: &crate::host::Local) -> Result<Vec<Value>> {
+    // Every conversion states its report, so none runs without its definition.
+    if !available(&local.report())? {
+        return Ok(Vec::new());
+    }
     Ok(crate::convert::Engine::new(stop)
         .with_physical(local.physical()?)
         .routes()
@@ -36,6 +40,16 @@ fn columnar(stop: &Cancellation, local: &crate::host::Local) -> Result<Vec<Value
             )
         })
         .collect())
+}
+
+/// Whether the receiver has a definition. One that it withdrew or excluded is
+/// absent, and any other error refuses the discovery.
+fn available<T>(definition: &std::result::Result<T, isotrip_format::Code>) -> Result<bool> {
+    match definition {
+        Ok(_) => Ok(true),
+        Err(isotrip_format::Code::Capability | isotrip_format::Code::Excluded) => Ok(false),
+        Err(code) => Err((*code).into()),
+    }
 }
 
 /// Local budgets for a host command. Supply these independently of the request.
@@ -166,13 +180,9 @@ impl<'a> Context<'a> {
                 add(&mapping.forward, &mapping.text, &mapping.sequences);
                 add(&mapping.reverse, &mapping.sequences, &mapping.text);
             }
-            match local.batches() {
-                Ok(_) => {
-                    add(&mapping.columns, &mapping.sequences, &mapping.batches);
-                    add(&mapping.columns, &mapping.batches, &mapping.sequences);
-                }
-                Err(isotrip_format::Code::Capability | isotrip_format::Code::Excluded) => (),
-                Err(code) => return Err(code.into()),
+            if available(&local.batches())? {
+                add(&mapping.columns, &mapping.sequences, &mapping.batches);
+                add(&mapping.columns, &mapping.batches, &mapping.sequences);
             }
         }
         let native = self
@@ -206,6 +216,10 @@ impl<'a> Context<'a> {
             for to in native.clone().filter(|to| to.route() == from.route()) {
                 add(from.route(), &from.alias().name, &to.alias().name);
             }
+        }
+        // Every route reads a control and states its evidence.
+        if !available(&self.evidence)? {
+            routes.clear();
         }
         let roles = ["reader", "writer", "converter", "verifier", "predicate-1"];
         let reply = Object::new()

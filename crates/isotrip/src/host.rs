@@ -75,6 +75,25 @@ impl Local {
         crate::EvidenceDefinitions::compile(&self.registry, &self.storage)
     }
 
+    /// The definition of a conversion report that the receiver selected.
+    pub(crate) fn report(&self) -> Result<isotrip_tree::events::Binding, Code> {
+        let (alias, spec) = self
+            .registry
+            .carriers()
+            .find(|(_, spec)| spec.id == crate::convert::REPORT_DEFINITION)
+            .ok_or(Code::Bind)?;
+        let selected = self.selected(alias, spec);
+        let binding = isotrip_tree::events::Binding::compile(
+            &self.registry,
+            alias.clone(),
+            selected,
+            Amounts::MAX,
+        )?;
+        binding.plan(Direction::Read)?;
+        binding.plan(Direction::Write)?;
+        Ok(binding)
+    }
+
     /// The definition that the receiver selected for a registration.
     fn selected(&self, alias: &Alias, spec: &Arc<FormatSpec>) -> Arc<FormatSpec> {
         self.storage
@@ -303,7 +322,8 @@ impl Local {
         }
         let host = host
             .lines(compile_lines(&self.registry, lines)?)
-            .tables(self.registry.table());
+            .tables(self.registry.table())
+            .report(self.report());
         Ok(host
             .datasets(self.datasets()?)
             .trees(trees)

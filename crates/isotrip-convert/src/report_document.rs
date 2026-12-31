@@ -10,11 +10,25 @@ use isotrip_value::{
     ValueReader, ValueWriter,
 };
 
-/// The identity of the definition that owns the bytes of a report.
-pub(super) const DEFINITION: &str = "https://isotrip.dev/format/conversion-report-1";
+/// The identity of the definition that owns the bytes of a conversion report.
+pub const DEFINITION: &str = "https://isotrip.dev/format/conversion-report-1";
 
-/// The version that a report states. It rises when the bytes of a report change.
+/// The version that a report states. It rises when a member changes its name,
+/// its order or its meaning. A definition alone decides the white space.
 pub(super) const VERSION: u32 = 3;
+
+/// The digests that a delivered report claims, one for each step.
+#[derive(Model)]
+#[model(ignore_unknown_fields)]
+pub(super) struct Claims {
+    pub(super) steps: Vec<Claim>,
+}
+
+#[derive(Model)]
+#[model(ignore_unknown_fields)]
+pub(super) struct Claim {
+    pub(super) primary: String,
+}
 
 #[derive(Model)]
 pub(super) struct Report<'a> {

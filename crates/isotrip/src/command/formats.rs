@@ -137,6 +137,24 @@ fn store(fields: &mut Fields, limits: Amounts) -> Result<Store> {
     Ok(store)
 }
 
+/// Select the protocol of the exchange. Its operation cannot take the name of
+/// one that the host runs itself.
+fn select_protocol(
+    registry: &mut Registry,
+    key: &str,
+    files: &Store,
+    limits: &mut Amounts,
+    stop: &crate::Cancellation,
+) -> Result<()> {
+    let root = pin(key, limits[Quantity::DeclarationBytes])?;
+    registry.select_protocol(&root, files, limits, stop)?;
+    let operation = &registry.declared_protocol()?.operation;
+    if super::Command::NAMES.contains(&operation.as_str()) {
+        return Err(isotrip_format::Code::Schema.into());
+    }
+    Ok(())
+}
+
 pub(super) fn local(doc: &mut Value, stop: &crate::Cancellation) -> Result<crate::host::Local> {
     let editing = matches!(doc["op"].as_str(), Some("edit" | "rewrite" | "image"));
     let Some(value) = doc.as_object_mut().and_then(|obj| obj.remove("authority")) else {
@@ -171,8 +189,7 @@ pub(super) fn local(doc: &mut Value, stop: &crate::Cancellation) -> Result<crate
             registry.select_table(&root, &files, limits, stop)?;
         }
         if let Some(key) = protocol {
-            let root = pin(&key, limits[Quantity::DeclarationBytes])?;
-            registry.select_protocol(&root, &files, limits, stop)?;
+            select_protocol(registry, &key, &files, limits, stop)?;
         }
         if let Some(key) = contract {
             let root = pin(&key, limits[Quantity::DeclarationBytes])?;

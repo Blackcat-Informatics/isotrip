@@ -885,6 +885,7 @@ def observe_losses(root, binary, source, matrix, work):
         "op": "transcode", "from": "csv", "to": "json", "source": b"name\nvalue\n".hex()})
     report = json.dumps(reply["ledger"], ensure_ascii=False, separators=(",", ":")).encode()
     expect(run("conversion-report", report), fresh(report))
+    observe_reports(root, binary, work)
     for carrier, data in ((name, source), ("loss-matrix", matrix), ("conversion-report", report)):
         expect(run(carrier, data, without=[traversal]), WITHDRAWN)
         expect(run(carrier, data, limits={"Product": str(len(data) - 1)}), OVER_CEILING)
@@ -892,6 +893,41 @@ def observe_losses(root, binary, source, matrix, work):
             info = invoke(binary, work, {"op": "format", "action": "discover", "without": withdrawn})
             expect(info["definitions"][carrier],
                    {"directions": [] if withdrawn else ["read", "write"]})
+
+
+def observe_reports(root, binary, work):
+    """Write and recover the report of a conversion under a supplied definition."""
+    name = "conversion-report"
+    pin = artifact(root, name, "pin")
+    supplied = {"storage": {name: pin}, "store": {pin: artifact(root, name, "cbor")}}
+    source = b"name\nvalue\n"
+
+    def ask(request, **authority):
+        return invoke(binary, work, dict(request, authority=authority))
+
+    request = {"op": "transcode", "from": "csv", "to": "json+archive", "source": source.hex()}
+    compact, broken = ask(request), ask(request, **supplied)
+    for made in (compact, broken):
+        expect(made, {"status": "converted", "ledger": compact["ledger"]})
+    texts = [bytes.fromhex(made["report"]) for made in (compact, broken)]
+    if [text.count(b"\n") > 1 for text in texts] != [False, True]:
+        raise ValueError("the supplied definition did not write the report")
+    if json.loads(texts[0]) != json.loads(texts[1]):
+        raise ValueError("the supplied definition changed the values of the report")
+    evidence = {"status": "error", "error": {"code": "E_EVIDENCE", "record": None, "offset": None}}
+    for made, own, other in ((compact, {}, supplied), (broken, supplied, {})):
+        back = {"op": "recover_transcode", "from": "csv", "to": "json+archive",
+                **{key: made[key] for key in ("primary", "witness", "report")}}
+        expect(ask(back, **own), {"status": "recovered", "restored": "source",
+                                  "source": source.hex()})
+        expect(ask(back, **other), evidence)
+        expect(ask(back, without=["NamedMembers"]), WITHDRAWN)
+    # A receiver that cannot state its evidence converts and lists nothing.
+    expect(ask(request, without=["NamedMembers"]), WITHDRAWN)
+    found = ask({"op": "discover"})
+    if not found["routes"] or not found["columnar"]:
+        raise ValueError("discovery lists no route of the installed receiver")
+    expect(ask({"op": "discover"}, without=["NamedMembers"]), {"routes": [], "columnar": []})
 
 
 def observe_forms(binary, work):
@@ -952,7 +988,8 @@ def observe_records(root, binary, source, work):
 
 def observe_images(root, binary, request, work):
     """Change the layout and the term rules of an image and keep its command."""
-    defined = ("reading", "reading-wide", "reading-value", "reading-required", "layouts-catalog")
+    defined = ("reading", "reading-wide", "reading-value", "reading-required",
+               "reading-unnamed", "layouts-catalog")
     supplied = {
         "catalog": artifact(root, "layouts-catalog", "pin"),
         "store": {artifact(root, name, "pin"): artifact(root, name, "cbor") for name in defined},
@@ -988,21 +1025,29 @@ def observe_images(root, binary, request, work):
     expect(run(plus), wrong)
     expect(run(plus, "reading-value"),
            {"status": "image", "fields": terms(["-40", "2"], "high", "-12.3")})
-    expect(run(read, "reading-required"), {"status": "error", "error": {
-        "code": "E_EXCLUDED", "record": "urn:example:reading-required", "offset": None}})
+    # The exclusion holds for a field with a term and for one without.
+    for name in ("reading-required", "reading-unnamed"):
+        expect(run(read, name), {"status": "error", "error": {
+            "code": "E_EXCLUDED", "record": "urn:example:" + name, "offset": None}})
+    padded = dict(read, set=[{"field": "temperature", "index": "+1", "term": None}])
+    expect(run(padded), {"status": "error", "error": {
+        "code": "E_ROUTE", "record": None, "offset": None}})
 
     wider = run(dict(read, to="reading-wide"))
     expect(wider, {"status": "image", "fields": terms(["-40", None, None], "high", "-12.3"),
                    "relayout": {"carried": ["1", "3", "4"], "dropped": [], "initialized": [],
                                 "truncated": []}})
-    narrow = run(dict(read, carrier="reading-wide", source=wider["primary"], to="reading"))
+    back = dict(read, carrier="reading-wide", source=wider["primary"], to="reading")
+    expect(run(back, "reading-unnamed"), {"status": "error", "error": {
+        "code": "E_EXCLUDED", "record": "urn:example:reading-unnamed", "offset": None}})
+    narrow = run(back)
     expect(narrow, {"status": "image", "primary": written, "relayout": {
         "carried": ["1", "3", "4"], "dropped": [], "initialized": [],
         "truncated": [{"elements": "1", "field": "1"}]}})
 
     for operation in ("PlacedFields", "FieldTerms"):
         expect(run(command, without=[operation]), WITHDRAWN)
-    for quantity, ceiling in (("Input", "5"), ("Product", "5"), ("Values", "3")):
+    for quantity, ceiling in (("Input", "5"), ("Product", "5"), ("Values", "3"), ("Text", "99")):
         expect(run(read, limits={quantity: ceiling}), OVER_CEILING)
 
 

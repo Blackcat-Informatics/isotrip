@@ -115,7 +115,7 @@ impl Context<'_> {
         if let Some(target) = target {
             let next = local.image(&target)?;
             let (moved_image, lost) = binding
-                .relayout(&image, &next)
+                .relayout(&image, &next, self.stop)
                 .map_err(|e| Failure::from(&e))?;
             (binding, image, report) = (next, moved_image, Some(lost));
         }
@@ -146,7 +146,7 @@ impl Context<'_> {
             let name = fields.required("field", string).ok_or(Code::Route)?;
             let index = fields
                 .required("index", string)
-                .and_then(|text| text.parse::<u64>().ok())
+                .and_then(|text| text.parse::<u64>().ok().filter(|n| n.to_string() == text))
                 .ok_or(Code::Route)?;
             let value = term(fields.required("term", Some).ok_or(Code::Route)?)?;
             fields.close().ok_or(Code::Route)?;
@@ -166,11 +166,16 @@ impl Context<'_> {
     }
 
     /// Every element of the fields that have a term, in the declared order.
+    /// Each term is charged as it is built: its text to `Text`, and the text of
+    /// its record to the bytes that the reply may hold.
     fn values(&self, binding: &Binding, image: &StateImage) -> Result<Value> {
         let declaration = binding.declaration()?;
         let layout = image.layout();
         let terms = LayoutBinding::new(&declaration.terms, declaration.spelling, layout)?;
-        let mut left = binding.limits()[Quantity::Values];
+        let limits = binding.limits();
+        let mut left = limits[Quantity::Values];
+        let mut text = limits[Quantity::Text];
+        let mut reply = self.command_bytes;
         let mut values = Vec::new();
         for declared in &declaration.terms {
             let field = layout
@@ -184,10 +189,25 @@ impl Context<'_> {
                 binding
                     .optional(term.is_some())
                     .map_err(|e| Failure::from(&e))?;
+                let index = index.to_string();
+                let spelled = match &term {
+                    None => 0,
+                    Some(TermValue::Literal {
+                        lexical_form,
+                        datatype,
+                        ..
+                    }) => lexical_form.len() + datatype.len(),
+                    Some(TermValue::Iri(iri)) => iri.len(),
+                    Some(_) => return Err(isotrip_format::Code::Type.into()),
+                };
+                text = text.checked_sub(spelled).ok_or(Code::Limit)?;
+                reply = reply
+                    .checked_sub(spelled + info.name.len() + index.len())
+                    .ok_or(Code::Limit)?;
                 values.push(Value::from(
                     Object::new()
                         .with("field", info.name)
-                        .with("index", index.to_string())
+                        .with("index", index)
                         .with("term", rendered(term)?),
                 ));
             }

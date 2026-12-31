@@ -98,6 +98,7 @@ pub struct Physical {
     whole_extent: std::result::Result<Alias, Code>,
     lines: std::result::Result<Arc<Plan>, Code>,
     tables: Option<std::result::Result<Arc<TablePlan>, Code>>,
+    report: Option<std::result::Result<isotrip_tree::events::Binding, Code>>,
     limits: Amounts,
 }
 
@@ -131,6 +132,7 @@ impl std::fmt::Debug for Physical {
             .field("whole_extent", &self.whole_extent)
             .field("lines", &self.lines.as_ref().map(|plan| plan.pin()))
             .field("tables", &self.tables)
+            .field("report", &self.report)
             .field("limits", &self.limits)
             .finish()
     }
@@ -164,6 +166,7 @@ impl Physical {
             whole_extent: Err(Code::Capability),
             lines: Err(Code::Capability),
             tables: None,
+            report: None,
             limits,
         }
     }
@@ -342,6 +345,18 @@ impl Physical {
     #[must_use]
     pub fn tables(mut self, plan: std::result::Result<TablePlan, Code>) -> Self {
         self.tables = Some(plan.map(Arc::new));
+        self
+    }
+
+    /// Select the definition that reads and writes a conversion report. A
+    /// receiver that selects none uses the installed one. While the receiver
+    /// has an error here, a recovery is refused with it.
+    #[must_use]
+    pub fn report(
+        mut self,
+        definition: std::result::Result<isotrip_tree::events::Binding, Code>,
+    ) -> Self {
+        self.report = Some(definition);
         self
     }
 
@@ -834,6 +849,14 @@ impl Engine<'_> {
     /// The matrix that reads an asset of the text matrix profile.
     pub(super) fn matrix_asset(&self) -> Result<&isotrip_matrix::Binding> {
         Ok(self.asset_matrix().ok_or(Code::Capability)?.asset()?)
+    }
+
+    /// The definition that reads and writes the report of a conversion.
+    pub(super) fn report_definition(&self) -> Result<&isotrip_tree::events::Binding> {
+        match &self.physical.report {
+            Some(selected) => Ok(selected.as_ref().map_err(|code| *code)?),
+            None => Ok(report::installed()?),
+        }
     }
 
     /// The registration that writes the records of a table, if its unit holds any.

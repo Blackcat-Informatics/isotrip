@@ -472,8 +472,8 @@ bypass = 1
 [[name]]
 path = 'crates/isotrip/src/command.rs'
 token = 'json'
-count = 3
-bypass = 3
+count = 1
+bypass = 1
 
 [[name]]
 path = 'crates/isotrip/src/control.rs'

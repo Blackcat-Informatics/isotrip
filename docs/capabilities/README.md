@@ -304,7 +304,10 @@ archive.
 ### Report forms
 
 `Ledger::json` writes version 3 of the JSON report as compact JSON, through
-the installed `conversion-report` definition. It has `version`,
+the installed `conversion-report` definition. `Ledger::records_under` writes it
+through the definition that a receiver selects, as a `transcode` does. A
+recovery needs the same definition, because it compares the exact bytes. The
+report has `version`,
 `status` (`committed` or `refused`), `steps` and `counts`, and a refused
 report adds `refusal` with `code`, `loss`, `step`, `occurrence` and
 `reason`. `reader` names the registration and the definition that read a
@@ -961,7 +964,9 @@ profile command gives it. A second binding for one codec answers
 and missing operations with the [format codes](../../examples/format-exchange.md).
 None of these returns a product. The `columnar` member of
 discovery lists each direction of the build and whether it needs a
-binding, which a command supplies through these members.
+binding, which a command supplies through these members. It is empty when
+the receiver withdraws the definition of the report or its operation, since
+every conversion states its report.
 
 | Request | Ledger operation | Result |
 | --- | --- | --- |
@@ -1154,7 +1159,8 @@ must discard an unsuccessful write.
 
 The [byte interface](../../crates/isotrip/src/command.rs) takes one UTF-8
 JSON object. Begin with `{"op":"discover"}`. Each route entry lists the
-route, source and target tokens in that order. Use the exact edition 0.3
+route, source and target tokens in that order. A receiver without a
+definition of the control or of the evidence lists no route. Use the exact edition 0.3
 request as `control`. Encode it, the source and each separate artifact as
 lowercase hexadecimal. An empty file is `""`. An absent product is null.
 

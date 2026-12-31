@@ -97,13 +97,13 @@ note = 'Rewrite a map with integer and text keys. Preserve byte strings and null
 id = 'case:events:member-layout'
 state = 'met'
 fixture = 'crates/isotrip/tests/loss-ledger.json'
-note = 'A supplied definition removes the white space of a loss ledger, and the installed one restores the exact source. Rewrite the registered loss matrix and the report of a conversion without a change. Name each form of a report by a registered extension and refuse another. Withdraw the traversal and check the output limit.'
+note = 'A supplied definition removes the white space of a loss ledger, and the installed one restores the exact source. Rewrite the registered loss matrix and the report of a conversion without a change. Convert under a supplied definition of the report, recover under it alone and refuse both without its traversal, which discovery then omits. Name each form of a report by a registered extension and refuse another. Withdraw the traversal and check the output limit.'
 
 [[case]]
 id = 'case:images:layout-admission'
 state = 'met'
 fixture = 'crates/isotrip/tests/image-reading.json'
-note = 'Write and read the RDF terms of an image under a supplied catalog, and move it to another layout with its losses. Change the term rules by definition, withdraw each operation and check the ceilings.'
+note = 'Write and read the RDF terms of an image under a supplied catalog, and move it to another layout with its losses. Change the term rules by definition, exclude an absent element of a field with and without a term, withdraw each operation and check the ceilings.'
 
 [[case]]
 id = 'case:events:record-framing'

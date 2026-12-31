@@ -466,10 +466,11 @@ field that has one, and whether a write admits only canonical literals
 A literal names an XSD datatype whose value space holds every stored value
 of its field. A reference reads an enum code as the IRI of its entry. A
 presence map follows the field that it governs and has no term of its own.
-The exclusion `OptionalValue` refuses an absent element.
+The exclusion `OptionalValue` refuses an absent element, also of a field
+without a term.
 
 The receiver's `Work` ceiling bounds the proof that no two fields share a
-bit, and the image fits the `Input` and `Product` ceilings. A layout has a
+bit, over all pairs of fields together, and the image fits the `Input` and `Product` ceilings. A layout has a
 schema pin and a layout pin, independent of the definition that carries it.
 
 The installed catalog registers no image. A receiver catalog names one, and
@@ -477,7 +478,8 @@ The installed catalog registers no image. A receiver catalog names one, and
 `carrier`, applies each change in `set`, moves the image to the layout of
 `to` where that is present, and replies with the octets and the term of
 every element. A move names the fields that it carried, initialized,
-dropped and truncated. The command admits at most `Values` elements.
+dropped and truncated. The command admits at most `Values` elements, whose
+terms hold at most `Text` bytes.
 
 ### Dataset documents
 

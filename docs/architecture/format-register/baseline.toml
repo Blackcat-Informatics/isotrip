@@ -74,7 +74,7 @@ count = 1
 id = 'direction:isotrip-convert:conversion-report-json-write'
 state = 'definition'
 path = 'crates/isotrip-convert/src/report.rs'
-anchor = 'fn render(ledger: &Ledger'
+anchor = 'let bytes = definition.encode('
 count = 1
 
 [[row]]
@@ -2769,8 +2769,8 @@ bypass = 1
 
 [[name]]
 id = 'name:crates/isotrip/src/command.rs:json'
-count = 3
-bypass = 3
+count = 1
+bypass = 1
 
 [[name]]
 id = 'name:crates/isotrip/src/control.rs:json'

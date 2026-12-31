@@ -886,15 +886,21 @@ fn enum_map_and_width_refusals_keep_their_valid_neighbours() {
     let tagged = {
         #[derive(isotrip_value::Model)]
         #[model(tag = "kind")]
-        enum Tagged {
+        enum Internal {
             Unit,
         }
-        isotrip_value::check_encoding(&json, &Tagged::Unit).unwrap_err()
+        #[derive(isotrip_value::Model)]
+        #[model(tag = "kind", content = "payload")]
+        enum Adjacent {
+            Unit,
+        }
+        isotrip_value::check_encoding(&json, &Internal::Unit).unwrap();
+        isotrip_value::check_encoding(&json, &Adjacent::Unit).unwrap_err()
     };
     assert!(matches!(
         tagged.kind(),
         ModelErrorKind::Mismatch {
-            expected: "external enum representation"
+            expected: "enum with an external or internal tag"
         }
     ));
 

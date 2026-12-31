@@ -579,7 +579,14 @@ impl Refusal {
     /// # Errors
     /// Reject occurrences that cannot be rendered.
     pub fn json(&self) -> Result<String> {
-        render(&self.evidence, Some(self))
+        render(installed()?, &self.evidence, Some(self))
+    }
+
+    /// Render the evidence and the refusal as [`Ledger::records_under`] does.
+    /// # Errors
+    /// Reject occurrences that cannot be rendered and a withdrawn writer.
+    pub fn records_under(&self, definition: &events::Binding) -> Result<String> {
+        render(definition, &self.evidence, Some(self))
     }
 
     /// Render the evidence and the refusal as an RDF report.
@@ -938,25 +945,42 @@ impl Ledger {
     /// # Errors
     /// Reject occurrences outside the isotrip loss profile.
     pub fn json(&self) -> Result<String> {
-        render(self, None)
+        render(installed()?, self, None)
+    }
+
+    /// Render the report of [`Ledger::json`] through `definition`, which a
+    /// receiver selected in place of the installed one. A recovery needs the
+    /// same definition, since it compares the exact bytes.
+    /// # Errors
+    /// Reject occurrences outside the isotrip loss profile and a withdrawn
+    /// writer.
+    pub fn records_under(&self, definition: &events::Binding) -> Result<String> {
+        render(definition, self, None)
     }
 }
 
-impl Ledger {
-    /// The exact report bytes that [`Ledger::json`] renders.
-    pub(crate) fn report_bytes(&self) -> Result<Vec<u8>> {
-        render(self, None).map(String::into_bytes)
-    }
+/// The installed definition of a conversion report.
+pub(super) fn installed() -> std::result::Result<&'static events::Binding, isotrip_format::Code> {
+    static INSTALLED: LazyLock<std::result::Result<events::Binding, isotrip_format::Code>> =
+        LazyLock::new(|| events::installed(report_document::DEFINITION));
+    INSTALLED.as_ref().map_err(|code| *code)
 }
 
-/// The `primary` of each step that a rendered report states, in order. A quote
-/// inside a string is escaped, so the marker occurs only as a member name.
-pub(super) fn step_digests(report: &[u8]) -> impl Iterator<Item = &str> {
-    std::str::from_utf8(report)
-        .unwrap_or_default()
-        .split(r#""primary":""#)
-        .skip(1)
-        .map_while(|rest| rest.split('"').next())
+/// The `primary` of each step that `report` states under `definition`, in
+/// order. A report that the definition does not read claims nothing true.
+pub(super) fn step_digests(
+    definition: &events::Binding,
+    report: &[u8],
+    stop: &isotrip_format::Cancellation,
+) -> Result<impl Iterator<Item = String> + use<>> {
+    let claims: report_document::Claims =
+        definition
+            .decode(report, stop)
+            .map_err(|error| match error.code() {
+                isotrip_format::Code::Type => isotrip_format::Code::Evidence.into(),
+                _ => super::Error::from(error),
+            })?;
+    Ok(claims.steps.into_iter().map(|step| step.primary))
 }
 
 /// Whether `text` spells a SHA-256 in lowercase hexadecimal.
@@ -1031,10 +1055,12 @@ fn step_record<'a>(
     })
 }
 
-/// The bytes that the installed definition of a report gives `ledger`.
-fn render(ledger: &Ledger, refusal: Option<&Refusal>) -> Result<String> {
-    static DOCUMENT: LazyLock<std::result::Result<events::Binding, isotrip_format::Code>> =
-        LazyLock::new(|| events::installed(report_document::DEFINITION));
+/// The bytes that `definition` gives the report of `ledger`.
+fn render(
+    definition: &events::Binding,
+    ledger: &Ledger,
+    refusal: Option<&Refusal>,
+) -> Result<String> {
     let steps = ledger
         .steps
         .iter()
@@ -1080,8 +1106,7 @@ fn render(ledger: &Ledger, refusal: Option<&Refusal>) -> Result<String> {
             })
             .collect(),
     };
-    let document = DOCUMENT.as_ref().map_err(|code| *code)?;
-    let bytes = document.encode(&report, &isotrip_format::Cancellation::default())?;
+    let bytes = definition.encode(&report, &isotrip_format::Cancellation::default())?;
     Ok(String::from_utf8(bytes)?)
 }
 
@@ -1127,7 +1152,7 @@ impl ReportForm {
 
 fn formed(form: ReportForm, ledger: &Ledger, refusal: Option<&Refusal>) -> Result<String> {
     match form {
-        ReportForm::Records => render(ledger, refusal),
+        ReportForm::Records => render(installed()?, ledger, refusal),
         ReportForm::Dataset => crate::rdf_report::dataset(ledger, refusal),
     }
 }

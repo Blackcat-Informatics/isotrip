@@ -15,9 +15,6 @@ use purrdf_lex::json::{Object, Value, record};
 use std::collections::BTreeMap;
 use thin_rust_hex as hex;
 
-/// The definition that writes the report of a conversion.
-const CONVERSION: &str = "https://isotrip.dev/format/conversion-report-1";
-
 fn decode(text: &str) -> Result<Vec<u8>> {
     hex::decode_canonical(text).map_err(|_invalid| Code::Evidence.into())
 }
@@ -156,6 +153,28 @@ impl Command {
     const fn transcodes(&self) -> bool {
         matches!(self, Self::Transcode { .. } | Self::RecoverTranscode(_))
     }
+
+    /// The operations that this host runs itself. A selected protocol cannot
+    /// take one of their names.
+    const NAMES: [&str; 17] = [
+        "author",
+        "compose",
+        "convert",
+        "discover",
+        "edit",
+        "format",
+        "image",
+        "inspect",
+        "mask",
+        "outline",
+        "plan",
+        "recover",
+        "recover_transcode",
+        "rewrite",
+        "transcode",
+        "verify",
+        "verifychain",
+    ];
 
     /// The command named by its `op` member, with its closed member set.
     fn read(value: Value) -> Option<Self> {
@@ -299,14 +318,14 @@ impl Context<'_> {
     /// order.
     fn ledger_value(
         &self,
+        definition: &isotrip_tree::events::Binding,
         text: std::result::Result<String, crate::convert::Error>,
     ) -> Result<Value> {
         let text = text.map_err(|_conflict| Code::Evidence)?;
         if text.len() > self.command_bytes.min(self.limits.bytes) {
             return Err(Code::Limit.into());
         }
-        let owner = isotrip_tree::events::installed(CONVERSION)?;
-        let mut ledger = self.parse(&owner, text.as_bytes(), Code::Evidence, Some)?;
+        let mut ledger = self.parse(definition, text.as_bytes(), Code::Evidence, Some)?;
         ledger.sort_keys();
         Ok(ledger)
     }
@@ -316,12 +335,21 @@ impl Context<'_> {
     /// product accompanies it. Evidence that does not fit the reply, or that
     /// cannot be rendered, is `null`: the diagnostic is the part that the
     /// reply must keep.
-    fn refusal(&self, refusal: &crate::convert::Refusal) -> Result<Vec<u8>> {
-        self.refusal_within(self.command_bytes, refusal)
+    fn refusal(
+        &self,
+        definition: &isotrip_tree::events::Binding,
+        refusal: &crate::convert::Refusal,
+    ) -> Result<Vec<u8>> {
+        self.refusal_within(self.command_bytes, definition, refusal)
     }
 
     /// [`Self::refusal`] with a reply of at most `limit` bytes.
-    fn refusal_within(&self, limit: usize, refusal: &crate::convert::Refusal) -> Result<Vec<u8>> {
+    fn refusal_within(
+        &self,
+        limit: usize,
+        definition: &isotrip_tree::events::Binding,
+        refusal: &crate::convert::Refusal,
+    ) -> Result<Vec<u8>> {
         let mut error = Value::from(
             Object::new()
                 .with("code", refusal.code)
@@ -333,16 +361,18 @@ impl Context<'_> {
                 .with("step", refusal.step),
         );
         error.sort_keys();
-        let with_evidence = self.ledger_value(refusal.json()).and_then(|ledger| {
-            self.reply_within(
-                limit,
-                &[
-                    ("error", Field::Value(&error)),
-                    ("ledger", Field::Value(&ledger)),
-                    ("status", Field::Text("refused")),
-                ],
-            )
-        });
+        let with_evidence = self
+            .ledger_value(definition, refusal.records_under(definition))
+            .and_then(|ledger| {
+                self.reply_within(
+                    limit,
+                    &[
+                        ("error", Field::Value(&error)),
+                        ("ledger", Field::Value(&ledger)),
+                        ("status", Field::Text("refused")),
+                    ],
+                )
+            });
         match with_evidence {
             Err(failure) if failure.code != "E_CANCEL" => self.reply_within(
                 limit,
@@ -385,17 +415,18 @@ impl Context<'_> {
             })?,
             _ => return Err(Code::Bind.into()),
         };
+        let definition = local.report()?;
         let engine = self.transcode_engine(local)?;
         let converted =
             match crate::compound::transcode_with(engine, from, to, &decode(source)?, &bindings) {
                 Ok(converted) => converted,
-                Err(error) => return self.transcode_error(error),
+                Err(error) => return self.transcode_error(&definition, error),
             };
         let report = converted
             .ledger
-            .json()
+            .records_under(&definition)
             .map_err(|_conflict| Code::Evidence)?;
-        let ledger = self.ledger_value(Ok(report.clone()))?;
+        let ledger = self.ledger_value(&definition, Ok(report.clone()))?;
         let reader = match converted.document_reader() {
             Some((alias, pin)) if converted.witness.is_some() => Value::from(
                 Object::new()
@@ -438,6 +469,7 @@ impl Context<'_> {
         let primary = decode(&delivery.primary)?;
         let witness = decode(&delivery.witness)?;
         let report = decode(&delivery.report)?;
+        let definition = local.report()?;
         let engine = self.transcode_engine(local)?;
         let recovered = match Self::replay_transcode(
             &engine,
@@ -446,7 +478,7 @@ impl Context<'_> {
             delivery.reader,
         ) {
             Ok(recovered) => recovered,
-            Err(error) => return self.transcode_error(error),
+            Err(error) => return self.transcode_error(&definition, error),
         };
         let unchecked = recovered.unchecked.join("; ");
         let verification = if recovered.verified() {
@@ -519,7 +551,11 @@ impl Context<'_> {
         Ok(recovered)
     }
 
-    fn transcode_error(&self, error: crate::convert::Error) -> Result<Vec<u8>> {
+    fn transcode_error(
+        &self,
+        definition: &isotrip_tree::events::Binding,
+        error: crate::convert::Error,
+    ) -> Result<Vec<u8>> {
         let error = match error.downcast::<isotrip_columnar::Error>() {
             Ok(physical) => return Err((*physical).into()),
             Err(other) => other,
@@ -594,7 +630,7 @@ impl Context<'_> {
         let refusal = error
             .downcast::<crate::convert::Refusal>()
             .map_err(|_failure| Code::Route)?;
-        self.refusal(&refusal)
+        self.refusal(definition, &refusal)
     }
 
     fn edit(&self, doc: Value, local: &crate::host::Local) -> Result<Vec<u8>> {
@@ -996,13 +1032,17 @@ mod tests {
         .expect_err("a strict conversion that loses a datatype")
         .downcast::<crate::convert::Refusal>()
         .map_err(|_other| "expected a refusal")?;
-        let whole = json::read_slice(&context.refusal(&refusal)?, json::Limits::DEFAULT)?;
+        let definition = isotrip_tree::events::installed(crate::convert::REPORT_DEFINITION)?;
+        let whole = json::read_slice(
+            &context.refusal(&definition, &refusal)?,
+            json::Limits::DEFAULT,
+        )?;
         assert_eq!(whole["status"], "refused");
         assert_eq!(whole["ledger"]["steps"].as_array().map(Vec::len), Some(2));
         // Under a bound of a few hundred bytes the evidence no longer fits,
         // and the reply keeps the same diagnostic with a `null` ledger.
         let bound = 400;
-        let reply = context.refusal_within(bound, &refusal)?;
+        let reply = context.refusal_within(bound, &definition, &refusal)?;
         assert!(reply.len() <= bound);
         let tight = json::read_slice(&reply, json::Limits::DEFAULT)?;
         assert_eq!(tight["status"], "refused");
@@ -1011,7 +1051,7 @@ mod tests {
         assert_eq!(tight["error"]["code"], "E_LOSS");
         // A bound that the diagnostic itself exceeds is the plain limit.
         let failure = context
-            .refusal_within(40, &refusal)
+            .refusal_within(40, &definition, &refusal)
             .expect_err("a diagnostic that does not fit");
         assert_eq!(failure.code, "E_LIMIT");
         Ok(())

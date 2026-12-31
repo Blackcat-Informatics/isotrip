@@ -758,7 +758,8 @@ fn pins_identify_the_declaration() {
             ..
         })
     ));
-    Layout::compile_pinned(pairs_spec(32), CANDIDATES, first.pins()).expect("the pinned declaration");
+    Layout::compile_pinned(pairs_spec(32), CANDIDATES, first.pins())
+        .expect("the pinned declaration");
 }
 
 /// Compilation validates the whole layout: each refusal is checked next to
@@ -1105,21 +1106,25 @@ fn interleaved_byte_arrays(
 fn a_short_pair_with_many_candidates_is_decided_by_its_elements() {
     let width = (4_u64 << 20) * 8;
     // Strides of two widths share the factor of a width: one candidate.
-    Layout::compile(interleaved_byte_arrays(2, width, 2 * width, 2 * width), CANDIDATES)
-        .expect("aligned interleaving compiles");
+    Layout::compile(
+        interleaved_byte_arrays(2, width, 2 * width, 2 * width),
+        CANDIDATES,
+    )
+    .expect("aligned interleaving compiles");
     // Strides that share only a byte need 2^23 candidates, but the arrays hold
     // two elements each and are disjoint: [0, W), [W, 2W), [2W + 8, 3W + 8)
     // and [3W + 16, 4W + 16).
-    Layout::compile(interleaved_byte_arrays(
-        2,
-        width,
-        2 * width + 8,
-        2 * width + 16,
-    ), CANDIDATES)
+    Layout::compile(
+        interleaved_byte_arrays(2, width, 2 * width + 8, 2 * width + 16),
+        CANDIDATES,
+    )
     .expect("a disjoint pair of two elements is decided without the candidate walk");
     // The same strides with the second array starting at bit 8 share bit 8.
-    let error = Layout::compile(interleaved_byte_arrays(2, 8, width + 8, width + 16), CANDIDATES)
-        .expect_err("bit 8 is shared");
+    let error = Layout::compile(
+        interleaved_byte_arrays(2, 8, width + 8, width + 16),
+        CANDIDATES,
+    )
+    .expect_err("bit 8 is shared");
     assert!(
         matches!(
             error,
@@ -1133,6 +1138,48 @@ fn a_short_pair_with_many_candidates_is_decided_by_its_elements() {
     );
 }
 
+/// The pairs of one layout share the limit. Three interleaved arrays of two
+/// bytes, whose strides share only a byte, need one check for each of the three
+/// pairs and one for the candidate offset of each.
+#[test]
+fn the_pairs_of_a_layout_share_one_limit() {
+    let strides = [24, 32, 40];
+    let spec = || LayoutSpec {
+        schema: SchemaSpec {
+            fields: (1..=3)
+                .map(|id| {
+                    FieldSpec::new(id, format!("f{id}"), KindSpec::Bytes { length: 1 }, Some(2))
+                })
+                .collect(),
+            records: vec![],
+            dictionaries: vec![],
+            tables: vec![],
+        },
+        physical: PhysicalSpec {
+            size: 8,
+            placements: (1..=3)
+                .zip(strides)
+                .map(|(id, stride)| place(id, u64::from(id - 1) * 8, stride))
+                .collect(),
+            reserved: vec![],
+        },
+    };
+    Layout::compile(spec(), 6).expect("six checks decide three pairs");
+    let error = Layout::compile(spec(), 5).expect_err("the last pair finds no check left");
+    assert!(
+        matches!(
+            error,
+            LayoutError::OverlapCheckTooCostly {
+                first: Occupant::Field(2),
+                second: Occupant::Field(3),
+                candidates: 1,
+                limit: 5,
+            }
+        ),
+        "{error:?}"
+    );
+}
+
 /// A pair whose candidate count and whose shorter array both exceed the limit
 /// is refused with the pair, the cheaper count and the limit, rather than
 /// stalling the compiler.
@@ -1140,12 +1187,10 @@ fn a_short_pair_with_many_candidates_is_decided_by_its_elements() {
 fn a_pair_that_is_expensive_on_every_route_is_refused() {
     let width = (4_u64 << 20) * 8;
     let count = (1 << 22) + 1;
-    let error = Layout::compile(interleaved_byte_arrays(
-        count,
-        width,
-        2 * width + 8,
-        2 * width + 16,
-    ), CANDIDATES)
+    let error = Layout::compile(
+        interleaved_byte_arrays(count, width, 2 * width + 8, 2 * width + 16),
+        CANDIDATES,
+    )
     .expect_err("neither route is within its limit");
     assert!(
         matches!(

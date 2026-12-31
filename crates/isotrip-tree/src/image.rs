@@ -34,7 +34,7 @@ const fn accessed(error: &AccessError) -> Code {
 
 impl Binding {
     /// Compile the layout under the registered directions. The `Work` ceiling
-    /// bounds the proof that no two fields share a bit.
+    /// bounds the whole proof that no two fields share a bit.
     /// # Errors
     /// Reject another model, an invalid layout, an image above the input or
     /// product ceiling and a proof above the work ceiling.
@@ -51,8 +51,8 @@ impl Binding {
         if declaration.layout.physical.size > ceiling as u64 {
             return Err(Code::Limit);
         }
-        let candidates = limits[Quantity::Work] as u64;
-        let layout = Layout::compile_shared(declaration.layout.clone(), candidates)
+        let checks = limits[Quantity::Work] as u64;
+        let layout = Layout::compile_shared(declaration.layout.clone(), checks)
             .map_err(|error| declared(&error))?;
         Self::registered(registry, alias, spec, limits, layout)
     }
@@ -83,8 +83,9 @@ impl Binding {
 
     /// Admit the bytes of a canonical image.
     /// # Errors
-    /// Refuse a withdrawn reader, another size, set padding and stored codes
-    /// or references that the layout does not admit.
+    /// Refuse a withdrawn reader, another size, set padding, stored codes or
+    /// references that the layout does not admit, and an absent element that
+    /// the definition excludes.
     pub fn open<B: AsRef<[u8]>>(
         &self,
         bytes: B,
@@ -93,7 +94,36 @@ impl Binding {
     ) -> Result<StateImage<B>, Error> {
         self.plan(Direction::Read)?;
         stop.check().map_err(|_stop| Code::Cancel)?;
-        StateImage::open(self.extent.clone(), epoch, bytes).map_err(|e| accessed(&e).into())
+        let image =
+            StateImage::open(self.extent.clone(), epoch, bytes).map_err(|e| accessed(&e))?;
+        self.present(&image, stop)?;
+        Ok(image)
+    }
+
+    /// Check every element that a presence map governs against the exclusions
+    /// of the definition, whether or not its field has a term.
+    fn present<B: AsRef<[u8]>>(
+        &self,
+        image: &StateImage<B>,
+        stop: &Cancellation,
+    ) -> Result<(), Error> {
+        if self.optional(false).is_ok() {
+            return Ok(());
+        }
+        let layout = image.layout();
+        for declared in &self.declaration()?.layout.schema.fields {
+            let field = layout.field(declared.id).map_err(|e| accessed(&e))?;
+            let info = layout.describe(field).map_err(|e| accessed(&e))?;
+            if info.presence.is_none() {
+                continue;
+            }
+            for index in 0..info.count {
+                stop.check().map_err(|_stop| Code::Cancel)?;
+                let value = image.read(field, index).map_err(|e| accessed(&e))?;
+                self.optional(value.is_some())?;
+            }
+        }
+        Ok(())
     }
 
     /// Read one element. An absent element has no value.
@@ -150,16 +180,18 @@ impl Binding {
 
     /// Copy an image of this layout into the layout of `target`.
     /// # Errors
-    /// Refuse a withdrawn direction and a field whose domain differs.
+    /// Refuse a withdrawn direction, a field whose domain differs and an absent
+    /// element that the definition of `target` excludes.
     pub fn relayout<B: AsRef<[u8]>>(
         &self,
         image: &StateImage<B>,
         target: &Self,
+        stop: &Cancellation,
     ) -> Result<(StateImage<Vec<u8>>, RelayoutReport), Error> {
         self.plan(Direction::Read)?;
         target.plan(Direction::Write)?;
-        image
-            .relayout(&target.extent)
-            .map_err(|e| accessed(&e).into())
+        let (moved, report) = image.relayout(&target.extent).map_err(|e| accessed(&e))?;
+        target.present(&moved, stop)?;
+        Ok((moved, report))
     }
 }

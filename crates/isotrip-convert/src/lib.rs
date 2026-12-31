@@ -42,6 +42,7 @@ pub use prepared::{
 };
 use purrdf_core::{FallibleDatasetView, RdfDataset};
 pub use report::{Carried, Count, Definitions, Ledger, Operation, Refusal, ReportForm, Step};
+pub use report_document::DEFINITION as REPORT_DEFINITION;
 use std::borrow::Cow;
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
@@ -729,14 +730,15 @@ impl<'a> Engine<'a> {
         self.preflight(source, &evidence.target.format)?;
         let unit = self.witness_unit(evidence.witness)?;
         let layers = evidence.source.layers.len();
-        let mut claims = report::step_digests(evidence.report);
+        let definition = self.report_definition()?;
+        let mut claims = report::step_digests(definition, evidence.report, self.stop)?;
         let mut unchecked = Vec::new();
         let mut ledger = Ledger::default();
         for layer in evidence.source.layers.iter().rev() {
             let content = self.whole_extent()?;
             let primary = claims.next().ok_or(Evidence)?;
             ledger.unobserved(&layer.name, &content.name, &[]);
-            ledger.claim(primary)?;
+            ledger.claim(&primary)?;
             ledger.define(self.definitions(&Format::Octets(layer.clone()), Direction::Read)?)?;
         }
         if layers > 0 {
@@ -780,14 +782,14 @@ impl<'a> Engine<'a> {
                 return Err(Evidence.into());
             }
             self.admission(&mut ledger, source, Vec::new(), false)?;
-            ledger.claim(primary)?;
+            ledger.claim(&primary)?;
             unchecked.push("the reading of the source text or archive as the unit");
             let product = self.export_admitted(ledger, &unit, evidence.target, evidence.preset)?;
             (Restored::Unit, product)
         };
         if expected.primary != evidence.primary
             || expected.witness.as_deref() != Some(evidence.witness)
-            || expected.ledger.report_bytes()? != evidence.report
+            || expected.ledger.records_under(definition)?.as_bytes() != evidence.report
         {
             return Err(Evidence.into());
         }

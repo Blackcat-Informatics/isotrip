@@ -399,7 +399,9 @@ fn layouts(path: &Path) -> Result<()> {
     define("reading-value", value)?;
     let mut required = binding;
     required.exclusions.insert(Feature::OptionalValue);
-    define("reading-required", required)?;
+    define("reading-required", required.clone())?;
+    required.terms.retain(|term| term.field != 1);
+    define("reading-unnamed", required)?;
     let catalog = Catalog {
         language: 1,
         carriers,
@@ -454,6 +456,7 @@ fn member_layouts(path: &Path) -> Result<()> {
     };
     for (name, layout) in [
         ("loss-ledger", Compact),
+        ("conversion-report", lines),
         ("exchange-projection", lines),
         ("exchange-realization", lines),
         ("exchange-rows", lines),

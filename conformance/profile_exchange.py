@@ -1388,8 +1388,10 @@ def supplied_protocol(send, files, rows):
     recovered = send(dict(request, perform="recover"), "recovered")
     equal(json.loads(bytes.fromhex(recovered["inputBytes"])), json.loads(rows))
     # A fresh pin cannot assign a payload role to a grant or another member.
-    for name in ("methods", "product"):
-        bad = data.replace(typed_cbor("inputBytes"), typed_cbor(name))
+    # It cannot take the name of an operation that the host runs itself either.
+    for role, name in (("inputBytes", "methods"), ("inputBytes", "product"),
+                       ("carry", "rewrite"), ("carry", "discover")):
+        bad = data.replace(typed_cbor(role), typed_cbor(name))
         key = typed_cbor({"id": "urn:example:exchange-protocol", "revision": "3",
                           "digest": list(hashlib.sha256(bad).digest())}).hex()
         authority = {"protocol": key, "store": {key: bad.hex()}}
