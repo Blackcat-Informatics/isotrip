@@ -54,6 +54,7 @@ guides and table together.
 | [`isotrip-events`](../crates/isotrip-events/OPTIMIZATIONS.md) | Borrow definite strings and bound staging by the input shape. |
 | [`isotrip-exchange`](../crates/isotrip-exchange/OPTIMIZATIONS.md) | Plan profile exchanges before producing large artifacts. |
 | [`isotrip-format`](../crates/isotrip-format/OPTIMIZATIONS.md) | Resolve pinned definitions once for inputs under the same authority. |
+| [`isotrip-format-spec`](../crates/isotrip-format-spec/OPTIMIZATIONS.md) | Publish once and fetch pages and assets separately. |
 | [`isotrip-gpd`](../crates/isotrip-gpd/OPTIMIZATIONS.md) | Keep typed values for domain queries and bound numeric work. |
 | [`isotrip-json`](../crates/isotrip-json/OPTIMIZATIONS.md) | Limit cumulative JSON Pointer storage. |
 | [`isotrip-ledger`](../crates/isotrip-ledger/OPTIMIZATIONS.md) | Inspect borrowed occurrences and serialize only for delivery. |

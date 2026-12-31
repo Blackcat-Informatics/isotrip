@@ -1,0 +1,182 @@
+// SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
+// SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
+
+namespace format_spec
+
+/// Each query operates on one authenticated part. The host controls scheduling.
+@derive(Copy)
+pub struct Limits {
+    pub bytes: u64 = 16777216
+    pub rows: u64 = 32768
+    pub hits: u64 = 1024
+}
+
+pub struct Refusal { pub reason: str }
+
+@derive(std.Json)
+pub struct Link { pub relation: str, pub target: str }
+
+/// Byte positions remain decimal strings across the JavaScript boundary.
+@derive(std.Json)
+pub struct Entry {
+    pub id: str
+    pub kind: str
+    pub label: str
+    pub body: str
+    pub source: str
+    pub start: str
+    pub end: str
+    pub parent: str
+    pub role: str
+    pub links: Vec<Link>
+    pub runs: Vec<Run> = Vec.new()
+}
+
+@derive(std.Json)
+pub struct Query {
+    pub id: str = ""
+    pub kind: str = ""
+    pub text: str = ""
+    pub source: str = ""
+    pub offset: str = ""
+    pub target: str = ""
+    pub relation: str = ""
+    pub skip: u64 = 0
+    pub take: u64 = 50
+}
+
+@derive(std.Json)
+pub struct Results {
+    pub entries: Vec<Entry>
+    pub total: u64
+    pub position: u64
+}
+
+priv fn decimal(s: str) -> u64 fails { Refusal } {
+    let n = std.num.parse_u64(s) catch { _ => { fail Refusal { reason: "decimal" } } }
+    if "$n" != s { fail Refusal { reason: "decimal" } }
+    n
+}
+
+priv fn hash(s: str) -> bool {
+    if s.len() != 64 { return false }
+    for i in 0..64 {
+        let b = s.byte(i)
+        if !(b >= '0' && b <= '9' || b >= 'a' && b <= 'f') { return false }
+    }
+    true
+}
+
+/// Check the caller's exact commitment before interpreting or releasing bytes.
+pub fn verify(data: [u8], pin: str, limits: Limits) fails { Refusal } {
+    if data.len() > limits.bytes { fail Refusal { reason: "size" } }
+    if std.enc.hex_str(std.crypto.sha256(data)) != pin { fail Refusal { reason: "digest" } }
+}
+
+priv fn entry(mut d: cbor.Decoder, data: [u8]) -> Entry fails { cbor.Error, Refusal } {
+    if d.array(data)? != .Some(10) { fail Refusal { reason: "columns" } }
+    let id = d.text(data)?
+    let kind = d.text(data)?
+    let label = d.text(data)?
+    let body = d.text(data)?
+    let source = d.text(data)?
+    let start = d.text(data)?
+    let end = d.text(data)?
+    let parent = d.text(data)?
+    let role = d.text(data)?
+    let raw = d.text(data)?
+    let links: Vec<Link> = Vec.new()
+    if !raw.is_empty() {
+        for line in raw.lines() {
+            let pair = line.split_once("\t") catch { _ => { fail Refusal { reason: "link" } } }
+            if pair.before == "" || !pair.after.contains("#") { fail Refusal { reason: "link" } }
+            links.push(Link { relation: pair.before.clone(), target: pair.after.clone() })
+        }
+    }
+    if id == "" || kind == "" || decimal(start)? > decimal(end)? { fail Refusal { reason: "range" } }
+    Entry { id, kind, label, body, source, start, end, parent, role, links }
+}
+
+priv fn lower(text: str) -> str {
+    let b = std.bytes.Bytes.with_capacity(text.len())
+    for i in 0..text.len() { b.push_byte(std.text.ascii_lower(text.byte(i))) }
+    b.to_str() ?? text.clone()
+}
+
+priv fn matches(e: Entry, q: Query, needle: str, at: u64) -> bool fails { Refusal } {
+    if q.id != "" && q.id != e.id || q.kind != "" && q.kind != e.kind { return false }
+    if q.source != "" && e.source != q.source { return false }
+    if q.offset != "" && (at < decimal(e.start)? || at >= decimal(e.end)?) { return false }
+    if needle != "" && !lower(e.label).contains(needle) && !lower(e.body).contains(needle)
+        && !lower(e.id).contains(needle) { return false }
+    if q.target == "" && q.relation == "" { return true }
+    for link in e.links {
+        if (q.relation == "" || link.relation == q.relation) &&
+            (q.target == "" || link.target == q.target) { return true }
+    }
+    false
+}
+
+priv fn scan(data: [u8], page: str, q: Query, limits: Limits) -> Results fails { cbor.Error, Refusal } {
+    let opts = cbor.Options.deterministic()
+    opts.max_bytes = limits.bytes
+    opts.max_items = data.len()
+    opts.max_string_bytes = limits.bytes
+    let d = cbor.Decoder.new(data, opts)?
+    let .Some(count) = d.array(data)? else { fail Refusal { reason: "array" } }
+    if count == 0 || count > limits.rows { fail Refusal { reason: "rows" } }
+    let ids: Set<str> = Set.new()
+    let result = Results { entries: Vec.new(), total: 0, position: 0 }
+    let at = if q.offset == "" { 0u64 } else { decimal(q.offset)? }
+    let needle = lower(q.text)
+    for i in 0..count {
+        let e = entry(mut d, data)?
+        if !ids.insert(e.id.clone()) { fail Refusal { reason: "duplicate" } }
+        if page == "" {
+            if i == 0 {
+                if e.kind != "isotrip-format-spec-1" || decimal(e.end)? == 0 { fail Refusal { reason: "version" } }
+            } else {
+                if e.kind != "page" || e.id.contains("#") || !hash(e.source) || !hash(e.parent) {
+                    fail Refusal { reason: "directory" }
+                }
+                let _ = decimal(e.body)?
+            }
+        } else {
+            if !e.id.starts_with("$page#") || (e.kind == "asset" && !hash(e.body)) {
+                fail Refusal { reason: "identity" }
+            }
+            if e.parent != "" { e.links.push(Link { relation: "parent", target: e.parent.clone() }) }
+        }
+        if matches(e, q, needle, at)? {
+            if result.total >= q.skip && result.entries.len() < q.take {
+                if result.entries.is_empty() { result.position = i }
+                if page != "" && e.source != "" && e.kind != "case" && e.kind != "diagram" && e.kind != "grammar" {
+                    e.runs = passage(e)
+                }
+                result.entries.push(move e)
+            }
+            result.total += 1
+        }
+    }
+    d.expect_end()?
+    result
+}
+
+/// Use the empty key for the directory. For a page, use its directory key
+/// and digest. Cancel between calls or before starting a synchronous scan.
+pub fn query(data: [u8], pin: str, page: str, q: Query, limits: Limits, cancelled: bool) -> Results fails { Refusal } {
+    if cancelled { fail Refusal { reason: "cancelled" } }
+    if q.take == 0 || q.take > limits.hits || q.text.len() > limits.bytes { fail Refusal { reason: "limit" } }
+    verify(data, pin, limits)?
+    scan(data, page, q, limits) catch {
+        cbor.Error { .. } => { fail Refusal { reason: "encoding" } }
+        _ => ?
+    }
+}
+
+/// Resolve one exact local identity. Absence is distinct from an empty search.
+pub fn lookup(data: [u8], pin: str, page: str, id: str, limits: Limits) -> Entry fails { Refusal } {
+    let found = query(data, pin, page, Query { id: id.clone(), take: 1 }, limits, false)?
+    if id == "" || found.total != 1 { fail Refusal { reason: "missing" } }
+    found.entries[0].clone()
+}

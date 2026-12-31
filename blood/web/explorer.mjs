@@ -1,0 +1,434 @@
+// SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
+// SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
+
+import { library } from './host.mjs'
+
+const $ = selector => document.querySelector(selector)
+const view = $('#view'), rail = $('#rail'), related = $('#related'), status = $('#status')
+let host, task, pin, book
+const pageKey = id => id.split('#', 1)[0]
+const local = id => id.slice(id.indexOf('#') + 1)
+
+function el(name, text, style) {
+  const node = document.createElement(name)
+  if (text != null) node.textContent = text
+  if (style) node.className = style
+  return node
+}
+const eyebrow = text => el('div', text, 'kicker')
+const url = (params, edition = pin) => '#' + new URLSearchParams({ edition, ...params })
+function link(text, params, style, edition) {
+  const a = el('a', text, style)
+  a.href = url(params, edition)
+  return a
+}
+function row(text, params, note) {
+  const a = link(text, params, 'section')
+  if (note) a.append(el('span', note))
+  return a
+}
+function select(name, options, value) {
+  const control = el('select')
+  control.setAttribute('aria-label', name)
+  for (const [key, label] of options) control.add(new Option(label, key))
+  control.value = value
+  return control
+}
+function roles() { return [...new Set(book.pages.map(p => p.role))] }
+function menu(show) {
+  rail.classList.toggle('open', show)
+  $('#menu').setAttribute('aria-expanded', String(show))
+}
+function navigation(key) {
+  const list = el('div')
+  list.append(eyebrow('Library'), link('Overview', { home: 1 }), link('Search & filter', { find: '' }))
+  const resume = localStorage.getItem(pin)
+  if (resume) list.append(link('Continue reading →', { id: resume }))
+  list.append(el('br'))
+  const order = ['Walkthrough', 'Map', 'Overview', 'Normative', 'Profile', 'Comparison', 'Corpus']
+  for (const role of new Set([...order, ...roles()])) {
+    const pages = book.pages.filter(p => p.role === role)
+    if (role === 'Normative') pages.sort((a, b) => a.id.localeCompare(b.id, 'en', { numeric: true }))
+    if (!pages.length) continue
+    const group = el('details')
+    group.append(el('summary', role + ' · ' + pages.length))
+    group.open = pages.some(p => p.id === key) || ['Walkthrough', 'Map'].includes(role)
+    for (const p of pages) {
+      const a = link(p.label, { page: p.id })
+      if (key === p.id) a.setAttribute('aria-current', 'page')
+      group.append(a)
+    }
+    list.append(group)
+  }
+  rail.replaceChildren(list)
+}
+function prose(node, entry) {
+  if (!entry.runs.length) { node.append(entry.body); return }
+  for (const run of entry.runs) {
+    const span = el(['strong','code'].includes(run.style) ? run.style : 'span')
+    span.append(run.target ? link(run.text, { id: run.target }) : run.text)
+    node.append(span)
+  }
+}
+function inspect(e) {
+  related.replaceChildren(eyebrow(e.role + ' / ' + e.kind), el('h2', e.label))
+  if (e.kind === 'field' || e.kind === 'concept') related.append(el('p', e.body))
+  if (e.source) {
+    related.append(el('p', 'Bytes [' + e.start + ', ' + e.end + ')', 'position'),
+      link(e.source, { id: 'assets#' + e.source }))
+  }
+  const groups = new Map()
+  for (const edge of e.links) {
+    if (!groups.has(edge.relation)) groups.set(edge.relation, [])
+    groups.get(edge.relation).push(edge.target)
+  }
+  for (const [rel, targets] of groups) {
+    const area = el('div', null, 'links')
+    const inverse = rel.startsWith('~')
+    area.append(eyebrow((inverse ? '← ' + rel.slice(1) : '→ ' + rel) + ' · ' + targets.length))
+    let section = area
+    targets.forEach((id, i) => {
+      if (i === 6) {
+        section = el('details')
+        section.append(el('summary', 'Show ' + (targets.length - 6) + ' more'))
+        area.append(section)
+      }
+      const key = pageKey(id)
+      const label = local(id) === 'top' ? book.descriptor(key).label :
+        rel === '~governed-by' ? book.descriptor(key).label + ' · ' + local(id) : local(id)
+      const a = link(label, { id })
+      a.title = id
+      if (section !== area) section.append(el('br'))
+      section.append(a)
+    })
+    related.append(area)
+  }
+}
+function home() {
+  const edition = book.edition
+  view.append(eyebrow('Specification library / Revision ' + edition.end), el('h1', edition.label), el('p', edition.body, 'lead'))
+  related.append(eyebrow('Provenance'), el('p', 'Source revision'), el('small', edition.source), el('p', 'Publication SHA-256'), el('small', pin),
+    row('License', { id: 'assets#' + edition.role }), row('Source inventory', { page: 'assets' }), row('Coverage', { page: 'coverage' }))
+  for (const role of new Set(['Walkthrough', 'Map', 'Overview', 'Normative', ...roles()])) {
+    const pages = book.pages.filter(p => p.role === role)
+    if (!pages.length) continue
+    const group = el('details')
+    group.open = ['Walkthrough','Map','Overview','Normative'].includes(role)
+    group.append(el('summary', role + ' · ' + pages.length))
+    for (const page of pages) group.append(row(page.label, { page: page.id }, page.id))
+    view.append(group)
+  }
+}
+
+async function walkthrough(key, id, signal) {
+  const { entries } = await book.query(key, { take: 512 }, signal)
+  const [intro, ...fields] = entries
+  const data = await book.asset(intro.source, signal)
+  const requested = new URLSearchParams(location.hash.slice(1)).get('at')
+  const selected = id === intro.id && requested != null ? intro :
+    id && id !== intro.id ? fields.find(f => f.id === id) : fields[0]
+  if (!selected) throw Error('Missing field')
+  view.append(eyebrow('Guided reading / ' + data.length + ' bytes'), el('h1', intro.label), el('p', intro.body, 'lead'))
+  const board = el('div', null, 'board'), grid = el('div', null, 'hex')
+  const caption = el('p')
+  board.append(eyebrow('Byte offset  /  Hexadecimal'), grid, caption)
+  view.append(board)
+  const active = el('div')
+  view.append(active)
+  let cursor = Number(selected.start), selection = 0
+  function highlight(field, offset) {
+    cursor = offset
+    for (const byte of grid.querySelectorAll('button')) {
+      const i = Number(byte.value)
+      byte.classList.toggle('mark', i >= field.start && i < field.end)
+      byte.setAttribute('aria-pressed', String(i === offset))
+      byte.tabIndex = i === offset ? 0 : -1
+    }
+    caption.textContent = 'Offset ' + offset + '   /   0x' + data[offset].toString(16).padStart(2, '0') + '   /   ' + field.label
+    active.replaceChildren(eyebrow('Bytes [' + field.start + ', ' + field.end + ')'), el('h2', field.label), el('p', field.body, 'lead'))
+    inspect(field)
+  }
+  async function choose(offset) {
+    const current = ++selection
+    const found = await book.query(key, { kind: 'field', source: intro.source, offset: String(offset) }, signal)
+    if (current !== selection) return
+    const [field] = found.entries.sort((a, b) => (a.end - a.start) - (b.end - b.start))
+    highlight(field || intro, offset)
+    history.replaceState(null, '', url({ id: (field || intro).id, at: offset }))
+  }
+  const width = matchMedia('(max-width:1150px)').matches ? 8 : 16
+  grid.style.setProperty('--width', width)
+  for (const [i, value] of data.entries()) {
+    if (i % width === 0) grid.append(el('small', String(i).padStart(4, '0')))
+    const b = el('button', value.toString(16).padStart(2, '0'))
+    b.value = i
+    b.title = 'Byte ' + i + ' · ' + b.textContent
+    b.setAttribute('aria-label', b.title)
+    b.onclick = () => choose(i).catch(showError)
+    grid.append(b)
+  }
+  grid.onkeydown = e => {
+    const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -width, ArrowDown: width }[e.key]
+    if (!step) return
+    e.preventDefault()
+    const button = grid.querySelector('button[value="' + (cursor + step) + '"]')
+    if (button) { button.focus(); button.click() }
+  }
+  const offset = Number(requested ?? cursor)
+  highlight(selected, Number.isInteger(offset) && offset >= selected.start && offset < selected.end ? offset : cursor)
+  grid.scrollTop = grid.querySelector('[aria-pressed=true]').offsetTop - grid.offsetTop - grid.clientHeight / 2
+  const actions = el('div', null, 'actions')
+  for (const edge of intro.links.filter(e => e.relation !== 'source' && !e.relation.endsWith('example'))) {
+    actions.append(link(edge.relation === 'case' ? 'Expected result' : edge.relation === 'explained-by' ? 'Explanation' : 'Compare counterpart', { id: edge.target }))
+  }
+  view.append(actions, el('h2', 'Fields'))
+  for (const f of fields) view.append(row(f.start + '–' + (f.end - 1) + '   ' + f.label, { id: f.id }))
+}
+
+async function diagram(page, id, signal) {
+  const { entries } = await book.query(page.id, {}, signal)
+  const focus = id ? entries.find(e => e.id === id) : entries[0]
+  const map = el('div', null, 'map')
+  for (const item of entries) {
+    if (map.childElementCount) map.append(' → ')
+    map.append(link(item.label, { id: item.id }, item === focus ? 'active' : ''))
+  }
+  view.append(eyebrow('Concept map'), el('h1', page.label), map, el('h2', focus.label), el('p', focus.body, 'lead'))
+  for (const edge of focus.links.filter(l => l.relation === 'defined-by')) {
+    const rule = await book.lookup(edge.target, signal)
+    view.append(row(rule.label, { id: rule.id }, rule.body))
+  }
+  inspect(focus)
+}
+async function comparison(page, id, params, signal) {
+  const first = await book.query(page.id, { take: 2 }, signal)
+  const [top] = first.entries
+  view.append(eyebrow('Comparison'), el('h1', page.label))
+  if (top.kind === 'profile') {
+    const pair = el('div', null, 'pair')
+    for (const side of first.entries) {
+      const column = el('div')
+      const doc = side.links.find(l => l.relation === 'defines').target
+      column.append(link(side.label, { id: doc }), el('p', side.body))
+      const checks = await book.query(pageKey(doc), { kind: 'check', take: 512 }, signal)
+      for (const check of checks.entries) column.append(row(check.label, { id: check.id }, check.body))
+      pair.append(column)
+    }
+    view.append(pair)
+    related.append(eyebrow('Scope'), el('p', 'Check numbers belong to each profile. Matching numbers alone do not establish a shared rule.'))
+    return
+  }
+  const other = await host.edition(top.body, signal)
+  const same = other.edition.id === book.edition.id
+  const kinds = same ? ['changed', 'added', 'removed', 'unchanged'] : ['similar', 'different', 'unknown']
+  const kind = params.get('kind') ?? (same ? 'changed' : '')
+  const actions = el('div', null, 'actions')
+  for (const k of kinds) actions.append(link(k, { page: page.id, kind: k }, kind === k ? 'tag' : ''))
+  view.append(actions)
+  const skip = Number(params.get('skip') || 0)
+  const result = await book.query(page.id, { kind, skip, take: 30 }, signal)
+  const selected = id && id !== top.id ? await book.lookup(id, signal) : result.entries.find(e => e.kind !== 'edition')
+  if (selected) {
+    const pair = el('div', null, 'pair')
+    const current = selected.links.find(l => l.relation === 'current')?.target
+    view.append(el('h2', selected.label), eyebrow(selected.kind))
+    if (!same) view.append(el('p', selected.body))
+    for (const [reader, target, digest] of [[book, current, pin], [other, selected.kind === 'added' ? null : local(selected.id), top.body]]) {
+      const column = el('div')
+      column.append(eyebrow(reader.edition.label))
+      if (target) {
+        const entry = await reader.lookup(target, signal)
+        const paragraph = el('div', null, 'lead')
+        if (digest === pin) prose(paragraph, entry)
+        else paragraph.append(entry.body)
+        column.append(link(entry.label, { id: target }, null, digest), paragraph)
+      } else column.append(el('p', 'No rule under this identifier.'))
+      pair.append(column)
+    }
+    view.append(pair)
+    inspect(selected)
+  }
+  view.append(el('h2', 'Correspondences'))
+  for (const entry of result.entries.filter(e => e.kind !== 'edition')) view.append(row(entry.label, { id: entry.id, kind, skip }, entry.kind))
+  pager(result.total, skip, 30, { page: page.id, kind })
+}
+function pager(total, skip, take, params) {
+  const actions = el('div', null, 'actions')
+  if (skip) actions.append(link('← Previous', { ...params, skip: Math.max(0, skip - take) }))
+  actions.append(el('small', total ? (skip + 1) + '–' + Math.min(total, skip + take) + ' of ' + total : 'No results'))
+  if (skip + take < total) actions.append(link('Next →', { ...params, skip: skip + take }))
+  view.append(actions)
+}
+async function browse(page, id, params, signal) {
+  const take = 36
+  let skip = Number(params.get('skip') || 0)
+  if (id) {
+    const at = await book.query(page.id, { id, take: 1 }, signal)
+    if (!at.total) throw Error('Unknown entry')
+    skip = Math.floor(at.position / take) * take
+  }
+  const result = await book.query(page.id, { skip, take }, signal)
+  const selected = result.entries.find(e => e.id === id) ?? result.entries[0]
+  if (!selected) throw Error('No entries at this position')
+  view.append(eyebrow(page.role + ' / ' + page.id), el('h1', page.label))
+  inspect(selected)
+  const doc = !['Assets','Evidence','Corpus'].includes(page.role)
+  if (selected.kind === 'case') {
+    const target = selected.links.find(e => e.relation === 'expectation')
+    if (target) {
+      const data = await book.asset(local(target.target), signal)
+      view.append(eyebrow('Expected values'), el('pre', new TextDecoder('utf-8', { fatal: true }).decode(data)))
+    }
+  }
+  if (doc) {
+    localStorage.setItem(pin, selected.id)
+    const headings = await book.query(page.id, { kind: 'section', take: 512 }, signal)
+    if (headings.total) {
+      const contents = el('details', null, 'contents')
+      contents.append(el('summary', 'Sections in this document'))
+      for (const section of headings.entries) contents.append(row(section.label, { id: section.id }))
+      view.append(contents)
+    }
+  }
+  if (selected.kind === 'asset') {
+    const download = el('button', 'Open verified source')
+    download.onclick = async () => {
+      try {
+        const bytes = await book.asset(selected.label, signal)
+        const a = el('a', 'Download original')
+        a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }))
+        a.download = selected.label.split('/').at(-1)
+        signal.addEventListener('abort', () => URL.revokeObjectURL(a.href), { once: true })
+        const raw = el('pre')
+        try { if (bytes.length > 1048576) throw RangeError()
+          raw.textContent = new TextDecoder('utf-8', { fatal: true }).decode(bytes) }
+        catch { raw.textContent = Array.from(bytes.slice(0, 4096), b => b.toString(16).padStart(2, '0')).join(' ') }
+        download.replaceWith(a, raw)
+      } catch (error) { showError(error) }
+    }
+    view.append(el('h2', selected.label), el('small', selected.end + ' bytes · SHA-256 ' + selected.body), el('br'), download)
+  } else if (!doc) {
+    view.append(el('h2', selected.label), el('pre', selected.body))
+  }
+  for (const entry of result.entries) {
+    if (!doc) {
+      const a = row(entry.label, { id: entry.id }, ['count','measure'].includes(entry.kind) ? entry.body : entry.kind)
+      if (entry === selected) a.classList.add('selected')
+      view.append(a)
+      continue
+    }
+    if (entry.kind === 'document') continue
+    const block = el('article', null, entry === selected ? 'selected' : '')
+    block.append(link('§  ' + entry.kind + '   /   ' + entry.start, { id: entry.id }))
+    if (entry.kind === 'table') block.append(el('small', entry.label))
+    else if (['section','fixture','layout','procedure','encoding','registry','applicability'].includes(entry.kind)) block.append(el('h2', entry.label))
+    else if (['grammar','diagram','row','assignment','observation','check'].includes(entry.kind)) block.append(el('div', entry.body, 'raw'))
+    else prose(block, entry)
+    view.append(block)
+  }
+  pager(result.total, skip, take, { page: page.id })
+  if (id && doc) view.querySelector('.selected')?.scrollIntoView({ block: 'start' })
+}
+async function search(params, signal) {
+  const text = params.get('find')
+  const scope = params.get('role') || ''
+  const kind = params.get('kind') || ''
+  const counts = await book.query('coverage', { take: 512 }, signal)
+  const roleChoice = select('Collection', [['','All collections'], ...roles().map(r => [r,r])], scope)
+  const kindChoice = select('Object type', [['','All types'], ...counts.entries.filter(e => e.kind === 'count').map(e => [e.label, e.label + ' · ' + e.body])], kind)
+  const filters = el('div', null, 'filters')
+  filters.append(roleChoice, kindChoice)
+  roleChoice.onchange = kindChoice.onchange = () => { location.hash = url({ find: text, role: roleChoice.value, kind: kindChoice.value }) }
+  view.append(eyebrow(book.edition.label), el('h1', text ? '“' + text + '”' : 'Search & filter'), filters)
+  related.append(eyebrow('Search'), el('p', 'Search labels, identifiers and full text. Choose a collection to narrow the results.'))
+  if (!kind && !scope && !text) { $('#text').focus(); return }
+  status.textContent = 'Searching…'
+  const found = el('p')
+  view.append(found)
+  let total = 0
+  for await (const group of book.search({ text, kind, take: 6 }, { role: scope, signal })) {
+    signal.throwIfAborted()
+    total += group.total
+    found.textContent = total + ' results'
+    const section = el('details')
+    section.open = total - group.total < 24
+    section.append(el('summary', group.page.label + ' · ' + group.total))
+    function append(items) {
+      for (const entry of items) section.append(row(entry.label, { id: entry.id }, entry.kind + ' · ' + entry.body.slice(0, 100)))
+    }
+    append(group.entries)
+    if (group.total > group.entries.length) {
+      let skip = group.entries.length
+      const more = el('button', 'More matches')
+      more.onclick = async () => {
+        more.disabled = true
+        try {
+          const next = await book.query(group.page.id, { kind, text, skip, take: 30 }, signal)
+          append(next.entries)
+          skip += next.entries.length
+          more.remove()
+          if (skip < group.total) section.append(more)
+        } catch (error) { showError(error) }
+        more.disabled = false
+      }
+      section.append(more)
+    }
+    view.append(section)
+  }
+  found.textContent = total + ' results'
+}
+function showError(error) {
+  if (error.name === 'AbortError') return
+  status.textContent = ''
+  view.replaceChildren(el('h2', 'Unable to open this material'), el('p', error.message), link('Back to overview', { home: 1 }))
+  view.setAttribute('aria-busy', 'false')
+}
+async function render() {
+  task?.abort()
+  task = new AbortController()
+  const { signal } = task
+  menu(false)
+  const params = new URLSearchParams(location.hash.slice(1))
+  pin = params.get('edition') || host.catalog[0].pin
+  view.setAttribute('aria-busy', 'true')
+  status.textContent = 'Reading…'
+  book = await host.edition(pin, signal)
+  signal.throwIfAborted()
+  $('#edition').value = pin
+  $('#text').value = params.get('find') || ''
+  view.replaceChildren()
+  related.replaceChildren()
+  view.focus()
+  scrollTo(0, 0)
+  const id = params.get('id')
+  const key = id ? pageKey(id) : params.get('page') || (!location.hash && book.pages.find(p => p.role === 'Walkthrough')?.id)
+  navigation(key)
+  document.title = book.edition.label + ' · isotrip'
+  if (params.has('find')) await search(params, signal)
+  else if (!key) home()
+  else {
+    const page = book.descriptor(key)
+    document.title = page.label + ' · ' + book.edition.label
+    if (page.role === 'Walkthrough') await walkthrough(key, id, signal)
+    else if (page.role === 'Map') await diagram(page, id, signal)
+    else if (page.role === 'Comparison') await comparison(page, id, params, signal)
+    else await browse(page, id, params, signal)
+  }
+  signal.throwIfAborted()
+  status.textContent = ''
+  view.setAttribute('aria-busy', 'false')
+}
+async function start() {
+  host = await library(undefined, { bytes: 512 * 1024 ** 2 })
+  for (const item of host.catalog) $('#edition').add(new Option(item.title || item.path, item.pin))
+  $('#edition').onchange = e => { location.hash = url({ home: 1 }, e.target.value) }
+  $('#search').onsubmit = e => { e.preventDefault(); location.hash = url({ find: $('#text').value.trim() }) }
+  $('#menu').onclick = () => menu(!rail.classList.contains('open'))
+  document.onkeydown = event => {
+    if (event.key === '/' && event.target.tagName !== 'INPUT') { event.preventDefault(); $('#text').focus() }
+    if (event.key === 'Escape') { menu(false); $('#text').blur() }
+  }
+  window.onhashchange = () => render().catch(showError)
+  await render()
+}
+start().catch(showError)

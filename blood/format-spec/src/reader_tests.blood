@@ -1,0 +1,23 @@
+// SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
+// SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
+
+namespace format_spec
+
+test "strict decimal offsets preserve the full unsigned range" {
+    assert (try decimal("18446744073709551615")).ok() == .Some(std.u64.MAX)
+    for bad in ["-1", "", "01", "1.0", "18446744073709551616"] {
+        assert (try decimal(bad)) is .Err(_)
+    }
+}
+
+test "cancellation and the hit ceiling precede access to untrusted bytes" {
+    let empty: Vec<u8> = Vec.new()
+    let limits = Limits { hits: 1 }
+    let q = Query { take: 2 }
+    let .Err(cancel) = try { query(empty, "", "", q, limits, true)? } else { assert false; return }
+    assert cancel.reason == "cancelled"
+    let .Err(limit) = try { query(empty, "", "", q, limits, false)? } else { assert false; return }
+    assert limit.reason == "limit"
+    let .Err(pin) = try { lookup(empty, "bogus", "", "unknown", limits)? } else { assert false; return }
+    assert pin.reason == "digest"
+}

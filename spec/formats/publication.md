@@ -1,0 +1,101 @@
+<!-- SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc. -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
+
+# Specification publications
+
+A publication gives a specification reader the evidence for a claim and
+directions to related claims. The unit of publication is an **edition**.
+Its pin binds an absolute IRI, a positive decimal revision and the SHA-256
+digest of its directory. A new revision preserves identifiers when they
+still name the same subject. Quote both pin and identifier in a citation.
+
+The reading contract has its own version, `isotrip-format-spec-1`.
+The [structural definition](README.md) still determines which operations
+a registry can compile. Include its exact declaration bytes and link them
+as assets when publishing a format. Bind an applicable profile and mapping
+through the [fidelity contract](../fidelity/isotrip-fidelity-0.3.md) to
+make a translation claim. Publication by itself grants no operation,
+translation route or authority to interpret a file.
+
+## Directory and objects
+
+Encode the directory and each page with the deterministic typed encoding
+of `isotrip_format::canonical`. Each is a definite array of ten-element
+arrays of UTF-8 text strings. Integers use canonical unsigned decimal
+spelling, with no sign or leading zeros. Digests use 64 lowercase hexadecimal
+characters. Byte ranges start at zero and exclude the end. A reference to
+the source always means its original bytes, before text decoding.
+
+| Record | Columns in order |
+| --- | --- |
+| First directory row | Edition IRI, version, title, summary, source revision, zero, edition revision, graph media type, license path, empty |
+| Remaining directory rows | Page key, `page`, title, entry count, page digest, zero, encoded byte count, graph digest, collection, empty |
+| Page row | ID, kind, label, body, source path, start, end, parent ID, collection, links |
+
+Store the directory as `directory`, the canonical isotrip pin as `root.pin`
+and its printable digest as `root.sha256`. Store each object under
+`objects/<digest>`. The trusted host supplies the directory digest.
+Reading it from an untrusted directory alongside the object provides no
+authenticity. The host decides which editions to mount and which objects
+to fetch. A locator in text never authorizes a network request.
+
+A **page** groups related entries in reading order. A page key is unique,
+nonempty and free of `#`. Split an ID at its first `#` to obtain the key
+and local identifier. Later separators belong to the local identifier.
+The `assets` page binds each original path to its digest and full extent.
+A source-free entry uses an empty path and zero extent, except for an
+asset whose extent describes its object. Retain the license, provenance
+and attribution files with every offline copy.
+
+A **link** consists of a relation, a tab and a target ID. Separate links
+with a line feed. An empty column denotes no links. A relation prefixed
+with `~` names the inverse direction. The parent column supplies the
+forward containment relation. Preserve direction when presenting results.
+The publisher resolves explicit edges and materializes inverses. An
+unresolved relative link in source text leads to an `unresolved-link`
+entry with the original passage and attempted destination. Links outside
+the publication stay in the source.
+
+## Graph and interpretation
+
+Each page also has an RDF 1.2 dataset. The examples use N-Quads and the
+default graph. Form a subject IRI from the edition IRI, `?revision=`,
+the revision, `#` and lowercase hexadecimal UTF-8 bytes of the ID.
+Use the namespace `https://isotrip.dev/specification/` for the literal
+properties `id kind label text source start end parent authority links`
+in column order and for the zero-based `ordinal`. The authority property
+records the collection. Represent containment as `within` and other links
+as IRI edges with the declared relation. Use
+`https://blackcatinformatics.ca/gmeow/cites` for citations.
+Read the literal terms of the frozen dataset in ordinal order to obtain
+the portable page. Preserve shared identifiers across pages.
+
+| Subject | Interpretation |
+| --- | --- |
+| Document, section, paragraph, table, row, grammar, diagram, term | A source anchor and containment preserve context. A table covers its rows. |
+| Encoding, layout, registry, assignment, procedure, step, condition, applicability | An entry identifies the passage governing a particular decision. Its source supplies the full conditions. |
+| Requirement, obligation, check, claim | A named rule retains its identifier. Preserve unnumbered text in place. A profile check is local to its profile. |
+| Rationale, proposal, translated guide, concept | An explanation can cite a normative rule without inheriting its authority. |
+| Example, field, fixture, case | Link example fields to exact byte ranges and governing rules. Overlapping fields are valid. A case links its description, input, expected values and any base or auxiliary material. |
+| Observation, witness, author, editorial, discrepancy | Separate measured observations from expected values and witness declarations. An unresolved discrepancy or a missing run gives no positive result. |
+| Edition, profile, comparison | Require the named peer digest. Compare requirement text only within a shared namespace. Classify identical, changed, added and removed text separately. Explicit similarity, difference and unknown correspondences across formats make no claim of equivalence. |
+
+Document structure and lexical categories are navigation aids. Read the
+whole passage and its parent for normative force. A change in requirement
+text need not change behavior. A new identifier need not denote a new rule.
+Profile comparisons juxtapose each side's declared checks without matching
+by ordinal. Unmapped subjects have unknown correspondence.
+
+## Publication checks
+
+Reject duplicate identities, missing explicit endpoints, changed anchor
+digests, extents outside a source, invalid line witnesses, missing peer
+commitments and failed inventory or coverage claims. Do not expose a
+partially written directory. Set byte budgets before loading a part and
+validate the version, commitments and row shape before serving results.
+An absent page, a missing entry, an exhausted budget, a cancelled operation
+and an empty search are different outcomes.
+
+See the [publisher example](../../examples/format-spec/README.md) and
+[reader interfaces](../../blood/README.md) for the declaration operands
+and host contracts.
