@@ -263,7 +263,16 @@ properties that a source shares with a declared target binding. Name, kind
 and scale are always among them, since a cell would otherwise change its
 meaning. `omissions` lists the distinctions that the text of a table may
 omit, a null and the structure of a list. Each one that a text omits is a
-loss at its cell, and a table that holds another one has no text. `direct`
+loss at its cell, and a table that holds another one has no text. `text`
+is optional and states what stands in their place. Its `null` is the text of
+a null. Its `list` gives the `separator` between two elements, the text of a
+`null` element and whether a mapping can `read` a text as a list. All of them
+are stated together. A definition without `text` spells a null as an empty
+text, joins list elements with a comma and a space, and reads no list. Where
+`read` holds, each separator ends an element, an element equal to `null` is a
+null and an empty text is a list without elements. The separator is then not
+empty and the text of a null element does not hold it, or the definition is
+refused with `E_SCHEMA`. `direct`
 permits a transfer between two tables without a unit. `E_EXCLUDED` names
 the definition that excludes a table. The installed definition is implicit.
 A step that reads or writes a typed file, or writes text, under a supplied

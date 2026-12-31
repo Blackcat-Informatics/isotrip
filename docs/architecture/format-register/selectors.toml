@@ -527,33 +527,6 @@ kind = 'policy'
 note = 'A null cell is spelled as the empty string.'
 
 [[selector]]
-id = 'selector:isotrip-profile:display-scaled'
-path = 'crates/isotrip-profile/src/value.rs'
-anchor = 'if *scale <= 8 && (low..=high).contains(&n) =>'
-count = 1
-state = 'bypass'
-kind = 'policy'
-note = 'A scaled cell is spelled as a decimal of at most eight fractional digits.'
-
-[[selector]]
-id = 'selector:isotrip-profile:inverse-digits'
-path = 'crates/isotrip-profile/src/rdf/inverse.rs'
-anchor = 'if whole.len() > 9 ||'
-count = 1
-state = 'bypass'
-kind = 'policy'
-note = 'The inverse reader of a scaled value accepts at most nine whole digits.'
-
-[[selector]]
-id = 'selector:isotrip-profile:range-scaled'
-path = 'crates/isotrip-profile/src/value.rs'
-anchor = 'if low < -99_999_999 || high > 99_999_999 {'
-count = 1
-state = 'bypass'
-kind = 'policy'
-note = 'A scaled domain is admitted only inside eight decimal digits.'
-
-[[selector]]
 id = 'selector:isotrip-profile:refuse-list-cell'
 path = 'crates/isotrip-profile/src/value.rs'
 anchor = 'Kind::List => return Err("a list needs one spelling for each element"),'

@@ -16,7 +16,7 @@ import tomllib
 from pyoxigraph import RdfFormat, Store
 
 CENSUS = "cargo-raf-census"
-VERSION = "0.10.1"
+VERSION = "0.12.0"
 PREFIX = "PREFIX r: <https://blackcatinformatics.ca/raf/report/1#> "
 DEBT = Path("purrdf-copies.tsv")
 LOCAL = Path("census-debt.ttl")

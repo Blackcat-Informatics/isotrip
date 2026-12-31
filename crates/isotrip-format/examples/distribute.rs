@@ -336,6 +336,7 @@ fn table(writer: String) -> isotrip_format::TableSpec {
         ]
         .into(),
         omissions: [Omission::Null, Omission::List].into(),
+        text: None,
         direct: true,
     }
 }

@@ -7,9 +7,9 @@
 
 use crate::convert::{
     Alias, Cancellation, Carrier, Column, Direction, Engine, Error, Execution, Field, Flow, Format,
-    Mapping, Mismatch, Operation, Physical, Preset, Product, Profile, QueryLimits, Refusal,
-    Resolution, Schema, Selected, Step, Supplied, SuppliedBinding, Typed, TypedRefusal, Unit, View,
-    loss, portable_limits,
+    Mapping, Mismatch, Operation, Physical, Prepared, Preset, Product, Profile, QueryLimits,
+    Refusal, Resolution, Schema, Selected, Step, Supplied, SuppliedBinding, Typed, TypedRefusal,
+    Unit, View, loss, portable_limits,
 };
 use crate::{Context, PriorStore, engine, execute, shared_engine, transcode};
 use isotrip_columnar::{BINDINGS, read, write};
@@ -366,6 +366,125 @@ fn a_typed_mapping_stays_within_the_ceilings_of_its_binding() -> Outcome {
         }
     }
     Ok(())
+}
+
+/// A table definition that states the text of a list can read one. Each element
+/// then counts toward the cell ceiling of the target binding, and the text of
+/// each that is not null toward the text ceiling. The installed
+/// definition states no text, so the column refuses the value.
+#[test]
+fn a_mapping_reads_a_list_only_as_the_table_definition_states() -> Outcome {
+    let stop = Cancellation::default();
+    let fields = r#"[["id",["text"],"urn:test:id","Semantic"],
+        ["names",["nullable",["sequence",["nullable",["text"]]]],"urn:test:names","Structural"]]"#;
+    // Compilation charges the text of the declaration to the same ceiling, so
+    // the first element alone holds as much.
+    let long = "a".repeat(bound("parquet-1", fields).charges()[Quantity::Text]);
+    let trig =
+        format!(r#"<urn:r:1> <urn:test:id> "A" . <urn:r:1> <urn:test:names> "{long}|-||b, c" ."#);
+    let mapping = ["id", "names"].map(|name| Field {
+        name: name.into(),
+        property: format!("urn:test:{name}"),
+    });
+    let pin = include_bytes!("../../../examples/definitions/table-unit-spelled.pin");
+    let pin: Pin = isotrip_format::unpack(pin, pin.len())?;
+    let data = include_bytes!("../../../examples/definitions/table-unit-spelled.cbor");
+    let store = Store::from([(pin.clone(), data.to_vec())]);
+    let run = |supplied: bool, quantity: Quantity, limit: usize| -> Outcome {
+        let mut registry = isotrip_format::Registry::default();
+        if supplied {
+            registry.select_table(&pin, &store, &mut Amounts::PORTABLE.clone(), &stop)?;
+        }
+        let mut ceilings = Amounts::PORTABLE;
+        ceilings.set(quantity, limit);
+        let binding = compile("parquet-1", fields, &BINDINGS, ceilings);
+        let host = Physical::new(Amounts::PORTABLE)
+            .datasets(isotrip_rdf::installed().to_vec())
+            .tables(registry.table())
+            .writing(Alias::lookup("parquet")?, |_, rows, _| {
+                let Cell::List(items) = &rows[0][1] else {
+                    return Err("expected a list".into());
+                };
+                Ok(format!("{items:?}").into_bytes())
+            });
+        let engine = Engine::new(&stop)
+            .with_physical(host)
+            .with_binding(&binding)?;
+        let unit = mapped_unit(&engine, &trig)?;
+        let target = engine.endpoint("parquet")?;
+        let made = engine.mapped(
+            &unit,
+            &Resolution::default(),
+            &mapping,
+            &target,
+            Preset::Useful,
+        )?;
+        let names = [Some(long.as_str()), None, Some(""), Some("b, c")];
+        assert_eq!(made.primary, format!("{names:?}").into_bytes());
+        Ok(())
+    };
+    // One row of two columns and the four elements of its list, then the text
+    // of the identifier and of the three elements that are not null.
+    for (quantity, held) in [(Quantity::Cells, 6), (Quantity::Text, long.len() + 5)] {
+        run(true, quantity, held)?;
+        let error = run(true, quantity, held - 1).expect_err("a list beyond a ceiling");
+        assert_eq!(
+            refusal(&error),
+            &TypedRefusal::Ceiling {
+                format: carrier("parquet"),
+                quantity
+            }
+        );
+    }
+    let error = run(false, Quantity::Cells, 6).expect_err("the installed definition reads no list");
+    assert!(matches!(refusal(&error),
+        TypedRefusal::Value { column, row: 0, .. } if column == "names"));
+    Ok(())
+}
+
+/// The text that a table definition states and adds to the values of a table
+/// stays within the scratch ceiling of the receiver. A definition that states
+/// none is not charged.
+#[test]
+fn the_text_of_a_list_stays_within_the_scratch_ceiling() {
+    let stop = Cancellation::default();
+    let pin = include_bytes!("../../../examples/definitions/table-unit-spelled.pin");
+    let pin: Pin = isotrip_format::unpack(pin, pin.len()).expect("a pin");
+    let data = include_bytes!("../../../examples/definitions/table-unit-spelled.cbor");
+    let store = Store::from([(pin.clone(), data.to_vec())]);
+    let run = |supplied: bool, scratch: usize| -> Outcome<Product> {
+        let mut registry = isotrip_format::Registry::default();
+        if supplied {
+            registry.select_table(&pin, &store, &mut Amounts::PORTABLE.clone(), &stop)?;
+        }
+        let mut limits = Amounts::PORTABLE;
+        limits.set(Quantity::Scratch, scratch);
+        let host = Physical::new(limits)
+            .matrices(vec![isotrip_matrix::installed().clone()])
+            .tables(registry.table())
+            .inferring(Alias::lookup("parquet")?, |_, _, _, _| {
+                Ok(Typed {
+                    fields: vec![isotrip_format::Column {
+                        name: "names".into(),
+                        nullable: false,
+                        kind: isotrip_format::Kind::List,
+                    }],
+                    rows: vec![vec![Cell::List(vec![Some("a".into()), None])]],
+                    dataset: None,
+                })
+            });
+        let engine = Engine::new(&stop).with_physical(host);
+        let target = engine.endpoint("csv")?;
+        engine.convert(&carrier("parquet").into(), b"rows", &target, Preset::Useful)
+    };
+    // One separator and one null element of one octet each.
+    assert!(run(true, 2).is_ok());
+    assert!(run(false, 0).is_ok());
+    let error = run(true, 1).expect_err("text beyond the ceiling");
+    assert_eq!(
+        error.downcast_ref::<isotrip_format::Code>(),
+        Some(&isotrip_format::Code::Limit)
+    );
 }
 
 /// A typed file written from Parquet rows claims no bytes of the original, and
@@ -1088,15 +1207,13 @@ fn flat_schema() -> Schema {
     Schema::new(["id", "value", "when"].map(|name| format!("urn:test:{name}")))
 }
 
-/// Prepare the supplied `source` for Parquet under `preset` and `bytes`, and
-/// run the plan over `unit`.
-fn run_supplied(
+/// Prepare the supplied `source` for Parquet under `preset` and `bytes`.
+fn supplied_plan(
     engine: &Engine<'_>,
-    unit: &Unit,
     source: &str,
     preset: Preset,
     bytes: usize,
-) -> Outcome<Execution> {
+) -> Outcome<Prepared> {
     let (bindings, schema, target) = (
         flat_binding(source),
         flat_schema(),
@@ -1104,7 +1221,7 @@ fn run_supplied(
     );
     let mut limits = portable_limits().0;
     limits.bytes = bytes;
-    let plan = engine.prepare_supplied(&Supplied {
+    engine.prepare_supplied(&Supplied {
         bindings: &bindings,
         schema: &schema,
         selection: View::Expanded,
@@ -1118,8 +1235,43 @@ fn run_supplied(
             cells: 100_000,
         },
         flow: Flow::Forward,
-    })?;
+    })
+}
+
+/// Run the plan of [`supplied_plan`] over `unit`.
+fn run_supplied(
+    engine: &Engine<'_>,
+    unit: &Unit,
+    source: &str,
+    preset: Preset,
+    bytes: usize,
+) -> Outcome<Execution> {
+    let plan = supplied_plan(engine, source, preset, bytes)?;
     engine.execute(&plan, &Carrier::unit(unit, View::Expanded), preset)
+}
+
+/// Prepare `columns` for `target` over the predicates of `schema`, with the
+/// byte limit `bytes`.
+fn direct_plan(
+    engine: &Engine<'_>,
+    (columns, schema): (&[Column], &Schema),
+    target: &str,
+    (selection, preset): (View, Preset),
+    bytes: usize,
+) -> Outcome<Prepared> {
+    let mut limits = portable_limits().0;
+    limits.bytes = bytes;
+    engine.prepare(&Mapping {
+        columns,
+        resolution: Resolution::default(),
+        schema,
+        selection,
+        dependencies: &[],
+        target: &engine.endpoint(target)?,
+        preset,
+        limits,
+        flow: Flow::Forward,
+    })
 }
 
 /// Prepare `columns` for Parquet with the byte limit `bytes`, and run the plan
@@ -1130,20 +1282,8 @@ fn run_direct(
     columns: &[Column],
     bytes: usize,
 ) -> Outcome<Execution> {
-    let (schema, target) = (flat_schema(), engine.endpoint("parquet")?);
-    let mut limits = portable_limits().0;
-    limits.bytes = bytes;
-    let plan = engine.prepare(&Mapping {
-        columns,
-        resolution: Resolution::default(),
-        schema: &schema,
-        selection: View::Expanded,
-        dependencies: &[],
-        target: &target,
-        preset: Preset::Useful,
-        limits,
-        flow: Flow::Forward,
-    })?;
+    let scope = (View::Expanded, Preset::Useful);
+    let plan = direct_plan(engine, (columns, &flat_schema()), "parquet", scope, bytes)?;
     engine.execute(&plan, &Carrier::unit(unit, View::Expanded), Preset::Useful)
 }
 
@@ -1334,6 +1474,263 @@ fn a_plan_refuses_another_binding_or_columns_the_binding_does_not_hold() -> Outc
     )?;
     let records = json::read(std::str::from_utf8(&read.primary)?)?;
     assert_eq!(records[0]["value"], "1.50");
+    Ok(())
+}
+
+/// The mappings of this suite to a typed file, the mappings of a table unit in
+/// each view and authorization, and the mappings of a list under the installed
+/// table definition keep the identities that they have where no plan can state a
+/// table definition. The unit tests of `isotrip-convert` hold the others.
+#[test]
+fn a_mapping_that_reads_no_list_from_text_keeps_its_identity() -> Outcome {
+    let stop = Arc::new(Cancellation::default());
+    let (parquet, arrow) = (bound("parquet-1", FLAT), bound("arrow-ipc-1", FLAT));
+    let engine = shared_engine(&stop, Amounts::PORTABLE)
+        .with_binding(&parquet)?
+        .with_binding(&arrow)?;
+    let bytes = portable_limits().0.bytes;
+    let useful = (View::Expanded, Preset::Useful);
+    let mut made = Vec::new();
+    let mut keep = |name: String, plan: &Prepared| {
+        made.push(format!("{name} {}", hex::encode(&plan.identity())));
+    };
+
+    let (columns, schema) = (flat_columns(), flat_schema());
+    let mut fixed = columns.clone();
+    fixed[1] = Column::fixed("value", "1.5").converting(crate::convert::Kind::Scaled {
+        scale: 2,
+        low: -999,
+        high: 999,
+    });
+    let unit = mapped_unit(&engine, TRIG)?;
+    let direct = run_direct(&engine, &unit, &columns, bytes)?.product.primary;
+    let supplied = run_supplied(&engine, &unit, SELECT_FLAT, Preset::Useful, bytes)?
+        .product
+        .primary;
+    for (name, columns, target, bytes) in [
+        ("parquet", &columns, "parquet", bytes),
+        ("parquet-bytes", &columns, "parquet", direct.len() - 1),
+        ("parquet-fixed", &fixed, "parquet", bytes),
+        ("arrow", &columns, "arrow", bytes),
+    ] {
+        let plan = direct_plan(&engine, (columns, &schema), target, useful, bytes)?;
+        keep(name.into(), &plan);
+    }
+    let absent = SELECT_FLAT.replace("<urn:test:id>", "<urn:test:absent>");
+    for (name, source, preset, bytes) in [
+        ("supplied", SELECT_FLAT, Preset::Useful, bytes),
+        (
+            "supplied-bytes",
+            SELECT_FLAT,
+            Preset::Useful,
+            supplied.len() - 1,
+        ),
+        ("supplied-strict", &absent, Preset::Strict, bytes),
+        ("supplied-sidecar", &absent, Preset::Sidecar, bytes),
+    ] {
+        keep(name.into(), &supplied_plan(&engine, source, preset, bytes)?);
+    }
+
+    // A table unit holds a null and a list, and its mapping reads neither.
+    let events = bound("parquet-1", EVENTS);
+    let arrow = unit_target()?;
+    let engine = shared_engine(&stop, Amounts::PORTABLE)
+        .with_binding(&events)?
+        .with_binding(&arrow)?;
+    let source = write(&events, &self::events(), false, &stop)?;
+    let unit = engine.read(carrier("parquet"), &source)?;
+    for (view, data) in [
+        (View::Explicit, unit.explicit()),
+        (View::Expanded, unit.expanded()),
+    ] {
+        let schema = Schema::of(data);
+        for (target, preset) in [
+            ("csv", Preset::Useful),
+            ("csv", Preset::Archive),
+            ("arrow", Preset::Useful),
+            ("arrow", Preset::Archive),
+        ] {
+            let scope = (view, preset);
+            let plan = direct_plan(&engine, (&columns, &schema), target, scope, bytes)?;
+            keep(format!("unit-{target}-{view:?}-{preset:?}"), &plan);
+        }
+    }
+
+    let listed = bound("parquet-1", LISTED);
+    let engine = shared_engine(&stop, Amounts::PORTABLE).with_binding(&listed)?;
+    for target in ["parquet", "csv"] {
+        let (columns, schema) = (listed_columns(), listed_schema());
+        let plan = direct_plan(&engine, (&columns, &schema), target, useful, bytes)?;
+        keep(format!("list-{target}"), &plan);
+    }
+    assert_eq!(made, IDENTITIES);
+    Ok(())
+}
+
+/// The identities of `a_mapping_that_reads_no_list_from_text_keeps_its_identity`.
+const IDENTITIES: [&str; 18] = [
+    "parquet 48e6fcd030fea09f1f7a077e64cae2be56783f21c796b2e6e59f031df428df0b",
+    "parquet-bytes 34d76cc5725a8d1821d6abb53c6ea7ab76ff007fa225fc1cb1f216a7c604a954",
+    "parquet-fixed a7e75c6cabbf0dc83f435ece4cd8eea161aae2e87d539954f1f251986bc1e39c",
+    "arrow 7526370d1aba2e9a7c4596daaaba47b9c1e69352a8cd7a79ae1ecc29de39c397",
+    "supplied 219d6ca59f364bbcc0cac16cfb187bacac19adbc2868850e29809627e02d8a99",
+    "supplied-bytes 4c368fb8b48c4322991f9fb9676815638652dfbe0cadc27a42fc83b1b7afc44f",
+    "supplied-strict 389d5aaafb9afe3bc13aec8f1989c8afcb8778b325e8da65f62c048e8bb39fbd",
+    "supplied-sidecar d6c538ce1731c900d98eb964786049ebf67eb47712c73b14f9cd571e15099a9e",
+    "unit-csv-Explicit-Useful b21138d00d2a14a82c672c1ca6d249191e5eedba1be12eacfd3fe558332bcf04",
+    "unit-csv-Explicit-Archive 770808622e4fa4abd690e96f9e41ad7fab595ed4504265aea9e2a4b59c7f26db",
+    "unit-arrow-Explicit-Useful 8a73296b390dfa55c3f39895a6eeb33ff69c0182337282149a801581fdfdbdec",
+    "unit-arrow-Explicit-Archive f038721bff85b7dd10d57346e7299af61ea84b9ec88f457f5b1c207c4356133a",
+    "unit-csv-Expanded-Useful 22b7087f6dd315a6257b88b36271286e1f2b7b1b8f499e6e625f639a125dbd1f",
+    "unit-csv-Expanded-Archive bec449c9811bfeae0dd721a362f4630e4f8b35d6e0906d0fde0718efdc4b4dbe",
+    "unit-arrow-Expanded-Useful b6638677f49da090f74993f117edabcf32acd44f22c2f3a96db58f9c58c38294",
+    "unit-arrow-Expanded-Archive 493d3c10aefe92984dc750f0f3fa699420b9c03c4e16fe942b615b78f3d2cbb7",
+    "list-parquet 2aab42da1b2046b020c909d7f5964f77c6a4ffed29ffc8042d5f83a458988e97",
+    "list-csv e6a5ff355be18b195db6089b673b4ea51c38b312a906e00498a289d3cf089a8a",
+];
+
+/// The declared columns of the Arrow file that a table unit maps to.
+const UNIT_TARGET: &str = r#"{"language":"isotrip-profile-1","id":"urn:probe:arrow-ipc-1","revision":"1","imports":[],"base":"https://example.org/t/","key":"id","codec":"arrow-ipc-1","fields":[["id",["text"],"urn:test:id","Semantic"],
+["value",["nullable",["scaled","2","-999","999"]],"urn:test:value","Datatype"],
+["when",["utc"],"urn:test:when","Contextual"]]}"#;
+
+fn unit_target() -> Outcome<Profile> {
+    let bytes = UNIT_TARGET.as_bytes().to_vec();
+    let pin = Pin {
+        id: "urn:probe:arrow-ipc-1".into(),
+        revision: "1".into(),
+        digest: Sha256::digest(&bytes),
+    };
+    let store = Store::from([(pin.clone(), bytes)]);
+    let (limits, stop) = (Amounts::PORTABLE, Cancellation::default());
+    Ok(Profile::compile(
+        &pin, &store, &BINDINGS, None, limits, &stop,
+    )?)
+}
+
+const LISTED: &str = r#"[
+    ["id",["text"],"urn:test:id","Semantic"],
+    ["names",["nullable",["sequence",["nullable",["text"]]]],"urn:test:names","Structural"]
+]"#;
+
+fn listed_columns() -> [Column; 2] {
+    [
+        Column::forward("id", "urn:test:id"),
+        Column::forward("names", "urn:test:names").converting(crate::convert::Kind::List),
+    ]
+}
+
+fn listed_schema() -> Schema {
+    Schema::new(["id", "names"].map(|name| format!("urn:test:{name}")))
+}
+
+/// A plan of supplied bindings states no type for its columns. The columns of
+/// its typed target still read a list as the table definition states, so the
+/// plan runs under that definition alone.
+#[test]
+fn a_supplied_plan_that_reads_a_list_runs_under_its_table_definition_alone() -> Outcome {
+    let stop = Arc::new(Cancellation::default());
+    let pin = include_bytes!("../../../examples/definitions/table-unit-spelled.pin");
+    let pin: Pin = isotrip_format::unpack(pin, pin.len())?;
+    let data = include_bytes!("../../../examples/definitions/table-unit-spelled.cbor");
+    let store = Store::from([(pin.clone(), data.to_vec())]);
+    let mut registry = isotrip_format::Registry::default();
+    registry.select_table(&pin, &store, &mut Amounts::PORTABLE.clone(), &stop)?;
+    let listed = bound("parquet-1", LISTED);
+    let installed = shared_engine(&stop, Amounts::PORTABLE).with_binding(&listed)?;
+    let host = Physical::new(Amounts::PORTABLE)
+        .datasets(isotrip_rdf::installed().to_vec())
+        .tables(registry.table())
+        .writing(Alias::lookup("parquet")?, |_, rows, _| {
+            Ok(format!("{rows:?}").into_bytes())
+        });
+    let stated = Engine::shared(&stop)
+        .with_physical(host)
+        .with_binding(&listed)?;
+    let unit = mapped_unit(
+        &installed,
+        r#"<urn:r:1> <urn:test:id> "A" ; <urn:test:names> "a|-" ."#,
+    )?;
+    let mut bindings = flat_binding(
+        "SELECT ?s ?id ?names WHERE { ?s <urn:test:id> ?id ; <urn:test:names> ?names }",
+    );
+    bindings[0].selected.remove(2);
+    bindings[0].selected[1].field = "names".into();
+    bindings[0].selected[1].value = "names".into();
+    let prepare = |engine: &Engine<'_>| {
+        engine.prepare_supplied(&Supplied {
+            bindings: &bindings,
+            schema: &listed_schema(),
+            selection: View::Expanded,
+            dependencies: &[],
+            target: &engine.endpoint("parquet")?,
+            preset: Preset::Useful,
+            limits: portable_limits().0,
+            ceilings: QueryLimits {
+                fuel: 1_000_000,
+                answers: 1_000,
+                cells: 100_000,
+            },
+            flow: Flow::Forward,
+        })
+    };
+    let (reads, refuses) = (prepare(&stated)?, prepare(&installed)?);
+    assert_ne!(reads.identity(), refuses.identity());
+    // The plan holds the pin itself, and only the text of the pin is beside it.
+    assert_eq!(
+        reads.retained_bytes() - refuses.retained_bytes(),
+        pin.id.len() + pin.revision.len()
+    );
+    let input = Carrier::unit(&unit, View::Expanded);
+    stated.execute(&reads, &input, Preset::Useful)?;
+    for (engine, plan) in [(&installed, &reads), (&stated, &refuses)] {
+        let error = engine
+            .execute(plan, &input, Preset::Useful)
+            .expect_err("a plan of another table definition");
+        assert_eq!(
+            error.downcast_ref::<Mismatch>(),
+            Some(&Mismatch::Binding {
+                format: carrier("parquet")
+            })
+        );
+    }
+    Ok(())
+}
+
+/// A mapping without a list has one identity and one product under a table
+/// definition that reads lists and under the installed one, and each engine
+/// runs the plan of the other.
+#[test]
+fn a_mapping_without_a_list_runs_alike_under_a_definition_that_reads_lists() -> Outcome {
+    let stop = Arc::new(Cancellation::default());
+    let pin = include_bytes!("../../../examples/definitions/table-unit-spelled.pin");
+    let pin: Pin = isotrip_format::unpack(pin, pin.len())?;
+    let data = include_bytes!("../../../examples/definitions/table-unit-spelled.cbor");
+    let store = Store::from([(pin.clone(), data.to_vec())]);
+    let mut registry = crate::host::operations();
+    registry.select_table(&pin, &store, &mut Amounts::PORTABLE.clone(), &stop)?;
+    let flat = bound("parquet-1", FLAT);
+    let installed = shared_engine(&stop, Amounts::PORTABLE).with_binding(&flat)?;
+    let host = crate::physical(registry, Amounts::PORTABLE)?;
+    let stated = Engine::shared(&stop)
+        .with_physical(host)
+        .with_binding(&flat)?;
+    let unit = mapped_unit(&installed, TRIG)?;
+    let input = Carrier::unit(&unit, View::Expanded);
+    let (columns, schema) = (flat_columns(), flat_schema());
+    let (scope, bytes) = ((View::Expanded, Preset::Useful), portable_limits().0.bytes);
+    for target in ["parquet", "csv"] {
+        let plan = |engine| direct_plan(engine, (&columns, &schema), target, scope, bytes);
+        let plans = [plan(&installed)?, plan(&stated)?];
+        assert_eq!(plans[0].identity(), plans[1].identity(), "{target}");
+        let expected = installed.execute(&plans[0], &input, Preset::Useful)?;
+        for plan in &plans {
+            for engine in [&installed, &stated] {
+                let run = engine.execute(plan, &input, Preset::Useful)?;
+                assert_eq!(run.product.primary, expected.product.primary, "{target}");
+            }
+        }
+    }
     Ok(())
 }
 

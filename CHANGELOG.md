@@ -3,7 +3,23 @@
 
 # Changelog
 
-## Packages 0.2.0
+## Unreleased
+
+- A language 1 profile admits a scaled type of up to nine fractional digits
+  and any interval of a signed 32-bit coefficient. The storage definition
+  decides which columns and coefficients a file holds: a scale above its
+  precision is refused with `E_EXCLUDED`, and a coefficient beyond it with
+  `E_TYPE`.
+
+- A table definition can state the text of a null and of a list in the
+  optional member `text`, and whether a field mapping reads a text as a list.
+  `TableSpec::text` holds it as a `CellText`. A definition without the member
+  keeps its bytes, its pin and its behaviour. A prepared mapping that reads a
+  list under such a definition states its pin in its identity and refuses an
+  engine of another one with `Mismatch::Binding`. Every other identity keeps
+  its value.
+
+## Packages 0.3.0
 
 - `UnitBinding::endpoints` names the three explicit file endpoints.
   The unit definitions and catalog have new pins. `Context::unit_file`
@@ -213,6 +229,38 @@
   and `reader` names the reader of a document source. `Step::definitions`
   replaces `Step::dataset`.
 
+- The typed TOML codec reads and writes integers through `u64::MAX` when an
+  application selects `Assignment::integers(Integers::Unsigned)`. The default
+  keeps the signed 64-bit range. `parse_bytes` takes the range as a new
+  argument. `Scalar::Unsigned` holds an integer above the signed maximum, and
+  `Error::IntegerRange` reports one outside the selected range with the
+  location of its first byte. A document definition that does not exclude
+  `WideInteger` admits the same values through the operation `WideAssignment`.
+  The installed definition excludes the feature. It answers `E_EXCLUDED` for
+  an integer from 2^63 through 2^64 - 1, where it answered `E_TYPE`.
+
+- [Typed files](docs/capabilities/README.md#typed-files) take part in
+  ordinary conversion. The engine reads and writes Parquet and Arrow IPC
+  under a declared physical binding, and `mapped` writes either from a
+  field mapping. A host supplies each physical direction separately
+  through `Physical`. `Engine::routes` lists them with the pins of the
+  engine's bindings, and discovery lists them with their need for a
+  binding. `isotrip::transcode` takes compiled bindings, and the
+  `transcode` command declares them in `roots` and `store` members in the
+  shapes of the profile command. A target binding that does not hold the
+  source columns exactly returns
+  `TypedRefusal::Schema`. A field mapping beyond the row, cell or text
+  ceiling of its target binding returns `TypedRefusal::Ceiling`, and no
+  value beyond the ceiling is copied. `Step` gains the public field
+  `operation`, and each step of version 2 of the JSON report gains the member
+  `operation`: `exact`, `original`, `projection` or `typed`. A strict typed
+  conversion returns a `Refusal` with its evidence. A mapping into a typed
+  file records the loss `decimal-spelling-normalized` at each cell whose
+  decimal spelling differs from its column's declared scale, beside the
+  losses of a named record.
+
+## Packages 0.2.0
+
 - The Rust workspaces use PurRDF 5.1.5. Markdown reference lookup uses
   `thin-rust-fixed-hash`.
 
@@ -250,16 +298,6 @@
   before. `RelayoutReport` gains the public field `truncated`, which gives
   each shortened field with the number of elements that the new layout
   leaves out.
-
-- The typed TOML codec reads and writes integers through `u64::MAX` when an
-  application selects `Assignment::integers(Integers::Unsigned)`. The default
-  keeps the signed 64-bit range. `parse_bytes` takes the range as a new
-  argument. `Scalar::Unsigned` holds an integer above the signed maximum, and
-  `Error::IntegerRange` reports one outside the selected range with the
-  location of its first byte. A document definition that does not exclude
-  `WideInteger` admits the same values through the operation `WideAssignment`.
-  The installed definition excludes the feature. It answers `E_EXCLUDED` for
-  an integer from 2^63 through 2^64 - 1, where it answered `E_TYPE`.
 
 - A fourth foundation states that a format is a definition and that code
   names no format. The companion [Format definitions](spec/formats/README.md)
@@ -702,9 +740,10 @@
   value beyond the ceiling is copied. `Step` gains the public field
   `operation`, and each step of version 2 of the JSON report gains the member
   `operation`: `exact`, `original`, `projection` or `typed`. A strict typed
-  conversion returns a `Refusal` with its evidence. A typed file has the
-  loss `decimal-spelling-normalized` beside those of a named record.
-  `ParquetReader`, `ParquetCell`, `with_parquet_reader`
+  conversion returns a `Refusal` with its evidence. The isotrip
+  loss profile, `isotrip_ledger::isotrip_profile`, registers
+  `decimal-spelling-normalized` and the losses of a typed file beside the
+  builtin registry. `ParquetReader`, `ParquetCell`, `with_parquet_reader`
   and `parquet_records` are removed.
 - [Prepared mappings](docs/capabilities/README.md#prepared-mappings):
   `Engine::prepare` prepares a declared mapping once into an immutable

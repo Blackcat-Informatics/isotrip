@@ -232,6 +232,50 @@ fn a_declared_decimal_range_constrains_both_table_directions() {
 }
 
 #[test]
+fn a_supplied_precision_decides_which_scaled_values_a_profile_holds() {
+    let stop = Cancellation::default();
+    let limits = Amounts::default();
+    let fields = r#"
+        ["id",["text"],"urn:test:id","Semantic"],
+        ["fine",["scaled","9","-2147483648","2147483647"],"urn:test:fine","Datatype"]
+    "#;
+    let row = |id: &str, n| vec![Cell::Text(id.to_owned()), Cell::Scaled(n)];
+    let rows = [row("A", 999_999_999), row("B", -999_999_999)];
+    for name in ["arrow", "parquet"] {
+        let codec = Alias::lookup(name).expect("installed carrier");
+        let profile = compiled(&codec, limits, fields);
+        // The shipped definition declares eight digits.
+        let error = write(&profile, &rows, false, &stop).expect_err("scale above precision");
+        assert_eq!(error.code(), Code::Excluded);
+        let mut spec = isotrip_format::definition(&codec).expect("shipped definition");
+        let isotrip_format::Storage::Rows(binding) = &mut spec.storage else {
+            panic!("rows definition");
+        };
+        binding.precision = 9;
+        let plan = |direction| {
+            registry()
+                .compile(spec.clone(), direction)
+                .expect("nine digits")
+        };
+        let (writer, reader) = (plan(Direction::Write), plan(Direction::Read));
+        let emit =
+            |rows: &[Row]| write_with(&writer, &reader, &profile, rows, limits, false, &stop);
+        let bytes = emit(&rows).expect("nine digits");
+        let source = Source::from_bytes(codec, &bytes);
+        let opened = read_with(&reader, &profile, source, limits, false, &stop).expect("reopened");
+        assert_eq!(opened.rows(), rows);
+        let inverse = profile
+            .recover(opened.dataset(), false, &stop)
+            .expect("inverse of nine fractional digits");
+        assert_eq!(inverse.rows(), rows);
+        let spelled = profile.fields()[1].display_cell(&rows[1][1]);
+        assert_eq!(spelled.as_deref(), Ok("-0.999999999"));
+        let error = emit(&[row("C", 1_000_000_000)]).expect_err("ten digits");
+        assert_eq!(error.code(), Code::Type);
+    }
+}
+
+#[test]
 fn a_type_that_the_definition_omits_is_excluded() {
     let stop = Cancellation::default();
     let limits = Amounts::PORTABLE;
