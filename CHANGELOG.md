@@ -5,6 +5,11 @@
 
 ## Unreleased
 
+- A language 1 profile has the cell type `["instant"]`, which admits a UTC
+  instant at any millisecond in the years 0001 through 9999. Its text has
+  exactly three fractional digits. `["utc"]` keeps its meaning and admits
+  whole seconds only. `Domain::mapping` returns `None` for the new domain.
+
 - A language 1 profile admits a scaled type of up to nine fractional digits
   and any interval of a signed 32-bit coefficient. The storage definition
   decides which columns and coefficients a file holds: a scale above its
