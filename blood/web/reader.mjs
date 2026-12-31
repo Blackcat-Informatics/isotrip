@@ -39,7 +39,7 @@ export async function engine(binary) {
 const blank = { id: '', kind: '', text: '', source: '', offset: '', relation: '', target: '', skip: 0, take: 50 }
 const defaults = { bytes: 16 * 1024 ** 2, rows: 32768, hits: 1024, output: 8 * 1024 ** 2, cache: 32 * 1024 ** 2 }
 
-export async function open({ run, load, pin, limits = {}, signal }) {
+export async function open({ run, load, pin, limits = {}, signal, index, collections = [] }) {
   const { bytes, rows, hits, output, cache } = { ...defaults, ...limits }
   for (const n of [bytes, rows, hits, output, cache]) {
     if (!Number.isSafeInteger(n) || n <= 0 || n > 0x7fffffff) throw RangeError('Invalid limit')
@@ -114,5 +114,53 @@ export async function open({ run, load, pin, limits = {}, signal }) {
       if (result.total) yield { page, ...result }
     }
   }
-  return { edition, pages, descriptor, lookup, query, asset, search }
+  async function supplement(ref, type, key, filter, stop) {
+    const contract = { supplement: type, edition_pin: pin }
+    async function fetchPart(hash, name, query) {
+      stop?.throwIfAborted()
+      if (!/^[0-9a-f]{64}$/.test(hash)) throw Error('Invalid supplement digest')
+      const data = await ref.load(name ? hash : 'root', stop, bytes)
+      if (!(data instanceof Uint8Array) || data.length > bytes) throw Error('Invalid supplement size')
+      return call(name, hash, data, { ...query, ...contract }, stop)
+    }
+    const directory = await fetchPart(ref.pin, '', { take: hits })
+    const header = directory.entries[0]
+    let page = directory.entries.slice(1).find(e => e.id === key)
+    if (!page && directory.total > directory.entries.length) {
+      const match = await fetchPart(ref.pin, '', { id: key, take: 1 })
+      page = match.entries[0]
+    }
+    if (!page && type === 'isotrip-identifiers-1') return { header, entries: [], total: 0 }
+    if (!page) throw Error('Missing claims page')
+    return { header, ...await fetchPart(page.source, key, filter) }
+  }
+  async function exact(identifier, { signal: stop, skip = 0, take = hits } = {}) {
+    if (!index) throw Error('Identifier index is not installed')
+    if (!identifier) throw Error('Expected a local identifier')
+    const supplementType = 'isotrip-identifiers-1'
+    const [bucket] = await call('@partition', pin, new Uint8Array(), {
+      supplement: supplementType, identifier
+    }, stop)
+    const result = await supplement(index, supplementType, bucket, { identifier, skip, take }, stop)
+    for (const entry of result.entries) {
+      if (entry.body.slice(entry.body.indexOf('#') + 1) !== identifier) throw Error('Wrong indexed target')
+      descriptor(entry.body.split('#', 1)[0])
+    }
+    return result
+  }
+  async function* claims(subject, stop) {
+    await lookup(subject, stop)
+    for (const ref of collections) {
+      let skip = 0
+      for (;;) {
+        const result = await supplement(ref, 'isotrip-claims-1', 'claims', { source: subject, skip, take: hits }, stop)
+        for (const assertion of result.entries) yield { pin: ref.pin, collection: result.header, assertion }
+        skip += result.entries.length
+        if (skip >= result.total) break
+        if (!result.entries.length) throw Error('Incomplete collection')
+      }
+    }
+  }
+  return { edition, pages, descriptor, lookup, query, asset, search, exact, claims,
+    indexed: !!index, annotated: collections.length > 0 }
 }

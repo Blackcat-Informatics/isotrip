@@ -8,6 +8,7 @@ import argparse
 import base64
 from fnmatch import fnmatchcase
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -16,10 +17,12 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 import time
 import tomllib
 import urllib.error
 import urllib.request
+import urllib.parse
 
 ROOT = Path(__file__).resolve().parents[1]
 VERIFIED = ROOT / "target/verified"
@@ -69,6 +72,11 @@ def release():
     for member in workspace["members"]:
         package = manifest(f"{member}/Cargo.toml")["package"]
         name = package["name"]
+        if member == "crates/isotrip-format-spec":
+            require(name == "isotrip-format-spec" and package["publish"] is False
+                    and package["version"] == {"workspace": True},
+                    "Keep the format publisher versioned and unpublished")
+            continue
         require(member == f"crates/{name}" and re.fullmatch("isotrip(?:-[a-z]+)?", name),
                 f"Unexpected release crate {member}")
         require(package["version"] == package["publish"] == {"workspace": True},
@@ -189,7 +197,37 @@ def check_command(program, version):
     require(reported == f"isotrip {version}\n", f"{program} reported {reported!r}, not {version}")
 
 
-def archive_command(program, version, target, directory):
+def prepare_reader():
+    """Use the staged CI bundle or build from the installed compiler distribution."""
+    dist = ROOT / "blood/dist"
+    files = ("LICENSE", "THIRD-PARTY-NOTICES.md", "UNICODE-LICENSE.txt")
+    if all((dist / name).is_file() for name in ("reader.wasm", *files)):
+        return
+    compiler = shutil.which("blood")
+    require(compiler is not None, "Install Blood 0.0.23 with its license files to build the reader")
+    folder = Path(compiler).resolve().parent
+    dist.mkdir(exist_ok=True)
+    for name in files:
+        shutil.copyfile(folder / name, dist / name)
+    subprocess.run([compiler, "build", "bridge", "--target", "wasm32-unknown-unknown",
+                    "--emit", "cdylib", "--opt", "s", "-o", "dist/reader.wasm"],
+                   cwd=ROOT / "blood", check=True)
+
+
+def publisher_guide(archive, name):
+    """Resolve guide links at the exact source revision in the archive."""
+    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    base = f"https://github.com/{REPOSITORY}/blob/{revision}/examples/format-spec/"
+    source = ROOT / "examples/format-spec/README.md"
+    def link(match):
+        return "](" + urllib.parse.urljoin(base, match[1]) + ")"
+    guide = re.sub(r"\]\(([^)]+)\)", link, source.read_text(encoding="utf-8")).encode()
+    entry = tarfile.TarInfo(f"{name}/publisher.md")
+    entry.size = len(guide)
+    archive.addfile(entry, io.BytesIO(guide))
+
+
+def archive_command(program, version, target, directory, publisher=None):
     """Pack the program, the license texts and the README for one target."""
     name = f"isotrip-{version}-{target}"
     directory.mkdir(parents=True, exist_ok=True)
@@ -198,6 +236,17 @@ def archive_command(program, version, target, directory):
         for source in (program, *(ROOT / text for text in LICENSES),
                        ROOT / "bindings/cli/README.md"):
             archive.add(source, f"{name}/{source.name}")
+        if publisher is not None:
+            archive.add(publisher, f"{name}/isotrip-format-spec")
+            for file in ("reader.wasm", "LICENSE", "THIRD-PARTY-NOTICES.md", "UNICODE-LICENSE.txt"):
+                archive.add(ROOT / "blood/dist" / file, f"{name}/blood/dist/{file}")
+            settings = dict(line.split("\t", 1) for line in
+                            (ROOT / "crates/isotrip-format-spec/src/publisher.profile").read_text().splitlines() if "\t" in line)
+            for file in [settings["entry"], *settings["assets"].split()]:
+                asset = ROOT / "blood/web" / file
+                require(asset.is_file() and not asset.is_symlink(), f"Missing regular asset {file}")
+                archive.add(asset, f"{name}/blood/web/{file}")
+            publisher_guide(archive, name)
     return path
 
 
@@ -212,7 +261,21 @@ def build_command(version, target, run):
     program = output / target / "release" / f"isotrip{suffix}"
     if run:
         check_command(program, version)
-    print(archive_command(program, version, target, ROOT / "target/command"))
+    publisher = None
+    if not suffix:
+        prepare_reader()
+        subprocess.run(["cargo", "build", "--locked", "--release", "-p", "isotrip-format-spec",
+                        "--target", target, "--target-dir", output], check=True)
+        publisher = program.with_name("isotrip-format-spec")
+    archive = archive_command(program, version, target, ROOT / "target/command", publisher)
+    if publisher and run:
+        with tempfile.TemporaryDirectory() as temp:
+            with tarfile.open(archive) as release_file:
+                release_file.extractall(temp, filter="data")
+            command = Path(temp) / f"isotrip-{version}-{target}/isotrip-format-spec"
+            subprocess.run([command, "preview", "publisher.md"], cwd=command.parent, check=True)
+            require((command.parent / "preview/preview.html").is_file(), "Missing preview")
+    print(archive)
 
 
 def package_files(registry, version):
