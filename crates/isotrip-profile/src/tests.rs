@@ -136,6 +136,7 @@ fn inverse_requires_exact_evidence_in_both_graphs() {
     for change in [
         EXPECTED.replace("gmeow:assessedOver c:data ;", ""),
         EXPECTED.replace("289.300", "289.30"),
+        EXPECTED.replace("289.300", "4294967585.300"),
         EXPECTED.replace("p:index 1", "p:index 3"),
         EXPECTED.replace("logic:InfoSupported", "logic:InfoNeither"),
         format!("{EXPECTED}\n<urn:extra> {{ }}"),
@@ -319,6 +320,29 @@ fn unrelated_profile_preserves_negative_seconds_ordered_lists_and_empty_graphs()
             .code,
         Code::Evidence
     );
+}
+
+/// A scaled type ends at the signed 32-bit coefficient and at nine fractional digits.
+#[test]
+fn scaled_types_end_at_the_signed_32_bit_cell() {
+    let stop = Cancellation::default();
+    let declared = |ty: &str| other(&OTHER.replace(r#"["scaled","0","-50","60"]"#, ty), &stop);
+    let profile = declared(r#"["scaled","9","-2147483648","2147483647"]"#).expect("whole cell");
+    let text = r#"[["a","-2147483648",null,"2020-01-01T00:00:00Z"],
+                   ["b","2147483647",null,"2020-01-01T00:00:00Z"]]"#;
+    let view = project(&profile, text, false, &stop).expect("both ends");
+    assert_eq!(view.rows()[0][1], Cell::Scaled(i32::MIN));
+    let inverse = profile
+        .recover(view.dataset(), false, &stop)
+        .expect("exact inverse");
+    assert_eq!(inverse.rows(), view.rows());
+    for ty in [
+        r#"["scaled","10","0","1"]"#,
+        r#"["scaled","0","-2147483649","0"]"#,
+        r#"["scaled","0","0","2147483648"]"#,
+    ] {
+        assert_eq!(declared(ty).expect_err(ty).code, Code::Schema, "{ty}");
+    }
 }
 
 /// The admitted UTC range is years 0001 through 9999.

@@ -14,12 +14,12 @@ apart from the row of a place that the register missed.
 | Kind | Bypass rows | Annotation rows | Definition rows |
 | --- | ---: | ---: | ---: |
 | direction | 14 | 0 | 120 |
-| limit | 25 | 49 | 0 |
-| route | 22 | 0 | 2 |
-| selector | 37 | 13 | 47 |
-| total | 98 | 62 | 169 |
+| limit | 24 | 49 | 0 |
+| route | 21 | 0 | 2 |
+| selector | 34 | 13 | 47 |
+| total | 93 | 62 | 169 |
 
-The figure of the register is 98 bypass rows. Name rows are counted
+The figure of the register is 93 bypass rows. Name rows are counted
 apart. Each states how often one source file names one format:
 
 | Name rows | Count |
@@ -109,7 +109,7 @@ bounds it.
 
 | Class | Rows | State |
 | --- | ---: | --- |
-| `policy` | 25 | `bypass` |
+| `policy` | 24 | `bypass` |
 | `invariant` | 26 | `annotation` |
 | `accounting` | 23 | `annotation` |
 
@@ -130,7 +130,7 @@ and a refusal that an outside package raises.
 | `default` | 1 | 0 | 5 |
 | `entry` | 7 | 13 | 5 |
 | `refusal` | 9 | 0 | 7 |
-| `policy` | 10 | 0 | 8 |
+| `policy` | 7 | 0 | 8 |
 
 ## Directions
 
