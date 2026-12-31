@@ -157,6 +157,10 @@ of the envelope markers and terminal read operation. Keep the complete
 writer and edit traversals or omit either to withdraw it. Reversible exchanges
 require both directions.
 
+To change how a unit holds a table, include `authority.table`, the exact
+pin of a [table definition](../spec/formats/README.md#8-structural-language-1), with its
+artifact in `authority.store`.
+
 In a profile contract, list the profile closures in `context`, then the
 additional catalog pin if its mapping is selected, then each selected
 storage override in root order. Encode each pin as the identifier,

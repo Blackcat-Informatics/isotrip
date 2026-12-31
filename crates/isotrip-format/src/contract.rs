@@ -175,12 +175,17 @@ pub struct RecordPlan<T> {
 /// A checked preservation request grammar.
 pub type ContractPlan = RecordPlan<ContractSpec>;
 
-trait Record: isotrip_value::Encode + for<'a> isotrip_value::Decode<'a> {
+pub(crate) trait Record: isotrip_value::Encode + for<'a> isotrip_value::Decode<'a> {
     fn validate(&self, left: &mut Amounts) -> Result<(), Code>;
 }
 
 impl<T> RecordPlan<T> {
-    fn open(pin: &Pin, store: &Store, left: &mut Amounts, stop: &Cancellation) -> Result<Self, Code>
+    pub(crate) fn open(
+        pin: &Pin,
+        store: &Store,
+        left: &mut Amounts,
+        stop: &Cancellation,
+    ) -> Result<Self, Code>
     where
         T: Record,
     {

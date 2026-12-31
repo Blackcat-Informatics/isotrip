@@ -95,7 +95,7 @@ count = 1
 id = 'direction:isotrip-convert:csv-records-read'
 state = 'definition'
 path = 'crates/isotrip-convert/src/records.rs'
-anchor = 'self.companion()?.read(&asset.source, false, self.stop)?'
+anchor = 'self.matrix_asset()?.read(&asset.source, false, self.stop)?'
 count = 1
 
 [[row]]
@@ -1689,16 +1689,16 @@ count = 1
 
 [[row]]
 id = 'selector:isotrip-convert:columnar-list'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/columnar.rs'
-anchor = 'Cell::List(_) => Some(report::LIST),'
+state = 'definition'
+path = 'crates/isotrip-format/src/table.rs'
+anchor = 'Cell::List(_) => Some(&self.list),'
 count = 1
 
 [[row]]
 id = 'selector:isotrip-convert:columnar-null'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/columnar.rs'
-anchor = 'Cell::Null => Some(report::NULL),'
+state = 'definition'
+path = 'crates/isotrip-format/src/table.rs'
+anchor = 'Cell::Null => Some(&self.null),'
 count = 1
 
 [[row]]
@@ -1738,9 +1738,9 @@ count = 1
 
 [[row]]
 id = 'selector:isotrip-convert:fits'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/columnar.rs'
-anchor = 'fn fits('
+state = 'definition'
+path = 'crates/isotrip-format/src/table.rs'
+anchor = "pub fn mismatch<'a>("
 count = 1
 
 [[row]]
@@ -1794,9 +1794,9 @@ count = 1
 
 [[row]]
 id = 'selector:isotrip-convert:records-typed-original'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-convert/src/records.rs'
-anchor = 'original.profile == 0'
+anchor = 'if let Some(table) = self.table_unit(unit) {'
 count = 1
 
 [[row]]
@@ -1808,9 +1808,9 @@ count = 1
 
 [[row]]
 id = 'selector:isotrip-convert:refuse-empty-schema'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-convert/src/columnar.rs'
-anchor = 'return Err("empty columnar schema".into());'
+anchor = 'fn admit_columns('
 count = 1
 
 [[row]]
@@ -1822,16 +1822,16 @@ count = 1
 
 [[row]]
 id = 'selector:isotrip-convert:typed-assets'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-convert/src/columnar.rs'
-anchor = '[original, records] if original.profile == 0 && records.is_matrix() => self'
+anchor = "pub(super) fn table_unit<'u>("
 count = 1
 
 [[row]]
 id = 'selector:isotrip-convert:typed-assets-count'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-convert/src/columnar.rs'
-anchor = 'const UNIT_ASSETS: usize = 2;'
+anchor = 'if unit.assets().len() != members.len() {'
 count = 1
 
 [[row]]
@@ -1843,21 +1843,21 @@ count = 1
 
 [[row]]
 id = 'selector:isotrip-convert:typed-transfer'
-state = 'bypass'
-path = 'crates/isotrip-convert/src/lib.rs'
-anchor = 'if source.format.codec().is_some()'
+state = 'definition'
+path = 'crates/isotrip-convert/src/columnar.rs'
+anchor = 'pub(super) fn transfers('
 count = 1
 
 [[row]]
 id = 'selector:isotrip-convert:typed-unit-csv'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-convert/src/columnar.rs'
-anchor = 'Asset::matrix(self.write_companion(&rows)?),'
+anchor = 'TableAsset::Records { profile, .. } => {'
 count = 1
 
 [[row]]
 id = 'selector:isotrip-convert:typed-unit-original'
-state = 'bypass'
+state = 'definition'
 path = 'crates/isotrip-convert/src/columnar.rs'
 anchor = 'media: format.media().to_owned(),'
 count = 1

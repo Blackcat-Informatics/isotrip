@@ -162,8 +162,14 @@ pub(super) fn local(doc: &mut Value, stop: &crate::Cancellation) -> Result<crate
     let catalog = fields.optional("catalog", string).ok_or(Code::Schema)?;
     let contract = fields.optional("contract", string).ok_or(Code::Schema)?;
     let protocol = fields.optional("protocol", string).ok_or(Code::Schema)?;
-    if !aliases.is_empty() || catalog.is_some() || contract.is_some() || protocol.is_some() {
+    let table = fields.optional("table", string).ok_or(Code::Schema)?;
+    let selected = [&catalog, &contract, &protocol, &table];
+    if !aliases.is_empty() || selected.into_iter().any(Option::is_some) {
         let files = store(&mut fields, *limits)?;
+        if let Some(key) = table {
+            let root = pin(&key, limits[Quantity::DeclarationBytes])?;
+            registry.select_table(&root, &files, limits, stop)?;
+        }
         if let Some(key) = protocol {
             let root = pin(&key, limits[Quantity::DeclarationBytes])?;
             registry.select_protocol(&root, &files, limits, stop)?;

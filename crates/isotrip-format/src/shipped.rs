@@ -4,8 +4,8 @@
 //! Load registrations and their exact publications under local authority.
 use super::{
     Algorithm as A, Alias, Amounts, Binding, Cancellation, Catalog, Code, Direction, Disposition,
-    FormatSpec, Import, Pin, Quantity, Registration, Registry, Scalar, Storage, StorageBinding,
-    Store,
+    FormatSpec, Import, Pin, Quantity, RecordPlan, Registration, Registry, Scalar, Storage,
+    StorageBinding, Store, TableSpec,
     definition::{load, load_format},
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -169,7 +169,10 @@ impl Library {
     }
 }
 
-fn installed() -> Result<(Library, Alias), Code> {
+/// The catalog, the carrier of the matrix projection and the unit of a table.
+type Installed = (Library, Alias, Arc<RecordPlan<TableSpec>>);
+
+fn installed() -> Result<Installed, Code> {
     let (bundle, mut budget) = super::portable::distribution()?;
     let library = Library::open(
         &bundle.root,
@@ -182,14 +185,16 @@ fn installed() -> Result<(Library, Alias), Code> {
         .find(|(alias, _)| alias.name == bundle.matrix)
         .map(|(alias, _)| alias.clone())
         .ok_or(Code::Bind)?;
-    Ok((library, matrix))
+    let stop = Cancellation::default();
+    let table = RecordPlan::open(&bundle.table, &bundle.store, &mut budget, &stop)?;
+    Ok((library, matrix, Arc::new(table)))
 }
 
 #[expect(
     clippy::expect_used,
     reason = "The embedded distribution is checked during publication and cannot be changed by the caller."
 )]
-static INSTALLED: LazyLock<(Library, Alias)> = LazyLock::new(|| {
+static INSTALLED: LazyLock<Installed> = LazyLock::new(|| {
     installed().expect("INVARIANT: the embedded catalog and its checked definitions are complete")
 });
 
@@ -199,6 +204,11 @@ static INSTALLED: LazyLock<(Library, Alias)> = LazyLock::new(|| {
 #[must_use]
 pub fn catalog() -> &'static Library {
     &INSTALLED.0
+}
+
+/// The installed definition of the unit of a table.
+pub(super) fn table() -> Arc<RecordPlan<TableSpec>> {
+    Arc::clone(&INSTALLED.2)
 }
 
 /// The local binding of the matrix projection.

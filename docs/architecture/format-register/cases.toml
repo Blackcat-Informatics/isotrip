@@ -58,6 +58,12 @@ fixture = 'crates/isotrip/tests/spelling.csv'
 note = 'Two supplied definitions admit or exclude a final unterminated record and a line feed. Check the exact inverse from the spelling witness, the quoted and bare empty cells, the cell and product ceilings, the named records and the withdrawal of each traversal. Both physical covers need the companion writer. Direct typed transfer works without it. A third definition changes both delimiter and quote, the mapping names and the choice of recovery.'
 
 [[case]]
+id = 'case:columnar:unit-admission'
+state = 'met'
+fixture = 'crates/isotrip/tests/list-v2.parquet'
+note = 'Two supplied definitions hold one table by its source file alone. Write the unit without a writer of text, return the source file, spell the same rows as the installed unit and convert to the other table through the unit. The narrower definition refuses a table of two columns.'
+
+[[case]]
 id = 'case:outline:heading-admission'
 state = 'met'
 fixture = 'crates/isotrip/tests/outline.txt'

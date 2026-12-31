@@ -164,7 +164,7 @@ note = 'The matrix reader checks the fixed asset grammar and the selected restri
 [[direction]]
 id = 'direction:isotrip-convert:csv-records-read'
 path = 'crates/isotrip-convert/src/records.rs'
-anchor = 'self.companion()?.read(&asset.source, false, self.stop)?'
+anchor = 'self.matrix_asset()?.read(&asset.source, false, self.stop)?'
 count = 1
 state = 'definition'
 case = 'case:matrix:spelling-admission'

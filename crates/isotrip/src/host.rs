@@ -301,7 +301,9 @@ impl Local {
                 }
             }
         }
-        let host = host.lines(compile_lines(&self.registry, lines)?);
+        let host = host
+            .lines(compile_lines(&self.registry, lines)?)
+            .tables(self.registry.table()?)?;
         Ok(host
             .datasets(self.datasets()?)
             .trees(trees)

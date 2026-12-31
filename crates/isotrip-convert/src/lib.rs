@@ -630,10 +630,7 @@ impl<'a> Engine<'a> {
                 selection: View::Expanded,
             });
         }
-        if source.format.codec().is_some()
-            && target.format.codec().is_some()
-            && source.format != target.format
-        {
+        if self.transfers(&source.format, &target.format) {
             return self.transfer(ledger, &bytes, &source.format, target, preset);
         }
         let unit = self.read(source.format.clone(), &bytes)?;

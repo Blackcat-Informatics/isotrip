@@ -561,6 +561,20 @@ fn documents(path: &Path) -> Result<()> {
         .actions
         .retain(|(_, a)| *a != isotrip_format::ExchangeAction::Convert);
     publish(path, "protocol-narrow", id, "2", &protocol)?;
+    tables(path)?;
+    Ok(())
+}
+
+/// Units that hold a table by its source file alone.
+fn tables(path: &Path) -> Result<()> {
+    let id = "urn:example:table-unit";
+    let mut unit = isotrip_format::Registry::default().table()?.rules().clone();
+    unit.assets
+        .retain(|asset| matches!(asset, isotrip_format::TableAsset::Source { .. }));
+    unit.direct = false;
+    publish(path, "table-unit", id, "1", &unit)?;
+    unit.columns = 3;
+    publish(path, "table-unit-narrow", id, "2", &unit)?;
     Ok(())
 }
 

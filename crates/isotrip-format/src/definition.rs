@@ -1137,6 +1137,7 @@ pub struct Registry {
     operations: BTreeSet<Algorithm>,
     pub(crate) protocol: Option<Arc<super::RecordPlan<super::ProtocolSpec>>>,
     pub(crate) contract: Option<Arc<super::ContractPlan>>,
+    pub(crate) table: Option<Arc<super::RecordPlan<super::TableSpec>>>,
     pub(crate) library: Option<Arc<super::Library>>,
 }
 
@@ -1148,6 +1149,7 @@ impl Registry {
             operations: operations.into_iter().collect(),
             protocol: None,
             contract: None,
+            table: None,
             library: None,
         }
     }
@@ -1159,11 +1161,12 @@ impl Registry {
 
     /// Combine the operations that two packages register.
     /// # Errors
-    /// Refuse an operation that both registries hold, and duplicate libraries, protocols or contracts.
+    /// Refuse an operation that both registries hold, and duplicate libraries, protocols, contracts or table definitions.
     pub fn join(mut self, other: Self) -> Result<Self, Code> {
         if self.library.is_some() && other.library.is_some()
             || self.protocol.is_some() && other.protocol.is_some()
             || self.contract.is_some() && other.contract.is_some()
+            || self.table.is_some() && other.table.is_some()
         {
             return Err(Code::Conflict);
         }
@@ -1174,6 +1177,7 @@ impl Registry {
         self.library = self.library.or(other.library);
         self.protocol = self.protocol.or(other.protocol);
         self.contract = self.contract.or(other.contract);
+        self.table = self.table.or(other.table);
         Ok(self)
     }
 

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
 use super::report::{Definition, Occurrence};
-use super::{Cancellation, Engine, Error, Format, Result, Step, Unit, View, report};
+use super::{Asset, Cancellation, Engine, Error, Format, Result, Step, Unit, View, report};
 use isotrip_ledger::LossGraphName;
 use isotrip_matrix::Render;
 use isotrip_model::{ArchiveRows, Limits};
@@ -12,22 +12,52 @@ use std::collections::{BTreeMap, HashMap};
 
 impl Engine<'_> {
     fn requests_companion(&self, format: &Format) -> Result<bool> {
-        let companion = self.companion()?;
-        Ok(
-            matches!(format, Format::Matrix(alias) if alias == companion.alias())
-                && companion.controls().quote_empty
-                    == isotrip_matrix::installed().controls().quote_empty,
-        )
+        let Format::Matrix(alias) = format else {
+            return Ok(false);
+        };
+        Ok(self.records_writer() == Some(alias)
+            && self.matrix(alias)?.controls().quote_empty
+                == isotrip_matrix::installed().controls().quote_empty)
     }
 
-    /// Encode the human-readable companion of a typed physical source.
-    pub(super) fn write_companion(&self, rows: &[Vec<impl AsRef<str>>]) -> Result<Vec<u8>> {
+    /// Write the readable records of a typed physical source as an asset of
+    /// `profile`. The text matrix profile fixes the spelling of its assets, and
+    /// under another profile the selected writer decides it.
+    pub(super) fn write_companion(
+        &self,
+        profile: u8,
+        rows: &[Vec<impl AsRef<str>>],
+    ) -> Result<Asset> {
+        let writer = self
+            .records_writer()
+            .ok_or(isotrip_format::Code::Capability)?;
+        let mut asset = Asset {
+            profile,
+            media: writer.media.clone(),
+            source: Vec::new(),
+        };
+        let (matrix, render) = if asset.is_matrix() {
+            (self.matrix_asset()?, Render::Companion)
+        } else {
+            (self.matrix(writer)?, Render::Records)
+        };
         let limits = self.document;
-        Ok(self.companion()?.within(limits.bytes, limits.items).write(
-            rows,
-            Render::Companion,
-            self.stop,
-        )?)
+        asset.source = matrix
+            .within(limits.bytes, limits.items)
+            .write(rows, render, self.stop)?;
+        Ok(asset)
+    }
+
+    /// Refuse stored records that do not spell the rows of their source file.
+    pub(super) fn check_companion(
+        &self,
+        records: &Asset,
+        rows: &[Vec<impl AsRef<str>>],
+    ) -> Result<()> {
+        if self.write_companion(records.profile, rows)?.source != records.source {
+            return Err("typed record projection does not match the source file".into());
+        }
+        Ok(())
     }
 }
 
@@ -381,40 +411,37 @@ impl Engine<'_> {
             charges.assets(1);
             return charges.write(self, step, &rows, format, self.document.bytes);
         }
-        if let [original, records] = unit.assets()
-            && original.profile == 0
-            && self.typed_format(&original.media).is_some()
-            && records.is_matrix()
-        {
+        if let Some(table) = self.table_unit(unit) {
+            let [schema, null, list] = self.table_losses();
             step.permit(&[
                 report::ASSET,
-                report::SCHEMA,
+                schema,
                 report::UNMAPPED,
                 report::EMPTY,
-                report::NULL,
-                report::LIST,
+                null,
+                list,
             ]);
             self.overlay_losses(unit.explicit(), &mut charges)?;
-            let checked = self.reread(original, &mut charges)?;
-            let verified = self.write_companion(&checked)?;
-            if verified != records.source {
-                return Err("typed record projection does not match the source file".into());
+            let checked = self.reread(table.original, &mut charges)?;
+            if let Some(records) = table.records {
+                self.check_companion(records, &checked)?;
             }
             charges.assets(unit.assets().len());
-            if !self.requests_companion(format)? {
-                drop(verified);
-                return charges.write(self, step, &checked, format, self.document.bytes);
+            if let Some(records) = table.records
+                && self.requests_companion(format)?
+            {
+                charges.predict(step);
+                charges.observe(step, &checked, &[])?;
+                return Ok(records.source.clone());
             }
-            charges.predict(step);
-            charges.observe(step, &checked, &[])?;
-            Ok(verified)
+            charges.write(self, step, &checked, format, self.document.bytes)
         } else if let [asset] = unit.assets()
             && asset.is_matrix()
             && unit.explicit().rdf_row_count() == 0
             && unit.explicit().named_graphs().next().is_none()
         {
             step.permit(&[report::ASSET]);
-            let (rows, _) = self.companion()?.read(&asset.source, false, self.stop)?;
+            let (rows, _) = self.matrix_asset()?.read(&asset.source, false, self.stop)?;
             charges.assets(unit.assets().len());
             charges.write(self, step, &rows, format, self.document.bytes)
         } else {
@@ -474,7 +501,7 @@ mod tests {
     fn csv_carries_repeated_names_and_refuses_a_short_destination() -> Result<()> {
         let rows = [vec!["a", "a"], vec!["1", "1"]];
         let stop = Cancellation::default();
-        let written = Engine::new(&stop).write_companion(&rows)?;
+        let written = Engine::new(&stop).write_companion(2, &rows)?.source;
         assert_eq!(written, b"a,a\r\n1,1\r\n");
         let short = isotrip_matrix::installed().within(written.len() - 1, 4);
         assert_eq!(

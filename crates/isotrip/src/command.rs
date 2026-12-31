@@ -580,11 +580,16 @@ impl Context<'_> {
             Ok(wire) => wire,
             Err(other) => other,
         };
-        if matches!(
-            error.downcast_ref::<crate::convert::TypedRefusal>(),
-            Some(crate::convert::TypedRefusal::Unsupplied { .. })
-        ) {
-            return Err(isotrip_format::Code::Capability.into());
+        match error.downcast_ref::<crate::convert::TypedRefusal>() {
+            Some(crate::convert::TypedRefusal::Unsupplied { .. }) => {
+                return Err(isotrip_format::Code::Capability.into());
+            }
+            Some(crate::convert::TypedRefusal::Excluded { definition, .. }) => {
+                let mut failure = Failure::from(isotrip_format::Code::Excluded);
+                failure.record = Some(definition.id.clone());
+                return Err(failure);
+            }
+            _ => (),
         }
         let refusal = error
             .downcast::<crate::convert::Refusal>()

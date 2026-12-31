@@ -8,6 +8,8 @@ mod contract;
 pub use contract::{
     ContractFields, ContractPlan, ContractSpec, ExchangeAction, ProtocolSpec, RecordPlan,
 };
+mod table;
+pub use table::{ColumnProperty, TableAsset, TableLosses, TablePlan, TableSpec};
 mod catalog;
 pub use catalog::{
     Catalog, Distribution, Import, Method, ProjectionSpec, Registration, Selected, TimeDisplay,

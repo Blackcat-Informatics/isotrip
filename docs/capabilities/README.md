@@ -320,8 +320,10 @@ them. A record that was never written is `null`, and an unknown count has no
 `pins` lists the definitions that select the readers and writers of the
 step. Each entry has a `direction`, `read` or `write`, and the canonical
 `pin` in lowercase hexadecimal, which holds the identifier, revision and
-digest of the definition. The list is empty for an archive and for a typed
-file that is read or written without a binding. The steps stand in execution
+digest of the definition. A step that reads or writes a typed file also lists
+a supplied [table definition](../../spec/formats/README.md#8-structural-language-1).
+The list is empty for an archive, and for a typed file without a binding under
+the installed table definition. The steps stand in execution
 order, so they state the route and the order of the encodings.
 
 The version changes when the bytes that a conversion writes for its report
@@ -1047,6 +1049,7 @@ report. A loss that the preset does not permit is a
 | A second binding for one codec | `TypedRefusal::Duplicate` |
 | Mapping fields that differ from the binding's columns | `TypedRefusal::Fields` |
 | Source columns that the target binding does not hold exactly | `TypedRefusal::Schema` with the first column that differs |
+| A table with fewer columns than the table definition admits | `TypedRefusal::Excluded` with the pin of the definition |
 | A value the target type cannot hold | `TypedRefusal::Value` with its column and zero-based record |
 | Rows, cells or text bytes of a field mapping beyond a ceiling of the target binding | `TypedRefusal::Ceiling` with the quantity; no value beyond the ceiling is copied |
 | A typed target for a unit without a typed source file and without a field mapping, such as CSV to Arrow IPC | `TypedRefusal::Cover` |

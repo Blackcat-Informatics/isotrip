@@ -268,6 +268,31 @@ fn parts() -> FormatSpec {
     }
 }
 
+/// A unit that holds a table by its source file and its rows as text.
+fn table(writer: String) -> isotrip_format::TableSpec {
+    use isotrip_format::{ColumnProperty, TableAsset, TableLosses, TableSpec};
+    TableSpec {
+        language: 1,
+        assets: vec![
+            TableAsset::Source { profile: 0 },
+            TableAsset::Records { profile: 2, writer },
+        ],
+        columns: 1,
+        exact: [
+            ColumnProperty::Name,
+            ColumnProperty::Kind,
+            ColumnProperty::Scale,
+        ]
+        .into(),
+        losses: TableLosses {
+            schema: "record-schema-omitted".into(),
+            null: "null-cell-empty".into(),
+            list: "list-cell-joined".into(),
+        },
+        direct: true,
+    }
+}
+
 fn matrix() -> FormatSpec {
     use isotrip_format::{MatrixBinding, MatrixMapping, Recovery};
     FormatSpec {
@@ -918,12 +943,22 @@ fn publication() -> Result<Vec<u8>> {
             projection(&mut store)?,
         ],
     };
+    let text = matrix().id;
+    let writer = catalog
+        .carriers
+        .iter()
+        .find(|entry| entry.pin.id == text)
+        .map(|entry| entry.name.clone())
+        .ok_or("the catalog registers no text matrix")?;
     let (root, data) = artifact("https://isotrip.dev/catalog/tables", "8", &catalog)?;
     store.insert(root.clone(), data);
+    let (unit, data) = artifact("https://isotrip.dev/unit/table", "1", &table(writer))?;
+    store.insert(unit.clone(), data);
     let distribution = Distribution {
         root,
         store,
         matrix: "arrow".into(),
+        table: unit,
     };
     let bytes = canonical(&distribution)?;
     if unpack::<Distribution>(&bytes, bytes.len())? != distribution {

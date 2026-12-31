@@ -71,21 +71,23 @@ note = 'The declared type, coefficient width, precision, epoch, list names and l
 
 [[selector]]
 id = 'selector:isotrip-convert:columnar-list'
-path = 'crates/isotrip-convert/src/columnar.rs'
-anchor = 'Cell::List(_) => Some(report::LIST),'
+path = 'crates/isotrip-format/src/table.rs'
+anchor = 'Cell::List(_) => Some(&self.list),'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:columnar:unit-admission'
 kind = 'policy'
-note = 'The text spelling of a typed table reports a list as a loss.'
+note = 'The definition names the registered loss of a list in the text of a table.'
 
 [[selector]]
 id = 'selector:isotrip-convert:columnar-null'
-path = 'crates/isotrip-convert/src/columnar.rs'
-anchor = 'Cell::Null => Some(report::NULL),'
+path = 'crates/isotrip-format/src/table.rs'
+anchor = 'Cell::Null => Some(&self.null),'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:columnar:unit-admission'
 kind = 'policy'
-note = 'The text spelling of a typed table reports a null as a loss.'
+note = 'The definition names the registered loss of a null in the text of a table.'
 
 [[selector]]
 id = 'selector:isotrip-convert:convert-value'
@@ -135,12 +137,13 @@ note = 'The engine exports the expansion of a unit to its RDF dataset.'
 
 [[selector]]
 id = 'selector:isotrip-convert:fits'
-path = 'crates/isotrip-convert/src/columnar.rs'
-anchor = 'fn fits('
+path = 'crates/isotrip-format/src/table.rs'
+anchor = "pub fn mismatch<'a>("
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:columnar:unit-admission'
 kind = 'policy'
-note = 'The compatibility of a declared schema with a source is a hand-written match on the logical kinds.'
+note = 'The definition names the column properties that a source and its target binding share.'
 
 [[selector]]
 id = 'selector:isotrip-convert:format-enum'
@@ -209,11 +212,12 @@ note = 'The registered tree binding supplies the named records accepted by the s
 [[selector]]
 id = 'selector:isotrip-convert:records-typed-original'
 path = 'crates/isotrip-convert/src/records.rs'
-anchor = 'original.profile == 0'
+anchor = 'if let Some(table) = self.table_unit(unit) {'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:columnar:unit-admission'
 kind = 'dispatch'
-note = 'A projection recognises a typed source by an original of profile 0 and records of profile 2.'
+note = 'A projection recognises a table by the assets that the definition states.'
 
 [[selector]]
 id = 'selector:isotrip-convert:refuse-cover'
@@ -227,12 +231,12 @@ note = 'The writer refuses every document format but CSV and JSON without a matc
 [[selector]]
 id = 'selector:isotrip-convert:refuse-empty-schema'
 path = 'crates/isotrip-convert/src/columnar.rs'
-anchor = 'return Err("empty columnar schema".into());'
+anchor = 'fn admit_columns('
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:columnar:unit-admission'
 kind = 'refusal'
-note = 'The columnar cover refuses a table without a column.'
-
+note = 'The definition states the fewest columns of a table that a unit holds.'
 
 [[selector]]
 id = 'selector:isotrip-convert:report-witness-format'
@@ -246,20 +250,22 @@ note = 'The report names the archive format as the format of every witness.'
 [[selector]]
 id = 'selector:isotrip-convert:typed-assets'
 path = 'crates/isotrip-convert/src/columnar.rs'
-anchor = '[original, records] if original.profile == 0 && records.is_matrix() => self'
+anchor = "pub(super) fn table_unit<'u>("
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:columnar:unit-admission'
 kind = 'policy'
-note = 'A typed unit is recognised by two assets of the profiles 0 and 2.'
+note = 'The place, the profile and the media type of each asset come from the definition.'
 
 [[selector]]
 id = 'selector:isotrip-convert:typed-assets-count'
 path = 'crates/isotrip-convert/src/columnar.rs'
-anchor = 'const UNIT_ASSETS: usize = 2;'
+anchor = 'if unit.assets().len() != members.len() {'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:columnar:unit-admission'
 kind = 'policy'
-note = 'A typed unit holds exactly two assets, the original file and its records.'
+note = 'The definition lists the assets of the unit of a table.'
 
 [[selector]]
 id = 'selector:isotrip-convert:typed-refusal'
@@ -272,30 +278,33 @@ note = 'The engine exports a refusal type for the typed formats.'
 
 [[selector]]
 id = 'selector:isotrip-convert:typed-transfer'
-path = 'crates/isotrip-convert/src/lib.rs'
-anchor = 'if source.format.codec().is_some()'
+path = 'crates/isotrip-convert/src/columnar.rs'
+anchor = 'pub(super) fn transfers('
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:columnar:unit-admission'
 kind = 'dispatch'
-note = 'A conversion between two typed formats takes the direct transfer.'
+note = 'The definition decides whether two tables convert by their rows alone.'
 
 [[selector]]
 id = 'selector:isotrip-convert:typed-unit-csv'
 path = 'crates/isotrip-convert/src/columnar.rs'
-anchor = 'Asset::matrix(self.write_companion(&rows)?),'
+anchor = 'TableAsset::Records { profile, .. } => {'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:columnar:unit-admission'
 kind = 'default'
-note = 'A typed unit still requires a second asset with the fixed matrix profile.'
+note = 'The definition decides whether a unit keeps the records, their profile and their writer.'
 
 [[selector]]
 id = 'selector:isotrip-convert:typed-unit-original'
 path = 'crates/isotrip-convert/src/columnar.rs'
 anchor = 'media: format.media().to_owned(),'
 count = 1
-state = 'bypass'
+state = 'definition'
+case = 'case:columnar:unit-admission'
 kind = 'policy'
-note = 'A typed unit stores the original file as its first asset under the media type of its format.'
+note = 'The definition states the place and the profile of the source file.'
 
 [[selector]]
 id = 'selector:isotrip-convert:unobserved-names'

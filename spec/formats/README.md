@@ -242,10 +242,24 @@ record has a separate choice for quoting empty fields.
 
 Profile 02 uses the installed matrix registration. A replacement definition
 for that registration must preserve its delimiter, quote and canonical
-ending to admit a Profile 02 asset. The record companion of a typed file
-also keeps the installed spelling of empty cells so another receiver can
-verify the same bytes. A separate export of named records uses the selected
-writer's empty-cell rule.
+ending to admit a Profile 02 asset. The record companion of a typed file under
+that profile also keeps the installed spelling of empty cells so another
+receiver can verify the same bytes. A separate export of named records uses
+the selected writer's empty-cell rule.
+
+A table definition states how a unit holds a physical table. `assets` lists
+the assets in order: the source file once, and the rows as text at most
+once. Each has its asset profile, and the text names the registration that
+writes it. A unit holds a table only if every asset has the stated place,
+profile and media type. `columns` is the fewest columns of an admitted
+table. `exact` lists the column properties that a source shares with a
+declared target binding. Name, kind and scale are always among them, since
+a cell would otherwise change its meaning. `losses` names a registered loss
+for each distinction that the text omits: the schema, a null and a list.
+`direct` permits a transfer between two tables without a unit. The
+installed definition is implicit. A step that reads or writes a table under
+a supplied one names its pin, and a replay under another definition is
+refused.
 
 The matrix mapping names the text, sequence and batch endpoints, their
 directions, the two compared features and the spelling witness. It orders

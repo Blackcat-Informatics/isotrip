@@ -246,6 +246,20 @@ fn every_published_definition_decodes_reencodes_and_matches_its_pin() {
         } else if pin.id == "urn:example:layouts" {
             let catalog: crate::Catalog = unpack(&bytes, bytes.len()).expect("a catalog");
             canonical(&catalog)
+        } else if pin.id == "urn:example:table-unit" {
+            let mut registry = Registry::default();
+            let files = crate::Store::from([(pin.clone(), bytes.clone())]);
+            registry
+                .select_table(
+                    &pin,
+                    &files,
+                    &mut Amounts::PORTABLE.clone(),
+                    &Cancellation::default(),
+                )
+                .expect("table declaration");
+            let plan = registry.table().expect("selected table");
+            assert_eq!(plan.explicit_pin(), Some(&pin));
+            canonical(plan.rules())
         } else if matches!(
             pin.id.as_str(),
             "urn:example:preservation-request" | "urn:example:exchange-protocol"
@@ -278,4 +292,57 @@ fn every_published_definition_decodes_reencodes_and_matches_its_pin() {
         checked += 1;
     }
     assert!(checked > 0, "no definition was found in {folder:?}");
+}
+
+/// A target that differs in a property which every definition compares would
+/// give a cell another meaning. The other properties narrow admission.
+#[test]
+fn a_table_definition_compares_the_columns_it_names() {
+    use crate::{ColumnProperty, TableAsset, TableSpec};
+    let column = |scale, high, nullable| crate::Column {
+        name: "v".into(),
+        nullable,
+        kind: crate::Kind::Scaled {
+            scale,
+            low: 0,
+            high,
+        },
+    };
+    let source = [column(1, 9, false)];
+    let mut rules = Registry::default()
+        .table()
+        .expect("the installed table definition")
+        .rules()
+        .clone();
+    assert_eq!(rules.mismatch(&source, &[column(1, 5, true)]), None);
+    assert!(rules.mismatch(&source, &[column(2, 9, false)]).is_some());
+    assert!(rules.mismatch(&source, &[]).is_some());
+    rules.exact.insert(ColumnProperty::Interval);
+    assert!(rules.mismatch(&source, &[column(1, 5, false)]).is_some());
+
+    let select = |rules: &TableSpec| {
+        let (pin, bytes) = crate::artifact("urn:example:t", "1", rules)?;
+        let mut left = Amounts::PORTABLE;
+        let mut registry = Registry::default();
+        registry.select_table(
+            &pin,
+            &crate::Store::from([(pin.clone(), bytes)]),
+            &mut left,
+            &Cancellation::default(),
+        )?;
+        registry.table().map(drop)
+    };
+    assert_eq!(select(&rules), Ok(()));
+    let mut silent = rules.clone();
+    silent.exact.remove(&ColumnProperty::Scale);
+    assert_eq!(select(&silent), Err(Code::Schema));
+    let mut double = rules.clone();
+    double.assets.push(TableAsset::Source { profile: 0 });
+    assert_eq!(select(&double), Err(Code::Schema));
+    rules.assets.pop();
+    rules.assets.push(TableAsset::Records {
+        profile: 0,
+        writer: "gzip".into(),
+    });
+    assert_eq!(select(&rules), Err(Code::Capability));
 }

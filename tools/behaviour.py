@@ -31,6 +31,7 @@ LINES_PRODUCT_SHA256 = "e9e96755de6db57bd1a7257e23226200274748e8e9cf603a22b5b36d
 EDIT = "case:tree:edit-admission"
 TREE = "case:tree:document-admission"
 MATRIX = "case:matrix:spelling-admission"
+UNITS = "case:columnar:unit-admission"
 PARTS = "case:parts:transfer-admission"
 OUTLINE = "case:outline:heading-admission"
 ASSIGNMENTS = "case:documents:assignment-admission"
@@ -46,7 +47,7 @@ DATASETS = "case:datasets:direction-admission"
 CONTRACT = "case:exchange:contract-admission"
 PROTOCOL = "case:exchange:protocol-admission"
 COMMANDS = "case:host:command-admission"
-REQUIRED = (COMMANDS, PROTOCOL, CONTRACT, DATASETS, ELEMENTS, ITEMS, LOSSES, RECORDS, IMAGES, ASSIGNMENTS, STREAM, OUTLINE, PAGE_VERSIONS, TABLES, CLIMATE, MEMBERS, LINES, EDIT, TREE, MATRIX, PARTS)
+REQUIRED = (COMMANDS, PROTOCOL, CONTRACT, DATASETS, ELEMENTS, ITEMS, LOSSES, RECORDS, IMAGES, ASSIGNMENTS, STREAM, OUTLINE, PAGE_VERSIONS, TABLES, CLIMATE, MEMBERS, LINES, EDIT, TREE, MATRIX, UNITS, PARTS)
 JOINED = b"first member\nsecond member\n"
 PRODUCT = {"primary": b"AB\n\n~~\n".hex()}
 EXCLUDED = {
@@ -572,6 +573,59 @@ def observe_matrix(root, binary, source, pages, work):
             raise ValueError(f"advertised {route} after withdrawal of {operation}")
 
 
+def observe_tables(root, binary, pages, work):
+    """Hold one physical table under two supplied definitions of its unit."""
+    def run(source, route, name=None, **authority):
+        if name:
+            pin = artifact(root, name, "pin")
+            authority.update(table=pin, store={pin: artifact(root, name, "cbor")})
+        return invoke(binary, work, {
+            "op": "transcode", "from": route[0], "to": route[1], "source": source.hex(),
+            "authority": authority})
+
+    def product(reply):
+        expect(reply, {"status": "converted"})
+        return bytes.fromhex(reply["primary"])
+
+    wide, narrow = "table-unit", "table-unit-narrow"
+    hold, spell = ("parquet", "itp"), ("itp", "csv")
+    alone = product(run(pages, hold, wide))
+    installed = product(run(pages, hold))
+    if len(alone) >= len(installed):
+        raise ValueError("the unit of the source alone still holds its records")
+    # A unit without records needs no writer of text.
+    expect(run(pages, hold, wide, without=["TextRecords"]), {"status": "converted"})
+    expect(run(pages, hold, without=["TextRecords"]), WITHDRAWN)
+    if product(run(alone, ("itp", "parquet"), wide)) != pages:
+        raise ValueError("the unit does not return its source file")
+    if product(run(alone, spell, wide)) != product(run(installed, spell)):
+        raise ValueError("the two units spell different rows")
+    # The rows go through a unit, so the definition decides this transfer too.
+    expect(run(pages, ("parquet", "arrow"), wide), {"status": "converted"})
+    excluded = {"status": "error", "error": {
+        "code": "E_EXCLUDED", "record": "urn:example:table-unit", "offset": None}}
+    for route in (hold, ("parquet", "arrow")):
+        expect(run(pages, route, narrow), excluded)
+
+    def recovered(made, name=None):
+        request = {"op": "recover_transcode", "from": "parquet", "to": "arrow+sidecar",
+                   **{key: made[key] for key in ("primary", "witness", "report")}}
+        if name:
+            pin = artifact(root, name, "pin")
+            request["authority"] = {"table": pin, "store": {pin: artifact(root, name, "cbor")}}
+        return invoke(binary, work, request)
+
+    # A report names a supplied definition, and only that one replays it.
+    made = run(pages, ("parquet", "arrow+sidecar"), wide)
+    steps = json.loads(bytes.fromhex(made["report"]))["steps"]
+    if any(artifact(root, wide, "pin") not in [p["pin"] for p in step["pins"]] for step in steps):
+        raise ValueError("a step does not name the supplied table definition")
+    expect(recovered(made, wide), {"status": "recovered", "source": pages.hex()})
+    expect(recovered(made), {"status": "error", "error": {
+        "code": "E_EVIDENCE", "record": None, "offset": None}})
+    expect(recovered(made, narrow), excluded)
+
+
 def observe_parts(root, binary, source, work):
     """Exercise part admission, transfer authority and exact export on the same message."""
     request = {"op": "transcode", "from": "eml", "to": "mime+strict", "source": source.hex()}
@@ -944,6 +998,7 @@ def check(root: Path, binary: Path) -> list[str]:
             observe_commands(root, binary, fixtures[COMMANDS].read_bytes(), Path(work))
             observe_tree(root, binary, fixtures[TREE].read_bytes(), Path(work))
             observe_matrix(root, binary, fixtures[MATRIX].read_bytes(), pages, Path(work))
+            observe_tables(root, binary, fixtures[UNITS].read_bytes(), Path(work))
             observe_parts(root, binary, fixtures[PARTS].read_bytes(), Path(work))
             observe_outline(root, binary, fixtures[OUTLINE].read_bytes(), Path(work))
             observe_events(root, binary, fixtures[ITEMS].read_bytes(), Path(work),
