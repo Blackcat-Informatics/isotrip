@@ -54,15 +54,18 @@ struct Physical {
     region: BTreeMap<String, usize>,
 }
 
-fn item(f: &Finding, prefix: &str) -> Item {
+fn item(f: &Finding, prefix: &str, base: &str) -> Item {
     let mut locations = vec![];
     if f.line > 0 {
+        let path = fragment(&f.path);
+        let uri = if f.state == "resolved" {
+            format!("urn:sha256:{base}#{path}")
+        } else {
+            format!("{prefix}{path}")
+        };
         locations.push(Location {
             physical: Physical {
-                artifact: BTreeMap::from([(
-                    "uri".into(),
-                    format!("{prefix}{}", fragment(&f.path)),
-                )]),
+                artifact: BTreeMap::from([("uri".into(), uri)]),
                 region: BTreeMap::from([
                     ("startLine".into(), f.line),
                     ("byteOffset".into(), f.start),
@@ -130,7 +133,7 @@ pub(super) fn write(
                 ("editionPin".into(), pin.into()),
                 ("basePin".into(), base.into()),
             ]),
-            results: items.iter().map(|f| item(f, &prefix)).collect(),
+            results: items.iter().map(|f| item(f, &prefix, base)).collect(),
         }],
     };
     let bytes = isotrip_tree::installed().encode(

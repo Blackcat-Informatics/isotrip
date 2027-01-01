@@ -347,11 +347,12 @@ pub(super) fn build(site: &Path, opt: &Options, cmd: &str) -> Result<()> {
 fn passages(rows: &[Row], notices: &BTreeMap<&str, String>, report: &mut String) -> Result<()> {
     writeln!(report, "<h2>Source passages</h2>")?;
     let mut table = None;
-    let mut heading = false;
+    let mut row_number = 0;
     for r in rows {
         if let Some(parent) = table {
             if r[7] == parent {
-                print_row(r, &mut heading, report)?;
+                print_row(r, row_number, report)?;
+                row_number += 1;
                 continue;
             }
             report.push_str("</tbody></table>");
@@ -360,7 +361,7 @@ fn passages(rows: &[Row], notices: &BTreeMap<&str, String>, report: &mut String)
         if r[1] == "table" {
             writeln!(report, "<table id=\"{}\">", escape(&r[0]))?;
             table = Some(r[0].as_str());
-            heading = true;
+            row_number = 0;
             continue;
         }
         if r[4].is_empty() && matches!(r[1].as_str(), "asset" | "count" | "measure") {
@@ -409,13 +410,14 @@ fn passages(rows: &[Row], notices: &BTreeMap<&str, String>, report: &mut String)
     Ok(())
 }
 
-fn print_row(r: &Row, heading: &mut bool, report: &mut String) -> Result<()> {
+fn print_row(r: &Row, row_number: usize, report: &mut String) -> Result<()> {
     let parts = isotrip_outline::syntax::pipe_table::cells(&r[3]);
-    if isotrip_outline::syntax::pipe_table::is_delimiter_row(&parts) {
+    let heading = row_number == 0;
+    if row_number == 1 && isotrip_outline::syntax::pipe_table::is_delimiter_row(&parts) {
         return Ok(());
     }
-    let tag = if *heading { "th" } else { "td" };
-    if *heading {
+    let tag = if heading { "th" } else { "td" };
+    if heading {
         report.push_str("<thead>");
     }
     write!(report, "<tr id=\"{}\">", escape(&r[0]))?;
@@ -423,9 +425,8 @@ fn print_row(r: &Row, heading: &mut bool, report: &mut String) -> Result<()> {
         write!(report, "<{tag}>{}</{tag}>", escape(&cell))?;
     }
     report.push_str("</tr>");
-    if *heading {
+    if heading {
         report.push_str("</thead><tbody>");
-        *heading = false;
     }
 
     Ok(())

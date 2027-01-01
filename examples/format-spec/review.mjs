@@ -22,8 +22,8 @@ try {
   writeFileSync(doc,readFileSync(doc,'utf8') + '\n'+reference('Missing','absent.md')+'\n')
   const project = join(cwd,'format-spec.tsv')
   writeFileSync(project,readFileSync(project,'utf8').replace('document\t\tNormative',
-    'source\tprofile.md\ndocument\tprofile.md\tProfile\ndocument\t\tNormative'))
-  writeFileSync(join(cwd,'profile.md'),'# Checks\n\n| ID | Name |\n| --- | --- |\n| 1 | `read_all` |\n| 2 | a\\|b |\n')
+    'source\tprofile.md\ndocument\tprofile.md\tProfile\ndocument\t\tNormative').replace('\tReceiver\t','\tReader\t'))
+  writeFileSync(join(cwd,'profile.md'),'# Checks\n\n| ID | Name |\n| --- | --- |\n| 1 | `read_all` |\n| 2 | a\\|b |\n| --- | --- |\n')
   publisher('build','--standards')
   publisher('preview','--project','format-spec.tsv')
   const site = join(cwd,'public')
@@ -62,11 +62,18 @@ try {
     assert.deepEqual(issues,{overflow:false,failures:[]},JSON.stringify(issues)+' at '+page.url())
   }
   await go('page=profile.md')
-  assert.equal(await main.locator('tbody tr').count(),2)
+  assert.equal(await main.locator('tbody tr').count(),3)
   assert.match(await main.locator('tbody tr').first().innerText(),/read_all/)
-  assert.equal(await main.locator('tbody td').count(),4)
-  assert.match(await main.locator('tbody td').last().innerText(),/a\|b/)
+  assert.equal(await main.locator('tbody td').count(),6)
+  assert.match(await main.locator('tbody td').nth(3).innerText(),/a\|b/)
   assert.match(readFileSync(join(site,'print.html'),'utf8'),/<td>2<\/td><td>a\|b<\/td>/)
+  assert.match(readFileSync(join(site,'print.html'),'utf8'),/<td>---<\/td><td>---<\/td>/)
+  await go('page=profile.md&skip=5')
+  assert.equal(await main.locator('thead th').count(),2)
+  assert.equal(await main.locator('tbody td').last().innerText(),'---')
+  await go('mode=Implement&actor=reader')
+  assert.equal(await main.getByRole('option',{name:'Reader',exact:true}).count(),1)
+  assert.equal(await main.getByLabel('Reviewed reading.md#R-1').count(),1)
   await go('page=machine')
   assert.equal(await main.locator('figure').count(),2)
   await scan(320)
@@ -97,7 +104,19 @@ try {
     await page.getByLabel('Evidence IRI').fill('urn:test:evidence')
     await page.getByLabel('Local note').fill('Interpretation of '+id)
   }
-  await page.getByText('Bookmark passage').click()
+  await page.evaluate(()=>{
+    const write = Storage.prototype.setItem
+    Storage.prototype.setItem = function(key,value) {
+      if (!key.startsWith('bookmark/')) return write.call(this,key,value)
+      Storage.prototype.setItem = write
+      throw new DOMException('Storage full','QuotaExceededError')
+    }
+  })
+  const bookmark = page.getByText('Bookmark passage')
+  await bookmark.click()
+  await page.getByText(/Bookmark change failed/).waitFor()
+  assert.equal(await bookmark.getAttribute('aria-pressed'),'false')
+  await bookmark.click()
   assert.equal(await main.locator('thead th').count(),3)
   assert.equal(await main.locator('tbody tr').count(),2)
   assert.equal(await main.locator('ul li').count(),2)

@@ -170,6 +170,8 @@ try {
   run(true,'build',...args,'--base','guide/edition','--out','edition-only')
   assert.deepEqual(findings('edition-only'),impact)
   assert.ok(impact.some(r=>r.ruleId==='stale-evidence' && r.properties.passage==='rules#result'))
+  run(false,'check',...args,'--base','changed','--strict','--out','unchanged')
+  assert.deepEqual(findings('unchanged').filter(r=>r.ruleId==='stale-evidence').map(r=>r.properties.state),['persistent'])
   const recipe = read('demo/format-spec.tsv')
   write('demo/format-spec.tsv',recipe.replace('\tAccepted\t','\tRefused\t'))
   run(true,'build',...args,'--base','changed','--out','observed')
@@ -177,6 +179,8 @@ try {
   assert.equal(findings('observed').find(r=>r.ruleId==='stale-evidence').properties.state,'resolved')
   const resolved = findings('observed').find(r=>r.ruleId==='revision-impact' && r.properties.state==='resolved')
   assert.equal(resolved.locations[0].physicalLocation.region.startLine,3)
+  assert.equal(resolved.locations[0].physicalLocation.artifactLocation.uri,
+    'urn:sha256:'+read('changed/edition/root.sha256')+'#reading.md')
   const history = await edition('observed',{hits:1})
   assert.ok((await Array.fromAsync(history.findings())).some(f=>f.kind==='stale-evidence' && f.state==='resolved'))
   write('demo/format-spec.tsv',recipe.replace('Revision 1','Revision 2'))

@@ -142,7 +142,10 @@ Use `passage` for the target and `related` for supporting passages.
 An edition-wide finding has no target. State is `current` without a base.
 Match prior findings by code, target and message, retaining multiplicity.
 Use `new` and `persistent` for current findings and `resolved` for those
-only in the base. Resolve a resolved finding against the base exclusively.
+only in the base. Keep stale evidence active across unchanged revisions
+until its observation changes or disappears. Resolve a resolved finding
+against the base exclusively. In SARIF its artifact URI is
+`urn:sha256:BASE#PATH` with the base edition digest and escaped source path.
 
 For `isotrip-search-1`, use one page called `filters`. Store one row per
 edition page with ID `filters#PAGE`, kind `trigrams`, page key as label

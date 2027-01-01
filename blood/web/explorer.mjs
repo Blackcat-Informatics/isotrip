@@ -181,13 +181,20 @@ function inspect(e) {
     mark.setAttribute('aria-pressed',String(saved))
     mark.textContent = saved ? 'Remove bookmark' : 'Bookmark passage'
   }
+  const feedback = el('span')
+  feedback.setAttribute('role','status')
   mark.onclick = () => {
-    if (localStorage.getItem(key) === null) localStorage.setItem(key,e.label)
-    else localStorage.removeItem(key)
-    refresh()
+    try {
+      if (localStorage.getItem(key) === null) localStorage.setItem(key,e.label)
+      else localStorage.removeItem(key)
+      refresh()
+      feedback.textContent = ''
+    } catch {
+      feedback.textContent = 'Bookmark change failed. Check browser storage and try again.'
+    }
   }
   refresh()
-  related.append(mark,citation, draft(e))
+  related.append(mark,feedback,citation, draft(e))
   if (book.annotated) {
     const notes = el('div')
     const enable = el('button', 'Show independent annotations')
@@ -525,9 +532,10 @@ function cells(text) {
   return parts
 }
 
-function tableRow(table, entry, heading, selected) {
+function tableRow(table, entry, number, selected) {
+  const heading = number === 0
   const parts = cells(entry.body)
-  if (parts.every(part=>/^:?-+:?$/.test(part))) return
+  if (number === 1 && parts.every(part=>/^:?-+:?$/.test(part))) return
   const group = heading ? table.createTHead() : table.tBodies[0] || table.createTBody()
   const tr = group.insertRow()
   if (selected) tr.className = 'selected'
@@ -600,8 +608,8 @@ async function browse(page, id, params, signal) {
   } else if (!doc) {
     view.append(el('h2', selected.label), el('pre', selected.body))
   }
-  let table, group, list
-  for (const entry of entries) {
+  let table, group, list, headerPosition
+  for (const [index, entry] of entries.entries()) {
     if (!doc) {
       const a = row(entry.label, { id: entry.id }, ['count','measure'].includes(entry.kind) ? entry.body : entry.kind)
       if (entry === selected) a.classList.add('selected')
@@ -609,14 +617,22 @@ async function browse(page, id, params, signal) {
       continue
     }
     if (entry.kind === 'document' || entry.boundary) continue
-    if (entry.kind === 'table') { group = entry; table = null; list = null; continue }
+    if (entry.kind === 'table') {
+      group = entry
+      headerPosition = skip + index + 1
+      table = null
+      list = null
+      continue
+    }
     if (entry.body.startsWith('|') && entry.parent && ['row','assignment','observation','check'].includes(entry.kind)) {
-      const continued = group?.id !== entry.parent
-      if (continued) {
-        group = await book.lookup(entry.parent,signal)
+      if (group?.id !== entry.parent) {
+        const parent = await book.query(page.id, {id:entry.parent,take:1}, signal)
+        group = parent.entries[0]
+        if (group?.kind !== 'table') throw Error('Missing table for ' + entry.id)
+        headerPosition = parent.position + 1
         table = null
       }
-      const heading = !table && !continued
+      const number = skip + index - headerPosition
       if (!table) {
         const frame = el('div', null, 'table-frame')
         frame.tabIndex = 0
@@ -625,9 +641,9 @@ async function browse(page, id, params, signal) {
         table = el('table')
         frame.append(table)
         view.append(frame)
-        if (continued) tableRow(table,{...group,body:group.label},true,false)
+        if (number > 0) tableRow(table,{...group,body:group.label},0,false)
       }
-      tableRow(table,entry,heading,entry === selected || group === selected)
+      tableRow(table,entry,number,entry === selected || group === selected)
       continue
     }
     const marker = !entry.notice && /^( *)([-*+]|\d+\.)\s+/.exec(entry.body)
@@ -756,14 +772,19 @@ async function search(params, signal) {
   found.textContent = total + ' results'
 }
 async function checklist(params, signal) {
-  const role = params.get('actor') || ''
+  const role = (params.get('actor') || '').toLowerCase()
   const declared = new Map()
   const rolesPresent = await book.query('coverage',{text:'role',kind:'count'},signal)
   if (rolesPresent.entries.some(e=>e.label==='role')) for await (const batch of book.search({ kind:'role' }, {signal})) {
     const roles = await allEntries(batch.page.id,{kind:'role'},signal)
     for (const role of roles.entries) declared.set(role.id,role.label)
   }
-  const actor = select('Role', [['','All passages'],['reader','Reader'],['writer','Writer'],['decoder','Decoder'],['encoder','Encoder'], ...Array.from(new Set(declared.values()),name=>[name,name])], role)
+  const choices = new Map([['','All passages'],['reader','Reader'],['writer','Writer'],['decoder','Decoder'],['encoder','Encoder']])
+  for (const label of declared.values()) {
+    const value = label.toLowerCase()
+    if (!choices.has(value)) choices.set(value,label)
+  }
+  const actor = select('Role', [...choices], role)
   const profile = select('Profile', [['','All profiles'], ...book.pages.filter(p => p.role === 'Profile').map(p => [p.id,p.label])], params.get('profile') || '')
   profile.onchange = actor.onchange = () => { location.hash = url({ mode: 'Implement', actor: actor.value, profile: profile.value }) }
   const progress = el('p')
@@ -781,7 +802,7 @@ async function checklist(params, signal) {
         if (!['requirement','obligation','check'].includes(e.kind) && !/\b(MUST|MAY|SHALL|SHOULD|REQUIRED|RECOMMENDED|OPTIONAL)\b/.test(e.body)) continue
         if (['grammar','diagram','table','document'].includes(e.kind)) continue
         const actors = e.links.filter(l=>l.relation === '~defines' && declared.has(l.target)).map(l=>declared.get(l.target))
-        if (role && !(actors.length ? actors.includes(role) : e.body.toLowerCase().includes(role.toLowerCase()))) continue
+        if (role && !(actors.length ? actors.some(name=>name.toLowerCase() === role) : e.body.toLowerCase().includes(role))) continue
         const profiles = e.links.filter(l=>l.relation === 'applies-to')
         if (profile.value && profiles.length && !profiles.some(l=>pageKey(l.target) === profile.value)) continue
         const key = 'read/' + pin + '/' + e.id

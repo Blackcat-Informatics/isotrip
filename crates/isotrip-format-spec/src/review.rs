@@ -423,7 +423,7 @@ pub(super) fn publish(
         .map(|base| baseline(base, header, opt))
         .transpose()?;
     if let Some(old) = &prior {
-        impact(rows, &old.rows, &mut items)?;
+        impact(rows, old, &mut items)?;
     }
     locate(&out.join("edition"), rows, &mut items, opt.limit)?;
     let base_pin = if let Some(old) = &mut prior {
@@ -589,9 +589,19 @@ fn actor<'a>(row: &Row, by_id: &BTreeMap<&str, &'a Row>) -> &'a str {
         .map_or("", |s| s[2].as_str())
 }
 
-fn impact(current: &[Row], prior: &[Row], issues: &mut Vec<Finding>) -> Result<()> {
-    let before: BTreeMap<_, _> = prior.iter().map(|r| (&r[0], r)).collect();
+fn impact(current: &[Row], prior: &Baseline, issues: &mut Vec<Finding>) -> Result<()> {
+    let before: BTreeMap<_, _> = prior.rows.iter().map(|r| (&r[0], r)).collect();
     let after: BTreeMap<_, _> = current.iter().map(|r| (&r[0], r)).collect();
+    let mut stale = BTreeMap::<&String, BTreeSet<String>>::new();
+    for warning in prior.findings.iter().filter(|f| f.code == "stale-evidence") {
+        stale.entry(&warning.target).or_default().extend(
+            warning
+                .related
+                .iter()
+                .filter(|id| after.contains_key(*id))
+                .cloned(),
+        );
+    }
     for row in current.iter().filter(|r| {
         matches!(
             r[1].as_str(),
@@ -633,22 +643,27 @@ fn impact(current: &[Row], prior: &[Row], issues: &mut Vec<Finding>) -> Result<(
         for id in &affected {
             if let Some(dep) = after.get(id)
                 && dep[1] == "observation"
-                && before
-                    .get(id)
-                    .is_some_and(|old| old[1..5] == dep[1..5] && old[7..] == dep[7..])
             {
-                let mut stale = finding(
-                    dep,
-                    "stale-evidence",
-                    "This observation is unchanged across a linked change. Repeat the run to confirm the result.",
-                )?;
-                stale.related.push(row[0].clone());
-                stale.state = "new";
-                issues.push(stale);
+                stale.entry(&dep[0]).or_default().insert(row[0].clone());
             }
         }
         review.related = affected.into_iter().collect();
         issues.push(review);
+    }
+    for (id, related) in stale {
+        if let (Some(old), Some(dep)) = (before.get(id), after.get(id))
+            && dep[1] == "observation"
+            && old[1..5] == dep[1..5]
+            && old[7..] == dep[7..]
+        {
+            let mut warning = finding(
+                dep,
+                "stale-evidence",
+                "This observation is unchanged across a linked change. Repeat the run to confirm the result.",
+            )?;
+            warning.related = related.into_iter().collect();
+            issues.push(warning);
+        }
     }
 
     Ok(())
