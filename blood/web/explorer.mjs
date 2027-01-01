@@ -1,11 +1,36 @@
 // SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
+import { notices, noticeEntry, noticeText } from './rights.mjs'
 import { library } from './host.mjs'
 
 const $ = selector => document.querySelector(selector)
 const view = $('#view'), rail = $('#rail'), related = $('#related'), status = $('#status')
-let host, task, pin, book
+let host, task, pin, book, theme
+const settings = () => host.catalog.find(item => item.pin === pin).reader ?? {}
+// Filtered searches can return only one line of a split comment. Resolve
+// candidates against the complete, authenticated source before styling them.
+async function passages(reader, entries, signal) {
+  const headers = new Map()
+  for (const entry of entries) {
+    if (!entry.source || headers.has(entry.source) || !['paragraph', 'rationale', 'obligation', 'requirement'].includes(entry.kind)
+        || !/<!--|--!?>|SPDX-/.test(entry.body)) continue
+    const source = await reader.asset(entry.source, signal)
+    headers.set(entry.source, notices(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(source)))
+  }
+  return entries.map(entry => {
+    const header = headers.get(entry.source)
+    const notice = header && noticeEntry(entry, header)
+    if (!notice) return entry
+    const label = [...notice.tags.map(noticeText), notice.body].filter(Boolean).join(' · ')
+    return { ...entry, notice, label: label || 'Document metadata', body: label, boundary: !label }
+  })
+}
+function rights({ name, value }) {
+  const line = el('div', null, 'rights')
+  line.append(el('strong', name), el('span', value))
+  return line
+}
 const pageKey = id => id.split('#', 1)[0]
 const local = id => id.slice(id.indexOf('#') + 1)
 
@@ -57,6 +82,11 @@ function navigation(key) {
       list.append(a)
     }
   }
+  if (theme) {
+    const report = el('a', 'Editorial report')
+    report.href = theme.report
+    list.append(report)
+  }
   const resume = localStorage.getItem(pin)
   if (resume) list.append(link('Continue reading →', { id: resume }))
   list.append(el('br'))
@@ -78,6 +108,10 @@ function navigation(key) {
   rail.replaceChildren(list)
 }
 function prose(node, entry) {
+  if (entry.notice) {
+    node.append(...entry.notice.tags.map(rights))
+    entry = entry.notice
+  }
   if (!entry.runs.length) { node.append(entry.body); return }
   for (const run of entry.runs) {
     const span = el(['strong','code'].includes(run.style) ? run.style : 'span')
@@ -89,11 +123,11 @@ function inspect(e) {
   related.replaceChildren(eyebrow(e.role + ' / ' + e.kind), el('h2', e.label))
   const citation = el('details')
   const cite = el('a','Download citation')
-  const reference = [book.edition.label, book.edition.id, 'Revision ' + book.edition.end, pin, e.id].join('\n')
+  const reference = [book.edition.label, book.edition.id, book.edition.source, 'Revision ' + book.edition.end, pin, e.id].join('\n')
   cite.download = 'citation.txt'
   cite.href = 'data:text/plain;charset=utf-8,' + encodeURIComponent(reference)
   citation.append(el('summary','Cite this passage'), el('small',reference),el('br'),cite)
-  related.append(citation)
+  related.append(citation, draft(e))
   if (book.annotated) {
     const notes = el('div')
     const enable = el('button', 'Show independent annotations')
@@ -149,7 +183,7 @@ function publicationFile(path) {
 }
 function home() {
   const edition = book.edition
-  view.append(eyebrow('Specification library / Revision ' + edition.end), el('h1', edition.label), el('p', edition.body, 'lead'))
+  view.append(eyebrow((theme?.label ?? 'Specification library') + ' / Revision ' + edition.end), el('h1', edition.label), el('p', edition.body, 'lead'))
   const highlights = el('div',null,'highlights')
   for (const [label, mode, note] of [
     ['Read the specification','Read','Browse the text and follow references.'],
@@ -186,8 +220,9 @@ async function walkthrough(key, id, signal) {
   view.append(board)
   const active = el('div')
   view.append(active)
-  let cursor = Number(selected.start), selection = 0
+  let cursor = Number(selected.start), selection = 0, currentField = selected
   function highlight(field, offset) {
+    currentField = field
     cursor = offset
     if (!grid.querySelector('button[value="' + cursor + '"]')) windowAt(cursor)
     for (const byte of grid.querySelectorAll('button')) {
@@ -198,6 +233,12 @@ async function walkthrough(key, id, signal) {
     }
     caption.textContent = 'Offset ' + offset + '   /   0x' + data[offset].toString(16).padStart(2, '0') + '   /   ' + field.label
     active.replaceChildren(eyebrow('Bytes [' + field.start + ', ' + field.end + ')'), el('h2', field.label), el('p', field.body, 'lead'))
+    for (const other of fields) {
+      if (other.id !== field.id && offset >= other.start && offset < other.end) {
+        active.append(row('Also covers byte '+offset+' · '+other.label, {id:other.id, at:offset},
+          'Bytes ['+other.start+', '+other.end+')'))
+      }
+    }
     inspect(field)
   }
   async function choose(offset) {
@@ -208,8 +249,22 @@ async function walkthrough(key, id, signal) {
     highlight(field || intro, offset)
     history.replaceState(null, '', url({ id: (field || intro).id, at: offset }))
   }
-  const width = matchMedia('(max-width:390px)').matches ? 4 : matchMedia('(max-width:1150px)').matches ? 8 : 16
-  grid.style.setProperty('--width', width)
+  let width
+  function fit() {
+    const columns = grid.clientWidth >= 520 ? 16 : grid.clientWidth >= 300 ? 8 : 4
+    if (columns === width) return
+    width = columns
+    grid.style.setProperty('--width', width)
+    if (grid.childElementCount) {
+      const focused = grid.contains(document.activeElement)
+      windowAt(cursor)
+      const button = grid.querySelector('button[value="'+cursor+'"]')
+      highlight(currentField, cursor)
+      if (focused) button.focus()
+    }
+  }
+  fit()
+  window.addEventListener('resize', fit, {signal})
   function windowAt(at) {
     grid.replaceChildren()
     const start = Math.max(0, Math.floor(at / width) - 12) * width
@@ -282,7 +337,7 @@ async function diagram(page, id, signal) {
   }
   if (relationships.childElementCount) view.append(relationships)
   for (const edge of focus.links.filter(l => l.relation === 'defined-by')) {
-    const rule = await book.lookup(edge.target, signal)
+    const [rule] = await passages(book, [await book.lookup(edge.target, signal)], signal)
     view.append(row(rule.label, { id: rule.id }, rule.body))
   }
   inspect(focus)
@@ -324,7 +379,7 @@ async function comparison(page, id, params, signal) {
       const column = el('div')
       column.append(eyebrow(reader.edition.label))
       if (target) {
-        const entry = await reader.lookup(target, signal)
+        const [entry] = await passages(reader, [await reader.lookup(target, signal)], signal)
         const paragraph = el('div', null, 'lead')
         if (digest === pin) prose(paragraph, entry)
         else paragraph.append(entry.body)
@@ -355,7 +410,8 @@ async function browse(page, id, params, signal) {
     skip = Math.floor(at.position / take) * take
   }
   const result = await book.query(page.id, { skip, take }, signal)
-  const selected = result.entries.find(e => e.id === id) ?? result.entries[0]
+  const entries = await passages(book, result.entries, signal)
+  const selected = entries.find(e => e.id === id) ?? entries[0]
   if (!selected) throw Error('No entries at this position')
   view.append(eyebrow(page.role + ' / ' + page.id), el('h1', page.label))
   inspect(selected)
@@ -388,7 +444,8 @@ async function browse(page, id, params, signal) {
         signal.addEventListener('abort', () => URL.revokeObjectURL(a.href), { once: true })
         const raw = el('pre')
         try { if (bytes.length > 1048576) throw RangeError()
-          raw.textContent = new TextDecoder('utf-8', { fatal: true }).decode(bytes) }
+          const { tags, body } = notices(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
+          raw.append(...tags.map(rights), body) }
         catch { raw.textContent = Array.from(bytes.slice(0, 4096), b => b.toString(16).padStart(2, '0')).join(' ') }
         download.replaceWith(a, raw)
       } catch (error) { showError(error) }
@@ -397,14 +454,14 @@ async function browse(page, id, params, signal) {
   } else if (!doc) {
     view.append(el('h2', selected.label), el('pre', selected.body))
   }
-  for (const entry of result.entries) {
+  for (const entry of entries) {
     if (!doc) {
       const a = row(entry.label, { id: entry.id }, ['count','measure'].includes(entry.kind) ? entry.body : entry.kind)
       if (entry === selected) a.classList.add('selected')
       view.append(a)
       continue
     }
-    if (entry.kind === 'document') continue
+    if (entry.kind === 'document' || entry.boundary) continue
     const block = el('article', null, entry === selected ? 'selected' : '')
     block.append(link('§  ' + entry.kind + '   /   ' + entry.start, { id: entry.id }))
     if (entry.kind === 'table') block.append(el('small', entry.label))
@@ -418,7 +475,8 @@ async function browse(page, id, params, signal) {
 }
 async function search(params, signal) {
   const text = params.get('find')
-  if (book.indexed && text && !params.has('full') && !params.has('role') && !params.has('kind')) {
+  const fieldsToMatch = ['source', 'offset', 'relation', 'target']
+  if (book.indexed && text && !['full', 'role', 'kind', ...fieldsToMatch].some(name => params.has(name))) {
     const skip = Number(params.get('skip') || 0)
     const { entries, total } = await book.exact(text, { signal, skip, take: 30 })
     if (total) {
@@ -436,33 +494,59 @@ async function search(params, signal) {
   const kindChoice = select('Object type', [['','All types'], ...counts.entries.filter(e => e.kind === 'count').map(e => [e.label, e.label + ' · ' + e.body])], kind)
   const filters = el('div', null, 'filters')
   filters.append(roleChoice, kindChoice)
-  roleChoice.onchange = kindChoice.onchange = () => { location.hash = url({ find: text, role: roleChoice.value, kind: kindChoice.value }) }
+  const compound = {}
+  const fields = {}
+  for (const name of fieldsToMatch) {
+    const field = fields[name] = el("input")
+    field.placeholder = name
+    field.setAttribute("aria-label",name)
+    field.value = params.get(name) || ""
+    if (field.value) compound[name] = field.value
+    filters.append(field)
+  }
+  const apply = el("button","Apply filters")
+  const save = el('button','Save this search')
+  save.onclick = () => {
+    const key = 'filters/' + pin
+    const saved = JSON.parse(localStorage.getItem(key) || '[]')
+    localStorage.setItem(key,JSON.stringify([...new Set([...saved,params.toString()])]))
+    save.textContent = 'Saved in Research'
+  }
+  filters.append(apply,save)
+  apply.onclick = roleChoice.onchange = kindChoice.onchange = () => {
+    const query = { find: text, role: roleChoice.value, kind: kindChoice.value }
+    for (const [name,field] of Object.entries(fields)) if (field.value) query[name] = field.value
+    location.hash = url(query)
+  }
   view.append(eyebrow(book.edition.label), el('h1', text ? '“' + text + '”' : 'Search & filter'), filters)
   related.append(eyebrow('Search'), el('p', 'Search labels, identifiers and full text. Choose a collection to narrow the results.'))
-  if (!kind && !scope && !text) { $('#text').focus(); return }
+  if (!kind && !scope && !text && !Object.keys(compound).length) { $('#text').focus(); return }
   status.textContent = 'Searching…'
   const found = el('p')
   view.append(found)
   let total = 0
-  for await (const group of book.search({ text, kind, take: 6 }, { role: scope, signal })) {
+  for await (const group of book.search({ text, kind, ...compound, take: 6 }, { role: scope, signal })) {
     signal.throwIfAborted()
     total += group.total
     found.textContent = total + ' results'
     const section = el('details')
     section.open = total - group.total < 24
     section.append(el('summary', group.page.label + ' · ' + group.total))
-    function append(items) {
-      for (const entry of items) section.append(row(entry.label, { id: entry.id }, entry.kind + ' · ' + entry.body.slice(0, 100)))
+    async function append(items) {
+      for (const entry of await passages(book, items, signal)) {
+        section.append(row(entry.label, { id: entry.id },
+          entry.notice ? 'Document metadata' : entry.kind + ' · ' + entry.body.slice(0, 100)))
+      }
     }
-    append(group.entries)
+    await append(group.entries)
     if (group.total > group.entries.length) {
       let skip = group.entries.length
       const more = el('button', 'More matches')
       more.onclick = async () => {
         more.disabled = true
         try {
-          const next = await book.query(group.page.id, { kind, text, skip, take: 30 }, signal)
-          append(next.entries)
+          const next = await book.query(group.page.id, { kind, text, ...compound, skip, take: 30 }, signal)
+          await append(next.entries)
           skip += next.entries.length
           more.remove()
           if (skip < group.total) section.append(more)
@@ -491,7 +575,7 @@ async function checklist(params, signal) {
     let skip = 0
     for (;;) {
       const part = await book.query(page.id, { text: role, skip, take: 100 }, signal)
-      for (const e of part.entries) {
+      for (const e of await passages(book, part.entries, signal)) {
         if (!['requirement','obligation','check'].includes(e.kind) && !/\b(MUST|MAY|SHALL|SHOULD|REQUIRED|RECOMMENDED|OPTIONAL)\b/.test(e.body)) continue
         if (['grammar','diagram','table','document'].includes(e.kind)) continue
         const key = 'read/' + pin + '/' + e.id
@@ -503,7 +587,9 @@ async function checklist(params, signal) {
         items.push(input)
         const block = el('div',null,'checkrow')
         const entry = el('div')
-        entry.append(link(e.id, { id: e.id }),el('p',e.body))
+        const text = el('div')
+        prose(text, e)
+        entry.append(link(e.id, { id: e.id }), text)
         block.append(input,entry)
         view.append(block)
       }
@@ -520,6 +606,14 @@ async function workspace(params, signal) {
   related.append(eyebrow('Edition'), el('small',pin), row('Coverage',{page:'coverage'}))
   if (mode === 'Implement') return checklist(params, signal)
   if (mode === 'Atlas') {
+    const atlas = settings().atlas
+    if (atlas) {
+      for (const page of book.pages.filter(p => atlas.roles.includes(p.role) || atlas.pages.includes(p.id))) {
+        view.append(row(page.label, { page: page.id }, page.role))
+      }
+      for (const kind of atlas.kinds) view.append(row('Browse ' + kind, { find: '', kind }))
+      return
+    }
     for (const item of host.catalog) {
       const other = await host.edition(item.pin, signal)
       view.append(link(other.edition.label, { mode:'Read' }, 'section',item.pin), el('p',other.edition.body))
@@ -530,8 +624,17 @@ async function workspace(params, signal) {
     return
   }
   if (mode === 'Research') {
+    for (const { label, id, note } of settings().research ?? []) {
+      view.append(row(label, { id }, note))
+    }
     const key = 'queries/' + pin
     const saved = JSON.parse(localStorage.getItem(key) || '[]')
+    const filters = JSON.parse(localStorage.getItem('filters/' + pin) || '[]')
+    for (const query of filters) {
+      const fields = new URLSearchParams(query)
+      view.append(row(Array.from(fields, ([k,v])=>v ? k+' = '+v : '').filter(Boolean).join(' · '),
+        Object.fromEntries(fields)))
+    }
     const form = el('form',null,'filters')
     const field = el('input')
     field.placeholder = 'Save a search'
@@ -547,7 +650,8 @@ async function workspace(params, signal) {
     for (const q of saved) view.append(row(q,{find:q}))
     const download = el('a','Download evidence index')
     download.href = 'data:application/json;charset=utf-8,' + encodeURIComponent(JSON.stringify({
-      pin, revision: book.edition.end, queries:saved, pages: book.pages.map(p => ({ id:p.id, digest:p.source, graph:p.parent, count:p.body }))
+      pin, revision: book.edition.end, source:book.edition.source, queries:saved, filters,
+      pages: book.pages.map(p => ({ id:p.id, digest:p.source, graph:p.parent, count:p.body }))
     }))
     download.download = 'evidence.json'
     view.append(download)
@@ -559,10 +663,14 @@ async function workspace(params, signal) {
     for (const kind of ['unresolved-link','discrepancy','obligation','requirement','term','observation','witness','case']) {
       if (totals.has(kind)) view.append(row(kind + ' · ' + totals.get(kind), { find:'',kind }))
     }
-    if (host.catalog.find(c => c.pin === pin)?.print) {
-      const a = el('a','Open editorial report','section')
-      a.href = publicationFile('print.html')
-      view.prepend(a)
+    if (theme) {
+      const report = el('a', 'Coverage and unresolved jobs', 'section')
+      report.href = theme.report
+      view.prepend(report)
+    } else if (host.catalog.find(c => c.pin === pin)?.print) {
+      const report = el('a', 'Open editorial report', 'section')
+      report.href = publicationFile('print.html')
+      view.prepend(report)
     }
   }
   const groups = {
@@ -608,7 +716,7 @@ async function render() {
   const id = params.get('id')
   const key = id ? pageKey(id) : params.get('page') || (!location.hash && book.pages.find(p => p.role === 'Walkthrough')?.id)
   navigation(key)
-  document.title = book.edition.label + ' · isotrip'
+  document.title = book.edition.label + ' · ' + (theme?.title ?? 'isotrip')
   if (params.has('mode')) await workspace(params, signal)
   else if (params.has('find')) await search(params, signal)
   else if (!key) home()
@@ -624,10 +732,40 @@ async function render() {
   status.textContent = ''
   view.setAttribute('aria-busy', 'false')
 }
+async function applyTheme() {
+  const response = await fetch('../theme/theme.json')
+  if (!response.ok) throw Error('Missing reader theme')
+  const spec = await response.json()
+  for (const key of ['title', 'brand', 'section', 'search', 'label', 'home', 'report']) {
+    if (typeof spec[key] !== 'string' || !spec[key].trim()) throw Error('Missing theme field ' + key)
+  }
+  for (const path of [spec.home, spec.report]) {
+    if (new URL(path, location.href).origin !== location.origin) throw Error('Expected local navigation')
+  }
+  const css = el('link')
+  css.rel = 'stylesheet'
+  css.href = '../theme/theme.css'
+  await new Promise((resolve, reject) => {
+    css.onload = resolve
+    css.onerror = () => reject(Error('Missing reader stylesheet'))
+    document.head.append(css)
+  })
+  const brand = $('.brand')
+  brand.href = spec.home
+  brand.replaceChildren(brand.querySelector('svg'), spec.brand, el('small', spec.section))
+  $('#text').placeholder = spec.search
+  return spec
+}
+
 async function start() {
-  host = await library(undefined, { bytes: 512 * 1024 ** 2 })
-  for (const item of host.catalog) $('#edition').add(new Option(item.title || item.path, item.pin))
-  $('#edition').onchange = e => { location.hash = url({ home: 1 }, e.target.value) }
+  const expected = document.querySelector('meta[name="catalog-sha256"]')?.content
+  host = await library(undefined, { bytes: 512 * 1024 ** 2 }, expected)
+  if (host.catalog.length > 1) {
+    $('#edition').hidden = false
+    for (const item of host.catalog) $('#edition').add(new Option(item.title || item.path, item.pin))
+    $('#edition').onchange = e => { location.hash = url({ home: 1 }, e.target.value) }
+  }
+  if (host.catalog[0].reader?.theme) theme = await applyTheme()
   $('#search').onsubmit = e => { e.preventDefault(); location.hash = url({ find: $('#text').value.trim() }) }
   $('#skip').onclick = () => { menu(false); view.focus() }
   document.addEventListener('focusin', event => {
@@ -642,3 +780,32 @@ async function start() {
   await render()
 }
 start().catch(showError)
+
+function draft(entry) {
+  const box = el('details')
+  const edition = { pin, revision: book.edition.source }
+  const key = 'draft/' + edition.pin + '/' + entry.id
+  const saved = JSON.parse(localStorage.getItem(key) || '{}')
+  const body = el('textarea')
+  body.value = saved.body || ''
+  body.setAttribute('aria-label','Local note')
+  const author = el('input')
+  author.placeholder = 'Author IRI'
+  author.setAttribute('aria-label',author.placeholder)
+  author.value = saved.author || ''
+  const type = select('Status',['interpretation','suggestion','observation','hypothesis','translation','dispute'].map(k=>[k,k]),saved.status || 'interpretation')
+  const download = el('a','Export note')
+  download.download = 'reading-note.json'
+  function update() {
+    const note = JSON.stringify({...edition,target:entry.id,author:author.value,
+      status:type.value,body:body.value,license:'CC-BY-4.0'})
+    if (body.value) localStorage.setItem(key,note)
+    else localStorage.removeItem(key)
+    download.href = 'data:application/json;charset=utf-8,'+encodeURIComponent(note)
+    download.hidden = !body.value
+  }
+  box.append(el('summary','Draft a local note'),el('p','Saved in this browser. Export under CC BY 4.0. Clear the text to delete.'),author,type,body,download)
+  box.oninput = update
+  update()
+  return box
+}

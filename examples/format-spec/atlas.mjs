@@ -39,7 +39,7 @@ for (const line of rows) {
   catalog.push({...entry, title, path:base + '/edition', print:base,
     index:{...entry.index, path:base + '/index'}})
 }
-for (const file of ['index.html','style.css','reader.wasm','reader.mjs','host.mjs','worker.mjs','explorer.mjs']) {
+for (const file of ['index.html','style.css','reader.wasm','reader.mjs','rights.mjs','host.mjs','worker.mjs','explorer.mjs']) {
   copyFileSync(out + '/1/public/' + file,out + '/' + file)
 }
 const index = out + '/index.html'
