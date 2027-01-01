@@ -10,13 +10,7 @@ use std::path::{Component, Path, PathBuf};
 
 const USAGE: &str = "isotrip-format-spec preview [FILE] | init DIRECTORY | build | check | refs EDITION | index EDITION | annotate EDITION NOTES | discover LIST PROVIDER
 Options: --out DIRECTORY --project FILE --base EDITION --limit BYTES --standards --strict --reader WASM";
-pub(super) fn setting(key: &str) -> Result<&'static str> {
-    include_str!("publisher.profile")
-        .lines()
-        .filter_map(|line| line.split_once('\t'))
-        .find_map(|(name, value)| (name == key).then_some(value))
-        .ok_or_else(|| format!("missing publisher profile setting {key}").into())
-}
+pub(super) use isotrip_format_spec::setting;
 
 pub(super) struct Options {
     pub out: PathBuf,

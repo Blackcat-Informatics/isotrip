@@ -46,7 +46,7 @@ function decodeHex(text) {
 const blank = { id: '', kind: '', text: '', source: '', offset: '', relation: '', target: '', skip: 0, take: 50 }
 const defaults = { bytes: 16 * 1024 ** 2, rows: 32768, hits: 1024, output: 8 * 1024 ** 2, cache: 32 * 1024 ** 2 }
 
-export async function open({ run, load, pin, limits = {}, signal, index, review, searchIndex, collections = [] }) {
+export async function open({ run, load, pin, limits = {}, signal, index, review, agent, searchIndex, collections = [] }) {
   const { bytes, rows, hits, output, cache } = { ...defaults, ...limits }
   for (const n of [bytes, rows, hits, output, cache]) {
     if (!Number.isSafeInteger(n) || n <= 0 || n > 0x7fffffff) throw RangeError('Invalid limit')
@@ -182,6 +182,23 @@ export async function open({ run, load, pin, limits = {}, signal, index, review,
       if (!result.entries.length) throw Error('Incomplete ' + key)
     }
   }
+  async function* facts(page, stop) {
+    if (!agent) throw Error('Published facts are not installed')
+    const subjects = new Map()
+    for (;;) {
+      const batch = await query(page, { skip: subjects.size, take: hits }, stop)
+      for (const { id, kind, label, role } of batch.entries) subjects.set(id, { kind, label, role })
+      if (subjects.size === batch.total) break
+      if (!batch.entries.length) throw Error('Incomplete edition page')
+    }
+    for await (const entry of members(agent, 'isotrip-agent-1', page, stop)) {
+      const original = subjects.get(entry.id)
+      if (original?.kind !== entry.kind || original.label !== entry.label || original.role !== entry.role) {
+        throw Error('Stale fact')
+      }
+      yield { id: entry.id, kind: entry.kind, fact: JSON.parse(entry.body), pin: agent.pin }
+    }
+  }
   async function* findings(stop) {
     if (!review) throw Error('Editorial review is not installed')
     for await (const entry of members(review, 'isotrip-review-1', 'findings', stop)) {
@@ -236,5 +253,5 @@ export async function open({ run, load, pin, limits = {}, signal, index, review,
     }
   }
   return { edition, annotations, pages, descriptor, lookup, query, asset, search, exact, claims,
-    findings, reviewed: !!review, indexed: !!index, annotated: collections.length > 0 }
+    facts, projected: !!agent, findings, reviewed: !!review, indexed: !!index, annotated: collections.length > 0 }
 }

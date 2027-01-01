@@ -37,6 +37,7 @@ for (const line of rows) {
   const [entry] = JSON.parse(readFileSync(folder + '/public/catalog.json'))
   const base = id + '/public'
   catalog.push({...entry, title, path:base + '/edition', print:base,
+    agent:{...entry.agent,path:base + '/agent'},
     review:{...entry.review,path:base + '/review'}, search:{...entry.search,path:base + '/search'},
     index:{...entry.index, path:base + '/index'}})
 }
@@ -46,4 +47,6 @@ for (const file of ['index.html','style.css','reader.wasm','reader.mjs','rights.
 const index = out + '/index.html'
 writeFileSync(index,readFileSync(index,'utf8').replace(catalog[0].title + ' <small>', 'Format atlas <small>'))
 writeFileSync(out + '/catalog.json',JSON.stringify(catalog))
+writeFileSync(out + '/llms.txt','# Format atlas\n\n' +
+  catalog.map(e => '- [' + e.title + '](' + e.agent.path + '/overview.md)\n').join(''))
 console.log(catalog.length + ' mapping assessments')

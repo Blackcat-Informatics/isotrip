@@ -171,3 +171,93 @@ touched byte. The `presence` edge identifies the controlling element.
 An absent element has no decoded value even when its reserved storage
 contains zeros. A successful physical read alone cannot establish that
 the selected definition admits the example.
+
+## Agent supplement
+
+An `isotrip-agent-1` directory follows the supplement contract. Its header
+body commits to the SHA-256 of `agent/manifest.json`. The manifest records
+the edition digest, source revision, license path and a map of relative
+text paths to digests. Its `overview.md` links to one page per edition
+page. Use the lowercase SHA-256 of the UTF-8 page key as the filename stem
+and the digest of the full entry ID as its fragment. Start text discovery
+at `llms.txt`. A site with a review links its editorial findings in
+`review.md`. With a base edition, `changes.md` lists added, changed and
+removed passages under the two edition digests. Review state belongs to
+the review pin. A report-only catalog carries the edition title and
+`report_revision`. An absent revision is unknown.
+
+The [publisher profile](../../crates/isotrip-format-spec/src/publisher.profile)
+selects versioned column definitions for facts and offline records.
+In a fact projection, copy named columns from the edition row, substitute
+the typed value for `fact` and write the literal zero and empty columns.
+Check the same projection against the edition before returning a fact.
+Include its supplement header and pin with the answer.
+
+Use the original page keys for projected facts. Store the target ID in
+columns zero and four, the original kind, label and collection in their
+usual columns, and one JSON value in the body. Set both offsets to zero
+and leave the parent and links empty. The catalog supplies the independent
+`agent` pin. A page with no facts has no descriptor in this supplement.
+Preserve the original edition as the authority for wording and links.
+
+- A definition or mapping carries the checked declaration, including
+  exclusions, endpoints, field selection, inverse and loss policy.
+  A field declaration pairs its schema field with its placement.
+- A walkthrough example gives the definition key and admission code.
+  Each element gives the bit offset, width, low-bit-first masks in
+  byte order, kind, endianness, presence field ID, presence state,
+  value and refusal flag. Read a value according to its kind. Integers
+  use decimal strings to preserve precision. Apply the declared decimal
+  exponent and unit to a scaled count. Byte strings use hexadecimal.
+  Boolean text is `true` or `false`. Absence gives null.
+- A scheduled case carries its input record with the expectation and
+  expected fields. An authored observation carries its result label and
+  detail. Neither establishes independent verification. A review with
+  `stale-evidence` calls for a new observation.
+
+## Offline inventory
+
+The manifest of `isotrip-knowledge-1` records the edition count, the
+ordered ten-column schema, an object inventory descriptor and a list of
+record partition descriptors. Each descriptor binds a scope, record count
+and file with path, byte size and SHA-256. Authenticate the manifest
+separately. Verify every referenced file before activating the snapshot.
+
+The files use UTF-8 JSON Lines with a final LF and no blank lines.
+
+- `files.jsonl` contains objects with `path`, `bytes` and `sha256`. Resolve
+  each logical path to the exact bytes in `objects/DIGEST`. Paths are
+  relative to a fresh library root. The catalog lists only selected
+  editions and authorized supplements. Part roots use the edition digest
+  and part name. Original source paths remain in the asset inventory.
+- Each `records-N.jsonl` contains arrays of ten text values in page order
+  and then row order. Use the descriptor scope and ID together as identity.
+  Interpret each row according to the scope's directory header. Preserve
+  source extents, parents, directional links and competing claims. Decode
+  a fact body once more as a JSON value. The original directories,
+  canonical objects, graphs, declarations and license assets remain
+  available by digest for independent reconstruction.
+
+A replacement inventory is complete. Reuse verified content by digest,
+replace changed paths and drop paths absent from the replacement. Treat
+imports as immutable when sharing objects by hard link.
+
+## Read-only tool design
+
+The [tool schemas](agent-tools.schema.json) describe the proposed MCP
+`tools/call` parameters and shared structured answer. The native command
+and library implement the queries. No server is installed.
+
+A future stdio adapter exposes six read-only tools. Bind the catalog,
+trusted pin, allowed editions, authorized collection pins and limits at
+startup. Accept no file paths, network locations, writes or live samples
+in tool arguments. Restrict requests to the mounted set. Map `spec_list`,
+`spec_search`, `spec_inspect`, `spec_compare` and `spec_evidence` to the
+like-named queries. Route `spec_brief` by its task. Return the structured
+answer as `structuredContent` with a text rendering of the same page.
+Use a tool error for invalid requests, damaged objects and stale cursors.
+Forward cancellation to the request token and discard cancelled replies.
+Pass an opaque cursor only with the same inputs and mounted pins.
+Expose read-only resources under `spec://PIN/overview` and
+`spec://PIN/entry/ID` with a percent-encoded full identifier. Resolve
+them through the mounted catalog and verified objects only.

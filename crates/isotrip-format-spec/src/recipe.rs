@@ -64,6 +64,12 @@ fn annotate(book: &mut Book<'_>, rows: &[Vec<&str>]) -> Result<()> {
                 }
                 let page = pages.get_mut(key).ok_or("unknown annotation page")?;
                 let n = page.push(id, kind, label, body);
+                if *kind == "observation" {
+                    n.fact = Some(super::agent::project(&BTreeMap::from([
+                        ("result", *label),
+                        ("detail", *body),
+                    ]))?);
+                }
                 match tail {
                     [] => (),
                     [path, start, end, pin] => {

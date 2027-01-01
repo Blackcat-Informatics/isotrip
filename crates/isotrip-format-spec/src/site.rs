@@ -40,7 +40,13 @@ fn index(rows: &[Row]) -> BTreeMap<&str, &str> {
         .collect()
 }
 
-pub(super) fn changes(pin: &str, old: &[Row], rows: &[Row], report: &mut String) -> Result<()> {
+pub(super) fn changes(
+    pin: &str,
+    old: &[Row],
+    rows: &[Row],
+    report: &mut String,
+    delta: &mut String,
+) -> Result<()> {
     let notices = rights(rows)?;
     let old_notices = rights(old)?;
     let previous = index(old);
@@ -55,8 +61,10 @@ pub(super) fn changes(pin: &str, old: &[Row], rows: &[Row], report: &mut String)
             Some(_) => "Changed",
             None => "Added",
         };
+        writeln!(delta, "\n## {kind} {id}\n")?;
         writeln!(report, "<h3>{kind} {}</h3>", escape(id))?;
         if let Some(before) = previous.get(id) {
+            writeln!(delta, "Before\n\n    {}\n", before.replace('\n', "\n    "))?;
             writeln!(
                 report,
                 "<del>{}</del>",
@@ -66,6 +74,7 @@ pub(super) fn changes(pin: &str, old: &[Row], rows: &[Row], report: &mut String)
                     .unwrap_or_else(|| escape(before))
             )?;
         }
+        writeln!(delta, "After\n\n    {}\n", text.replace('\n', "\n    "))?;
         writeln!(
             report,
             "<p>{}</p>",
@@ -81,6 +90,11 @@ pub(super) fn changes(pin: &str, old: &[Row], rows: &[Row], report: &mut String)
         }
     }
     for id in previous.keys().filter(|id| !current.contains_key(*id)) {
+        writeln!(
+            delta,
+            "\n## Removed {id}\n\n    {}\n",
+            previous[id].replace('\n', "\n    ")
+        )?;
         writeln!(
             report,
             "<p>Removed {} <del>{}</del></p>",
@@ -244,7 +258,7 @@ fn publication(out: &Path, header: &Row, pin: &str, rows: &[Row], opt: &Options)
 
 fn inline(site: &Path, catalog: &str, wasm: &[u8], limit: usize) -> Result<()> {
     let mut payload = String::new();
-    for folder in ["edition", "index", "review", "search"] {
+    for folder in ["edition", "index", "review", "search", "agent"] {
         let path = site.join(folder);
         let mut keys = vec!["directory".to_owned()];
         for file in fs::read_dir(path.join("objects"))? {
@@ -290,6 +304,15 @@ fn inline(site: &Path, catalog: &str, wasm: &[u8], limit: usize) -> Result<()> {
     Ok(())
 }
 
+fn catalog_title(title: &str, limit: usize) -> Result<String> {
+    let encoded = isotrip_tree::installed().encode(
+        &title,
+        limit,
+        &isotrip_format::Cancellation::default(),
+    )?;
+    Ok(String::from_utf8(encoded)?.replace('<', "\\u003c"))
+}
+
 pub(super) fn build(site: &Path, opt: &Options, cmd: &str) -> Result<()> {
     let dir = site.join("edition");
     let mut rows = vec![];
@@ -298,7 +321,24 @@ pub(super) fn build(site: &Path, opt: &Options, cmd: &str) -> Result<()> {
         Ok(())
     })?;
     let missing = publication(site, &header, &pin, &rows, opt)?;
+    let mut changes = format!("- [Editorial review]({})\n", setting("findings")?);
+    if opt.base.is_some() {
+        writeln!(changes, "- [Text changes]({})", setting("changes")?)?;
+    }
+    let title = catalog_title(&header[2], opt.limit)?;
+    let revision = &header[6];
     if cmd == "check" {
+        fs::write(
+            site.join("llms.txt"),
+            format!("# {} · Review\n\n{changes}", header[2]),
+        )?;
+        let review = fs::read_to_string(site.join("review/root.sha256"))?;
+        fs::write(
+            site.join(setting("catalog")?),
+            format!(
+                r#"[{{"path":"edition","pin":"{pin}","title":{title},"report_only":true,"report_revision":"{revision}","review":{{"path":"review","pin":"{review}"}}}}]"#
+            ),
+        )?;
         fs::remove_dir_all(dir)?;
         if missing {
             let count = rows.iter().filter(|r| r[1] == "unresolved-link").count();
@@ -306,6 +346,16 @@ pub(super) fn build(site: &Path, opt: &Options, cmd: &str) -> Result<()> {
         }
         return Ok(());
     }
+    for file in ["agent", "llms.txt"] {
+        fs::rename(dir.join(file), site.join(file))?;
+    }
+    std::io::Write::write_all(
+        &mut fs::OpenOptions::new()
+            .append(true)
+            .open(site.join("llms.txt"))?,
+        changes.as_bytes(),
+    )?;
+    let agent = fs::read_to_string(site.join("agent/root.sha256"))?;
     let index = site.join("index");
     fs::create_dir(&index)?;
     companion::compile(&dir, None, &index, opt.limit)?;
@@ -313,7 +363,7 @@ pub(super) fn build(site: &Path, opt: &Options, cmd: &str) -> Result<()> {
     let search = companion::search(site, &header, &pin, &rows, opt.limit)?;
     let review = fs::read_to_string(site.join("review/root.sha256"))?;
     let catalog = format!(
-        r#"[{{"path":"edition","pin":"{pin}","index":{{"path":"index","pin":"{hash}"}},"review":{{"path":"review","pin":"{review}"}},"search":{{"path":"search","pin":"{search}"}},"print":true}}]"#
+        r#"[{{"path":"edition","pin":"{pin}","title":{title},"index":{{"path":"index","pin":"{hash}"}},"review":{{"path":"review","pin":"{review}"}},"search":{{"path":"search","pin":"{search}"}},"agent":{{"path":"agent","pin":"{agent}"}},"print":true}}]"#
     );
     fs::write(site.join(setting("catalog")?), &catalog)?;
     let wasm = companion::read(&opt.reader, opt.limit)?;

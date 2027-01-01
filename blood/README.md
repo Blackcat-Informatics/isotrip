@@ -116,6 +116,14 @@ from the repository root.
 
 ## Optional supplements
 
+Supply the catalog's `agent` mount to `open` to read typed facts.
+When `book.projected` is true, iterate `book.facts(page, signal)`
+on a projected page. Each result carries the subject ID, kind, typed
+fact and supplement pin. The native verification command accepts
+`facts SITE PAGE` for a single published site. The
+[publication contract](../spec/formats/publication.md) defines the
+fact shapes and their authority.
+
 Supply the trusted host’s `index`, `review`, `searchIndex` and `collections` to `open`.
 Each has its own pin and object loader. Use `book.exact(localName)`
 for a bounded batch of matches and `book.lookup(entry.body)` for the

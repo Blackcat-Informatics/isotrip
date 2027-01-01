@@ -161,6 +161,7 @@ priv fn scan(data: [u8], page: str, q: Query, limits: Limits) -> Results fails {
         if !ids.insert(e.id.clone()) { fail Refusal { reason: "duplicate" } }
         if page == "" && q.supplement != "" {
             if i == 0 {
+                if q.supplement == "isotrip-agent-1" && !hash(e.body) { fail Refusal { reason: "manifest" } }
                 if q.supplement == "isotrip-review-1" && e.body != "" && !hash(e.body) {
                     fail Refusal { reason: "review base" }
                 }
@@ -197,6 +198,15 @@ priv fn scan(data: [u8], page: str, q: Query, limits: Limits) -> Results fails {
             if q.supplement == "isotrip-search-1" && (page != "filters" || e.kind != "trigrams" || e.id != "filters#${e.label}" || !hex_bytes(e.body)) {
                 fail Refusal { reason: "filter" }
             }
+            if q.supplement == "isotrip-agent-1" {
+                if e.id != e.source || e.start != "0" || e.end != "0" || e.parent != "" || !e.links.is_empty() {
+                    fail Refusal { reason: "fact" }
+                }
+                let bytes = std.bytes.of_str(e.body)
+                let cursor = std.json.Cursor.new(bytes)
+                cursor.skip_value() catch { std.json.Bad { .. } => fail Refusal { reason: "fact body" } }
+                if !cursor.at_end() { fail Refusal { reason: "fact body" } }
+            }
             if e.parent != "" { e.links.push(Link { relation: "parent", target: e.parent.clone() }) }
         }
         if matches(e, q, needle, at)? {
@@ -219,7 +229,7 @@ priv fn scan(data: [u8], page: str, q: Query, limits: Limits) -> Results fails {
 pub fn query(data: [u8], pin: str, page: str, q: Query, limits: Limits, cancelled: bool) -> Results fails { Refusal } {
     if cancelled { fail Refusal { reason: "cancelled" } }
     if q.supplement != "" && q.supplement != "isotrip-identifiers-1" && q.supplement != "isotrip-claims-1" &&
-        q.supplement != "isotrip-review-1" && q.supplement != "isotrip-search-1" {
+        q.supplement != "isotrip-review-1" && q.supplement != "isotrip-search-1" && q.supplement != "isotrip-agent-1" {
         fail Refusal { reason: "unsupported supplement" }
     }
     if q.take == 0 || q.take > limits.hits || q.text.len() > limits.bytes { fail Refusal { reason: "limit" } }

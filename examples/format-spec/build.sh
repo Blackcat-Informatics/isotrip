@@ -16,5 +16,8 @@ cp -R examples/format-spec/custom "$output/"
 for key in isotrip draft current; do
     target/release/isotrip-format-spec "examples/format-spec/$key.tsv" "$input/$key" "$output/$key" "$limit" "$output"
 done
-printf '[{"title":"GTS v2","path":"current","pin":"%s"},{"title":"GTS draft 1","path":"draft","pin":"%s"},{"title":"isotrip 0.3","path":"isotrip","pin":"%s"}]\n' \
-    "$(cat "$output/current/root.sha256")" "$(cat "$output/draft/root.sha256")" "$(cat "$output/isotrip/root.sha256")" > "$output/catalog.json"
+printf '[{"title":"GTS v2","path":"current","pin":"%s","agent":{"path":"current/agent","pin":"%s"}},{"title":"GTS draft 1","path":"draft","pin":"%s","agent":{"path":"draft/agent","pin":"%s"}},{"title":"isotrip 0.3","path":"isotrip","pin":"%s","agent":{"path":"isotrip/agent","pin":"%s"}}]\n' \
+    "$(cat "$output/current/root.sha256")" "$(cat "$output/current/agent/root.sha256")" \
+    "$(cat "$output/draft/root.sha256")" "$(cat "$output/draft/agent/root.sha256")" \
+    "$(cat "$output/isotrip/root.sha256")" "$(cat "$output/isotrip/agent/root.sha256")" > "$output/catalog.json"
+printf '# Reference library\n\n- [GTS v2](current/agent/overview.md)\n- [GTS draft](draft/agent/overview.md)\n- [isotrip](isotrip/agent/overview.md)\n' > "$output/llms.txt"
