@@ -14,7 +14,7 @@ async function passages(reader, entries, signal) {
   const headers = new Map()
   for (const entry of entries) {
     if (!entry.source || headers.has(entry.source) || !['paragraph', 'rationale'].includes(entry.kind)
-        || !/<!--|-->|SPDX-/.test(entry.body)) continue
+        || !/<!--|--!?>|SPDX-/.test(entry.body)) continue
     const source = await reader.asset(entry.source, signal)
     headers.set(entry.source, notices(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(source)))
   }

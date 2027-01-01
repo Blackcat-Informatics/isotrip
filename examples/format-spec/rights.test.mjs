@@ -27,5 +27,8 @@ test('single and grouped notices retain the rights holder and full license expre
     }
     assert.equal(noticeEntry({ kind: 'code', start: 0 }, header), null)
   }
+  const alternate = '<!-- ' + lines[1] + ' --!>See the license.'
+  assert.equal(notices(alternate).body, 'See the license.')
+  assert.equal(notices(alternate).tags[0].value, tags[1].value)
   assert.equal(notices('<!-- editorial comment -->\n' + body).tags.length, 0)
 })

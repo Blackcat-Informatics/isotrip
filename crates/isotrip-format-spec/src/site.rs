@@ -280,7 +280,14 @@ fn rights_header(rows: &[Row], report: &mut String) -> Result<usize> {
                 fields = 0;
             }
             let (lines, after) = text
-                .split_once("-->")
+                .match_indices("--")
+                .find_map(|(at, _)| {
+                    let (before, delimiter) = text.split_at(at);
+                    let rest = delimiter.strip_prefix("--")?;
+                    rest.strip_prefix('>')
+                        .or_else(|| rest.strip_prefix("!>"))
+                        .map(|after| (before, after))
+                })
                 .map_or((text, None), |(a, b)| (a, Some(b)));
             for line in lines.trim().lines() {
                 let Some((name, value)) = rights_field(line) else {

@@ -10,7 +10,7 @@ export function notices(source) {
   const tags = []
   let body = source, end = 0
   for (;;) {
-    const comment = /^\s*<!--([\s\S]*?)-->[ \t]*(?:\r?\n)?/.exec(body)
+    const comment = /^\s*<!--([\s\S]*?)--!?>[ \t]*(?:\r?\n)?/.exec(body)
     if (!comment) break
     const fields = []
     let offset = end + size(comment[0].slice(0, comment[0].indexOf('<!--') + 4))
