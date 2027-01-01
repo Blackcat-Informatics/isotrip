@@ -35,19 +35,178 @@ isotrip-format-spec build --project docs/format-spec.tsv --standards
 ```
 
 Serve `public/` as static files. Retain each revision and its root digest.
-Use `--base previous/` on the next check to compare against a prior site.
-A broken reference fails the check and leaves the report in `check/`.
-The standards option offers lexical review prompts. Review context,
-normative scope and unmarked requirements manually. The implementation
-checklist stores progress in the browser for this edition.
+Use `--base previous/` or `--base previous/edition` to compare against a
+prior site. Both paths use the same review.
+The publisher verifies the earlier review against its edition and matches
+active findings, including changes and stale evidence. For an edition
+without a review it recomputes the source checks. A damaged review stops
+the comparison. SARIF paths include the project directory relative to the
+working directory when the project is inside it.
+A broken reference fails the check. Open `check/print.html` to follow the
+links to the passages. `review.txt` and `review.sarif` carry the same codes
+and source ranges. Invalid declarations stop publication before a report
+can be built. Use `--standards` to check applicability, case links,
+registry assignments and language. Use `--strict` on a check to fail on
+warnings as well. Topic reminders stay advisory. Verify normative force
+and scope against the original. Checklist progress and bookmarks stay in
+the browser under the edition digest.
+
+In a built site choose Review to filter findings by document, code,
+severity, implementation role or change since the base. Follow a passage
+or open its verified source. A stale observation calls for another run.
+A change to the sample bytes requires reassessment even when the
+acceptance result stays the same.
+A failed run needs an explicit result. Review lists available examples,
+cases, definitions, observations, failures and verification records
+separately. A record count alone cannot establish conformance.
 
 Call the reusable [CI job](../../.github/workflows/format-spec.yml) from
 a workflow job with `uses` pointing to
 `Blackcat-Informatics/isotrip/.github/workflows/format-spec.yml@COMMIT`.
 Pin a reviewed workflow commit and supply the released numeric
 `version` and `project` path as inputs. It requires an attested native
-release containing the publisher. It uploads static output and an editorial
-report. Deployment stays with the project.
+release containing the publisher and `annotations.mjs`. For a nonpublishing
+rehearsal supply the same numeric version, the publisher workflow run ID
+in `snapshot_run` and its full main commit in `snapshot_commit`. The job
+checks origin and attestation before running the publisher. Set `strict`
+to fail on warnings. The job uploads the editorial report on a failed
+check, or the diagnostic log if publication stopped earlier. A successful
+run also produces the static site. Deployment stays with the project.
+
+## Ask the native reader
+
+Start at `public/llms.txt` for text links or run the packaged command
+from a site directory. No Node runtime is required. Choose a trusted
+local catalog or supply its independently obtained digest with
+`--catalog-pin`. Use `--catalog PATH` outside the site. The catalog
+selects relative directories. Text and links never select files to open.
+
+```sh
+isotrip-format-spec query list
+isotrip-format-spec query search commit --kind requirement --page docs/v2/P5.md --edition current --json
+isotrip-format-spec query explain P5-5 --edition current
+isotrip-format-spec query implement --actor writer --profile PF-stream --edition current
+isotrip-format-spec query evidence P5-5 --depth 2 --edition current
+isotrip-format-spec query impact P5-5 --edition current
+isotrip-format-spec query compare --base draft --edition current
+```
+
+Use the walkthrough site for the first two commands below and a site or
+check report with a review for the third.
+
+```sh
+isotrip-format-spec query inspect optional --byte 4
+isotrip-format-spec query inspect required --bit 33
+isotrip-format-spec query review --severity warning
+```
+
+Use an exact edition path, title or digest. Resolve full IDs first, then
+local names, then labels. Supply multiple identifiers to batch a lookup.
+Ambiguous results list candidates. Select the full ID to disambiguate.
+Search matches all terms across IDs, labels and bodies, folding ASCII
+case. Use `--role`, `--kind` and `--page` to narrow the search.
+The implementation view selects obligations by subject token or declared
+role and profile page. Check applicability in context. Comparisons match
+requirement IDs only in a common namespace. For independent notes pass
+`--collection DIGEST` for each authorized collection.
+
+Choose `--format markdown`, `--json` or `--format jsonl`. Structured
+answers name the columns once. Zip them with each row. The line stream
+starts with the metadata followed by one row per line. The exact flag
+means the text matches the cited original bytes. Read the role, kind and
+supplement header before attributing authority. Follow the suggested
+queries with the same selection. Include `--expand` to retain all links
+and `--depth N` to change the traversal distance from one hop.
+
+The default page budget is 8192 bytes including metadata. Repeat the same
+request with `--cursor TOKEN` while rows remain. Increase `--budget` if
+a complete record cannot fit. Empty matches, missing IDs, ambiguity,
+unsupported operations and budget exhaustion have distinct statuses.
+Damaged inputs and invalid cursors fail the command. Use `--limit BYTES`
+to change the 16 MiB input part ceiling. Use `--stats` for bytes read.
+The Rust API provides `agent::Library::request` for one query and
+`Library::open` with `query` and `export` for repeated requests.
+Pass an isotrip cancellation token for each operation.
+
+### Ingest offline
+
+```sh
+isotrip-format-spec export --catalog public/catalog.json --out knowledge
+isotrip-format-spec verify knowledge --pin "$TRUSTED_MANIFEST_DIGEST"
+python3 -B ingest.py knowledge "$TRUSTED_MANIFEST_DIGEST" library
+isotrip-format-spec query list --catalog library/catalog.json
+```
+
+Export prints the manifest digest. Transfer it independently with the
+trust information for the catalog. Repeat `--edition` to select a subset.
+The reference importer requires Python 3.11 or later. Supply
+`--prior library` with a fresh destination on the same filesystem to reuse
+verified files by hard link. Keep both libraries immutable. Use
+`--limit 536870912` on export and verification for the large reference
+fixtures. See the [publication contract](../../spec/formats/publication.md)
+for schemas and the proposed MCP interface.
+
+### Measure answer quality
+
+Run `node examples/format-spec/measure.mjs BINARY LIBRARY ATLAS` from
+the repository root with Node 24, the three complete reference editions
+and the 48 mapping assessments. The read-only run takes seconds, starts
+a fresh native process per query and reports response bytes, bytes read,
+latency, query count, source checks and unsupported claims in the tested
+cases. It also checks the linked text pages and the 4096-byte search
+budget against the full Blood response.
+
+## Explain a file
+
+Run these commands at the repository root with the extracted publisher on
+PATH. The [reading example](reading.mjs) prepares a fresh directory with
+the selected declaration bytes, pins, prose, sample and project file.
+
+```sh
+node examples/format-spec/reading.mjs sample
+isotrip-format-spec build --standards --project sample/format-spec.tsv
+isotrip-format-spec refs public/edition --out lookup
+isotrip-format-spec preview --project sample/format-spec.tsv
+```
+
+Open the served site or the self-contained `preview/preview.html`.
+Select byte 4 in the optional example. From low
+bit to high bit, 0x55 holds two temperature presence flags, level code
+one and the low four bits of the load. Select a bit to follow its field
+to the definition. The second temperature is absent. Compare the same
+bytes under the required definition to see `E_EXCLUDED`. A malformed
+physical image stops publication. The mapping page independently checks
+a directed row mapping against its two endpoints.
+
+To start with prose alone, mark a rule with `**R-1.**` and list the
+document as normative. Build once and find the full passage identifier
+in `lookup/references.tsv`. Use the commented rows from `init` to add
+a role, examples and a revision-specific observation. Keep the source
+rows for both pin and declaration. Add the mapping after its endpoints.
+Changing an asset requires a new inventory commitment where one is set.
+
+Use `page`, `node` and `link` for the following declarations. Keep each
+identifier unique within its page and give every edge its full endpoints.
+
+| Subject | Relation | Object |
+| --- | --- | --- |
+| Implementation role | `defines` | Requirement |
+| Requirement | `applies-to`, `exception` | Profile or exception |
+| Requirement | `positive`, `negative` | Example, fixture or case. A negative link can also name a refusal |
+| Field | `governed-by` | Requirement |
+| Field | `order`, `count`, `unit`, `default`, `identity`, `bound` | Named constraint or value |
+| State or production | Transition name or `contains` | Next state or production on the same Map page |
+| Case | `input`, `expectation`, `observation` | Fixture, expected value or observed result |
+| Observation | `implementation`, `verification` | Implementation with revision or independent verification record |
+| Refusal | `precedes`, `recovery` | Later error or recovery step |
+| Comparison | `transform`, `witness`, `inverse` | Named operation or evidence |
+
+Use the node kinds `role`, `requirement`, `profile`, `case`, `fixture`,
+`example`, `refusal`, `implementation`, `observation`, `failed` and
+`verification` for those records. The Map collection draws relationships
+among `production` and `state` nodes. These descriptive edges supply
+navigation and evidence. Only pinned declarations select operations.
+Keep independent interpretations in a separate collection.
 
 ## Discover and review material
 
@@ -75,7 +234,14 @@ cannot establish the right to redistribute them.
 ## Add an independent reading
 
 Run `isotrip-format-spec annotate public/edition notes --out public/notes`.
-Use a tab-separated notes file. Substitute the exact base digest from
+For browser drafts, enter an author IRI, module, evidence IRI and note
+on each passage. In Review open Local drafts, select drafts by one author,
+supply a collection IRI, revision and scope, then export the selection.
+Pass the downloaded file in place of `notes`. The batch preserves multiline
+text and carries the edition digest and CC BY 4.0 license. Importing
+requires a matching edition and an existing target for every claim.
+
+For hand-written notes use a tab-separated file. Substitute the exact base digest from
 `public/edition/root.sha256` and an existing target.
 
 ```text
@@ -178,6 +344,9 @@ lines and lines starting with a hash are ignored. Use the
 | `page` | Key, collection and title |
 | `node` | Page, local identifier, kind, label, text and optionally source path, start, end and source digest |
 | `link` | Full source ID, relation and full destination ID |
+| `definition` | Map page key, pin path and canonical FormatSpec path |
+| `mapping` | Map page key, pin path and canonical MappingSpec path |
+| `walk` | Walkthrough page key, definition page key and sample path |
 | `suite` | Corpus folder, part document directory, verified schedule path |
 | `evidence` | Source line evidence table path and kind |
 | `exceptions` | Unresolved comparison table path |

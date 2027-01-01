@@ -3,8 +3,11 @@
 
 //! Compile linked specification editions into immutable, independently readable parts.
 //! See the specification publication contract for the ten columns of each row.
+pub mod agent;
 mod compare;
 mod corpus;
+mod definition;
+mod discovery;
 mod document;
 mod graph;
 mod recipe;
@@ -19,10 +22,22 @@ use std::path::Path;
 use thin_rust_hex::encode;
 use thin_rust_sha2::Sha256;
 
+pub use document::references;
 pub use recipe::publish;
 
 /// A publication error retains the offending source or reference.
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+/// Resolve a required key from the bundled publication profile.
+/// # Errors
+/// Reject unknown profile keys.
+pub fn setting(key: &str) -> Result<&'static str> {
+    include_str!("publisher.profile")
+        .lines()
+        .filter_map(|line| line.split_once('\t'))
+        .find_map(|(name, value)| (name == key).then_some(value))
+        .ok_or_else(|| format!("missing publisher profile setting {key}").into())
+}
+
 type Row = [String; 10];
 
 fn digest(bytes: &[u8]) -> String {
@@ -51,6 +66,7 @@ struct Node {
     source: String,
     span: Range<usize>,
     parent: String,
+    fact: Option<String>,
     edges: BTreeSet<(String, String)>,
 }
 
@@ -64,6 +80,7 @@ impl Node {
             source: String::new(),
             span: 0..0,
             parent: String::new(),
+            fact: None,
             edges: BTreeSet::new(),
         }
     }
@@ -267,6 +284,7 @@ impl Book<'_> {
         fs::write(self.out.join("root.pin"), canonical(&pin)?)?;
         fs::write(self.out.join("directory"), bytes)?;
         fs::write(self.out.join("root.sha256"), encode(&pin.digest))?;
+        discovery::publish(&self, &root[0], &encode(&pin.digest))?;
         Ok(pin)
     }
 }

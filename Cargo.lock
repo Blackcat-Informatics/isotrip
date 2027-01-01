@@ -144,8 +144,11 @@ dependencies = [
 name = "isotrip-format-spec"
 version = "0.3.0"
 dependencies = [
+ "isotrip-columnar",
  "isotrip-format",
  "isotrip-outline",
+ "isotrip-tree",
+ "isotrip-value",
  "purrdf-core",
  "purrdf-rdf",
  "thin-rust-hex",

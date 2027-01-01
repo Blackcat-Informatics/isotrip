@@ -5,7 +5,7 @@
 use super::{BTreeMap, Book, Page, Path, Result, digest, fs};
 use evidence_events::{Event, Limits, Reader};
 
-fn reader(s: &str) -> Result<Reader<'_>> {
+pub(super) fn reader(s: &str) -> Result<Reader<'_>> {
     Ok(Reader::text(
         s,
         Limits {
@@ -123,6 +123,7 @@ fn jobs(book: &mut Book<'_>, input: &Path, folder: &str, docs: &str, schedule: &
             fields_raw.ok_or("missing expected fields")?
         );
         let job = page.push(&id, "case", &id, &summary);
+        job.fact = Some(line.into());
         job.anchor(&path, 0..*size);
         job.link("description", &format!("assets#{path}"));
         job.link("expectation", &format!("assets#{}", string(expectation)?));

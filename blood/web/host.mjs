@@ -78,6 +78,7 @@ export async function library(base = new URL('./', import.meta.url), limits = {}
       return { pin: ref.pin, load }
     }
     const book = await open({ ...mounted(item), run, limits, signal, index: item.index && mounted(item.index),
+      agent: item.agent && mounted(item.agent), review: item.review && mounted(item.review), searchIndex: item.search && mounted(item.search),
       collections: (item.collections || []).map(mounted) })
     books.set(pin, book)
     return book
