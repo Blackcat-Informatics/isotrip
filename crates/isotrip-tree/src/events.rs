@@ -53,6 +53,9 @@ fn failure(plan: &Plan, error: ModelError) -> Error {
     {
         return Code::Limit.into();
     }
+    if let Some(code @ (Code::Limit | Code::Cancel)) = isotrip_format::stated(&error) {
+        return code.into();
+    }
     if let Some((representation, _)) = error.representation()
         && let Some((_, feature)) = super::typed::REPRESENTATIONS
             .iter()

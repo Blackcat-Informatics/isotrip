@@ -76,16 +76,21 @@ pub fn bounded(value: &(impl Encode + ?Sized), limit: usize) -> Result<Vec<u8>, 
     Ok(output.bytes)
 }
 
-/// The code of a value whose own decoder refused it with one, such as a
-/// definition of a model that the receiver lacks. Any other refusal is evidence
-/// that is not canonical.
+/// The code with which the decoder of a value refused it, such as a definition
+/// of a model that the receiver lacks, or a type beyond the bounds of its reader.
+#[must_use]
+pub fn stated(error: &ModelError) -> Option<Code> {
+    std::error::Error::source(error)
+        .and_then(|cause| cause.downcast_ref::<ConversionError<Code>>())
+        .map(|conversion| conversion.cause)
+}
+
+/// The [`stated`] code. Any other refusal is evidence that is not canonical.
 fn refusal(error: &ModelError) -> Code {
     if matches!(error.kind(), isotrip_value::ModelErrorKind::Storage(_)) {
         return Code::Limit;
     }
-    std::error::Error::source(error)
-        .and_then(|cause| cause.downcast_ref::<ConversionError<Code>>())
-        .map_or(Code::Evidence, |conversion| conversion.cause)
+    stated(error).unwrap_or(Code::Evidence)
 }
 
 /// Decode a single canonical value with a byte bound.

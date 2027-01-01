@@ -26,7 +26,8 @@
   `ValueReader::bounds` of `isotrip-value` gives to a decoder as `TextBounds`.
   A reader that wraps another one returns the bounds of the inner reader.
   `ItemCodec` of `isotrip-events` and its `Reader` gain a lifetime parameter,
-  and `ItemCodec::with_bounds` states the bounds.
+  and `ItemCodec::with_bounds` states the bounds. `isotrip_format::stated`
+  returns the code with which a decoder refused a value.
   `isotrip-gpd` gains `Engine::holding`, `Engine::embedded`,
   `Engine::widest` and `Value::inside`. The value engine reports an
   exhausted parser budget as `Error::Interrupted`, where it was

@@ -44,7 +44,7 @@ pub use evidence::{Evidence, Residual};
 pub use expression::{Domain, Expression, Integer, Refusal, Value};
 pub use host::{Directions, Tables, Traversals};
 pub use octets::{LineFraming, LinesBinding, MemberSequence, OctetsBinding};
-pub use portable::{bounded, canonical, unpack, unpack_with};
+pub use portable::{bounded, canonical, stated, unpack, unpack_with};
 mod shipped;
 pub use shipped::{
     BINDINGS, LINES, Library, OCTETS, ROWS, TREE, catalog, definition, matrix_binding, records,
