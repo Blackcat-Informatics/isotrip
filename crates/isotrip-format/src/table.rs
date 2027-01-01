@@ -56,6 +56,7 @@ impl ColumnProperty {
             // A count of milliseconds has one meaning in both kinds. The target
             // binding checks the resolution of each value.
             (Self::Kind, Kind::Utc | Kind::Instant, Kind::Utc | Kind::Instant) => true,
+            (Self::Kind, Kind::Tree(a), Kind::Tree(b)) => a == b,
             (Self::Kind, a, b) => std::mem::discriminant(a) == std::mem::discriminant(b),
             (Self::Scale, Kind::Scaled { scale: a, .. }, Kind::Scaled { scale: b, .. }) => a == b,
             (Self::Labels, Kind::Enum(a), Kind::Enum(b)) => a == b,

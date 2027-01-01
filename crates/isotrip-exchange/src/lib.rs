@@ -88,7 +88,7 @@ use isotrip_model::{ComparisonError, ComparisonLimits};
 use isotrip_profile::{Amounts, Digest, Pin, Profile, Projection, Quantity, Source};
 use isotrip_rdf::RdfLimits;
 use purrdf_lex::allocation::{Memory, Resident};
-use purrdf_lex::json::{self, Limits as ReaderLimits, Object, Value};
+use purrdf_lex::json::{self, Format, Limits as ReaderLimits, Object, Value};
 use thin_rust_hex as hex;
 use thin_rust_sha2::Sha256;
 
@@ -334,7 +334,7 @@ fn canonical(mut value: Value, limit: usize) -> Result<String> {
     json::write_into_bounded_with_memory(
         &mut text,
         &value,
-        json::Format::COMPACT,
+        Format::COMPACT,
         limit as u64,
         &mut memory,
     )
@@ -360,6 +360,12 @@ fn extent(value: &Value) -> usize {
         }
         other => scalar(other),
     }
+}
+
+/// Read the canonical tree of a cell. Its type bounds the nesting.
+fn tree(text: &str) -> Result<Value> {
+    json::read_slice(text.as_bytes(), ReaderLimits::with_depth(usize::MAX))
+        .map_err(|_invalid| Error::Evidence)
 }
 
 struct Progress<'a>(&'a Cancellation);

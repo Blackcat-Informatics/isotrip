@@ -81,7 +81,8 @@ shorter prefixes first. Retain the contributing pins for each entry.
   cross-field dependencies in §6.
 * Each definition `[IRI,gloss]` fixes a single nonempty string for that
   term. Preserve it with the declaration. Text supplies no inference rule.
-* Each bound `[name,low,high]` restricts an existing scaled coefficient,
+* Each bound `[name,low,high]` restricts an existing scaled coefficient
+  of any width,
   including under nullable. Require a nonempty inclusive interval within
   the declared type. Intersect all intervals per field. Reject an empty
   intersection. A local bound must also lie within the intersection
@@ -99,9 +100,8 @@ The `codec` member names the token of a binding in the receiver's registry.
 A supplied catalog can register other tokens and physical layouts for the
 same values. Use the type expressions, tree values, domains, operations,
 exactness, cardinalities and discriminants of
-[Profile U §§U.6.2–5](../fidelity/isotrip-fidelity-0.3.md) for the
-following subset of the ISO/IEC 11404:2007 mapping. These bindings use
-tree cells directly. The abstract table is an ordered array of rows.
+[Profile U §§U.6.2–5](../fidelity/isotrip-fidelity-0.3.md) for its whole
+ISO/IEC 11404:2007 mapping. These bindings use tree cells directly. The abstract table is an ordered array of rows.
 Each row has one cell per declaration in order, without record slot
 wrappers. Missing cells are invalid. An empty table still has its schema.
 Type identity includes the pinned declaration, field path and effective
@@ -115,6 +115,19 @@ a closed coefficient interval contains high minus low plus one values.
 | `["utc"]` | Signed Unix milliseconds of a whole second |
 | `["instant"]` | Signed Unix milliseconds |
 | `["sequence",["nullable",["text"]]]` | List of nullable text |
+| Every other type expression | Canonical tree text |
+
+The scaled row holds where a signed 32-bit coefficient holds the scale and
+the interval: `f` from 0 through 9, and `L` and `H` from −2147483648 through
+2147483647, after every bound is applied. A wider scaled type has the last
+row, as do `boolean`, `integer`, `range`, `rational`, `octets`, `record`,
+`choice` and every other `sequence`. The type alone decides the row.
+
+The canonical tree text is the tree of §U.6.4. Write a sequence, a record or
+a choice as JSON without optional whitespace, and write an atom without
+quotation marks. For example, an integer has the text `-12`, a rational
+`-1/3`, and a record with an absent second member `[["a"],[]]`. A value has
+one such text under its type. Refuse any other text with `E_TYPE`.
 
 The storage definition that the token selects declares the physical
 representation of each type, which includes the decimal precision and
@@ -126,19 +139,19 @@ zone and list details of each shipped binding.
 Allow one outer `["nullable",T]` around any table entry. A nullable field
 is an optional physical field. Preserve null lists, empty lists, null
 elements, repetitions and order independently.
-Require a scale and an interval that a signed 32-bit coefficient can hold:
-`f` from 0 through 9, and `L` and `H` from −2147483648 through 2147483647,
-subject to the effective interval. A storage definition holds a column
-only when `f` does not exceed its declared precision, and otherwise the
-operation refuses with `E_EXCLUDED`. It holds a coefficient only when the
-magnitude has no more digits than that precision, and otherwise refuses
-with `E_TYPE`. Store the coefficient exactly. Convert
+A storage definition holds a column of coefficients only when `f` does not
+exceed its declared precision, and otherwise the operation refuses with
+`E_EXCLUDED`. It holds a coefficient only when the magnitude has no more
+digits than that precision, and otherwise refuses with `E_TYPE`. Store the
+coefficient exactly. It holds a column of canonical tree text only when it
+lists that type, and otherwise the operation refuses with `E_EXCLUDED`. The
+shipped definitions do not list it. Convert
 signed Unix milliseconds to UTC using 86,400 seconds per day. For
 `["utc"]` require an exact multiple of 1000 in the permitted years. Invert
 by multiplying the signed whole seconds by 1000. Validate UTF-8 and enum
 membership.
 
-This language adds `["instant"]` to the subset. Profile U has no such type,
+This language adds `["instant"]` to the mapping. Profile U has no such type,
 and a Profile U binding refuses it. It differs from `["utc"]` in that it
 admits every millisecond of the same years, 0001 through 9999, and its tree
 value is the string `YYYY-MM-DDThh:mm:ss.sssZ` with exactly three fractional
@@ -174,7 +187,8 @@ field. Guards overlap if either is null or both labels agree.
   Reject predicates used by fields and unequal objects for the same
   predicate under overlapping guards.
 * A check `["eq",guard,name,cell]` requires exact tree equality when
-  active. Use a text or scaled field other than the key, optionally
+  active. Use a text field or a scaled field of any width other than the
+  key, optionally
   nullable. Require the constant to inhabit the effective domain.
   Reject disagreements on overlapping guards.
 * A check `["before",left,right]` requires strict chronological order
@@ -190,7 +204,8 @@ The sole optional rule has this exact tuple shape.
 ```
 
 Require disjoint nontrivial guards. The input field references a key by text.
-The value, delta and result fields are scaled with the same factor.
+The value, delta and result fields are scaled with the same factor and
+can be of any width.
 These operands may be nullable. Matched fields are a list of distinct
 scalar field names. Each requirements list contains `[name,cell]` pairs
 with distinct scalar fields and valid non-null tree constants. Scalar
@@ -223,11 +238,23 @@ Use zero-based canonical `xsd:integer` indices and lengths.
 2. Map null to `p:null`, text and labels to exact `xsd:string`, `utc` and
    `instant` to the tree spelling as `xsd:dateTime` and scaled values to
    `xsd:decimal`. Render as in §U.6.4, with a trailing `.0` for scale
-   zero. Preserve lexical forms even for equal mathematical values.
+   zero. Map `boolean` to `xsd:boolean`, `integer` and `range` to
+   `xsd:integer`, `rational` to `owl:rational` and `octets` to
+   `xsd:base64Binary`, each with its canonical text. Preserve lexical
+   forms even for equal mathematical values.
 3. For a present sequence in field F use object `row/K/list/F`. Give
    it a `p:length` and a `p:item` link to `row/K/list/F/I` for every
    position I. Give each item its `p:index` and `p:value` using step 2.
-4. In graph `assessment` emit the following properties on
+4. For a present record in field F use object `row/K/record/F`. Give it
+   a `p:length` equal to the number of declared members and a `p:item`
+   link to `row/K/record/F/I` for the position I of every present member.
+   Give each item its `p:index`, its `p:name` and its `p:value`. An absent
+   member has no item, and a present null has the value `p:null`.
+5. For a present choice in field F use object `row/K/choice/F`. Give it
+   the label as `p:alternative` and the payload as `p:value`.
+6. Where the `p:value` of a node N is itself a sequence, a record or a
+   choice, use object `N/value` and apply step 3, 4 or 5 to it.
+7. In graph `assessment` emit the following properties on
    `assessment/K` for each target. When lookup succeeds and the source
    guard matches, also link the target row to the referenced row with
    `gmeow:requiresPremise` in this graph. Emit no other triples.
@@ -241,7 +268,8 @@ Use zero-based canonical `xsd:integer` indices and lengths.
 | `p:rule` | Rule IRI |
 
 For the inverse, use the supplied declarations and dataset alone.
-Enumerate rows and items by their unique contiguous indices. Require one
+Enumerate rows and sequence items by their unique contiguous indices, and
+record items by their declared positions. Require one
 term per field and the stated lengths. Decode the terms above under the
 declared types, including exact decimal scale. Revalidate the table and
 regenerate the entire dataset. Require exact RDF term and graph membership
@@ -297,7 +325,7 @@ caching, threading or internal representation.
   included, whatever JSON depth the context admits. A deeper one is refused
   as a depth limit.
 * At execution count input bytes, decompressed bytes, rows, cells including
-  each list item, decoded UTF-8 bytes, active check and fact evaluations,
+  each list item and each value inside a tree, decoded UTF-8 bytes, active check and fact evaluations,
   target lookups, additions and distinct emitted quads per projection.
   Count null cells, including null elements. Count the input once per
   required read, independently of buffering. Limit serialized product

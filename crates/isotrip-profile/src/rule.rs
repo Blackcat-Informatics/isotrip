@@ -8,6 +8,7 @@ use super::{
     compile::field_index,
     grammar::{array, text, tuple},
     resolve::Closure,
+    value::scale,
 };
 use std::collections::BTreeSet;
 
@@ -135,7 +136,7 @@ impl Schema<'_> {
                 let guard = self.guard(guard, m)?;
                 let i = self.field(name, m)?;
                 let f = &self.fields[i];
-                if i == self.key || !matches!(f.kind, Kind::Text | Kind::Scaled { .. }) {
+                if i == self.key || (f.kind != Kind::Text && scale(&f.kind).is_none()) {
                     return Err(m.schema("invalid equality operand"));
                 }
                 let cell = f.cell(&mut cell.clone(), m, Code::Schema)?;
@@ -154,7 +155,12 @@ impl Schema<'_> {
 
     fn scalar(&self, name: &Json, seen: &mut BTreeSet<usize>, m: &mut Meter<'_>) -> Result<usize> {
         let i = self.field(name, m)?;
-        if !seen.insert(i) || self.fields[i].kind == Kind::List {
+        let composite = match &self.fields[i].kind {
+            Kind::List => true,
+            Kind::Tree(expression) => expression.domain().composite(),
+            _ => false,
+        };
+        if !seen.insert(i) || composite {
             return Err(m.schema("expected distinct scalar fields"));
         }
         Ok(i)
@@ -202,7 +208,7 @@ impl Schema<'_> {
         let result = self.field(result, m)?;
         let mut factor = None;
         for i in [value, delta, result] {
-            let Kind::Scaled { scale, .. } = self.fields[i].kind else {
+            let Some(scale) = scale(&self.fields[i].kind) else {
                 return Err(m.schema("expected scaled operand"));
             };
             if factor.replace(scale).is_some_and(|f| f != scale) {

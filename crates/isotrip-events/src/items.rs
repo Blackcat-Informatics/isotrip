@@ -22,8 +22,8 @@ use crate::operation::items::{
 };
 use isotrip_value::{
     Codec, Compound, DocumentAccount, DocumentStorage, Event, ExternalEnumReader,
-    ExternalEnumWriter, ModelError, ModelPath, ReadHint, Scalar, Shape, Sink, ValueReader,
-    ValueWriter,
+    ExternalEnumWriter, ModelError, ModelPath, ReadHint, Scalar, Shape, Sink, TextBounds,
+    ValueReader, ValueWriter,
 };
 
 /// How an optional application value is stored in a typed item.
@@ -37,13 +37,14 @@ pub enum Presence {
 
 /// CBOR adapter with a presence rule and storage and nesting bounds.
 #[derive(Clone, Copy, Debug)]
-pub struct ItemCodec {
+pub struct ItemCodec<'a> {
     max_model_bytes: usize,
     presence: Presence,
     limits: lex::Limits,
+    bounds: TextBounds<'a>,
 }
 
-impl ItemCodec {
+impl<'a> ItemCodec<'a> {
     /// Select the presence rule and bound nesting, counting the root as one level.
     /// Limit the storage for indexing, frame stacks and staged output in bytes.
     #[must_use]
@@ -52,15 +53,29 @@ impl ItemCodec {
             max_model_bytes,
             presence,
             limits: lex::Limits { max_depth },
+            bounds: TextBounds::UNBOUNDED,
         }
+    }
+
+    /// Give these bounds of the host to each decoder that computes from a text.
+    #[must_use]
+    pub const fn with_bounds(mut self, bounds: TextBounds<'a>) -> Self {
+        self.bounds = bounds;
+        self
     }
 }
 
-impl Codec for ItemCodec {
-    type Reader<'codec, 'de> = Reader<'de>;
-    type Writer<'codec, 'out, S: Sink + ?Sized + 'out> = Writer<'out, S>;
+impl Codec for ItemCodec<'_> {
+    type Reader<'codec, 'de>
+        = Reader<'codec, 'de>
+    where
+        Self: 'codec;
+    type Writer<'codec, 'out, S: Sink + ?Sized + 'out>
+        = Writer<'out, S>
+    where
+        Self: 'codec;
 
-    fn reader<'de>(&self, input: &'de [u8]) -> Result<Reader<'de>, ModelError> {
+    fn reader<'de>(&self, input: &'de [u8]) -> Result<Reader<'_, 'de>, ModelError> {
         let mut account = DocumentAccount::new(Ceiling(self.max_model_bytes));
         account
             .document_memory(|memory| {
@@ -68,7 +83,7 @@ impl Codec for ItemCodec {
             })
             .map_err(|cause| ModelError::storage(&ModelPath::root(), cause))?;
         Ok(Reader {
-            presence: self.presence,
+            codec: self,
             events: ExternalEnumReader::new(Items {
                 input,
                 limits: self.limits,
@@ -109,20 +124,22 @@ enum InputFrame<'de> {
 }
 
 /// Source-backed typed CBOR event reader.
-pub struct Reader<'de> {
-    presence: Presence,
+pub struct Reader<'codec, 'de> {
+    codec: &'codec ItemCodec<'codec>,
     events: ExternalEnumReader<Items<'de>>,
 }
 
-purrdf_hash::debug_non_exhaustive!(Reader<'_> { events });
+purrdf_hash::debug_non_exhaustive!(Reader<'_, '_> { events });
 
-impl<'de> ValueReader<'de> for Reader<'de> {
+impl<'de> ValueReader<'de> for Reader<'_, 'de> {
     fn read(
         &mut self,
         path: &ModelPath<'_>,
         hint: ReadHint,
     ) -> Result<Option<Event<'de>>, ModelError> {
-        if self.presence == Presence::Required && matches!(hint.shape(), Some(Shape::Option(_))) {
+        if self.codec.presence == Presence::Required
+            && matches!(hint.shape(), Some(Shape::Option(_)))
+        {
             return Err(ModelError::malformed(
                 path,
                 "a concrete item type",
@@ -130,6 +147,10 @@ impl<'de> ValueReader<'de> for Reader<'de> {
             ));
         }
         self.events.read(path, hint)
+    }
+
+    fn bounds(&self) -> TextBounds<'_> {
+        self.codec.bounds
     }
 }
 

@@ -1989,13 +1989,6 @@ anchor = 'Kind::List => return Err("a list needs one spelling for each element")
 count = 1
 
 [[row]]
-id = 'selector:isotrip-profile:refuse-subset'
-state = 'bypass'
-path = 'crates/isotrip-profile/src/value.rs'
-anchor = 'meter.schema("type outside registered subset")'
-count = 1
-
-[[row]]
 id = 'selector:isotrip-profile:whole-second'
 state = 'definition'
 path = 'crates/isotrip-profile/src/value.rs'
@@ -2358,8 +2351,8 @@ bypass = 7
 
 [[name]]
 id = 'name:crates/isotrip-gpd/src/atom.rs:json'
-count = 12
-bypass = 12
+count = 11
+bypass = 11
 
 [[name]]
 id = 'name:crates/isotrip-gpd/src/binding.rs:csv'
@@ -2378,8 +2371,8 @@ bypass = 12
 
 [[name]]
 id = 'name:crates/isotrip-gpd/src/lib.rs:json'
-count = 30
-bypass = 30
+count = 25
+bypass = 25
 
 [[name]]
 id = 'name:crates/isotrip-gpd/src/value.rs:csv'
@@ -2488,8 +2481,8 @@ bypass = 8
 
 [[name]]
 id = 'name:crates/isotrip-profile/src/value.rs:gpd'
-count = 4
-bypass = 4
+count = 1
+bypass = 1
 
 [[name]]
 id = 'name:crates/isotrip-profile/src/value.rs:json'

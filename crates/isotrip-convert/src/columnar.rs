@@ -18,6 +18,7 @@ use isotrip_format::{
     Amounts, Cell, Code, Column, Interpretation, Kind, ListText, LossTarget, Omission, Plan,
     Registry, Row, Table, TableAsset, TablePlan,
 };
+use isotrip_model::Interrupt;
 pub use isotrip_profile::{Alias, Direction, Pin, Profile, Quantity};
 use purrdf_core::RdfDataset;
 use std::collections::BTreeSet;
@@ -107,6 +108,13 @@ pub struct Physical {
     limits: Amounts,
 }
 
+impl Physical {
+    /// The most digits of one number in a cell.
+    pub(super) fn digits(&self) -> usize {
+        self.limits[Quantity::Digits]
+    }
+}
+
 impl std::fmt::Debug for Physical {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Physical")
@@ -182,9 +190,12 @@ impl Physical {
         }
     }
 
-    /// The standalone engine borrows the portable document binding.
-    pub(super) const fn portable_documents() -> Self {
-        Self::configured(Amounts::ZERO, Amounts::ZERO, true)
+    /// The standalone engine borrows the portable document binding and its
+    /// digit ceiling, and installs no physical operation that needs another one.
+    pub(super) fn portable_documents() -> Self {
+        let mut limits = Amounts::ZERO;
+        limits.set(Quantity::Digits, Amounts::PORTABLE[Quantity::Digits]);
+        Self::configured(limits, Amounts::ZERO, true)
     }
 
     /// Start with separate ceilings for physical tables, matrices and datasets.
@@ -585,11 +596,12 @@ pub enum TypedRefusal {
         reason: &'static str,
     },
     /// The rows of a field mapping exceed a ceiling of the target binding. No
-    /// value beyond the ceiling is copied, and the writer does not run.
+    /// row beyond the ceiling is kept, and the writer does not run.
     Ceiling {
         /// The target format.
         format: Format,
-        /// The exhausted quantity: rows, cells or text bytes.
+        /// The exhausted quantity: rows, cells or text bytes, or the digits,
+        /// work or scratch of a tree.
         quantity: Quantity,
     },
     /// The definition of the unit of a table excludes the file.
@@ -1640,6 +1652,8 @@ impl<'a> Engine<'a> {
     pub(super) fn typed_target(&self, target: &Format, columns: &[Declared]) -> Result<Vec<Pin>> {
         let (_, profile) = self.writer(target)?;
         let bound = profile.fields();
+        let limits = profile.limits();
+        let mut work = limits[Quantity::Work];
         let refuse = |reason| TypedRefusal::Fields {
             format: target.clone(),
             reason,
@@ -1660,9 +1674,18 @@ impl<'a> Engine<'a> {
             }
             if let Read::Fixed { value } = &declared.read
                 && self.stated_list(column)?.is_none()
-                && column.parse_cell(value).is_err()
             {
-                return Err(refuse("a fixed value that the column type cannot hold").into());
+                let held = if let Kind::Tree(expression) = &column.kind {
+                    self.read_tree(target, limits, &mut work, expression, value)?
+                        .is_ok()
+                } else {
+                    column
+                        .parse_cell(value, limits[Quantity::Digits], self.stop)
+                        .is_ok()
+                };
+                if !held {
+                    return Err(refuse("a fixed value that the column type cannot hold").into());
+                }
             }
         }
         Ok(closure_pins(profile))
@@ -1719,13 +1742,97 @@ impl<'a> Engine<'a> {
         self.binding(&format.codec()?).map(closure_pins)
     }
 
+    /// Read one text as a cell of `column`.
+    /// # Errors
+    /// Refuse a text outside the type and cancellation.
+    fn cell(
+        &self,
+        limits: &Amounts,
+        column: &isotrip_profile::Field,
+        row: usize,
+        text: &str,
+    ) -> Result<ReadCell> {
+        let digits = limits[Quantity::Digits];
+        let cell = column.parse_cell(text, digits, self.stop);
+        self.stop.check()?;
+        let cell = cell.map_err(|reason| unheld(column, row, reason))?;
+        let exact = column.display_cell(&cell, digits, self.stop).as_deref() == Ok(text);
+        Ok(ReadCell { cell, exact })
+    }
+
+    /// Read one text as a tree under the ceilings of a target. `work` is what is
+    /// left of its work. The inner result is the verdict on the value.
+    /// # Errors
+    /// Refuse an exhausted ceiling and cancellation.
+    fn read_tree(
+        &self,
+        target: &Format,
+        limits: &Amounts,
+        work: &mut usize,
+        expression: &isotrip_format::Expression,
+        text: &str,
+    ) -> Result<std::result::Result<isotrip_format::Spelled, &'static str>> {
+        use isotrip_format::Refusal;
+        let account = isotrip_model::Limits {
+            items: *work,
+            bytes: limits[Quantity::Scratch],
+        };
+        let mut budget = account.start(self.stop);
+        let read = expression.read_spelling(text, limits[Quantity::Digits], &mut budget);
+        *work = budget.remaining().items;
+        self.stop.check()?;
+        let quantity = match read {
+            Ok(spelled) => return Ok(Ok(spelled)),
+            Err(Refusal::Limit("numeric digits")) => Quantity::Digits,
+            Err(Refusal::Interrupted(Interrupt::Items)) => Quantity::Work,
+            Err(Refusal::Interrupted(_) | Refusal::Limit(_)) => Quantity::Scratch,
+            Err(_) => return Ok(Err("a value outside the declared type")),
+        };
+        Err(TypedRefusal::Ceiling {
+            format: target.clone(),
+            quantity,
+        }
+        .into())
+    }
+
+    /// The cells inside one text and the octets that the binding charges for it.
+    /// A tree is read to count its values, and comes with them and with whether
+    /// it keeps the spelling.
+    /// # Errors
+    /// Refuse a tree outside its type, exhausted ceilings and cancellation.
+    fn measure(
+        &self,
+        target: &Format,
+        limits: &Amounts,
+        work: &mut usize,
+        column: &isotrip_profile::Field,
+        row: usize,
+        text: &str,
+    ) -> Result<(Option<ReadCell>, usize, usize)> {
+        let expression = match &column.kind {
+            Kind::Tree(expression) => expression,
+            Kind::Text | Kind::Enum(_) => return Ok((None, 0, text.len())),
+            _ => return Ok((None, 0, 0)),
+        };
+        let spelled = self
+            .read_tree(target, limits, work, expression, text)?
+            .map_err(|reason| unheld(column, row, reason))?;
+        let (items, octets) = (spelled.value.inside(), spelled.cell.len());
+        let read = ReadCell {
+            cell: Cell::Text(spelled.cell),
+            exact: spelled.exact,
+        };
+        Ok((Some(read), items, octets))
+    }
+
     /// Write the grouped values of a field mapping as a new typed file. Each
     /// value is read as the declared type of its column. A value that the type
     /// cannot hold exactly refuses the file, and a spelling that the cell does
     /// not keep is charged as a loss at its cell number. The columns equal the
     /// binding's columns, as [`Engine::typed_target`] checked. The rows, the
-    /// cells and the text bytes are charged to the ceilings of the target
-    /// binding as the rows are built, and no value beyond a ceiling is copied.
+    /// cells, the text bytes and the work of all trees are charged to the
+    /// ceilings of the target
+    /// binding as the rows are built, and no row beyond a ceiling is kept.
     /// The writer then applies the same ceilings to its own work. A file
     /// longer than `limit` bytes is refused.
     pub(super) fn mapped_file(
@@ -1748,6 +1855,7 @@ impl<'a> Engine<'a> {
             return Err(beyond(Quantity::Rows).into());
         }
         let (mut cells, mut text_bytes) = (0_usize, 0_usize);
+        let mut work = limits[Quantity::Work];
         let mut rows = Vec::with_capacity(groups.len());
         for (r, group) in groups.iter().enumerate() {
             self.stop.check()?;
@@ -1757,25 +1865,19 @@ impl<'a> Engine<'a> {
             }
             let mut row = Vec::with_capacity(columns.len());
             for (c, (column, value)) in columns.iter().zip(group).enumerate() {
-                let refuse = |reason: &'static str| TypedRefusal::Value {
-                    column: column.name.clone(),
-                    row: r,
-                    reason,
-                };
                 row.push(match value {
                     None if column.nullable => Cell::Null,
                     None => {
-                        return Err(
-                            refuse("a missing value in a column that is not nullable").into()
-                        );
+                        let reason = "a missing value in a column that is not nullable";
+                        return Err(unheld(column, r, reason).into());
                     }
                     Some(text) => {
                         let list = self.stated_list(column)?;
-                        // The amounts that the binding charges for the cell.
-                        let (items, octets) = match (list, &column.kind) {
-                            (Some(list), _) => list.measure(text),
-                            (None, Kind::Text | Kind::Enum(_)) => (0, text.len()),
-                            (None, _) => (0, 0),
+                        let (read, items, octets) = if let Some(list) = list {
+                            let (items, octets) = list.measure(text);
+                            (None, items, octets)
+                        } else {
+                            self.measure(target, limits, &mut work, column, r, text)?
                         };
                         cells = cells.saturating_add(items);
                         if cells > limits[Quantity::Cells] {
@@ -1788,8 +1890,11 @@ impl<'a> Engine<'a> {
                         if let Some(list) = list {
                             Cell::List(list.elements(text))
                         } else {
-                            let cell = column.parse_cell(text).map_err(refuse)?;
-                            if column.display_cell(&cell).as_deref() != Ok(*text) {
+                            let ReadCell { cell, exact } = match read {
+                                Some(read) => read,
+                                None => self.cell(limits, column, r, text)?,
+                            };
+                            if !exact {
                                 charges.charge(
                                     report::Loss::Scale,
                                     "cell",
@@ -1817,6 +1922,21 @@ impl<'a> Engine<'a> {
         charges.observe_reopened(step);
         Ok(bytes)
     }
+}
+
+/// The refusal of a value that `column` cannot hold in a row.
+fn unheld(column: &isotrip_profile::Field, row: usize, reason: &'static str) -> TypedRefusal {
+    TypedRefusal::Value {
+        column: column.name.clone(),
+        row,
+        reason,
+    }
+}
+
+/// A cell that was read from a text, and whether it spells back to that text.
+struct ReadCell {
+    cell: Cell,
+    exact: bool,
 }
 
 /// The refusal of a source that the definition `pin` excludes.
@@ -1877,7 +1997,15 @@ impl Engine<'_> {
                     }
                 }
                 // The column admits the cell before a stated text replaces its own.
-                let own = isotrip_profile::display_column(field, cell, alias.time)?;
+                let own = isotrip_profile::display_column(
+                    field,
+                    cell,
+                    alias.time,
+                    self.physical.digits(),
+                    self.stop,
+                );
+                self.stop.check()?;
+                let own = own?;
                 let stated = match &table.unit.rules().text {
                     Some(text) => text.spell(cell, &mut scratch)?,
                     None => None,

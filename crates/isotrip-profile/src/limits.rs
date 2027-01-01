@@ -18,7 +18,10 @@ const HASH_CHUNK: usize = 64 * 1024;
 #[derive(Debug)]
 pub(super) struct Meter<'s> {
     pub(super) limits: Amounts,
+    /// Charges so far. `Scratch` holds what later work still keeps.
     pub(super) used: Amounts,
+    /// The most scratch bytes held at once by a step that released them.
+    spike: usize,
     pub(super) stop: &'s Cancellation,
     pub(super) phase: Phase,
     pub(super) at: Location,
@@ -63,6 +66,7 @@ impl<'s> Meter<'s> {
         let meter = Self {
             limits,
             used: Amounts::ZERO,
+            spike: 0,
             stop,
             phase,
             at: Location::default(),
@@ -124,6 +128,25 @@ impl<'s> Meter<'s> {
         }
         self.used.set(key, self.used[key].max(n));
         Ok(())
+    }
+
+    /// Admit `live` scratch bytes that the current step holds and then releases.
+    pub(super) fn touch(&mut self, live: usize) -> Result<()> {
+        if live > self.limits[Quantity::Scratch] {
+            return Err(self.limit(Quantity::Scratch));
+        }
+        self.spike = self.spike.max(live);
+        Ok(())
+    }
+
+    /// The recorded costs, with the highest number of scratch bytes held at once.
+    pub(super) fn charges(&self) -> Amounts {
+        let mut charges = self.used;
+        charges.set(
+            Quantity::Scratch,
+            charges[Quantity::Scratch].max(self.spike),
+        );
+        charges
     }
 
     pub(super) fn reserve(&mut self, count: usize, size: usize) -> Result<()> {

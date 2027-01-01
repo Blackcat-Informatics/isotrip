@@ -53,6 +53,9 @@ fn failure(plan: &Plan, error: ModelError) -> Error {
     {
         return Code::Limit.into();
     }
+    if let Some(code @ (Code::Limit | Code::Cancel)) = isotrip_format::stated(&error) {
+        return code.into();
+    }
     if let Some((representation, _)) = error.representation()
         && let Some((_, feature)) = super::typed::REPRESENTATIONS
             .iter()
@@ -147,6 +150,13 @@ impl<'de, T: ValueReader<'de>> ValueReader<'de> for Checked<'_, T> {
             self.budget.admit(path, value)?;
         }
         Ok(event)
+    }
+
+    fn bounds(&self) -> isotrip_value::TextBounds<'_> {
+        isotrip_value::TextBounds {
+            digits: self.budget.left[Quantity::Digits],
+            stop: Some(self.budget.stop),
+        }
     }
 }
 
@@ -290,7 +300,7 @@ impl Binding {
             .comparisons(self.limits()[Quantity::Work]))
     }
 
-    fn items(&self, presence: Presence) -> ItemCodec {
+    fn items(&self, presence: Presence) -> ItemCodec<'static> {
         ItemCodec::new(self.extent.max_depth, self.extent.max_model_bytes, presence)
     }
 

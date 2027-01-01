@@ -4,8 +4,9 @@
 //! Recover only from data graph cells. Verify all evidence by regeneration.
 
 use super::{
-    Cell, Code, INDEX, ITEM, Kind, LENGTH, Meter, NULL, Profile, Quantity, RdfDataset, Result, Row,
-    TermId, VALUE, XSD_DATE_TIME, XSD_DECIMAL, XSD_INTEGER, XSD_STRING, value,
+    ALTERNATIVE, Cell, Code, Domain, INDEX, ITEM, Kind, LENGTH, Meter, NULL, Profile, Quantity,
+    RdfDataset, Result, Row, TermId, VALUE, Value, XSD_DATE_TIME, XSD_DECIMAL, XSD_INTEGER,
+    XSD_STRING, datatype, payload, segment, value,
 };
 use crate::{Error, Table, grammar::valid_name, limits::digit_count};
 use purrdf_core::{QuadIds, TermRef};
@@ -193,6 +194,117 @@ impl<'a> Index<'a> {
         Ok(Cell::List(items))
     }
 
+    /// Read the value that the object `id` states. The type fixes the shape,
+    /// so the walk is no deeper than the type. The comparison with the
+    /// regenerated dataset checks each statement that this does not read.
+    fn tree(
+        &self,
+        id: TermId,
+        domain: &Domain,
+        node: &str,
+        remaining: &mut usize,
+        m: &mut Meter<'_>,
+    ) -> Result<Value> {
+        m.poll()?;
+        if Some(id) == self.null {
+            return Ok(Value::Null);
+        }
+        let domain = payload(domain);
+        if segment(domain).is_none() {
+            let text = literal(self.data, id, datatype(domain), m)?;
+            m.add(Quantity::Text, text.len())?;
+            m.reserve(1, text.len())?;
+            return value::run(m, Code::Evidence, |engine| {
+                engine.read_spelling(domain, text)
+            });
+        }
+        if iri(self.data, id, m)? != node {
+            return Err(invalid(m));
+        }
+        match domain {
+            Domain::Sequence(item) => {
+                let length = integer(self.data, self.get(Some(id), self.length, m)?, m)?;
+                if length > *remaining {
+                    return Err(m.limit(Quantity::Cells));
+                }
+                // Every item needs its own statement, so no more storage is used.
+                let capacity = length.min(self.fields.len());
+                m.reserve(capacity, size_of::<Value>())?;
+                let mut items = Vec::with_capacity(capacity);
+                for i in 0..length {
+                    let value = self
+                        .item(node, i, item, remaining, m)?
+                        .ok_or_else(|| invalid(m))?;
+                    items.push(value);
+                }
+                Ok(Value::Sequence(items))
+            }
+            Domain::Record(fields) => {
+                // An absent member holds a slot too.
+                m.reserve(fields.len(), size_of::<Option<Value>>())?;
+                let mut slots = Vec::with_capacity(fields.len());
+                for (i, field) in fields.iter().enumerate() {
+                    let slot = self.item(node, i, &field.domain, remaining, m)?;
+                    if slot.is_none() && field.required {
+                        return Err(invalid(m));
+                    }
+                    slots.push(slot);
+                }
+                Ok(Value::Record(slots))
+            }
+            Domain::Choice(cases) => {
+                let name = self.data.term_id_by_iri(ALTERNATIVE);
+                let label = literal(self.data, self.get(Some(id), name, m)?, XSD_STRING, m)?;
+                m.add(Quantity::Text, label.len())?;
+                m.add(Quantity::Work, cases.len())?;
+                let (label, case) = cases
+                    .iter()
+                    .find(|(name, _)| name == label)
+                    .ok_or_else(|| invalid(m))?;
+                m.reserve(1, size_of::<Value>() + label.len())?;
+                let value = self.get(Some(id), self.value, m)?;
+                let value = self.below(value, node, case, remaining, m)?;
+                Ok(Value::Choice(label.clone(), Box::new(value)))
+            }
+            _ => Err(invalid(m)),
+        }
+    }
+
+    /// The value of item `i` below a node, or `None` where there is no such item.
+    fn item(
+        &self,
+        node: &str,
+        i: usize,
+        domain: &Domain,
+        remaining: &mut usize,
+        m: &mut Meter<'_>,
+    ) -> Result<Option<Value>> {
+        m.reserve(1, node.len() + 1 + digit_count(i as u64))?;
+        let item = format!("{node}/{i}");
+        let value = self.data.term_id_by_iri(&item).zip(self.value);
+        match value.and_then(|key| self.fields.get(&key).copied()) {
+            Some(value) => self.below(value, &item, domain, remaining, m).map(Some),
+            None => Ok(None),
+        }
+    }
+
+    /// The value that `parent` states, which counts as one cell. The caller
+    /// reserves its storage.
+    fn below(
+        &self,
+        id: TermId,
+        parent: &str,
+        domain: &Domain,
+        remaining: &mut usize,
+        m: &mut Meter<'_>,
+    ) -> Result<Value> {
+        *remaining = remaining
+            .checked_sub(1)
+            .ok_or_else(|| m.limit(Quantity::Cells))?;
+        m.reserve(1, parent.len() + "/value".len())?;
+        self.tree(id, domain, &format!("{parent}/value"), remaining, m)
+    }
+
     fn cell(
         &self,
         subject: TermId,
@@ -223,6 +335,19 @@ impl<'a> Index<'a> {
                 let s = literal(self.data, value, XSD_DECIMAL, m)?;
                 m.add(Quantity::Text, s.len())?;
                 Ok(Cell::Scaled(decimal(s, *scale, text, m)?))
+            }
+            Kind::Tree(expression) => {
+                let domain = expression.domain();
+                let row = iri(self.data, subject, m)?;
+                let part = segment(domain).unwrap_or_default();
+                m.reserve(1, row.len() + part.len() + field.name.len())?;
+                let node = format!("{row}{part}{}", field.name);
+                let value = self.tree(value, domain, &node, remaining, m)?;
+                let tree = value::run(m, Code::Evidence, |engine| {
+                    engine.write_text(domain, &value)
+                })?;
+                m.reserve(1, tree.len())?;
+                Ok(Cell::Text(tree))
             }
             Kind::List => {
                 let path = iri(self.data, value, m)?;

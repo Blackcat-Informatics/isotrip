@@ -844,6 +844,7 @@ fn planned_bytes(column: &Planned) -> usize {
     let convert = column.convert.as_ref().map_or(0, |field| {
         let labels = match &field.kind {
             Kind::Enum(labels) => list_bytes(labels),
+            Kind::Tree(expression) => expression.text().len(),
             _ => 0,
         };
         field.name.len() + field.predicate.len() + field.distinction.len() + labels
@@ -923,6 +924,10 @@ fn kind(out: &mut Encoder<'_>, kind: &Kind) -> Result<()> {
         Kind::Utc => out.u(3)?,
         Kind::List => out.u(4)?,
         Kind::Instant => out.u(5)?,
+        Kind::Tree(expression) => {
+            out.u(6)?;
+            out.t(expression.text())?;
+        }
     }
     Ok(())
 }

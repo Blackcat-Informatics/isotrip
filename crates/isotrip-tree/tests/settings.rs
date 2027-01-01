@@ -24,7 +24,7 @@ use {
 
 type Outcome<T> = Result<T, Box<dyn Error>>;
 
-const ITEMS: ItemCodec = ItemCodec::new(
+const ITEMS: ItemCodec<'static> = ItemCodec::new(
     purrdf_lex::cbor::Limits::DEFAULT.max_depth,
     1 << 26,
     Presence::Array,
@@ -1063,6 +1063,36 @@ mod events {
             spec.into(),
             Amounts::PORTABLE,
         )
+    }
+
+    /// REGRESSION: the decoder of a type obeys the digit ceiling of the binding,
+    /// and the refusal names a limit, not a fault of the value.
+    #[test]
+    fn a_type_beyond_the_digits_of_a_binding_is_a_limit() -> Outcome<()> {
+        use isotrip_format::{Domain, Integer, Kind};
+        let stop = Cancellation::default();
+        let alias = Alias::lookup("cbor")?;
+        let spec = definition(&alias).ok_or("missing item definition")?;
+        let bound = Integer::from_i128(99_999);
+        let (kind, _) = Kind::of(Domain::Range(Integer::ZERO, bound));
+        let data = compile(alias.clone(), spec.clone())?.encode(&kind, &stop)?;
+        let read = |digits| {
+            let mut limits = Amounts::PORTABLE;
+            limits.set(Quantity::Digits, digits);
+            Binding::compile(
+                &isotrip_tree::registry(),
+                alias.clone(),
+                spec.clone().into(),
+                limits,
+            )?
+            .decode::<Kind>(&data, &stop)
+        };
+        assert_eq!(read(5)?, kind);
+        assert!(matches!(
+            read(4),
+            Err(isotrip_tree::Error::Contract(Code::Limit))
+        ));
+        Ok(())
     }
 
     #[test]

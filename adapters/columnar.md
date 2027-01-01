@@ -98,7 +98,12 @@ this schema operation. A declaration cannot add a member.
 
 Select the structural types in `StorageBinding.types`. `Scalar::TextList`
 admits one list level with a nullable text element. The binding names the
-element and the repeated group. Compare each physical field with the
+element and the repeated group. `Scalar::Tree` admits a column of
+[canonical tree text](../spec/profiles/README.md#3-values-and-registered-storage-bindings)
+in the representation of text. It needs the operation `ValueTree`, which
+checks each text against the declared type expression. A file holds no
+trace of that type, so a reader without a declared schema returns text.
+The shipped definitions do not list it. Compare each physical field with the
 selected type, including the child of a list. Reject a mismatch even
 when both types are admitted separately. With or without a declared
 schema, a type outside the declared selection gives `E_EXCLUDED` and an

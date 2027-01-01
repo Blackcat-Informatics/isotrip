@@ -20,7 +20,7 @@ fn controls(meter: &Meter<'_>) -> Result<Dialect> {
 
 fn spelling<'a>(cell: &'a Cell, kind: &Kind, d: Dialect) -> Result<Cow<'a, str>> {
     Ok(match (cell, kind) {
-        (Cell::Text(text), Kind::Text | Kind::Enum(_)) => Cow::Borrowed(text),
+        (Cell::Text(text), Kind::Text | Kind::Enum(_) | Kind::Tree(_)) => Cow::Borrowed(text),
         (Cell::Utc(ms), Kind::Utc | Kind::Instant) if d.utc_seconds => {
             if ms % 1000 != 0 {
                 return Err(Error::Invalid("timestamp loses milliseconds"));
@@ -104,7 +104,7 @@ fn parse(field: &Field, value: Option<&str>, d: Dialect) -> Result<Cell> {
         }
         return Ok(Cell::Null);
     };
-    if matches!(field.kind, Kind::Text | Kind::Enum(_)) {
+    if matches!(field.kind, Kind::Text | Kind::Enum(_) | Kind::Tree(_)) {
         return Ok(Cell::Text(text.to_owned()));
     }
     let text =
@@ -141,7 +141,9 @@ fn parse(field: &Field, value: Option<&str>, d: Dialect) -> Result<Cell> {
                 .map(Cell::Scaled)
                 .ok_or(Error::Invalid("noncanonical scalar or wrong scale"));
         }
-        Kind::Text | Kind::Enum(_) | Kind::List => return Err(Error::Contract(Code::Schema)),
+        Kind::Text | Kind::Enum(_) | Kind::Tree(_) | Kind::List => {
+            return Err(Error::Contract(Code::Schema));
+        }
     };
     if spelling(&cell, &field.kind, d)? != text {
         return Err(Error::Invalid("noncanonical scalar or wrong scale"));

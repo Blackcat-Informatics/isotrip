@@ -4,6 +4,7 @@
 use std::borrow::Cow;
 
 use crate::{ModelError, ModelPath, Shape};
+use isotrip_core::Cancellation;
 
 /// The source-independent shape of a calendar or clock value.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -234,6 +235,24 @@ impl ReadHint {
     }
 }
 
+/// What a host allows a decoder that computes a value from a text.
+#[derive(Debug, Clone, Copy)]
+pub struct TextBounds<'a> {
+    /// The most digits of one number.
+    pub digits: usize,
+    /// The stop request of the operation, where it has one.
+    pub stop: Option<&'a Cancellation>,
+}
+
+impl TextBounds<'static> {
+    /// No ceiling and no stop request. The length of a text still bounds the
+    /// digits of its numbers.
+    pub const UNBOUNDED: Self = Self {
+        digits: usize::MAX,
+        stop: None,
+    };
+}
+
 /// A format adapter that supplies model value events from borrowed input.
 pub trait ValueReader<'de> {
     /// Read one event, or return no event at clean end of input.
@@ -246,6 +265,13 @@ pub trait ValueReader<'de> {
         path: &ModelPath<'_>,
         hint: ReadHint,
     ) -> Result<Option<Event<'de>>, ModelError>;
+
+    /// The bounds of the host, which a reader without a host leaves open. A
+    /// reader that wraps another one returns the bounds of the inner reader,
+    /// or its own where it enforces them.
+    fn bounds(&self) -> TextBounds<'_> {
+        TextBounds::UNBOUNDED
+    }
 }
 
 /// A mapping from an application value to format-independent model events.

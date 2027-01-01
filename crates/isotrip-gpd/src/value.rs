@@ -23,6 +23,8 @@ pub enum Value {
     Octets(Vec<u8>),
     /// Valid UTC second in canonical notation.
     Utc(String),
+    /// Valid UTC millisecond in canonical notation.
+    Instant(String),
     /// Ordered elements.
     Sequence(Vec<Self>),
     /// One slot per declaration. None means absent.
@@ -31,6 +33,20 @@ pub enum Value {
     Choice(String, Box<Self>),
     /// Present null.
     Null,
+}
+
+impl Value {
+    /// The number of values inside this one, at every depth.
+    #[must_use]
+    pub fn inside(&self) -> usize {
+        let each = |child: &Self| 1 + child.inside();
+        match self {
+            Self::Sequence(items) => items.iter().map(each).sum(),
+            Self::Record(slots) => slots.iter().flatten().map(each).sum(),
+            Self::Choice(_, payload) => each(payload),
+            _ => 0,
+        }
+    }
 }
 
 /// A complete typed result. Equality requires the exact schema text and
@@ -227,11 +243,21 @@ impl Engine<'_, '_> {
             return Err(Error::Bind("schema pin mismatch"));
         }
         let schema = self.declare(text)?;
-        let value = self.interpret(&schema.root, tree, Form::Tree)?;
-        if !self.render(&schema.root, &value, true)?.same_text(tree) {
+        let value = self.read_tree(&schema.root, tree)?;
+        Ok(Typed { schema, value })
+    }
+
+    /// Read the canonical tree of one value of an embedded type.
+    ///
+    /// # Errors
+    /// Rejects a noncanonical tree, a value outside the domain, exhausted
+    /// limits and cancellation.
+    pub fn read_tree(&mut self, domain: &Domain, tree: &Json) -> Result<Value> {
+        let value = self.interpret(domain, tree, Form::Tree)?;
+        if !self.render(domain, &value, true)?.same_text(tree) {
             return Err(Error::Type("noncanonical tree"));
         }
-        Ok(Typed { schema, value })
+        Ok(value)
     }
 
     /// Emit a complete gpd-values document with exact S and its pin.
@@ -266,11 +292,11 @@ impl Engine<'_, '_> {
         Ok(json)
     }
 
-    fn interpret(&mut self, t: &Domain, v: &Json, form: Form) -> Result<Value> {
+    pub(super) fn interpret(&mut self, t: &Domain, v: &Json, form: Form) -> Result<Value> {
         self.visit()?;
         match t {
             Domain::Nullable(child) => {
-                if matches!(v, Json::Null) {
+                if v.is_null() {
                     Ok(Value::Null)
                 } else {
                     self.interpret(child, v, form)
@@ -278,6 +304,7 @@ impl Engine<'_, '_> {
             }
             Domain::Sequence(child) => {
                 let items = array(v)?;
+                self.hold::<Value>(items.len())?;
                 let mut values = Vec::with_capacity(items.len());
                 for item in items {
                     values.push(self.interpret(child, item, form)?);
@@ -288,6 +315,9 @@ impl Engine<'_, '_> {
                 let [Json::String(label), payload] = array(v)? else {
                     return Err(Error::Type("choice pair required"));
                 };
+                self.search(cases.len())?;
+                self.hold::<Value>(1)?;
+                self.hold::<u8>(label.len())?;
                 let value = self.interpret(alternative(cases, label)?, payload, form)?;
                 Ok(Value::Choice(label.clone(), Box::new(value)))
             }
@@ -297,6 +327,7 @@ impl Engine<'_, '_> {
     }
 
     fn record(&mut self, fields: &[Field], v: &Json, form: Form) -> Result<Value> {
+        self.hold::<Option<Value>>(fields.len())?;
         let mut slots = Vec::with_capacity(fields.len());
         let mut members = if form == Form::Tree {
             None
@@ -336,12 +367,13 @@ impl Engine<'_, '_> {
         Ok(Value::Record(slots))
     }
 
-    fn render(&mut self, t: &Domain, value: &Value, tree: bool) -> Result<Json> {
+    pub(super) fn render(&mut self, t: &Domain, value: &Value, tree: bool) -> Result<Json> {
         self.visit()?;
         match (t, value) {
             (Domain::Nullable(_), Value::Null) => Ok(Json::Null),
             (Domain::Nullable(child), _) => self.render(child, value, tree),
             (Domain::Sequence(child), Value::Sequence(items)) => {
+                self.hold_tree(items.len())?;
                 let mut rendered = Vec::with_capacity(items.len());
                 for item in items {
                     rendered.push(self.render(child, item, tree)?);
@@ -350,6 +382,8 @@ impl Engine<'_, '_> {
             }
             (Domain::Choice(cases), Value::Choice(label, v)) => {
                 self.budget.charge(0, label.len())?;
+                self.search(cases.len())?;
+                self.hold_tree(2)?;
                 let child = alternative(cases, label)?;
                 Ok(Json::Array(vec![
                     Json::String(label.clone()),
@@ -357,6 +391,8 @@ impl Engine<'_, '_> {
                 ]))
             }
             (Domain::Record(fields), Value::Record(values)) if fields.len() == values.len() => {
+                // One array for each member, and the value in each present one.
+                self.hold_tree(fields.len() + values.iter().flatten().count())?;
                 let (mut object, mut slots) = if tree {
                     (Object::new(), Vec::with_capacity(fields.len()))
                 } else {

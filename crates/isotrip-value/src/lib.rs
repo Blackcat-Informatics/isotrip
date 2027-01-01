@@ -410,8 +410,8 @@ pub use record::{
     unknown_field,
 };
 pub use value::{
-    Compound, Decode, Encode, EnumTag, Event, ReadHint, Scalar, TemporalKind, ValueReader,
-    ValueWriter, VariantShape,
+    Compound, Decode, Encode, EnumTag, Event, ReadHint, Scalar, TemporalKind, TextBounds,
+    ValueReader, ValueWriter, VariantShape,
 };
 
 /// A borrowed cursor naming a value inside a model. Extending it does not

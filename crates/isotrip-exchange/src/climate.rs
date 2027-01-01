@@ -131,7 +131,7 @@ pub(super) fn residual(
             .iter()
             .enumerate()
             .filter(|(i, _)| !bound.positions.contains(i));
-        let cells = omitted.map(|(i, cell)| Written::of(&view.fields()[i], cell));
+        let cells = omitted.map(|(i, cell)| Written::of(&view.fields()[i], cell, stop));
         Ok((r.to_string().into(), cells.collect::<Result<_>>()?))
     });
     let witness = Residual(
@@ -187,7 +187,7 @@ fn reassemble(
             .enumerate()
             .map(
                 |(i, field)| match bound.positions.iter().position(|&p| p == i) {
-                    Some(j) => Written::of(field, line.get(j).ok_or(Error::Evidence)?),
+                    Some(j) => Written::of(field, line.get(j).ok_or(Error::Evidence)?, stop),
                     None => omitted.next().ok_or(Error::Evidence),
                 },
             )

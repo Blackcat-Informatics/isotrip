@@ -244,6 +244,33 @@ impl<'a> Meter<'a> {
         self.left.spend(key, n).map_err(Error::Limit)
     }
 
+    /// Require the canonical tree of a value of the declared type. Charge the
+    /// octets and every visit to `Work`, and each value inside it to `Cells`.
+    /// `Scratch` bounds the check, which releases what it held.
+    fn tree(&mut self, text: &str, expression: &isotrip_format::Expression) -> Result<()> {
+        use isotrip_format::Refusal;
+        self.charge(Quantity::Work, text.len())?;
+        let limits = isotrip_core::Limits {
+            items: self.left[Quantity::Work],
+            bytes: self.left[Quantity::Scratch],
+        };
+        let mut budget = limits.start(self.stop);
+        let result = expression.check(text, self.left[Quantity::Digits], &mut budget);
+        self.charge(Quantity::Work, limits.items - budget.remaining().items)?;
+        match result {
+            Ok(value) => self.charge(Quantity::Cells, value.inside()),
+            Err(Refusal::Interrupted(Interrupt::Cancelled)) => {
+                Err(Error::Cancelled(Interrupt::Cancelled))
+            }
+            Err(Refusal::Interrupted(Interrupt::Items)) => Err(Error::Limit(Quantity::Work)),
+            Err(Refusal::Limit("numeric digits")) => Err(Error::Limit(Quantity::Digits)),
+            Err(Refusal::Interrupted(Interrupt::Bytes) | Refusal::Limit(_)) => {
+                Err(Error::Limit(Quantity::Scratch))
+            }
+            Err(_) => Err(Error::Invalid("value outside the declared type")),
+        }
+    }
+
     fn verify(&mut self, limits: &Amounts) {
         self.at = Location::default();
         self.left.set(Quantity::Scratch, limits[Quantity::Scratch]);
@@ -327,6 +354,7 @@ fn domain(cell: &Cell, kind: &Kind, meter: &mut Meter<'_>) -> Result<()> {
                 .then_some(())
                 .ok_or(Error::Invalid("label outside enumeration"))
         }
+        (Cell::Text(text), Kind::Tree(expression)) => meter.tree(text, expression),
         _ => Ok(()),
     }
 }
@@ -351,7 +379,9 @@ fn validate(columns: Columns<'_>, table: &[Row], meter: &mut Meter<'_>) -> Resul
             domain(&row[i], column.kind, meter)?;
             match (&row[i], column.kind) {
                 (Cell::Null, _) if column.nullable => (),
-                (Cell::Text(s), Kind::Text | Kind::Enum(_)) => meter.string(s.len())?,
+                (Cell::Text(s), Kind::Text | Kind::Enum(_) | Kind::Tree(_)) => {
+                    meter.string(s.len())?;
+                }
                 (Cell::Utc(_), Kind::Utc | Kind::Instant)
                 | (Cell::Scaled(_), Kind::Scaled { .. }) => (),
                 (Cell::List(values), Kind::List) => {
@@ -445,6 +475,7 @@ pub fn registry() -> Registry {
         Algorithm::Instant,
         Algorithm::Decimal,
         Algorithm::TextList,
+        Algorithm::ValueTree,
     ])
 }
 
@@ -522,9 +553,11 @@ fn decode(
     for (i, row) in rows.iter().enumerate() {
         meter.stop.check()?;
         for (j, (cell, field)) in row.iter().zip(schema).enumerate() {
-            // Only these kinds declare a range or a set of labels.
-            if matches!(field.kind, Kind::Scaled { .. } | Kind::Enum(_))
-                && let Err(error) = domain(cell, &field.kind, meter)
+            // Only these kinds declare more than their representation holds.
+            if matches!(
+                field.kind,
+                Kind::Scaled { .. } | Kind::Enum(_) | Kind::Tree(_)
+            ) && let Err(error) = domain(cell, &field.kind, meter)
             {
                 meter.at.row = Some(i);
                 meter.at.field = Some(j);

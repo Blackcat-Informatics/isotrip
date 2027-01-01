@@ -159,4 +159,8 @@ impl<'de> ValueReader<'de> for Replay<'_, 'de> {
             None => self.rest.read(path, hint),
         }
     }
+
+    fn bounds(&self) -> isotrip_value::TextBounds<'_> {
+        self.rest.bounds()
+    }
 }

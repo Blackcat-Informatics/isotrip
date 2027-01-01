@@ -156,6 +156,11 @@ names = ['cbor']
 note = 'The bootstrap reads and writes the deterministic typed encoding of a declaration.'
 
 [[package]]
+prefix = 'crates/isotrip-format/src/expression.rs'
+names = ['gpd']
+note = 'It takes the type expressions of a declaration from the crate that holds their typed domain.'
+
+[[package]]
 prefix = 'crates/isotrip-events/src/operation/items.rs'
 names = ['cbor', 'json']
 note = 'The operation recognizes CBOR heads, scalars, tags and magnitudes. Record keys use the JSON member name set.'

@@ -105,6 +105,7 @@ impl Engine<'_, '_> {
         if count > self.bounds.digits {
             Err(Error::Limit("numeric digits"))
         } else {
+            self.widest.set(self.widest.get().max(count));
             Ok(())
         }
     }
@@ -177,7 +178,7 @@ impl Engine<'_, '_> {
         Ok(n)
     }
 
-    pub(super) fn atom(&self, t: &Domain, input: &Json, form: Form) -> Result<Value> {
+    pub(super) fn atom(&mut self, t: &Domain, input: &Json, form: Form) -> Result<Value> {
         let fail = Error::Type("invalid atomic value");
         if matches!(t, Domain::Boolean) {
             return match input {
@@ -195,7 +196,11 @@ impl Engine<'_, '_> {
     }
 
     // CSV cells use the native decimal spelling and spell booleans as text.
-    pub(super) fn text_atom(&self, t: &Domain, text: &str, form: Form) -> Result<Value> {
+    pub(super) fn text_atom(&mut self, t: &Domain, text: &str, form: Form) -> Result<Value> {
+        self.hold::<u8>(text.len())?;
+        if let Domain::Enum(labels) = t {
+            self.search(labels.len())?;
+        }
         Ok(match t {
             Domain::Boolean if matches!(text, "true" | "false") => Value::Boolean(text == "true"),
             Domain::Integer | Domain::Range(..) | Domain::Scaled(..) => {
@@ -227,6 +232,7 @@ impl Engine<'_, '_> {
                 Value::State(text.to_owned())
             }
             Domain::Utc if utc(text) => Value::Utc(text.to_owned()),
+            Domain::Instant if instant(text) => Value::Instant(text.to_owned()),
             Domain::Octets => {
                 // The strict reader admits one spelling of each byte string.
                 let text = text.as_bytes();
@@ -246,21 +252,47 @@ impl Engine<'_, '_> {
         })
     }
 
+    /// Admit the text of a value that its type states as text.
+    fn stated(&mut self, t: &Domain, text: &String) -> Result<()> {
+        self.budget.charge(0, text.len())?;
+        let (valid, refusal) = match t {
+            Domain::Enum(labels) => {
+                self.search(labels.len())?;
+                (labels.contains(text), "unknown state")
+            }
+            Domain::Utc => (utc(text), "invalid UTC second"),
+            Domain::Instant => (instant(text), "invalid UTC millisecond"),
+            _ => (true, ""),
+        };
+        if valid {
+            Ok(())
+        } else {
+            Err(Error::Type(refusal))
+        }
+    }
+
     pub(super) fn render_atom(&mut self, t: &Domain, value: &Value, tree: bool) -> Result<Json> {
-        let s = match (t, value) {
-            (Domain::Boolean, Value::Boolean(b)) => return Ok(Json::Bool(*b)),
+        if let (Domain::Boolean, Value::Boolean(b)) = (t, value) {
+            return Ok(Json::Bool(*b));
+        }
+        let text = self.atom_text(t, value, tree)?;
+        let numeric = matches!(t, Domain::Integer | Domain::Range(..) | Domain::Scaled(..));
+        if tree || !numeric {
+            return Ok(Json::String(text));
+        }
+        Ok(Json::Number(Number::from_lexeme(text).map_err(
+            |_invalid| Error::Type("invalid representative"),
+        )?))
+    }
+
+    /// The text of an atom other than a truth value. The budget admits it once.
+    pub(super) fn atom_text(&mut self, t: &Domain, value: &Value, tree: bool) -> Result<String> {
+        Ok(match (t, value) {
             (Domain::Text, Value::Text(text))
             | (Domain::Utc, Value::Utc(text))
+            | (Domain::Instant, Value::Instant(text))
             | (Domain::Enum(_), Value::State(text)) => {
-                self.budget.charge(0, text.len())?;
-                if let Domain::Enum(labels) = t
-                    && !labels.contains(text)
-                {
-                    return Err(Error::Type("unknown state"));
-                }
-                if matches!(t, Domain::Utc) && !utc(text) {
-                    return Err(Error::Type("invalid UTC second"));
-                }
+                self.stated(t, text)?;
                 text.clone()
             }
             (Domain::Octets, Value::Octets(bytes)) => {
@@ -300,33 +332,25 @@ impl Engine<'_, '_> {
                 t.check_range(n)?;
                 let f = usize::from(scale);
                 let width = if tree { count } else { count.max(f + 1) };
+                let point = !tree && f != 0;
                 self.check_digits(width)?;
-                self.budget.charge(
-                    0,
-                    width + usize::from(n.is_negative()) + usize::from(!tree && f != 0),
-                )?;
-                if tree {
-                    return Ok(Json::String(n.to_string()));
-                }
+                self.budget
+                    .charge(0, width + usize::from(n.is_negative()) + usize::from(point))?;
                 let sign = usize::from(n.is_negative());
-                let mut lexeme = String::with_capacity(sign + width + 1);
+                let mut lexeme = String::with_capacity(sign + width + usize::from(point));
                 if sign != 0 {
                     lexeme.push('-');
                 }
                 lexeme.extend(std::iter::repeat_n('0', width - count));
                 write!(lexeme, "{}", n.abs())
                     .map_err(|_format| Error::Type("invalid representative"))?;
-                if f != 0 {
+                if point {
                     lexeme.insert(sign + width - f, '.');
                 }
-                return Ok(Json::Number(
-                    Number::from_lexeme(lexeme)
-                        .map_err(|_invalid| Error::Type("invalid representative"))?,
-                ));
+                lexeme
             }
             _ => return Err(Error::Type("atom and declaration disagree")),
-        };
-        Ok(Json::String(s))
+        })
     }
 }
 

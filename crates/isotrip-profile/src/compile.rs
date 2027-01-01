@@ -10,6 +10,8 @@ use super::{
     resolve::{self, Closure},
     rule, value,
 };
+use isotrip_format::{Domain, Integer};
+use std::sync::Arc;
 
 impl Profile {
     /// Compile a selected root against an authorized offline store and registered
@@ -71,7 +73,7 @@ impl Profile {
             columns.push(isotrip_format::Column {
                 name: field.name.clone(),
                 nullable: field.nullable,
-                kind: match field.kind {
+                kind: match &field.kind {
                     Kind::Enum(_) => Kind::Text,
                     _ => field.kind.clone(),
                 },
@@ -83,7 +85,7 @@ impl Profile {
             contributions: closure.entries.into(),
             vocabulary,
             limits,
-            charges: m.used,
+            charges: m.charges(),
             codec,
             directions,
             base,
@@ -150,18 +152,52 @@ fn vocabulary_check(
     Ok(())
 }
 
-#[derive(Clone, Copy)]
-struct Interval(i32, i32);
+/// Shared ends, so that a module inherits an interval without a copy of its digits.
+#[derive(Clone)]
+struct Interval(Arc<Integer>, Arc<Integer>);
 
 impl Interval {
-    fn narrow(&mut self, restriction: Self, m: &Meter<'_>) -> Result<()> {
-        self.0 = self.0.max(restriction.0);
-        self.1 = self.1.min(restriction.1);
+    /// The declared interval of a scaled type of any width.
+    fn of(kind: &Kind, m: &mut Meter<'_>) -> Result<Self> {
+        let [low, high] = match kind {
+            Kind::Scaled { low, high, .. } => {
+                [*low, *high].map(|n| Arc::new(Integer::from_i128(n.into())))
+            }
+            Kind::Tree(expression) => match expression.domain() {
+                Domain::Scaled(_, low, high) => [owned(low, m)?, owned(high, m)?].map(Arc::new),
+                _ => return Err(m.schema("bound needs scaled field")),
+            },
+            _ => return Err(m.schema("bound needs scaled field")),
+        };
+        Ok(Self(low, high))
+    }
+
+    fn narrow(&mut self, restriction: &Self, m: &Meter<'_>) -> Result<()> {
+        if restriction.0 > self.0 {
+            self.0 = Arc::clone(&restriction.0);
+        }
+        if restriction.1 < self.1 {
+            self.1 = Arc::clone(&restriction.1);
+        }
         if self.0 > self.1 {
             return Err(m.error(Code::Conflict, "empty interval"));
         }
         Ok(())
     }
+}
+
+/// Copy an end of an interval after its digits are admitted as scratch.
+fn owned(end: &Integer, m: &mut Meter<'_>) -> Result<Integer> {
+    let limbs =
+        usize::try_from(end.limb_len()).map_err(|e| m.limit(Quantity::Scratch).caused(e))?;
+    m.reserve(limbs, size_of::<u64>())?;
+    Ok(end.clone())
+}
+
+/// Read a declared end, after its text is admitted as scratch.
+fn end(text: &str, m: &mut Meter<'_>) -> Result<Arc<Integer>> {
+    m.reserve(1, text.len())?;
+    value::coefficient(text, m, Code::Schema).map(Arc::new)
 }
 
 type Intervals = BTreeMap<usize, Interval>;
@@ -173,12 +209,15 @@ fn specialize(closure: &Closure, fields: &mut [Field], m: &mut Meter<'_>) -> Res
         m.locate(&node.pin, "/imports");
         let mut merged = Intervals::new();
         for &index in &node.imports {
-            for (&field, &parent) in &restrictions[index] {
+            for (&field, parent) in &restrictions[index] {
                 m.add(Quantity::Work, 1)?;
                 if !merged.contains_key(&field) {
                     m.reserve(1, size_of::<(usize, Interval)>())?;
                 }
-                merged.entry(field).or_insert(parent).narrow(parent, m)?;
+                merged
+                    .entry(field)
+                    .or_insert_with(|| parent.clone())
+                    .narrow(parent, m)?;
             }
         }
         let mut local = Intervals::new();
@@ -191,38 +230,32 @@ fn specialize(closure: &Closure, fields: &mut [Field], m: &mut Meter<'_>) -> Res
             let [name, low, high] = tuple(&entry.value, m)?;
             let name = text(name, m)?;
             let index = field_index(fields, name, m)?;
-            let Kind::Scaled {
-                low: lower,
-                high: upper,
-                ..
-            } = fields[index].kind
-            else {
-                return Err(m.schema("bound needs scaled field"));
+            let Interval(a, b) = match merged.get(&index) {
+                Some(inherited) => inherited.clone(),
+                None => Interval::of(&fields[index].kind, m)?,
             };
-            let Interval(a, b) = merged
-                .get(&index)
-                .copied()
-                .unwrap_or(Interval(lower, upper));
-            let constraint = Interval(
-                value::coefficient(text(low, m)?, m, Code::Schema)?,
-                value::coefficient(text(high, m)?, m, Code::Schema)?,
-            );
+            let constraint = Interval(end(text(low, m)?, m)?, end(text(high, m)?, m)?);
             if constraint.0 < a || constraint.1 > b {
                 return Err(m.error(Code::Conflict, "bound outside inherited interval"));
             }
+            if !local.contains_key(&index) {
+                m.reserve(1, size_of::<(usize, Interval)>())?;
+            }
             local
                 .entry(index)
-                .or_insert(constraint)
-                .narrow(constraint, m)?;
+                .or_insert_with(|| constraint.clone())
+                .narrow(&constraint, m)?;
         }
         merged.extend(local);
         restrictions.push(merged);
     }
     if let Some(root) = restrictions.pop() {
         for (index, Interval(a, b)) in root {
-            if let Kind::Scaled { low, high, .. } = &mut fields[index].kind {
-                *low = a;
-                *high = b;
+            // The effective type selects the kind, so a narrowed interval that a
+            // compact coefficient holds gets the compact kind.
+            if let Some(scale) = value::scale(&fields[index].kind) {
+                let (a, b) = (owned(&a, m)?, owned(&b, m)?);
+                fields[index].kind = Kind::of(Domain::Scaled(scale, a, b)).0;
             }
         }
     }

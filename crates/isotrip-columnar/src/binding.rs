@@ -224,9 +224,13 @@ impl Visitor for Meter<'_> {
                 self.decimal(precision, scale, bits, array)?,
             ),
         };
-        self.plan
-            .require_scalar(scalar)
-            .map_err(|_excluded| Fault::Rejected("scalar operation excluded by definition"))?;
+        // A tree is stored as text. The admission of the columns tells them apart.
+        let tree = scalar == Scalar::Text && self.plan.require_scalar(Scalar::Tree).is_ok();
+        if !tree {
+            self.plan
+                .require_scalar(scalar)
+                .map_err(|_excluded| Fault::Rejected("scalar operation excluded by definition"))?;
+        }
         Ok(kind)
     }
 
@@ -321,7 +325,7 @@ impl From<Epoch> for op::Epoch {
 impl From<&Kind> for op::Kind {
     fn from(kind: &Kind) -> Self {
         match kind {
-            Kind::Text | Kind::Enum(_) => Self::Text,
+            Kind::Text | Kind::Enum(_) | Kind::Tree(_) => Self::Text,
             Kind::List => Self::List,
             Kind::Utc | Kind::Instant => Self::Utc,
             Kind::Scaled { scale, .. } => Self::Scaled { scale: *scale },
@@ -459,7 +463,7 @@ fn compare(columns: Columns<'_>, field: &ipc::Field<'_, Kind>) -> op::Result<()>
         return Err(Fault::Invalid("IPC field name or nullability"));
     }
     let agrees = match (&field.kind, col.kind) {
-        (Kind::Text, Kind::Enum(_)) | (Kind::Utc, Kind::Instant) => true,
+        (Kind::Text, Kind::Enum(_) | Kind::Tree(_)) | (Kind::Utc, Kind::Instant) => true,
         (
             Kind::Scaled { scale, .. },
             Kind::Scaled {

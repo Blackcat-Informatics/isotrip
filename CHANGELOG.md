@@ -5,6 +5,48 @@
 
 ## Unreleased
 
+- A language 1 profile admits every type expression of Profile U:
+  `boolean`, `integer`, `range`, `rational`, `octets`, `record`, `choice`,
+  every `sequence` and a `scaled` type of any scale and interval. A type
+  without a compact cell has the new `Kind::Tree`, and its cell is a
+  `Cell::Text` that holds the canonical tree. `Kind`, `Scalar` and
+  `Algorithm` each gain a variant, and `Value` of `isotrip-gpd` gains
+  `Instant`. The projection gains the terms `p:name` and `p:alternative`.
+  The shipped definitions exclude these columns with `E_EXCLUDED`, and
+  their pins keep their values. The definitions `value-pages`,
+  `value-arrays` and `value-records` show how to list `Scalar::Tree`.
+
+- Each value inside a tree counts as a cell. The check of a tree charges
+  its visits and label searches to `Work`, and the heap that it holds to
+  `Scratch`. `Field::parse_cell`, `Field::display_cell` and
+  `display_column` take a digit ceiling and a stop request, which they
+  apply to a column of `Kind::Tree`. A declared type is admitted to
+  `Scratch` by the storage that it keeps and the index that checks its
+  names, before it is built, so a profile with an `enum` type, or a nested
+  `nullable` or `sequence` type, reports a higher cost. An engine without
+  physical operations applies the portable digit ceiling. The bounds of a stored type expression
+  obey the `Digits` ceiling and the stop request of the receiver, which
+  `ValueReader::bounds` of `isotrip-value` gives to a decoder as `TextBounds`.
+  A reader that wraps another one returns the bounds of the inner reader.
+  `ItemCodec` of `isotrip-events` and its `Reader` gain a lifetime parameter,
+  and `ItemCodec::with_bounds` states the bounds. `isotrip_format::stated`
+  returns the code with which a decoder refused a value.
+  The value engine reports an exhausted parser budget as
+  `Error::Interrupted`, where it was `Error::Limit`.
+
+- `isotrip-gpd` reads and writes the canonical and the readable text of a
+  value with `Engine::read_text`, `write_text`, `read_spelling` and
+  `write_spelling`, and a parsed tree with `read_tree`. It also gains
+  `Engine::holding`, `Engine::embedded`,
+  `Engine::widest`, `Value::inside`, `Domain::width`, `Domain::expression`
+  and `Domain::composite`. `isotrip-format` gains `Expression`, which holds
+  a checked type expression, `Spelled`, which holds a value that it read,
+  and `Kind::of`, which selects the kind of a type.
+
+- A `bounds` entry whose ends lie outside a 32-bit coefficient is compared
+  with the inherited interval, and one outside it is refused with
+  `E_CONFLICT`, where it was `E_SCHEMA`.
+
 - `isotrip-value` and `isotrip-tree` spell the body of a JSON string with
   `thin-rust-json` 0.1.4. The written bytes are unchanged.
 

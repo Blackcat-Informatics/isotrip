@@ -76,6 +76,12 @@ fixture = 'crates/isotrip/tests/events-row-groups.parquet'
 note = 'Two declarations of one field, as `utc` and as `instant`, decide whether a file with a fraction of a second converts. The instant keeps its milliseconds to a stream and back, and the `utc` declaration refuses it with `E_TYPE` in both directions. Both declarations convert the same file of whole seconds.'
 
 [[case]]
+id = 'case:profiles:value-types'
+state = 'met'
+fixture = 'crates/isotrip/tests/value-trees.trig'
+note = 'One table of records holds a boolean, an integer beyond 64 bits, a range, a rational, octets, a scaled value beyond 32 bits, a record with an absent member and a present null, a choice and a sequence of sequences. Under supplied definitions it reaches a stream, pages and the same records again, and each file projects the graph of the fixture. The shipped definitions exclude the same columns with `E_EXCLUDED`, and a text of the same length that is not canonical is refused with `E_TYPE`.'
+
+[[case]]
 id = 'case:outline:heading-admission'
 state = 'met'
 fixture = 'crates/isotrip/tests/outline.txt'
