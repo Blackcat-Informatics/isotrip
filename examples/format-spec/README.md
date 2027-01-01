@@ -73,6 +73,89 @@ to fail on warnings. The job uploads the editorial report on a failed
 check, or the diagnostic log if publication stopped earlier. A successful
 run also produces the static site. Deployment stays with the project.
 
+## Ask the native reader
+
+Start at `public/llms.txt` for text links or run the packaged command
+from a site directory. No Node runtime is required. Choose a trusted
+local catalog or supply its independently obtained digest with
+`--catalog-pin`. Use `--catalog PATH` outside the site. The catalog
+selects relative directories. Text and links never select files to open.
+
+```sh
+isotrip-format-spec query list
+isotrip-format-spec query search commit --kind requirement --page docs/v2/P5.md --edition current --json
+isotrip-format-spec query explain P5-5 --edition current
+isotrip-format-spec query implement --actor writer --profile PF-stream --edition current
+isotrip-format-spec query evidence P5-5 --depth 2 --edition current
+isotrip-format-spec query impact P5-5 --edition current
+isotrip-format-spec query compare --base draft --edition current
+```
+
+Use the walkthrough site for the first two commands below and a site or
+check report with a review for the third.
+
+```sh
+isotrip-format-spec query inspect optional --byte 4
+isotrip-format-spec query inspect required --bit 33
+isotrip-format-spec query review --severity warning
+```
+
+Use an exact edition path, title or digest. Resolve full IDs first, then
+local names, then labels. Supply multiple identifiers to batch a lookup.
+Ambiguous results list candidates. Select the full ID to disambiguate.
+Search matches all terms across IDs, labels and bodies, folding ASCII
+case. Use `--role`, `--kind` and `--page` to narrow the search.
+The implementation view selects obligations by subject token or declared
+role and profile page. Check applicability in context. Comparisons match
+requirement IDs only in a common namespace. For independent notes pass
+`--collection DIGEST` for each authorized collection.
+
+Choose `--format markdown`, `--json` or `--format jsonl`. Structured
+answers name the columns once. Zip them with each row. The line stream
+starts with the metadata followed by one row per line. The exact flag
+means the text matches the cited original bytes. Read the role, kind and
+supplement header before attributing authority. Follow the suggested
+queries with the same selection. Include `--expand` to retain all links
+and `--depth N` to change the traversal distance from one hop.
+
+The default page budget is 8192 bytes including metadata. Repeat the same
+request with `--cursor TOKEN` while rows remain. Increase `--budget` if
+a complete record cannot fit. Empty matches, missing IDs, ambiguity,
+unsupported operations and budget exhaustion have distinct statuses.
+Damaged inputs and invalid cursors fail the command. Use `--limit BYTES`
+to change the 16 MiB input part ceiling. Use `--stats` for bytes read.
+The Rust API provides `agent::Library::request` for one query and
+`Library::open` with `query` and `export` for repeated requests.
+Pass an isotrip cancellation token for each operation.
+
+### Ingest offline
+
+```sh
+isotrip-format-spec export --catalog public/catalog.json --out knowledge
+isotrip-format-spec verify knowledge --pin "$TRUSTED_MANIFEST_DIGEST"
+python3 -B ingest.py knowledge "$TRUSTED_MANIFEST_DIGEST" library
+isotrip-format-spec query list --catalog library/catalog.json
+```
+
+Export prints the manifest digest. Transfer it independently with the
+trust information for the catalog. Repeat `--edition` to select a subset.
+The reference importer requires Python 3.11 or later. Supply
+`--prior library` with a fresh destination on the same filesystem to reuse
+verified files by hard link. Keep both libraries immutable. Use
+`--limit 536870912` on export and verification for the large reference
+fixtures. See the [publication contract](../../spec/formats/publication.md)
+for schemas and the proposed MCP interface.
+
+### Measure answer quality
+
+Run `node examples/format-spec/measure.mjs BINARY LIBRARY ATLAS` from
+the repository root with Node 24, the three complete reference editions
+and the 48 mapping assessments. The read-only run takes seconds, starts
+a fresh native process per query and reports response bytes, bytes read,
+latency, query count, source checks and unsupported claims in the tested
+cases. It also checks the linked text pages and the 4096-byte search
+budget against the full Blood response.
+
 ## Explain a file
 
 Run these commands at the repository root with the extracted publisher on

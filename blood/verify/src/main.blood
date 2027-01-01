@@ -30,25 +30,30 @@ priv fn supplement(folder: str, page: str, filter: format_spec.Query) needs { st
     let limits = format_spec.Limits {}
     let pin = std.bytes.to_str(std.sys.Fs.read("$folder/root.sha256")?)?
     let data = std.sys.Fs.read("$folder/directory")?
-    let directory = format_spec.query(data, pin, "", format_spec.Query { supplement: filter.supplement.clone(), edition_pin: filter.edition_pin.clone(), take: 512 }, limits, false)?
+    let directory = format_spec.query(data, pin, "", format_spec.Query { supplement: filter.supplement.clone(), edition_pin: filter.edition_pin.clone(), take: 1 }, limits, false)?
     let request = filter.clone()
     if page == "findings" {
         if directory.total == 1 { return }
         request.base_pin = directory.entries[0].body.clone()
     }
-    for part in directory.entries {
+    let descriptor = format_spec.query(data, pin, "", format_spec.Query { supplement: filter.supplement.clone(), edition_pin: filter.edition_pin.clone(), id: page.clone(), take: 1 }, limits, false)?
+    for part in descriptor.entries {
         if part.id != page { continue }
         let bytes = std.sys.Fs.read("$folder/objects/${part.source}")?
         let rows = format_spec.query(bytes, part.source, page, request, limits, false)?
         if rows.total == 0 { fail format_spec.Refusal { reason: "empty supplement" } }
-        if page == "findings" {
+        if page == "findings" || filter.supplement == "isotrip-agent-1" {
             if "${rows.total}" != part.label { fail format_spec.Refusal { reason: "review count" } }
             let batch = rows.clone()
             let seen: u64 = 0
             while seen < rows.total {
                 if batch.entries.is_empty() { fail format_spec.Refusal { reason: "incomplete review" } }
                 for row in batch.entries {
-                    std.sys.Stdio.eprintln("${row.kind} ${row.source} ${row.start} ${row.body}")
+                    if filter.supplement == "isotrip-agent-1" {
+                        std.sys.Stdio.eprintln("${row.id} ${row.body}")
+                    } else {
+                        std.sys.Stdio.eprintln("${row.kind} ${row.source} ${row.start} ${row.body}")
+                    }
                     seen += 1
                 }
                 if seen < rows.total {
@@ -72,6 +77,11 @@ priv fn supplement(folder: str, page: str, filter: format_spec.Query) needs { st
 }
 
 priv fn verify(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, format_spec.Refusal } {
+    if args.len() == 3 && args[0] == "facts" {
+        let base = std.bytes.to_str(std.sys.Fs.read("${args[1]}/edition/root.sha256")?)?
+        supplement("${args[1]}/agent", args[2], format_spec.Query { supplement: "isotrip-agent-1", edition_pin: base })?
+        return
+    }
     if args.len() == 3 && args[0] == "review" {
         let base = std.bytes.to_str(std.sys.Fs.read("${args[1]}/root.sha256")?)?
         supplement(args[2], "findings", format_spec.Query { supplement: "isotrip-review-1", edition_pin: base })?

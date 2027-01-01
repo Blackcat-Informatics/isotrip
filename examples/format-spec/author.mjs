@@ -19,6 +19,17 @@ function run(success, ...args) {
   assert.equal(result.status, success ? 0 : 1, args.join(' ') + result.stderr)
   return result.stderr
 }
+// The native query, export and verification commands own no runtime dependencies.
+function native(...args) {
+  const result = spawnSync(binary,args,{cwd,encoding:'utf8',env:{PATH:''}})
+  assert.equal(result.status,0,args.join(' ') + result.stderr)
+  return result.stdout
+}
+function query(folder,...args) {
+  const response = JSON.parse(native('query',...args,'--catalog',folder + '/catalog.json','--json'))
+  response.items = response.rows.map(row=>Object.fromEntries(response.columns.map((name,i)=>[name,row[i]])))
+  return response
+}
 try {
   const original = '# Specification\n\n**R-1.** Write a count.\n\nA reader MUST accept X.\n'
   write('one.md', original)
@@ -59,6 +70,9 @@ try {
   const diagnostics = run(false,'check','--standards','--base','public')
   assert.match(diagnostics,/one\.md:7 .*error broken-reference/)
   const findings = dir => JSON.parse(read(dir + '/review.sarif')).runs[0].results
+  assert.ok(query('check','review','--severity','error').items.some(r=>r.kind==='broken-reference'))
+  assert.ok(query('check','review','--severity','warning','--kind','positive-case').items.length)
+  assert.equal(query('check','explain','R-1').status,'unsupported')
   const broken = findings('check').find(r=>r.ruleId==='broken-reference')
   assert.equal(broken.properties.state,'new')
   const region = broken.locations[0].physicalLocation.region
@@ -117,7 +131,7 @@ try {
   assert.deepEqual(statuses, ['interpretation','dispute','translation'])
   function edition(folder,limits) {
     return open({ ...mount(folder+'/edition'), run:options.run, limits,
-      review:mount(folder+'/review'),searchIndex:mount(folder+'/search') })
+      agent:mount(folder+'/agent'),review:mount(folder+'/review'),searchIndex:mount(folder+'/search') })
   }
   const prior = await edition('damaged',{hits:1})
   const items = await Array.fromAsync(prior.findings())
@@ -145,6 +159,32 @@ try {
   assert.match(read('refs/references.tsv'),/optional#example\texample/)
   assert.match(read('guide/print.html'),/<thead>[\s\S]*<th>Bit<\/th>/)
   const guide = await edition('guide',{hits:2})
+  assert.equal(read('guide/edition/root.sha256'),'819ae414bb8b1682ea03f4d67ca4c94876694c503f169f7684ac3a2237e6f5fe')
+  assert.ok(read('guide/llms.txt').includes('agent/overview.md'))
+  const facts = await Array.fromAsync(guide.facts('required'))
+  const bit = query('guide','inspect','required','--bit','33')
+  assert.match(bit.context,/0x55, bit 33 = 0/)
+  const absent = bit.items.find(r=>r.id==='required#field-1-1')
+  assert.equal(absent.fact.refused,true)
+  assert.equal(absent.fact.value,null)
+  assert.deepEqual(absent.fact,facts.find(r=>r.id===absent.id).fact)
+  assert.ok(bit.items.some(r=>r.fact?.admission==='E_EXCLUDED'))
+  const octet = query('guide','inspect','optional','--byte','4')
+  assert.equal(octet.items.filter(r=>r.relation==='overlap').length,4)
+  assert.equal(octet.items[0].fact.admission,'accepted')
+  assert.ok(octet.items.some(r=>r.id==='reading.md#R-1' && r.exact==='yes'))
+  assert.equal(query('guide','explain','example').status,'ambiguous')
+  assert.equal(query('guide','explain','missing').status,'missing')
+  assert.equal(query('guide','search','missing-word').status,'empty')
+  const first = query('guide','search','--kind','field','--budget','1100')
+  assert.ok(first.cursor && first.omitted>0)
+  const rest = query('guide','search','--kind','field','--cursor',first.cursor)
+  assert.equal(rest.items.length,first.omitted)
+  run(false,'query','search','different','--catalog','guide/catalog.json','--cursor',first.cursor)
+  const digest = native('export','--catalog','guide/catalog.json','--out','knowledge').trim()
+  native('verify','knowledge','--pin',digest)
+  write('knowledge/records-0.jsonl','damaged')
+  run(false,'verify','knowledge','--pin',digest)
   const sample = await guide.asset('sample.bin')
   assert.equal(Buffer.from(sample).toString('hex'),'d8ff000055f8')
   assert.equal((await guide.query('optional',{kind:'field',offset:'4'})).total,4)
@@ -177,6 +217,14 @@ try {
   cpSync(resolve(cwd,'guide/edition'),resolve(cwd,'standalone'),{recursive:true})
   run(true,'build',...args,'--base','standalone','--out','edition-only')
   assert.deepEqual(findings('edition-only'),impact)
+  assert.ok(query('changed','review','--kind','stale-evidence').items.some(r=>r.links.includes('rules#result')))
+  run(false,'query','search','--kind','field','--catalog','changed/catalog.json','--cursor',first.cursor)
+  const [wrong] = JSON.parse(read('guide/catalog.json'))
+  wrong.index = {...JSON.parse(read('changed/catalog.json'))[0].index,path:'changed/index'}
+  for (const role of ['review','search','agent']) wrong[role].path='guide/'+role
+  wrong.path='guide/edition'
+  write('stale-index.json',JSON.stringify([wrong]))
+  run(false,'query','explain','R-1','--catalog','stale-index.json')
   assert.ok(impact.some(r=>r.ruleId==='stale-evidence' && r.properties.passage==='rules#result'))
   run(false,'check',...args,'--base','changed','--strict','--out','unchanged')
   assert.deepEqual(findings('unchanged').filter(r=>r.ruleId==='stale-evidence').map(r=>r.properties.state),['persistent'])

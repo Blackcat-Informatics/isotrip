@@ -3,6 +3,7 @@
 
 //! Publish a recipe into a fresh directory.
 mod author;
+mod command;
 mod companion;
 mod review;
 mod sarif;
@@ -15,6 +16,12 @@ use {
 
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
+    if args.first().is_some_and(|a| a == "--help") {
+        return command::help();
+    }
+    if let Some(cmd @ ("query" | "export" | "verify")) = args.first().and_then(|s| s.to_str()) {
+        return command::run(cmd, &args[1..]);
+    }
     if let Some(
         cmd @ ("preview" | "build" | "check" | "init" | "index" | "annotate" | "refs" | "discover"),
     ) = args.first().and_then(|s| s.to_str())

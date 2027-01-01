@@ -244,7 +244,7 @@ fn publication(out: &Path, header: &Row, pin: &str, rows: &[Row], opt: &Options)
 
 fn inline(site: &Path, catalog: &str, wasm: &[u8], limit: usize) -> Result<()> {
     let mut payload = String::new();
-    for folder in ["edition", "index", "review", "search"] {
+    for folder in ["edition", "index", "review", "search", "agent"] {
         let path = site.join(folder);
         let mut keys = vec!["directory".to_owned()];
         for file in fs::read_dir(path.join("objects"))? {
@@ -298,7 +298,22 @@ pub(super) fn build(site: &Path, opt: &Options, cmd: &str) -> Result<()> {
         Ok(())
     })?;
     let missing = publication(site, &header, &pin, &rows, opt)?;
+    let changes = format!(
+        "- [Editorial review and changes]({})\n",
+        setting("changes")?
+    );
     if cmd == "check" {
+        fs::write(
+            site.join("llms.txt"),
+            format!("# {} · Review\n\n{changes}", header[2]),
+        )?;
+        let review = fs::read_to_string(site.join("review/root.sha256"))?;
+        fs::write(
+            site.join(setting("catalog")?),
+            format!(
+                r#"[{{"path":"edition","pin":"{pin}","report_only":true,"review":{{"path":"review","pin":"{review}"}}}}]"#
+            ),
+        )?;
         fs::remove_dir_all(dir)?;
         if missing {
             let count = rows.iter().filter(|r| r[1] == "unresolved-link").count();
@@ -306,6 +321,16 @@ pub(super) fn build(site: &Path, opt: &Options, cmd: &str) -> Result<()> {
         }
         return Ok(());
     }
+    for file in ["agent", "llms.txt"] {
+        fs::rename(dir.join(file), site.join(file))?;
+    }
+    std::io::Write::write_all(
+        &mut fs::OpenOptions::new()
+            .append(true)
+            .open(site.join("llms.txt"))?,
+        changes.as_bytes(),
+    )?;
+    let agent = fs::read_to_string(site.join("agent/root.sha256"))?;
     let index = site.join("index");
     fs::create_dir(&index)?;
     companion::compile(&dir, None, &index, opt.limit)?;
@@ -313,7 +338,7 @@ pub(super) fn build(site: &Path, opt: &Options, cmd: &str) -> Result<()> {
     let search = companion::search(site, &header, &pin, &rows, opt.limit)?;
     let review = fs::read_to_string(site.join("review/root.sha256"))?;
     let catalog = format!(
-        r#"[{{"path":"edition","pin":"{pin}","index":{{"path":"index","pin":"{hash}"}},"review":{{"path":"review","pin":"{review}"}},"search":{{"path":"search","pin":"{search}"}},"print":true}}]"#
+        r#"[{{"path":"edition","pin":"{pin}","index":{{"path":"index","pin":"{hash}"}},"review":{{"path":"review","pin":"{review}"}},"search":{{"path":"search","pin":"{search}"}},"agent":{{"path":"agent","pin":"{agent}"}},"print":true}}]"#
     );
     fs::write(site.join(setting("catalog")?), &catalog)?;
     let wasm = companion::read(&opt.reader, opt.limit)?;

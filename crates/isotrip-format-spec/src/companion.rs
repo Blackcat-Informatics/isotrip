@@ -14,15 +14,7 @@ use thin_rust_sha2::Sha256;
 
 pub(super) type Row = [String; 10];
 
-pub(super) fn read(path: &Path, limit: usize) -> Result<Vec<u8>> {
-    let meta = path
-        .symlink_metadata()
-        .map_err(|e| format!("{}: {e}", path.display()))?;
-    if !meta.is_file() || meta.len() > u64::try_from(limit)? {
-        return Err(format!("file required within byte limit: {}", path.display()).into());
-    }
-    Ok(fs::read(path)?)
-}
+pub(super) use isotrip_format_spec::agent::read;
 
 pub(super) fn hash(bytes: &[u8]) -> String {
     thin_rust_hex::encode(&Sha256::digest(bytes))

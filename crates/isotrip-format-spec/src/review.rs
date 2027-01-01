@@ -480,10 +480,36 @@ pub(super) fn publish(
         );
     }
     companion::save(groups, root, header, &folder, opt.limit)?;
+    changes(out, pin, base_pin, &items)?;
     if let Some(old) = prior {
         super::site::changes(&old.pin, &old.rows, rows, report)?;
     }
     Ok(failed)
+}
+
+fn changes(out: &Path, pin: &str, base_pin: &str, items: &[Finding]) -> Result<()> {
+    let review_pin = fs::read_to_string(out.join("review/root.sha256"))?;
+    let mut text =
+        format!("# Editorial review and changes\n\nEdition {pin} · Review {review_pin}\n\n");
+    if !base_pin.is_empty() {
+        writeln!(text, "Base {base_pin}\n")?;
+    }
+    for item in items {
+        writeln!(
+            text,
+            "## {} · {} · {}\n\n{} [{}..{}) · {}\n\n    {}\n",
+            item.code,
+            item.level,
+            item.state,
+            item.path,
+            item.start,
+            item.end,
+            item.target,
+            item.message.replace('\n', "\n    ")
+        )?;
+    }
+    fs::write(out.join(super::author::setting("changes")?), text)?;
+    Ok(())
 }
 
 fn language<'a>(

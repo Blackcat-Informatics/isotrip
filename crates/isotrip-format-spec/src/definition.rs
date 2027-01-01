@@ -127,6 +127,7 @@ impl Declarations {
             super::encode(&pin.digest)
         );
         let intro = page.push("definition", "definition", &spec.id, &body);
+        intro.fact = Some(super::agent::project(spec.as_ref())?);
         intro.link("source", &format!("assets#{path}"));
         for (index, column) in spec.columns.iter().enumerate() {
             let node = page.push(
@@ -161,6 +162,10 @@ impl Declarations {
                         location.stride_bits
                     ),
                 );
+                node.fact = Some(super::agent::project(&(
+                    field.clone(),
+                    (*location).clone(),
+                ))?);
                 node.link("within", &format!("{key}#definition"));
             }
         }
@@ -186,6 +191,7 @@ impl Declarations {
             ),
         );
         intro.link("source", &format!("assets#{path}"));
+        intro.fact = Some(super::agent::project(map)?);
         for (rel, p) in [("input", &map.source), ("output", &map.target)] {
             intro.link(
                 rel,
@@ -250,6 +256,52 @@ fn describe(info: &FieldInfo<'_>, value: Option<Value<'_>>) -> String {
     }
 }
 
+#[derive(isotrip_value::Model)]
+struct Element {
+    bit_offset: u64,
+    width: u64,
+    masks: Vec<u8>,
+    kind: isotrip_value::layout::KindSpec,
+    big_endian: bool,
+    presence: Option<u32>,
+    present: bool,
+    value: Option<String>,
+    refused: bool,
+}
+
+// Exact decimal integers remain portable across readers with different word sizes.
+fn scalar(v: Value<'_>) -> Result<String> {
+    Ok(match v {
+        Value::Unsigned(n) | Value::Enum(n) | Value::Reference(n) => n.to_string(),
+        Value::Signed(n) => n.to_string(),
+        Value::Scaled(n) => n.to_string(),
+        Value::Boolean(b) => b.to_string(),
+        Value::Bytes(bytes) => super::encode(bytes),
+        _ => return Err("unsupported layout scalar".into()),
+    })
+}
+
+fn example(key: &str, name: &str, path: &str, size: usize, accepted: bool) -> Result<Page> {
+    let result = if accepted {
+        "Accepted"
+    } else {
+        "E_EXCLUDED · absent elements are forbidden"
+    };
+    let title = format!("{path} · {name}");
+    let mut page = Page::new(key, "Walkthrough", &title);
+    let intro = page.push("example", "example", &title, result);
+    intro.fact = Some(super::agent::project(&BTreeMap::from([
+        ("definition", name),
+        (
+            "admission",
+            if accepted { "accepted" } else { "E_EXCLUDED" },
+        ),
+    ]))?);
+    intro.anchor(path, 0..size);
+    intro.link("source", &format!("assets#{path}"));
+    intro.link("definition", &format!("{name}#definition"));
+    Ok(page)
+}
 fn walk(
     binding: &Binding,
     key: &str,
@@ -264,19 +316,12 @@ fn walk(
         sequence: 0,
     };
     let image = binding.draft(bytes, epoch, &stop)?;
-    let result = match binding.present(&image, &stop) {
-        Ok(()) => "Accepted",
-        Err(isotrip_tree::Error::Excluded(_, isotrip_format::Feature::OptionalValue)) => {
-            "E_EXCLUDED · absent elements are forbidden"
-        }
+    let accepted = match binding.present(&image, &stop) {
+        Ok(()) => true,
+        Err(isotrip_tree::Error::Excluded(_, isotrip_format::Feature::OptionalValue)) => false,
         Err(e) => return Err(e.into()),
     };
-    let title = format!("{path} · {name}");
-    let mut page = Page::new(key, "Walkthrough", &title);
-    let intro = page.push("example", "example", &title, result);
-    intro.anchor(path, 0..bytes.len());
-    intro.link("source", &format!("assets#{path}"));
-    intro.link("definition", &format!("{name}#definition"));
+    let mut page = example(key, name, path, bytes.len(), accepted)?;
     let mut remaining = limit;
     let mut earliest = None;
     for field in &binding.declaration()?.layout.schema.fields {
@@ -288,7 +333,7 @@ fn walk(
             let decoded = image.read(handle, index)?;
             let mask = span.mask(range.start);
             let value = describe(&info, decoded);
-            let refused = decoded.is_none() && result != "Accepted";
+            let refused = decoded.is_none() && !accepted;
             let mut body = format!(
                 "{value} · bits [{}, {}) · first byte mask 0x{mask:02x} · {:?} · {} endian",
                 span.bit_offset,
@@ -313,6 +358,17 @@ fn walk(
                 &label,
                 &body,
             );
+            node.fact = Some(super::agent::project(&Element {
+                bit_offset: span.bit_offset,
+                width: span.bits,
+                masks: range.clone().map(|at| span.mask(at)).collect(),
+                kind: field.kind.clone(),
+                big_endian: info.big_endian,
+                presence: info.presence,
+                present: decoded.is_some(),
+                value: decoded.map(scalar).transpose()?,
+                refused,
+            })?);
             node.anchor(
                 path,
                 usize::try_from(range.start)?..usize::try_from(range.end)?,

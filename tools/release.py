@@ -248,6 +248,8 @@ def archive_command(program, version, target, directory, publisher=None):
                 asset = ROOT / "blood/web" / file
                 require(asset.is_file() and not asset.is_symlink(), f"Missing regular asset {file}")
                 archive.add(asset, f"{name}/blood/web/{file}")
+            archive.add(ROOT / "examples/format-spec/ingest.py", f"{name}/ingest.py")
+            archive.add(ROOT / "spec/formats/agent-tools.schema.json", f"{name}/agent-tools.schema.json")
             publisher_guide(archive, name)
     return path
 
@@ -277,6 +279,13 @@ def build_command(version, target, run):
             command = Path(temp) / f"isotrip-{version}-{target}/isotrip-format-spec"
             subprocess.run([command, "preview", "publisher.md"], cwd=command.parent, check=True)
             require((command.parent / "preview/preview.html").is_file(), "Missing preview")
+            preview = command.parent / "preview"
+            native = dict(os.environ, PATH="")
+            subprocess.run([command, "query", "list"], cwd=preview, env=native, check=True)
+            pin = subprocess.check_output([command, "export", "--out", "snapshot"],
+                                          cwd=preview, env=native, text=True).strip()
+            subprocess.run([command, "verify", "snapshot", "--pin", pin],
+                           cwd=preview, env=native, check=True)
     print(archive)
 
 

@@ -13,6 +13,7 @@ async function library(_, limits) {
     }
   }
   const book = await open({run, limits, pin:catalog[0].pin, load:load('edition'),
+    agent:{pin:catalog[0].agent.pin, load:load('agent')},
     review:{pin:catalog[0].review.pin, load:load('review')},
     searchIndex:{pin:catalog[0].search.pin, load:load('search')},
     index:{pin:catalog[0].index.pin, load:load('index')}})
