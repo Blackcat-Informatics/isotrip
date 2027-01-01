@@ -139,13 +139,14 @@ function linkDetails(address, external) {
   const dialog = el('dialog', null, 'link-details')
   const title = external ? 'External link' : 'Link destination'
   dialog.setAttribute('aria-label', title)
-  const url = el('input')
+  const url = el('textarea')
   url.readOnly = true
   url.value = address
   url.setAttribute('aria-label','Destination')
   url.onfocus = () => url.select()
   const actions = el('div', null, 'actions')
   const copy = el('button','Copy link')
+  copy.autofocus = true
   const result = el('span')
   result.setAttribute('role','status')
   copy.onclick = async () => {

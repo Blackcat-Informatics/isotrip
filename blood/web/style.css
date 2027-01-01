@@ -117,9 +117,9 @@ tr.selected td,li.selected{background:var(--mint)}
 .link-details{background:var(--paper);color:var(--ink);padding:1.4rem;border:1px solid var(--line);border-radius:.6rem;max-width:min(32rem,92vw);width:100%}
 .link-details::backdrop{background:rgb(10 30 40 / .42)}
 .link-details h2{margin:0 0 1rem}
-.link-details input{font:.95rem/1.6 var(--mono)}
+.link-details textarea{font:.92rem/1.55 var(--mono);color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:.3rem;padding:.65rem;resize:vertical;min-height:4.6em;max-height:30vh;field-sizing:content;overflow-wrap:anywhere}
 .link-details .actions{flex-wrap:wrap;align-items:center;margin-bottom:.3rem}
-.link-details .actions a{color:var(--ink);background:var(--mint);text-decoration:underline}
+.link-details .actions a{font:inherit;color:var(--ink);background:var(--mint);text-decoration:underline}
 .link-details .actions button:first-child{background:var(--ink);color:var(--paper)}
 .link-details [role=status]{display:block;font-size:.9rem}
 .reading li>input[type=checkbox]{float:left;width:auto;margin:.55em .5em 0 0;accent-color:var(--accent)}
@@ -191,7 +191,7 @@ main:has(>.reading){padding-inline-start:max(2.65rem,3.5vw)}
 .reading .table-frame{margin:1.6rem 0}
 .reading :is(th,td){padding:.65rem .9rem;min-width:5em}
 .reading :is(th,td):first-child{position:relative;padding-inline-start:2.05rem}
-.reading .row-link{position:absolute;left:.12rem;width:1.85rem;text-align:center}
+.reading .row-link{position:absolute;left:.12rem;width:1.85rem;min-height:26px;text-align:center}
 .reading tbody tr:nth-child(even){background:var(--wash)}
 .reading tr.selected td{background:var(--tint)}
 @media(max-width:710px){
