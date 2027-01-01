@@ -124,13 +124,22 @@ priv fn lower(text: str) -> str {
     b.to_str() ?? text.clone()
 }
 
-priv fn matches(e: Entry, q: Query, needle: str, at: u64) -> bool fails { Refusal } {
-    if q.outline {
-        match e.kind {
-            "section" | "fixture" | "layout" | "procedure" | "encoding" | "registry" | "applicability" => (),
-            _ => return false,
+// Classification can change a heading's semantic kind. The publisher gives
+// each heading its own passage, so a multi-block note stays in the body.
+priv fn heading_passage(body: str) -> bool {
+    let count = 0u64
+    let heading = false
+    md.parse_events(body, .Gfm) { batch, mut _inlines =>
+        for block in batch.events {
+            count += 1
+            if block is .Heading { .. } { heading = true }
         }
     }
+    count == 1 && heading
+}
+
+priv fn matches(e: Entry, q: Query, needle: str, at: u64) -> bool fails { Refusal } {
+    if q.outline && !heading_passage(e.body) { return false }
     if q.identifier != "" && e.label != q.identifier { return false }
     if q.id != "" && q.id != e.id || q.kind != "" && q.kind != e.kind { return false }
     if q.source != "" && e.source != q.source { return false }
@@ -219,7 +228,7 @@ priv fn scan(data: [u8], page: str, q: Query, limits: Limits) -> Results fails {
         if matches(e, q, needle, at)? {
             if result.total >= q.skip && result.entries.len() < q.take {
                 if result.entries.is_empty() { result.position = i }
-                if page != "" && q.supplement == "" && e.kind != "case" && e.kind != "asset" && e.kind != "table" {
+                if page != "" && q.supplement == "" && (q.outline || e.kind != "case" && e.kind != "asset" && e.kind != "table") {
                     e.runs = passage(e)
                 }
                 result.entries.push(move e)

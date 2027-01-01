@@ -42,8 +42,8 @@ body. Other Unicode characters match literally. Use decimal strings for
 byte offsets, including values above the exact integer range of browser
 numbers. A result carries the total match count and position of the first
 returned entry before filtering. Use `skip` and `take` for pagination.
-Set `outline` to select candidate section entries, including classified
-headings. Include entries whose first run opens a heading in the outline.
+Set `outline` to select passages that parse as a single Markdown heading.
+A heading keeps its place in the outline under any semantic classification.
 
 A linked entry carries typed links and presentation runs. The shared
 reader parses each passage with Blood's `md` package in GitHub Flavored
@@ -102,7 +102,8 @@ fields. The result's `fieldAt(offset)` returns the narrowest field covering
 the byte, breaking ties in publication order. A gap has no field. In the
 explorer, each field has a color in the byte map and field list. Hover
 over a byte or focus a field link to preview its range. Selection and bit
-offsets stay fixed until activation.
+offsets stay fixed until activation. An empty field shows its offset and
+selects no byte.
 
 For a custom page, ship the wasm file and the three modules
 `reader.mjs`, `worker.mjs` and `host.mjs` beside the catalog. Import

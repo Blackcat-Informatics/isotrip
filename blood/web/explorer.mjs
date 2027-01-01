@@ -467,7 +467,8 @@ async function walkthrough(key, id, signal) {
   let cursor = Number(selected.start), currentField = selected
   const ordinals = new Map(fields.map((field,i)=>[field,i]))
   const keys = new Map()
-  const bounds = field => field.start + '–' + (Number(field.end)-1)
+  const bounds = field => field.start === field.end ? 'Empty at offset ' + field.start :
+    field.start + '–' + (Number(field.end)-1)
   let visible = [], hovered, focused
 
   // Previewing a range never changes the cursor, bit selection or URL.
@@ -483,6 +484,10 @@ async function walkthrough(key, id, signal) {
     for (const [owner,item] of keys) item.classList.toggle('range-active',owner === field)
     for (const bit of bits.children) {
       bit.classList.toggle('range-active',!!field && bit.dataset.field === field.id)
+    }
+    if (field && field.start === field.end) {
+      caption.textContent = (hint ? 'Preview · ' : '') + field.label + ' · ' + bounds(field)
+      return
     }
     const name = field && field !== intro ? field.label + ' · Bytes ' + bounds(field) : 'Unassigned'
     caption.textContent = (hint ? 'Preview ' : 'Offset ') + offset + '   /   0x' + data[offset].toString(16).padStart(2,'0') + '   /   ' + name
@@ -512,14 +517,17 @@ async function walkthrough(key, id, signal) {
     currentField = field
     cursor = offset
     hovered = focused = null
-    if (!grid.querySelector('button[value="' + cursor + '"]')) windowAt(cursor)
+    const empty = field.start === field.end
+    const anchor = Math.min(offset,data.length-1)
+    if (!grid.querySelector('button[value="' + anchor + '"]')) windowAt(offset)
     for (const byte of visible) {
-      const selected = Number(byte.value) === offset
-      byte.setAttribute('aria-pressed',String(selected))
-      byte.tabIndex = selected ? 0 : -1
+      const i = Number(byte.value)
+      byte.setAttribute('aria-pressed',String(!empty && i === offset))
+      byte.tabIndex = i === anchor ? 0 : -1
     }
     bits.replaceChildren()
-    if (bitFields.length) {
+    bitCaption.hidden = empty
+    if (!empty && bitFields.length) {
       bitCaption.textContent = 'Bits of byte ' + offset + ' · 0x' + data[offset].toString(16).padStart(2,'0')
       for (let i=7; i>=0; i--) {
         const position = offset*8+i
@@ -541,7 +549,7 @@ async function walkthrough(key, id, signal) {
     active.replaceChildren(eyebrow('Bytes [' + field.start + ', ' + field.end + ')'), el('h2', field.label), el('p', field.body, 'lead'))
     identify(active.firstElementChild,field,offset)
     for (const other of fields) {
-      if (other.id !== field.id && offset >= other.start && offset < other.end) {
+      if (!empty && other.id !== field.id && offset >= other.start && offset < other.end) {
         const item = row('Also covers byte '+offset+' · '+other.label, {id:other.id, at:offset},
           'Bytes ['+other.start+', '+other.end+')')
         identify(item,other,offset)
@@ -566,9 +574,8 @@ async function walkthrough(key, id, signal) {
     if (grid.childElementCount) {
       const focused = grid.contains(document.activeElement)
       windowAt(cursor)
-      const button = grid.querySelector('button[value="'+cursor+'"]')
       highlight(currentField, cursor)
-      if (focused) button.focus()
+      if (focused) grid.querySelector('[tabindex="0"]')?.focus()
     }
   }
   fit()
@@ -594,6 +601,7 @@ async function walkthrough(key, id, signal) {
   jump.type = 'number'
   jump.min = 0
   jump.max = data.length - 1
+  jump.disabled = !data.length
   jump.setAttribute('aria-label','Go to byte')
   jump.placeholder = 'Go to byte'
   jump.onchange = () => {
@@ -604,14 +612,16 @@ async function walkthrough(key, id, signal) {
     const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -width, ArrowDown: width }[e.key]
     if (!step) return
     e.preventDefault()
-    if (cursor + step < 0 || cursor + step >= data.length) return
-    if (!grid.querySelector('button[value="' + (cursor + step) + '"]')) windowAt(cursor + step)
-    const button = grid.querySelector('button[value="' + (cursor + step) + '"]')
+    const next = Number(e.target.value) + step
+    if (next < 0 || next >= data.length) return
+    if (!grid.querySelector('button[value="' + next + '"]')) windowAt(next)
+    const button = grid.querySelector('button[value="' + next + '"]')
     if (button) { button.focus(); button.click() }
   }
   const offset = Number(requested ?? cursor)
   highlight(selected, Number.isInteger(offset) && offset >= selected.start && offset < selected.end ? offset : cursor)
-  grid.scrollTop = grid.querySelector('[aria-pressed=true]').offsetTop - grid.offsetTop - grid.clientHeight / 2
+  const anchor = grid.querySelector('[tabindex="0"]')
+  if (anchor) grid.scrollTop = anchor.offsetTop - grid.offsetTop - grid.clientHeight / 2
   const actions = el('div', null, 'actions')
   for (const edge of intro.links.filter(e => e.relation !== 'source' && !e.relation.endsWith('example'))) {
     const label = {'first-refusal':'First refusal',case:'Expected result','explained-by':'Explanation',counterpart:'Compare counterpart',definition:'Definition',observation:'Observation','~positive':'Positive case','~negative':'Refusal case'}[edge.relation]
@@ -799,8 +809,8 @@ function passageBlock(entry, selected, section) {
 
 // Consecutive citations can belong to a single list. Nested lists already
 // belong to their parent item in the parsed passage.
-function appendPassage(content, entry, selected, section) {
-  const block = passageBlock(entry, selected, section)
+function appendPassage(content, entry, selected) {
+  const block = passageBlock(entry, selected)
   const list = block.lastElementChild
   if (block.childElementCount !== 2 || !list.matches('ol,ul')) {
     content.append(block)
@@ -839,8 +849,7 @@ async function browse(page, id, params, signal) {
   const doc = !['Assets','Evidence','Corpus'].includes(page.role)
   const content = doc ? el('div', null, 'reading') : view
   if (doc) view.append(content)
-  const headings = doc ? (await allEntries(page.id, { outline:true }, signal)).entries
-    .filter(e => /^h[1-6]$/.test(e.runs[0]?.style)) : []
+  const headings = doc ? (await allEntries(page.id, { outline:true }, signal)).entries : []
   const sections = new Map(headings.map(section => [section.id, heading(section)]))
   const title = entries.find(e => e.id === headings[0]?.id && e.label === page.label && sections.get(e.id).localName === 'h1')
   content.append(eyebrow(page.role + ' / ' + page.id))
@@ -908,7 +917,12 @@ async function browse(page, id, params, signal) {
       view.append(a)
       continue
     }
-    if (entry === title || entry.kind === 'document' || entry.boundary) continue
+    if (entry === title || entry.boundary) continue
+    if (sections.has(entry.id)) {
+      content.append(passageBlock(entry, selected, sections.get(entry.id)))
+      continue
+    }
+    if (entry.kind === 'document') continue
     if (entry.kind === 'table') {
       group = entry
       headerPosition = skip + index + 1
@@ -940,7 +954,7 @@ async function browse(page, id, params, signal) {
       tableRow(table,entry,number,entry === selected || group === selected)
       continue
     }
-    appendPassage(content, entry, selected, sections.get(entry.id))
+    appendPassage(content, entry, selected)
   }
   pager(result.total, skip, take, { page: page.id })
   if (id && doc) view.querySelector('.selected')?.scrollIntoView({ block: 'start' })

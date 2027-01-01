@@ -3,6 +3,7 @@
 
 // Exercise the packaged reader on a local edition, including handoff to annotate.
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -41,10 +42,15 @@ See ${reference('the **field** guide',external)} and ~~old units~~. Keep \`R-1\`
 ${reference('Missing','absent.md')}
 `)
   const project = join(cwd,'format-spec.tsv')
+  const pin = createHash('sha256').update(readFileSync(join(cwd,'sample.bin'))).digest('hex')
   writeFileSync(project,readFileSync(project,'utf8').replace('document\t\tNormative',
     'source\tprofile.md\ndocument\tprofile.md\tProfile\ndocument\t\tNormative').replace('\tReceiver\t','\tReader\t')
     .replace('Consumes the sample',reference('Consult the rule','reading.md#R-1')) +
-    'classify\treading.md\tpresence\tlayout\n')
+    'classify\treading.md\tpresence\tcondition\n' +
+    'page\tboundary\tWalkthrough\tOptional trailer\n' +
+    `node\tboundary\ttop\texample\tTrailer\tRead the payload.\tsample.bin\t0\t6\t${pin}\n` +
+    `node\tboundary\tdata\tfield\tPayload\tSix bytes.\tsample.bin\t0\t6\t${pin}\n` +
+    `node\tboundary\tend\tfield\tTrailer\tNo trailer is present.\tsample.bin\t6\t6\t${pin}\n`)
   writeFileSync(join(cwd,'profile.md'),'# Checks\n\n| ID | `Name` |\n| --- | --- |\n| 1 | `read_all` |\n| 2 | a\\|b |\n| --- | --- |\n')
   publisher('build','--standards')
   publisher('preview','--project','format-spec.tsv')
@@ -148,6 +154,17 @@ ${reference('Missing','absent.md')}
   await scan(320)
   await go('page=reading')
   assert.match(await main.locator('figure').innerText(),/offset 32 bits/)
+  await go('page=boundary')
+  const trailer = main.locator('.field-key a').filter({hasText:'Trailer'})
+  await trailer.hover()
+  assert.match(await main.locator('.board p').innerText(),/Trailer · Empty at offset 6/)
+  assert.equal(await main.locator('.hex [aria-pressed=true]').getAttribute('value'),'0')
+  assert.equal(await main.locator('.hex .mark').count(),0)
+  await trailer.click()
+  await main.getByText('No trailer is present.').waitFor()
+  assert.equal(await main.locator('.hex [aria-pressed=true]').count(),0)
+  await main.locator('.hex button[tabindex="0"]').press('Enter')
+  assert.equal(await main.locator('.hex [aria-pressed=true]').getAttribute('value'),'5')
   await go('page=optional')
   for (let i=0;i<6;i++) {
     await page.locator('.hex button[value="'+i+'"]').click()
@@ -177,6 +194,7 @@ ${reference('Missing','absent.md')}
     await page.getByLabel('Evidence IRI').fill('urn:test:evidence')
     await page.getByLabel('Local note').fill('Interpretation of '+id)
   }
+  assert.equal(await main.locator('.contents [aria-current=location]').textContent(),'Presence')
   await page.evaluate(()=>{
     const write = Storage.prototype.setItem
     Storage.prototype.setItem = function(key,value) {
