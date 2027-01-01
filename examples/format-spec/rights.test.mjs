@@ -12,10 +12,20 @@ test('single and grouped notices retain the rights holder and full license expre
     { name: 'License', value: 'MIT OR Apache-2.0' }]
   const body = '# Licensing\n\n```text\n' + lines[1] + '\n```'
   const separate = lines.map(line => '<!-- ' + line + ' -->')
-  for (const entries of [separate, ['<!--', ...lines, '-->']]) {
-    assert.deepEqual(notices(entries.join('\r\n') + '\r\n' + body), { tags, body })
-    assert.deepEqual(entries.map(text => noticeEntry({ kind: 'paragraph', body: text })).filter(Boolean), tags)
+  const values = fields => fields.map(({ name, value }) => ({ name, value }))
+  for (const entries of [separate, ['<!--', ...lines, '-->'], ['<!-- ' + lines[0], lines[1] + ' -->']]) {
+    const source = entries.join('\r\n') + '\r\n' + body
+    const header = notices(source)
+    assert.deepEqual(values(header.tags), tags)
+    assert.equal(header.body, body)
+    for (const kind of ['paragraph', 'rationale']) {
+      const entry = { kind, start: 0, end: Buffer.byteLength(source) }
+      const notice = noticeEntry(entry, header)
+      assert.deepEqual(values(notice.tags), tags)
+      assert.equal(notice.body, body)
+      assert.equal(noticeEntry({ ...entry, start: header.end }, header), null)
+    }
+    assert.equal(noticeEntry({ kind: 'code', start: 0 }, header), null)
   }
-  assert.equal(noticeEntry({ kind: 'code', body: lines[1] }), null)
   assert.equal(notices('<!-- editorial comment -->\n' + body).tags.length, 0)
 })

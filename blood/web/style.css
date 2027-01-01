@@ -101,4 +101,4 @@ pre{padding:1rem;background:#eef1eb;overflow:auto;max-height:56vh}
 textarea{width:100%;min-height:8em;font:inherit}
 .rights{display:flex;align-items:baseline;gap:.65rem;overflow-wrap:anywhere;font-size:.95rem}
 .rights strong{background:var(--mint);color:var(--ink);border-radius:.35rem;padding:.15rem .55rem}
-@media print{header,aside,#rail,#status,button{display:none}.shell{display:block}main{padding:0}pre{white-space:pre-wrap}}
+@media print{header,aside,#rail,#status,button:not(.hex button){display:none}.hex{max-height:none;overflow:visible}.shell{display:block}main{padding:0}pre{white-space:pre-wrap}}

@@ -10,18 +10,20 @@ let host, task, pin, book, theme
 const settings = () => host.catalog.find(item => item.pin === pin).reader ?? {}
 // Filtered searches can return only one line of a split comment. Resolve
 // candidates against the complete, authenticated source before styling them.
-async function passages(reader, page, entries, signal) {
-  const candidate = entry => entry.kind === 'paragraph' &&
-    (noticeEntry(entry) || ['<!--', '-->'].includes(entry.body.trim()))
-  if (!entries.some(candidate)) return entries
-  const source = await reader.asset(page, signal)
-  const { body } = notices(new TextDecoder('utf-8', { fatal: true }).decode(source))
-  const end = source.length - new TextEncoder().encode(body).length
+async function passages(reader, entries, signal) {
+  const headers = new Map()
+  for (const entry of entries) {
+    if (!entry.source || headers.has(entry.source) || !['paragraph', 'rationale'].includes(entry.kind)
+        || !/<!--|-->|SPDX-/.test(entry.body)) continue
+    const source = await reader.asset(entry.source, signal)
+    headers.set(entry.source, notices(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(source)))
+  }
   return entries.map(entry => {
-    if (!candidate(entry) || Number(entry.start) >= end) return entry
-    const field = noticeEntry(entry)
-    const label = field ? noticeText(field) : 'Document metadata'
-    return { ...entry, field, label, body: label, boundary: !field }
+    const header = headers.get(entry.source)
+    const notice = header && noticeEntry(entry, header)
+    if (!notice) return entry
+    const label = [...notice.tags.map(noticeText), notice.body].filter(Boolean).join(' · ')
+    return { ...entry, notice, label: label || 'Document metadata', body: label, boundary: !label }
   })
 }
 function rights({ name, value }) {
@@ -106,7 +108,10 @@ function navigation(key) {
   rail.replaceChildren(list)
 }
 function prose(node, entry) {
-  if (entry.field) { node.append(rights(entry.field)); return }
+  if (entry.notice) {
+    node.append(...entry.notice.tags.map(rights), entry.notice.body)
+    return
+  }
   if (!entry.runs.length) { node.append(entry.body); return }
   for (const run of entry.runs) {
     const span = el(['strong','code'].includes(run.style) ? run.style : 'span')
@@ -374,7 +379,7 @@ async function comparison(page, id, params, signal) {
       const column = el('div')
       column.append(eyebrow(reader.edition.label))
       if (target) {
-        const [entry] = await passages(reader, pageKey(target), [await reader.lookup(target, signal)], signal)
+        const [entry] = await passages(reader, [await reader.lookup(target, signal)], signal)
         const paragraph = el('div', null, 'lead')
         if (digest === pin) prose(paragraph, entry)
         else paragraph.append(entry.body)
@@ -405,7 +410,7 @@ async function browse(page, id, params, signal) {
     skip = Math.floor(at.position / take) * take
   }
   const result = await book.query(page.id, { skip, take }, signal)
-  const entries = await passages(book, page.id, result.entries, signal)
+  const entries = await passages(book, result.entries, signal)
   const selected = entries.find(e => e.id === id) ?? entries[0]
   if (!selected) throw Error('No entries at this position')
   view.append(eyebrow(page.role + ' / ' + page.id), el('h1', page.label))
@@ -470,7 +475,8 @@ async function browse(page, id, params, signal) {
 }
 async function search(params, signal) {
   const text = params.get('find')
-  if (book.indexed && text && !params.has('full') && !params.has('role') && !params.has('kind')) {
+  const fieldsToMatch = ['source', 'offset', 'relation', 'target']
+  if (book.indexed && text && !['full', 'role', 'kind', ...fieldsToMatch].some(name => params.has(name))) {
     const skip = Number(params.get('skip') || 0)
     const { entries, total } = await book.exact(text, { signal, skip, take: 30 })
     if (total) {
@@ -490,7 +496,7 @@ async function search(params, signal) {
   filters.append(roleChoice, kindChoice)
   const compound = {}
   const fields = {}
-  for (const name of ["source","offset","relation","target"]) {
+  for (const name of fieldsToMatch) {
     const field = fields[name] = el("input")
     field.placeholder = name
     field.setAttribute("aria-label",name)
@@ -527,9 +533,9 @@ async function search(params, signal) {
     section.open = total - group.total < 24
     section.append(el('summary', group.page.label + ' · ' + group.total))
     async function append(items) {
-      for (const entry of await passages(book, group.page.id, items, signal)) {
+      for (const entry of await passages(book, items, signal)) {
         section.append(row(entry.label, { id: entry.id },
-          entry.field || entry.boundary ? 'Document metadata' : entry.kind + ' · ' + entry.body.slice(0, 100)))
+          entry.notice ? 'Document metadata' : entry.kind + ' · ' + entry.body.slice(0, 100)))
       }
     }
     await append(group.entries)

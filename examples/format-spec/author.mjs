@@ -31,6 +31,10 @@ try {
   assert.match(printed, /License<\/strong> · MIT OR Apache-2.0/)
   assert.doesNotMatch(printed, /SPDX-|&lt;!--|--&gt;/)
   assert.doesNotMatch(read('notice-preview/preview.html'), /from '\.\/rights\.mjs'/)
+  write('joined.md', '<!-- SPDX-FileCopyrightText: Example\nSPDX-License-Identifier: MIT -->\nKeep this text.\n')
+  run(true, 'preview', 'joined.md', '--out', 'joined')
+  assert.match(read('joined/print.html'), /License<\/strong> · MIT[\s\S]*Keep this text\./)
+  assert.doesNotMatch(read('joined/print.html'), /SPDX-|&lt;!--|--&gt;/)
   run(true, 'init', '.')
   run(false, 'build')
   const project = read('format-spec.tsv').replace(/^edition.*$/m,

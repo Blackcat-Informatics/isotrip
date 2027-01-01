@@ -258,48 +258,57 @@ fn rights_field(line: &str) -> Option<(&'static str, &str)> {
 
 // Consume only complete leading comments so a literal example stays intact.
 fn rights_header(rows: &[Row], report: &mut String) -> Result<usize> {
-    let Some(first) = rows.first().filter(|r| r[1] == "paragraph") else {
+    let Some(first) = rows.first() else {
         return Ok(0);
     };
-    let line = first[3].trim();
-    let mut fields = Vec::new();
-    let count = if line == "<!--" {
-        for row in &rows[1..] {
-            if row[1] != "paragraph" || row[4] != first[4] || row[3].trim() == "-->" {
+    let mut rendered = String::new();
+    let mut open = false;
+    let mut fields = 0;
+    for (index, row) in rows.iter().enumerate() {
+        if !matches!(row[1].as_str(), "paragraph" | "rationale") || row[4] != first[4] {
+            break;
+        }
+        let mut text = row[3].trim();
+        let mut content = String::new();
+        loop {
+            if !open {
+                let Some(rest) = text.strip_prefix("<!--") else {
+                    return Ok(0);
+                };
+                text = rest;
+                open = true;
+                fields = 0;
+            }
+            let (lines, after) = text
+                .split_once("-->")
+                .map_or((text, None), |(a, b)| (a, Some(b)));
+            for line in lines.trim().lines() {
+                let Some((name, value)) = rights_field(line) else {
+                    return Ok(0);
+                };
+                write!(content, "<strong>{name}</strong> · {}<br>", escape(value))?;
+                fields += 1;
+            }
+            let Some(rest) = after else { break };
+            if fields == 0 {
+                return Ok(0);
+            }
+            open = false;
+            text = rest.trim();
+            if !text.starts_with("<!--") {
+                content.push_str(&escape(text));
                 break;
             }
-            let Some(field) = rights_field(&row[3]) else {
-                return Ok(0);
-            };
-            fields.push((&row[0], field));
         }
-        if fields.is_empty()
-            || !rows
-                .get(fields.len() + 1)
-                .is_some_and(|r| r[1] == "paragraph" && r[4] == first[4] && r[3].trim() == "-->")
-        {
-            return Ok(0);
+        if !content.is_empty() {
+            writeln!(rendered, "<p id=\"{}\">{content}</p>", escape(&row[0]))?;
         }
-        fields.len() + 2
-    } else if let Some(field) = line
-        .strip_prefix("<!--")
-        .and_then(|s| s.strip_suffix("-->"))
-        .and_then(rights_field)
-    {
-        fields.push((&first[0], field));
-        1
-    } else {
-        return Ok(0);
-    };
-    for (id, (name, value)) in fields {
-        writeln!(
-            report,
-            "<p id=\"{}\"><strong>{name}</strong> · {}</p>",
-            escape(id),
-            escape(value)
-        )?;
+        if !open {
+            report.push_str(&rendered);
+            return Ok(index + 1);
+        }
     }
-    Ok(count)
+    Ok(0)
 }
 
 fn publication(out: &Path, header: &Row, pin: &str, rows: &[Row], opt: &Options) -> Result<usize> {
