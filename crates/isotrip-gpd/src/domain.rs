@@ -279,6 +279,7 @@ impl Engine<'_, '_> {
     fn named(&mut self, kind: &str, args: &[Json], depth: usize) -> Result<Domain> {
         let mut names = BTreeSet::new();
         let (mut labels, mut fields, mut choices) = (Vec::new(), Vec::new(), Vec::new());
+        // The index of names holds one entry for each argument while the type is built.
         self.hold::<&str>(args.len())?;
         match kind {
             "enum" => {
@@ -304,8 +305,6 @@ impl Engine<'_, '_> {
                     .ok_or(Error::Schema("empty component"))?
             };
             let key = name(key)?;
-            // The index holds one entry for each name, in addition to the name itself.
-            self.hold::<&str>(1)?;
             if !names.insert(key) {
                 return Err(Error::Schema("duplicate label or name"));
             }

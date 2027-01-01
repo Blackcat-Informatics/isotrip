@@ -21,20 +21,27 @@
   `Scratch`. `Field::parse_cell`, `Field::display_cell` and
   `display_column` take a digit ceiling and a stop request, which they
   apply to a column of `Kind::Tree`. A declared type is admitted to
-  `Scratch` by the storage that it keeps, before it is built, so a profile
-  with an `enum` type, or a nested `nullable` or `sequence` type, reports a
-  higher cost. An engine without physical operations
-  applies the portable digit ceiling. The bounds of a stored type expression
+  `Scratch` by the storage that it keeps and the index that checks its
+  names, before it is built, so a profile with an `enum` type, or a nested
+  `nullable` or `sequence` type, reports a higher cost. An engine without
+  physical operations applies the portable digit ceiling. The bounds of a stored type expression
   obey the `Digits` ceiling and the stop request of the receiver, which
   `ValueReader::bounds` of `isotrip-value` gives to a decoder as `TextBounds`.
   A reader that wraps another one returns the bounds of the inner reader.
   `ItemCodec` of `isotrip-events` and its `Reader` gain a lifetime parameter,
   and `ItemCodec::with_bounds` states the bounds. `isotrip_format::stated`
   returns the code with which a decoder refused a value.
-  `isotrip-gpd` gains `Engine::holding`, `Engine::embedded`,
-  `Engine::widest`, `Value::inside` and `Domain::width`. The value engine reports an
-  exhausted parser budget as `Error::Interrupted`, where it was
-  `Error::Limit`.
+  The value engine reports an exhausted parser budget as
+  `Error::Interrupted`, where it was `Error::Limit`.
+
+- `isotrip-gpd` reads and writes the canonical and the readable text of a
+  value with `Engine::read_text`, `write_text`, `read_spelling` and
+  `write_spelling`, and a parsed tree with `read_tree`. It also gains
+  `Engine::holding`, `Engine::embedded`,
+  `Engine::widest`, `Value::inside`, `Domain::width`, `Domain::expression`
+  and `Domain::composite`. `isotrip-format` gains `Expression`, which holds
+  a checked type expression, `Spelled`, which holds a value that it read,
+  and `Kind::of`, which selects the kind of a type.
 
 - A `bounds` entry whose ends lie outside a 32-bit coefficient is compared
   with the inherited interval, and one outside it is refused with

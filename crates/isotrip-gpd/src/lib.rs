@@ -241,8 +241,7 @@ impl<'a, 'stop> Engine<'a, 'stop> {
     }
 }
 
-/// Append `text` between quotation marks, as a type expression spells a name.
-/// Write a label as the compact writer does, without storing it.
+/// Write `text` between quotation marks with the escapes of the compact writer.
 fn quote(out: &mut impl fmt::Write, text: &str) -> fmt::Result {
     out.write_char('"')?;
     try_escape_body(text, json::Format::COMPACT.escapes, |part| {
