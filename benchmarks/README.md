@@ -87,16 +87,16 @@ flags: -D warnings
 
 | Window | Allocation calls | Requested bytes | Retained bytes | Peak working bytes |
 | --- | ---: | ---: | ---: | ---: |
-| `rdf-csv export` | 17,522 | 3,211,985 | 1,519,502 | 2,002,182 |
-| `rdf-csv ledger` | 137 | 8,747,782 | 2,482,060 | 3,669,428 |
-| `rdf-json export` | 32,928 | 7,097,446 | 1,621,914 | 2,104,594 |
-| `rdf-json ledger` | 137 | 8,760,110 | 2,490,274 | 3,673,535 |
-| `csv-json export` | 18,636 | 6,624,781 | 69,412 | 1,424,588 |
-| `csv-json ledger` | 40 | 10,788 | 3,510 | 3,905 |
-| `parquet-csv export` | 253 | 46,190 | 9,456 | 11,185 |
-| `parquet-csv ledger` | 108 | 45,158 | 14,538 | 16,755 |
-| `parquet-two-outputs export` | 672 | 126,293 | 192 | 28,465 |
-| `view-trig export` | 30,120 | 27,823,530 | 2,085,580 | 8,274,849 |
+| `rdf-csv export` | 17,587 | 3,119,046 | 1,523,583 | 1,957,167 |
+| `rdf-csv ledger` | 86,261 | 12,668,897 | 1,048,576 | 2,330,590 |
+| `rdf-json export` | 32,993 | 7,004,553 | 1,625,997 | 2,059,581 |
+| `rdf-json ledger` | 86,261 | 12,670,975 | 1,048,576 | 2,332,654 |
+| `csv-json export` | 18,700 | 6,629,424 | 73,495 | 1,428,447 |
+| `csv-json ledger` | 143 | 33,310 | 2,048 | 9,681 |
+| `parquet-csv export` | 323 | 51,611 | 13,537 | 15,842 |
+| `parquet-csv ledger` | 484 | 87,854 | 8,192 | 22,419 |
+| `parquet-two-outputs export` | 808 | 137,173 | 192 | 37,317 |
+| `view-trig export` | 30,133 | 27,826,555 | 2,087,749 | 8,277,634 |
 | `view-trig freeze` | 29 | 1,380,751 | 1,153,742 | 1,234,585 |
 | `view-trig reopen` | 17,665 | 16,034,745 | 1,153,742 | 6,190,029 |
 | `view-trig compare` | 10,358 | 5,997,354 | 0 | 5,000,900 |

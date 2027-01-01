@@ -1,6 +1,6 @@
 {
   "name": "isotrip",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "license": "MIT OR Apache-2.0 OR MulanPSL-2.0",
   "description": "Verify preservation and recover data across formats with the isotrip WebAssembly engine",
   "repository": {
