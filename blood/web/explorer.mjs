@@ -117,7 +117,7 @@ async function allEntries(page, filter, signal) {
   }
 }
 function destination(entry, href) {
-  if (!entry.source || href.includes(':') || href.startsWith('/')) return
+  if (href.includes(':') || href.startsWith('/')) return
   const [file, fragment = 'top'] = href.split('#')
   const path = entry.source.split('/')
   if (file) {
@@ -178,14 +178,24 @@ function inlineText(node, entry, runs) {
         } else write(parent, begin, at, true)
       } else if (math) {
         const span = el('span', null, 'math')
-        span.setAttribute('role','math')
-        for (const part of math.split(/(\^\{[^}]+\})/)) {
-          span.append(part.startsWith('^{') ? el('sup',part.slice(2,-1)) : part)
+        let pos = begin + 1
+        for (const power of math.matchAll(/\^\{([^}]+)\}/g)) {
+          const mark = begin + 1 + power.index
+          write(span, pos, mark, inLink)
+          const sup = el('sup')
+          pos = mark + power[0].length
+          write(sup, mark + 2, pos - 1, inLink)
+          span.append(sup)
         }
+        write(span, pos, at - 1, inLink)
+        // The math role hides interactive descendants from assistive technology.
+        if (!span.querySelector('a')) span.setAttribute('role','math')
         parent.append(span)
       } else if (note) {
         const sup = el('sup')
-        sup.append(inLink ? note : link(note, { find: m[0] + ':', source: entry.source, full: 1 }))
+        const target = inLink ? sup : link(null, { find: m[0] + ':', source: entry.source, full: 1 })
+        write(target, begin + 2, at - 1, true)
+        if (!inLink) sup.append(target)
         parent.append(sup)
       } else if (star || under) {
         const emphasis = el('em')
@@ -205,22 +215,30 @@ function inlineText(node, entry, runs) {
   } else render(node, text, 0)
 }
 
-function prose(node, entry, prefix = 0) {
+function prose(node, entry) {
   if (entry.notice) {
     node.append(...entry.notice.tags.map(rights))
     entry = { ...entry, ...entry.notice }
   }
-  const runs = entry.runs.length ? entry.runs : [{ text: entry.body }]
-  inlineText(node, entry, prefix ? runs.map((run,i) =>
-    i ? run : { ...run, text: run.text.slice(prefix) }) : runs)
+  inlineText(node, entry, entry.runs.length ? entry.runs : [{ text: entry.body }])
 }
-function sectionLabel(entry) {
-  if (!entry.runs.length) return entry.label
-  return entry.runs.map(run => run.text).join('').replace(/^#{1,6}[ \t]+/, '')
+
+function heading(entry) {
+  const marker = /^\uFEFF? {0,3}(#{1,6})[ \t]+/.exec(entry.body)
+  if (!marker) return el('h2', entry.label)
+  const node = el('h' + marker[1].length)
+  const runs = entry.runs.length ? entry.runs.slice() : [{ text: entry.body }]
+  runs[0] = { ...runs[0], text: runs[0].text.slice(marker[0].length) }
+  const last = runs.at(-1)
+  if (!last.style && /[ \t]#+\s*$/.test(entry.body)) {
+    runs[runs.length-1] = { ...last, text: last.text.trimEnd().replace(/#+$/, '').trimEnd() }
+  }
+  inlineText(node, entry, runs)
+  return node
 }
 
 function inspect(e, sections = new Map()) {
-  const label = sections.get(e.id) ?? (isTableRow(e) ? cells(e).map(cellLabel).join(' · ') : e.label)
+  const label = sections.get(e.id)?.textContent ?? (isTableRow(e) ? cells(e).map(cellLabel).join(' · ') : e.label)
   related.replaceChildren(eyebrow(e.role + ' / ' + e.kind), el('h2', label))
   const citation = el('details')
   const cite = el('a','Download citation')
@@ -288,7 +306,7 @@ function inspect(e, sections = new Map()) {
         area.append(section)
       }
       const key = pageKey(id)
-      const label = sections.get(id) ?? (local(id) === 'top' ? book.descriptor(key).label :
+      const label = sections.get(id)?.textContent ?? (local(id) === 'top' ? book.descriptor(key).label :
         rel === '~governed-by' ? book.descriptor(key).label + ' · ' + local(id) : local(id))
       const a = link(/-[a-f0-9]{16,}$|^[a-f0-9]{64}$/.test(label) ?
         book.descriptor(key).label + ' · ' + label.split('-')[0].replace(/^[a-f0-9]{64}$/,'Reference') : label, { id })
@@ -664,15 +682,11 @@ function appendList(content, lists, entry, selected, marker) {
   }
 }
 
-function passageBlock(entry, selected) {
+function passageBlock(entry, selected, section) {
   const block = el('article', null, entry === selected ? 'selected' : '')
   block.append(permalink(entry))
   if (['section','fixture','layout','procedure','encoding','registry','applicability'].includes(entry.kind)) {
-    const marker = /^(#{1,6})[ \t]+/.exec(entry.body)
-    const heading = el('h' + Math.max(2, marker?.[1].length ?? 2))
-    if (marker) prose(heading, entry, marker[0].length)
-    else heading.append(entry.label)
-    block.append(heading)
+    block.append(section ?? heading(entry))
   } else if (['grammar','diagram'].includes(entry.kind)) {
     const pre = el('pre')
     pre.tabIndex = 0
@@ -713,19 +727,11 @@ async function browse(page, id, params, signal) {
   const content = doc ? el('div', null, 'reading') : view
   if (doc) view.append(content)
   const headings = doc ? (await allEntries(page.id, { kind: 'section' }, signal)).entries : []
-  const sections = new Map(headings.map(section => [section.id, sectionLabel(section)]))
-  const title = entries.find(e => e.id === headings[0]?.id && e.label === page.label && /^#\s/.test(e.body))
-  const h1 = el('h1')
+  const sections = new Map(headings.map(section => [section.id, heading(section)]))
+  const title = entries.find(e => e.id === headings[0]?.id && e.label === page.label && sections.get(e.id).localName === 'h1')
   content.append(eyebrow(page.role + ' / ' + page.id))
-  if (title) {
-    const block = el('article', null, selected === title ? 'selected' : '')
-    prose(h1, title, /^#\s+/.exec(title.body)[0].length)
-    block.append(permalink(title), h1)
-    content.append(block)
-  } else {
-    h1.append(headings[0]?.label === page.label ? sections.get(headings[0].id) : page.label)
-    content.append(h1)
-  }
+  if (title) content.append(passageBlock(title, selected, sections.get(title.id)))
+  else content.append(el('h1', headings[0]?.label === page.label ? sections.get(headings[0].id).textContent : page.label))
   inspect(selected, sections)
   if (selected.kind === 'case') {
     const target = selected.links.find(e => e.relation === 'expectation')
@@ -739,7 +745,7 @@ async function browse(page, id, params, signal) {
     if (sections.size) {
       const contents = el('details', null, 'contents')
       contents.append(el('summary', 'Sections in this document'))
-      for (const [id,label] of sections) contents.append(row(label, { id }))
+      for (const [id,node] of sections) contents.append(row(node.textContent, { id }))
       const outline = contents.cloneNode(true)
       outline.open = true
       rail.querySelector('a[aria-current=page][href*="page="]')?.after(outline)
@@ -815,7 +821,7 @@ async function browse(page, id, params, signal) {
       continue
     }
     lists.length = 0
-    content.append(passageBlock(entry, selected))
+    content.append(passageBlock(entry, selected, sections.get(entry.id)))
   }
   pager(result.total, skip, take, { page: page.id })
   if (id && doc) view.querySelector('.selected')?.scrollIntoView({ block: 'start' })

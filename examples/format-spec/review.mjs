@@ -19,8 +19,8 @@ try {
   reading(cwd)
   const publisher = (...args) => execFileSync(resolve(binary), args, {cwd})
   const doc = join(cwd,'reading.md')
-  writeFileSync(doc,readFileSync(doc,'utf8') + `
-### Check \`units\`
+  writeFileSync(doc,'  ' + readFileSync(doc,'utf8') + `
+  ### ${reference('Check *units*','#R-1')} and \`#\` ###
 
 THE READING. Follow *${reference('the _rule_','#R-1')}* with care. Keep \`*literal*\` intact.
 
@@ -31,11 +31,16 @@ THE READING. Follow *${reference('the _rule_','#R-1')}* with care. Keep \`*liter
 > Use **both** fields.
 > Keep the result.
 
+# Further checks
+
+Use **$R-1^{2}$** with **[^unit]**.
+
 ${reference('Missing','absent.md')}
 `)
   const project = join(cwd,'format-spec.tsv')
   writeFileSync(project,readFileSync(project,'utf8').replace('document\t\tNormative',
-    'source\tprofile.md\ndocument\tprofile.md\tProfile\ndocument\t\tNormative').replace('\tReceiver\t','\tReader\t'))
+    'source\tprofile.md\ndocument\tprofile.md\tProfile\ndocument\t\tNormative').replace('\tReceiver\t','\tReader\t')
+    .replace('Consumes the sample',reference('Consult the rule','reading.md#R-1')))
   writeFileSync(join(cwd,'profile.md'),'# Checks\n\n| ID | `Name` |\n| --- | --- |\n| 1 | `read_all` |\n| 2 | a\\|b |\n| --- | --- |\n')
   publisher('build','--standards')
   publisher('preview','--project','format-spec.tsv')
@@ -85,9 +90,17 @@ ${reference('Missing','absent.md')}
   assert.equal(await main.locator('thead th').count(),2)
   assert.equal(await main.locator('thead code').innerText(),'Name')
   assert.equal(await main.locator('tbody td').last().innerText(),'---')
-  await go('page=reading.md')
+  await go('page=rules')
+  await main.getByRole('link',{name:'Consult the rule'}).click()
+  await main.locator('article.selected').filter({hasText:'R-1.'}).waitFor()
   assert.equal(await main.getByRole('heading',{name:'Reading a sample',exact:true}).count(),1)
-  assert.equal(await main.locator('h3 code').innerText(),'units')
+  assert.deepEqual(await main.locator('h1').allTextContents(),['Reading a sample','Further checks'])
+  assert.equal(await main.locator('h3').innerText(),'Check units and #')
+  assert.equal(await main.locator('h3 code').innerText(),'#')
+  assert.equal(await main.locator('.contents a').filter({hasText:'Check units and #'}).count(),1)
+  assert.equal(await main.locator('.math strong').getByRole('link').innerText(),'R-1')
+  assert.equal(await main.locator('.math sup strong').innerText(),'2')
+  assert.equal(await main.locator('sup a strong').innerText(),'unit')
   const passage = main.locator('article').filter({hasText:'THE READING.'})
   assert.equal(await passage.locator('p em a em').innerText(),'rule')
   assert.equal(await passage.locator('p code').innerText(),'*literal*')
