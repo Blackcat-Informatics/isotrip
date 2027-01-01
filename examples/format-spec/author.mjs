@@ -4,7 +4,7 @@
 import { reading, reference } from './reading.mjs'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -160,6 +160,13 @@ try {
   reads=0
   assert.deepEqual(await search(await edition('guide')),expected)
   assert.ok(reads < cost,'A selective query must avoid reading unrelated pages')
+  write('demo/sample.bin',Buffer.from('d9ff000055f8','hex'))
+  run(false,'check',...args,'--strict','--base','guide','--out','new-input')
+  assert.ok(findings('new-input').some(r=>r.ruleId==='revision-impact' &&
+    r.properties.passage==='optional#example' && /source bytes/.test(r.message.text)))
+  assert.ok(findings('new-input').some(r=>r.ruleId==='stale-evidence' &&
+    r.properties.passage==='rules#result' && r.properties.related.includes('optional#example')))
+  write('demo/sample.bin',sample)
   write('demo/reading.md',read('demo/reading.md').replace('MUST use','MUST always use'))
   run(true,'build',...args,'--base','guide','--out','changed')
   const impact = findings('changed')
@@ -167,11 +174,14 @@ try {
   const location = changedRule.locations[0].physicalLocation
   assert.equal(location.region.startLine,3)
   assert.equal(location.artifactLocation.uri,'demo/reading.md')
-  run(true,'build',...args,'--base','guide/edition','--out','edition-only')
+  cpSync(resolve(cwd,'guide/edition'),resolve(cwd,'standalone'),{recursive:true})
+  run(true,'build',...args,'--base','standalone','--out','edition-only')
   assert.deepEqual(findings('edition-only'),impact)
   assert.ok(impact.some(r=>r.ruleId==='stale-evidence' && r.properties.passage==='rules#result'))
   run(false,'check',...args,'--base','changed','--strict','--out','unchanged')
   assert.deepEqual(findings('unchanged').filter(r=>r.ruleId==='stale-evidence').map(r=>r.properties.state),['persistent'])
+  run(false,'check',...args,'--base','changed/edition','--strict','--out','sibling')
+  assert.deepEqual(findings('sibling'),findings('unchanged'))
   const recipe = read('demo/format-spec.tsv')
   write('demo/format-spec.tsv',recipe.replace('\tAccepted\t','\tRefused\t'))
   run(true,'build',...args,'--base','changed','--out','observed')

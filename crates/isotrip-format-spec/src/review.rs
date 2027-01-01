@@ -392,8 +392,9 @@ fn baseline(base: &Path, header: &Row, opt: &Options) -> Result<Baseline> {
     if old[0] != header[0] {
         return Err("base belongs to another specification".into());
     }
-    let review = base.join("review");
-    let previous = if dir != base && review.try_exists()? {
+    let edition = dir.canonicalize()?;
+    let review = edition.with_file_name("review");
+    let previous = if edition.ends_with("edition") && review.try_exists()? {
         previous_review(&review, &hash, opt.limit)?
     } else {
         let mut previous = checks(&prior, opt.standards)?;
@@ -589,6 +590,19 @@ fn actor<'a>(row: &Row, by_id: &BTreeMap<&str, &'a Row>) -> &'a str {
         .map_or("", |s| s[2].as_str())
 }
 
+fn sample_changed(
+    row: &Row,
+    before: &BTreeMap<&String, &Row>,
+    after: &BTreeMap<&String, &Row>,
+) -> bool {
+    matches!(row[1].as_str(), "example" | "case" | "fixture")
+        && links(row, "source").any(|id| {
+            let key = id.to_owned();
+            let asset = |entry: &&Row| (entry[1] == "asset").then(|| entry[3].clone());
+            before.get(&key).and_then(asset) != after.get(&key).and_then(asset)
+        })
+}
+
 fn impact(current: &[Row], prior: &Baseline, issues: &mut Vec<Finding>) -> Result<()> {
     let before: BTreeMap<_, _> = prior.rows.iter().map(|r| (&r[0], r)).collect();
     let after: BTreeMap<_, _> = current.iter().map(|r| (&r[0], r)).collect();
@@ -613,16 +627,20 @@ fn impact(current: &[Row], prior: &Baseline, issues: &mut Vec<Finding>) -> Resul
                 | "mapping"
                 | "example"
                 | "case"
+                | "fixture"
                 | "failed"
         )
     }) {
         let Some(old) = before.get(&row[0]) else {
             continue;
         };
-        if old[1..5] == row[1..5] && old[7..] == row[7..] {
+        let input_changed = sample_changed(row, &before, &after);
+        if !input_changed && old[1..5] == row[1..5] && old[7..] == row[7..] {
             continue;
         }
-        let change = if matches!(row[1].as_str(), "observation" | "failed") {
+        let change = if input_changed {
+            "source bytes"
+        } else if matches!(row[1].as_str(), "observation" | "failed") {
             "observed behavior"
         } else if old[2..4] == row[2..4] {
             "structure"

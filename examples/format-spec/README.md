@@ -35,7 +35,8 @@ isotrip-format-spec build --project docs/format-spec.tsv --standards
 ```
 
 Serve `public/` as static files. Retain each revision and its root digest.
-Use `--base previous/` on the next check to compare against a prior site.
+Use `--base previous/` or `--base previous/edition` to compare against a
+prior site. Both paths use the same review.
 The publisher verifies the earlier review against its edition and matches
 active findings, including changes and stale evidence. For an edition
 without a review it recomputes the source checks. A damaged review stops
@@ -53,6 +54,8 @@ the browser under the edition digest.
 In a built site choose Review to filter findings by document, code,
 severity, implementation role or change since the base. Follow a passage
 or open its verified source. A stale observation calls for another run.
+A change to the sample bytes requires reassessment even when the
+acceptance result stays the same.
 A failed run needs an explicit result. Review lists available examples,
 cases, definitions, observations, failures and verification records
 separately. A record count alone cannot establish conformance.
