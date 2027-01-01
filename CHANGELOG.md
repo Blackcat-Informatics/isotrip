@@ -3,7 +3,7 @@
 
 # Changelog
 
-## Unreleased
+## Packages 0.4.0
 
 - A language 1 profile admits every type expression of Profile U:
   `boolean`, `integer`, `range`, `rational`, `octets`, `record`, `choice`,
@@ -65,6 +65,24 @@
   expression still nests at most 64 levels, and a deeper one is refused
   with `Code::Limit` and `Quantity::Depth`.
 
+- The native command archives hold `isotrip-format-spec`, which publishes an
+  existing Markdown specification as a site with an offline reader. It checks
+  references and source ranges, compares an edition with an earlier one,
+  writes its findings as text and SARIF, and answers queries without a
+  network. The [guide](examples/format-spec/README.md) states the commands and
+  [Specification publication](spec/formats/publication.md) states the files.
+  The program is not a package of a registry.
+
+- `isotrip_outline::syntax::pipe_table` splits a row of a pipe-delimited table
+  into cells and recognizes the row below its header. `isotrip_gpd::instant`
+  tests the text of a UTC instant with milliseconds.
+
+- `Profile::compile` walks the JSON of a declaration on the heap and charges
+  the open containers to `Scratch`, beside the parsed document. The reported
+  `Scratch` cost of a declaration rises with its nesting.
+
+## Packages 0.3.0
+
 - A language 1 profile admits a scaled type of up to nine fractional digits
   and any interval of a signed 32-bit coefficient. The storage definition
   decides which columns and coefficients a file holds: a scale above its
@@ -78,8 +96,6 @@
   list under such a definition states its pin in its identity and refuses an
   engine of another one with `Mismatch::Binding`. Every other identity keeps
   its value.
-
-## Packages 0.3.0
 
 - `UnitBinding::endpoints` names the three explicit file endpoints.
   The unit definitions and catalog have new pins. `Context::unit_file`

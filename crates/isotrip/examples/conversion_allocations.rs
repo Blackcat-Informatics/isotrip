@@ -10,7 +10,7 @@ use isotrip::convert::{
     Alias, Cancellation, Carrier, Engine, Error, Format, Physical, Preset, Typed, portable_limits,
 };
 use isotrip_model::datasets_equal;
-use isotrip_profile::{Amounts, Profile, Source as Physics};
+use isotrip_profile::{Amounts, Profile, Quantity, Source as Physics};
 use isotrip_rdf::{Adapter, RdfLimits, Source};
 use purrdf_core::{CanonicalizationControl, PackBuilder, PackView, SearchPolicy};
 use std::fmt::Write as _;
@@ -118,12 +118,16 @@ fn digest(bytes: &[u8]) -> String {
 
 /// A native `TriG` export from a pack view of 1,024 rows, each with a distinct
 /// 1,024-byte literal, against a freeze of the same view. The reopen and the
-/// comparison repeat the last two phases of the export on their own.
-fn view(
-    engine: &Engine<'_>,
-    stop: &Cancellation,
-    out: &mut impl std::io::Write,
-) -> Result<(), Error> {
+/// comparison repeat the last two phases of the export on their own. The rows
+/// need more input, product and work than [`Amounts::PORTABLE`] admits, so this
+/// engine takes those three ceilings from [`portable_limits`].
+fn view(stop: &Cancellation, out: &mut impl std::io::Write) -> Result<(), Error> {
+    let limits = portable_limits().1;
+    let mut amounts = Amounts::PORTABLE;
+    amounts.set(Quantity::Input, limits.input);
+    amounts.set(Quantity::Product, limits.output);
+    amounts.set(Quantity::Work, usize::try_from(limits.parser_work)?);
+    let engine = isotrip::engine(stop, amounts);
     let mut rows = String::new();
     for index in 0..1024 {
         writeln!(rows, r#"<urn:s:{index}> <urn:p> "{index:01024}" ."#)?;
@@ -141,7 +145,6 @@ fn view(
     let warm = export()?;
     let (product, exported) = measure(export)?;
     assert_eq!(warm.primary, product.primary);
-    let limits = portable_limits().1;
     let adapter = Adapter { limits, stop };
     let (frozen, freezing) = measure(|| Ok(adapter.freeze(&pack)?))?;
     drop(frozen);
@@ -224,5 +227,5 @@ fn main() -> Result<(), Error> {
         }
     }
     two_outputs(&mut out, &stop)?;
-    view(&engine, &stop, &mut out)
+    view(&stop, &mut out)
 }
