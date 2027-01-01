@@ -272,8 +272,22 @@ impl Engine<'_, '_> {
     }
 
     pub(super) fn render_atom(&mut self, t: &Domain, value: &Value, tree: bool) -> Result<Json> {
-        let s = match (t, value) {
-            (Domain::Boolean, Value::Boolean(b)) => return Ok(Json::Bool(*b)),
+        if let (Domain::Boolean, Value::Boolean(b)) = (t, value) {
+            return Ok(Json::Bool(*b));
+        }
+        let text = self.atom_text(t, value, tree)?;
+        let numeric = matches!(t, Domain::Integer | Domain::Range(..) | Domain::Scaled(..));
+        if tree || !numeric {
+            return Ok(Json::String(text));
+        }
+        Ok(Json::Number(Number::from_lexeme(text).map_err(
+            |_invalid| Error::Type("invalid representative"),
+        )?))
+    }
+
+    /// The text of an atom other than a truth value. The budget admits it once.
+    pub(super) fn atom_text(&mut self, t: &Domain, value: &Value, tree: bool) -> Result<String> {
+        Ok(match (t, value) {
             (Domain::Text, Value::Text(text))
             | (Domain::Utc, Value::Utc(text))
             | (Domain::Instant, Value::Instant(text))
@@ -324,7 +338,7 @@ impl Engine<'_, '_> {
                     width + usize::from(n.is_negative()) + usize::from(!tree && f != 0),
                 )?;
                 if tree {
-                    return Ok(Json::String(n.to_string()));
+                    return Ok(n.to_string());
                 }
                 let sign = usize::from(n.is_negative());
                 let mut lexeme = String::with_capacity(sign + width + 1);
@@ -337,14 +351,10 @@ impl Engine<'_, '_> {
                 if f != 0 {
                     lexeme.insert(sign + width - f, '.');
                 }
-                return Ok(Json::Number(
-                    Number::from_lexeme(lexeme)
-                        .map_err(|_invalid| Error::Type("invalid representative"))?,
-                ));
+                lexeme
             }
             _ => return Err(Error::Type("atom and declaration disagree")),
-        };
-        Ok(Json::String(s))
+        })
     }
 }
 

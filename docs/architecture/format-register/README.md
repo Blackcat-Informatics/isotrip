@@ -26,8 +26,8 @@ apart. Each states how often one source file names one format:
 | --- | ---: |
 | rows that hold a bypass | 65 |
 | rows that hold none | 7 |
-| occurrences | 348 |
-| occurrences that are bypasses | 331 |
+| occurrences | 347 |
+| occurrences that are bypasses | 330 |
 
 ## What the guard does not find
 

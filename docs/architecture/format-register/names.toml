@@ -127,8 +127,8 @@ bypass = 7
 [[name]]
 path = 'crates/isotrip-gpd/src/atom.rs'
 token = 'json'
-count = 12
-bypass = 12
+count = 11
+bypass = 11
 
 [[name]]
 path = 'crates/isotrip-gpd/src/binding.rs'

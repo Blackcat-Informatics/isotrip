@@ -2351,8 +2351,8 @@ bypass = 7
 
 [[name]]
 id = 'name:crates/isotrip-gpd/src/atom.rs:json'
-count = 12
-bypass = 12
+count = 11
+bypass = 11
 
 [[name]]
 id = 'name:crates/isotrip-gpd/src/binding.rs:csv'

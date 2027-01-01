@@ -144,11 +144,11 @@ impl Engine<'_, '_> {
     }
 
     fn write_form(&mut self, domain: &Domain, value: &Value, tree: bool) -> Result<String> {
-        let rendered = self.render(domain, value, tree)?;
-        match (rendered.as_str(), rendered.as_number()) {
-            (Some(text), _) if !domain.composite() => Ok(text.to_owned()),
-            (_, Some(number)) => Ok(number.lexeme().to_owned()),
-            _ => self.write(&rendered),
+        if domain.composite() || matches!(domain, Domain::Boolean) {
+            let rendered = self.render(domain, value, tree)?;
+            return self.write(&rendered);
         }
+        self.visit()?;
+        self.atom_text(domain, value, tree)
     }
 }
