@@ -151,8 +151,8 @@ bypass = 12
 [[name]]
 path = 'crates/isotrip-gpd/src/lib.rs'
 token = 'json'
-count = 26
-bypass = 26
+count = 25
+bypass = 25
 
 [[name]]
 path = 'crates/isotrip-gpd/src/value.rs'

@@ -22,7 +22,8 @@
   `display_column` take a digit ceiling and a stop request, which they
   apply to a column of `Kind::Tree`. A declared type is admitted to
   `Scratch` by the storage that it keeps, before it is built, so a profile
-  with an `enum` type reports a higher cost. An engine without physical operations
+  with an `enum` type, or a nested `nullable` or `sequence` type, reports a
+  higher cost. An engine without physical operations
   applies the portable digit ceiling. The bounds of a stored type expression
   obey the `Digits` ceiling and the stop request of the receiver, which
   `ValueReader::bounds` of `isotrip-value` gives to a decoder as `TextBounds`.

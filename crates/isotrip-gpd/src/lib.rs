@@ -21,7 +21,7 @@ use std::{cell::Cell, fmt};
 use purrdf_lex::{
     allocation::{Ceiling, Memory, Resident},
     json::{self, ErrorKind, Value as Json},
-    json_escape::JsonEscapeErrorKind,
+    json_escape::{JsonEscapeErrorKind, try_escape_body},
 };
 use thin_rust_hex as hex;
 use thin_rust_sha2::Sha256;
@@ -242,8 +242,13 @@ impl<'a, 'stop> Engine<'a, 'stop> {
 }
 
 /// Append `text` between quotation marks, as a type expression spells a name.
+/// Write a label as the compact writer does, without storing it.
 fn quote(out: &mut impl fmt::Write, text: &str) -> fmt::Result {
-    out.write_str(&json::write_compact(&Json::from(text)))
+    out.write_char('"')?;
+    try_escape_body(text, json::Format::COMPACT.escapes, |part| {
+        out.write_str(part)
+    })?;
+    out.write_char('"')
 }
 
 fn digest(bytes: &[u8]) -> String {

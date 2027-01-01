@@ -284,5 +284,13 @@ fn the_storage_of_a_type_is_admitted_before_it_is_built() -> Result<()> {
         Err(Error::Interrupted(Interrupt::Bytes))
     ));
     assert_eq!(domain.width(), domain.expression().len());
+    // A label has the spelling that the compact writer gives its text.
+    let label: String = ('\0'..='\u{a0}')
+        .chain("\u{2028}\u{1f600}".chars())
+        .collect();
+    let expected = json::write_compact(&Json::from(&*label));
+    let domain = Domain::Enum(vec![label]);
+    assert_eq!(domain.expression(), format!(r#"["enum",{expected}]"#));
+    assert_eq!(domain.width(), domain.expression().len());
     Ok(())
 }

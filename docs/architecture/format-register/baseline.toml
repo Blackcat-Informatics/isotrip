@@ -2371,8 +2371,8 @@ bypass = 12
 
 [[name]]
 id = 'name:crates/isotrip-gpd/src/lib.rs:json'
-count = 26
-bypass = 26
+count = 25
+bypass = 25
 
 [[name]]
 id = 'name:crates/isotrip-gpd/src/value.rs:csv'
