@@ -45,6 +45,7 @@ fn changes(
     header: &Row,
     rows: &[Row],
     limit: usize,
+    notices: &BTreeMap<&str, String>,
     report: &mut String,
 ) -> Result<()> {
     let dir = if base.join("edition").is_dir() {
@@ -60,6 +61,7 @@ fn changes(
     if prior[0] != header[0] {
         return Err("base belongs to another specification".into());
     }
+    let old_notices = rights(&old)?;
     let previous = index(&old);
     let current = index(rows);
     writeln!(
@@ -74,9 +76,20 @@ fn changes(
         };
         writeln!(report, "<h3>{kind} {}</h3>", escape(id))?;
         if let Some(before) = previous.get(id) {
-            writeln!(report, "<del>{}</del>", escape(before))?;
+            writeln!(
+                report,
+                "<del>{}</del>",
+                old_notices
+                    .get(id)
+                    .cloned()
+                    .unwrap_or_else(|| escape(before))
+            )?;
         }
-        writeln!(report, "<p>{}</p>", escape(text))?;
+        writeln!(
+            report,
+            "<p>{}</p>",
+            notices.get(id).cloned().unwrap_or_else(|| escape(text))
+        )?;
         for r in rows.iter().filter(|r| {
             r[9].lines().any(|e| {
                 e.split_once('\t')
@@ -91,7 +104,10 @@ fn changes(
             report,
             "<p>Removed {} <del>{}</del></p>",
             escape(id),
-            escape(previous[id])
+            old_notices
+                .get(id)
+                .cloned()
+                .unwrap_or_else(|| escape(previous[id]))
         )?;
         for r in &old {
             if r[9].lines().any(|e| {
@@ -257,11 +273,14 @@ fn rights_field(line: &str) -> Option<(&'static str, &str)> {
 }
 
 // Consume only complete leading comments so a literal example stays intact.
-fn rights_header(rows: &[Row], report: &mut String) -> Result<(usize, bool)> {
+fn rights_header<'a>(
+    rows: &'a [Row],
+    notices: &mut BTreeMap<&'a str, String>,
+) -> Result<(usize, bool)> {
     let Some(first) = rows.first() else {
         return Ok((0, false));
     };
-    let mut rendered = String::new();
+    let mut rendered = Vec::new();
     let mut open = false;
     let mut fields = 0;
     for (index, row) in rows.iter().enumerate() {
@@ -311,15 +330,27 @@ fn rights_header(rows: &[Row], report: &mut String) -> Result<(usize, bool)> {
                 break;
             }
         }
-        if !content.is_empty() {
-            writeln!(rendered, "<p id=\"{}\">{content}</p>", escape(&row[0]))?;
-        }
+        rendered.push((row[0].as_str(), content));
         if !open {
-            report.push_str(&rendered);
+            notices.extend(rendered);
             return Ok((index + 1, !text.is_empty()));
         }
     }
     Ok((0, false))
+}
+
+fn rights(rows: &[Row]) -> Result<BTreeMap<&str, String>> {
+    let mut notices = BTreeMap::new();
+    for (document, _) in rows.iter().enumerate().filter(|(_, r)| r[1] == "document") {
+        let mut passages = &rows[document + 1..];
+        while let (count @ 1.., has_prose) = rights_header(passages, &mut notices)? {
+            passages = &passages[count..];
+            if has_prose {
+                break;
+            }
+        }
+    }
+    Ok(notices)
 }
 
 fn publication(out: &Path, header: &Row, pin: &str, rows: &[Row], opt: &Options) -> Result<usize> {
@@ -330,9 +361,10 @@ fn publication(out: &Path, header: &Row, pin: &str, rows: &[Row], opt: &Options)
         escape(&header[0]),
         escape(&header[6])
     );
+    let notices = rights(rows)?;
     let missing = review(rows, opt.standards, &mut report)?;
     if let Some(base) = &opt.base {
-        changes(base, header, rows, opt.limit, &mut report)?;
+        changes(base, header, rows, opt.limit, &notices, &mut report)?;
     }
     for (heading, kind) in [
         ("Glossary", "term"),
@@ -346,6 +378,10 @@ fn publication(out: &Path, header: &Row, pin: &str, rows: &[Row], opt: &Options)
                     && !matches!(r[1].as_str(), "document" | "diagram" | "grammar")
                     && keyword(&r[3]))
         }) {
+            if let Some(content) = notices.get(r[0].as_str()) {
+                writeln!(report, "<p>{content}</p>")?;
+                continue;
+            }
             writeln!(
                 report,
                 "<p><b>{}</b> · {}</p>",
@@ -355,9 +391,7 @@ fn publication(out: &Path, header: &Row, pin: &str, rows: &[Row], opt: &Options)
         }
     }
     writeln!(report, "<h2>Source passages</h2>")?;
-    let mut passages = rows;
-    while let Some((r, rest)) = passages.split_first() {
-        passages = rest;
+    for r in rows {
         if r[4].is_empty() || r[1] == "table" {
             continue;
         }
@@ -371,16 +405,11 @@ fn publication(out: &Path, header: &Row, pin: &str, rows: &[Row], opt: &Options)
             report,
             "<{tag} id=\"{}\">{}</{tag}>",
             escape(&r[0]),
-            escape(&r[3])
+            notices
+                .get(r[0].as_str())
+                .cloned()
+                .unwrap_or_else(|| escape(&r[3]))
         )?;
-        if r[1] == "document" {
-            while let (count @ 1.., has_prose) = rights_header(passages, &mut report)? {
-                passages = &passages[count..];
-                if has_prose {
-                    break;
-                }
-            }
-        }
     }
     report.push_str(setting("end")?);
     fs::write(out.join(setting("print")?), report)?;

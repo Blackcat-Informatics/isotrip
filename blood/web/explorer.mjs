@@ -337,7 +337,7 @@ async function diagram(page, id, signal) {
   }
   if (relationships.childElementCount) view.append(relationships)
   for (const edge of focus.links.filter(l => l.relation === 'defined-by')) {
-    const rule = await book.lookup(edge.target, signal)
+    const [rule] = await passages(book, [await book.lookup(edge.target, signal)], signal)
     view.append(row(rule.label, { id: rule.id }, rule.body))
   }
   inspect(focus)
@@ -575,7 +575,7 @@ async function checklist(params, signal) {
     let skip = 0
     for (;;) {
       const part = await book.query(page.id, { text: role, skip, take: 100 }, signal)
-      for (const e of part.entries) {
+      for (const e of await passages(book, part.entries, signal)) {
         if (!['requirement','obligation','check'].includes(e.kind) && !/\b(MUST|MAY|SHALL|SHOULD|REQUIRED|RECOMMENDED|OPTIONAL)\b/.test(e.body)) continue
         if (['grammar','diagram','table','document'].includes(e.kind)) continue
         const key = 'read/' + pin + '/' + e.id
@@ -587,7 +587,9 @@ async function checklist(params, signal) {
         items.push(input)
         const block = el('div',null,'checkrow')
         const entry = el('div')
-        entry.append(link(e.id, { id: e.id }),el('p',e.body))
+        const text = el('div')
+        prose(text, e)
+        entry.append(link(e.id, { id: e.id }), text)
         block.append(input,entry)
         view.append(block)
       }

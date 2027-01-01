@@ -38,6 +38,7 @@ try {
   write('rule.md', '<!-- SPDX-License-Identifier: MIT --!>\nA reader MUST accept X.\n\n<!-- SPDX-License-Identifier: Example -->\n')
   run(true, 'preview', 'rule.md', '--out', 'rule')
   assert.match(read('rule/print.html'), /License<\/strong> · MIT[\s\S]*MUST accept X\.[\s\S]*SPDX-License-Identifier: Example/)
+  assert.doesNotMatch(read('rule/print.html'), /SPDX-License-Identifier: MIT/)
   run(true, 'init', '.')
   run(false, 'build')
   const project = read('format-spec.tsv').replace(/^edition.*$/m,
