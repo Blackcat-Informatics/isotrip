@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
 //! The bootstrap encoding and exact byte commitments.
-use super::{Amounts, Cancellation, Code, Quantity};
+use super::{Amounts, Cancellation, Code, Quantity, expression::digits};
 use isotrip_events::items::{ItemCodec, Presence};
 use isotrip_value::{ConversionError, Decode, Encode, InputLimits, ModelError, decode, encode};
 use purrdf_lex::cbor::head;
@@ -160,10 +160,15 @@ pub(super) fn charge(bytes: &[u8], left: &mut Amounts, stop: &Cancellation) -> R
             }
             head::TEXT | head::BYTES => {
                 let len = usize::try_from(n).map_err(|_range| Code::Evidence)?;
-                rest = rest.get(len..).ok_or(Code::Evidence)?;
+                let (item, after) = rest.split_at_checked(len).ok_or(Code::Evidence)?;
+                rest = after;
                 if major == head::TEXT {
                     left.spend(Quantity::Text, len)
                         .map_err(|_quantity| Code::Limit)?;
+                    // A type expression spells its numbers inside text.
+                    if str::from_utf8(item).map_or(0, digits) > left[Quantity::Digits] {
+                        return Err(Code::Limit);
+                    }
                 }
                 left.spend(Quantity::Scratch, len.saturating_mul(4))
                     .map_err(|_quantity| Code::Limit)?;

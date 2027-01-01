@@ -3,7 +3,8 @@
 
 //! The one text of a type expression and of a value that another declaration embeds.
 
-use super::{Domain, Engine, Error, Integer, Json, Result, Value, json, value::Form};
+use super::{Domain, Engine, Error, NESTING, Result, Value, quote, value::Form};
+use std::fmt::Write as _;
 
 impl Domain {
     /// Whether a value of this domain holds values of others.
@@ -19,85 +20,86 @@ impl Domain {
     /// Members and labels keep their order.
     #[must_use]
     pub fn expression(&self) -> String {
-        json::write_compact(&self.to_json())
+        let mut out = String::new();
+        self.spell(&mut out);
+        out
     }
 
-    fn to_json(&self) -> Json {
-        let tagged = |tag: &str, rest: Vec<Json>| {
-            Json::Array(std::iter::once(Json::from(tag)).chain(rest).collect())
+    fn spell(&self, out: &mut String) {
+        let tag = match self {
+            Self::Boolean => "boolean",
+            Self::Integer => "integer",
+            Self::Range(..) => "range",
+            Self::Scaled(..) => "scaled",
+            Self::Rational => "rational",
+            Self::Text => "text",
+            Self::Enum(_) => "enum",
+            Self::Octets => "octets",
+            Self::Utc => "utc",
+            Self::Instant => "instant",
+            Self::Sequence(_) => "sequence",
+            Self::Record(_) => "record",
+            Self::Choice(_) => "choice",
+            Self::Nullable(_) => "nullable",
         };
-        let bounds = |lo: &Integer, hi: &Integer| [lo, hi].map(|n| Json::String(n.to_string()));
+        out.push('[');
+        quote(out, tag);
+        // Writing to a string never fails.
         match self {
-            Self::Boolean => tagged("boolean", vec![]),
-            Self::Integer => tagged("integer", vec![]),
-            Self::Range(lo, hi) => tagged("range", bounds(lo, hi).into()),
-            Self::Scaled(scale, lo, hi) => {
-                let mut rest = vec![Json::String(scale.to_string())];
-                rest.extend(bounds(lo, hi));
-                tagged("scaled", rest)
+            Self::Range(low, high) => {
+                let _ = write!(out, ",\"{low}\",\"{high}\"");
             }
-            Self::Rational => tagged("rational", vec![]),
-            Self::Text => tagged("text", vec![]),
+            Self::Scaled(scale, low, high) => {
+                let _ = write!(out, ",\"{scale}\",\"{low}\",\"{high}\"");
+            }
             Self::Enum(labels) => {
-                tagged("enum", labels.iter().cloned().map(Json::String).collect())
+                for label in labels {
+                    out.push(',');
+                    quote(out, label);
+                }
             }
-            Self::Octets => tagged("octets", vec![]),
-            Self::Utc => tagged("utc", vec![]),
-            Self::Instant => tagged("instant", vec![]),
-            Self::Sequence(item) => tagged("sequence", vec![item.to_json()]),
-            Self::Nullable(item) => tagged("nullable", vec![item.to_json()]),
-            Self::Record(fields) => tagged(
-                "record",
-                fields
-                    .iter()
-                    .map(|field| {
-                        let mode = if field.required { "!" } else { "?" };
-                        tagged(&field.name, vec![Json::from(mode), field.domain.to_json()])
-                    })
-                    .collect(),
-            ),
-            Self::Choice(cases) => tagged(
-                "choice",
-                cases
-                    .iter()
-                    .map(|(label, domain)| tagged(label, vec![domain.to_json()]))
-                    .collect(),
-            ),
+            Self::Sequence(item) | Self::Nullable(item) => {
+                out.push(',');
+                item.spell(out);
+            }
+            Self::Record(fields) => {
+                for field in fields {
+                    out.push_str(",[");
+                    quote(out, &field.name);
+                    out.push_str(if field.required { ",\"!\"," } else { ",\"?\"," });
+                    field.domain.spell(out);
+                    out.push(']');
+                }
+            }
+            Self::Choice(cases) => {
+                for (label, case) in cases {
+                    out.push_str(",[");
+                    quote(out, label);
+                    out.push(',');
+                    case.spell(out);
+                    out.push(']');
+                }
+            }
+            _ => (),
         }
+        out.push(']');
     }
 }
 
 impl Engine<'_, '_> {
-    /// Read the text of a type expression that another declaration embeds.
-    /// Unlike [`Self::declare`] this admits [`Domain::Instant`].
-    ///
-    /// # Errors
-    /// Refuses malformed text and every expression that [`Self::domain_from_json`] refuses.
-    pub fn embedded(&mut self, text: &str) -> Result<Domain> {
-        let raw = self.parse(text.as_bytes(), Some(Error::Schema("invalid schema JSON")))?;
-        self.domain_from_json(&raw)
-    }
-
-    /// Read the canonical tree of one value of an embedded type.
-    ///
-    /// # Errors
-    /// Rejects a noncanonical tree, a value outside the domain, exhausted
-    /// limits and cancellation.
-    pub fn read_tree(&mut self, domain: &Domain, tree: &Json) -> Result<Value> {
-        let value = self.interpret(domain, tree, Form::Tree)?;
-        if !self.render(domain, &value, true)?.same_text(tree) {
-            return Err(Error::Type("noncanonical tree"));
-        }
-        Ok(value)
-    }
-
     /// Read the text that [`Self::write_text`] gives a value, and no other text.
     ///
     /// # Errors
     /// Rejects any other text, exhausted limits and cancellation.
     pub fn read_text(&mut self, domain: &Domain, text: &str) -> Result<Value> {
         let value = if domain.composite() {
-            let tree = self.parse(text.as_bytes(), Some(Error::Type("invalid tree")))?;
+            // The parser admits the depth of every type, so a deeper tree has no type.
+            let tree = self
+                .parse(text.as_bytes(), Some(Error::Type("invalid tree")))
+                .map_err(|refusal| match refusal {
+                    Error::Limit(NESTING) => Error::Type("tree deeper than any type"),
+                    other => other,
+                })?;
             self.interpret(domain, &tree, Form::Tree)?
         } else {
             self.budget.charge(1, text.len())?;
@@ -142,10 +144,11 @@ impl Engine<'_, '_> {
     }
 
     fn write_form(&mut self, domain: &Domain, value: &Value, tree: bool) -> Result<String> {
-        match &mut self.render(domain, value, tree)? {
-            Json::String(text) if !domain.composite() => Ok(std::mem::take(text)),
-            Json::Number(number) => Ok(number.lexeme().to_owned()),
-            tree => self.write(tree),
+        let rendered = self.render(domain, value, tree)?;
+        match (rendered.as_str(), rendered.as_number()) {
+            (Some(text), _) if !domain.composite() => Ok(text.to_owned()),
+            (_, Some(number)) => Ok(number.lexeme().to_owned()),
+            _ => self.write(&rendered),
         }
     }
 }

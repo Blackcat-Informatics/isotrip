@@ -5,7 +5,6 @@
 //! No publication, retrieval, physical file decoding or implicit vocabulary loading.
 
 mod compile;
-mod engine;
 mod execute;
 mod grammar;
 mod limits;

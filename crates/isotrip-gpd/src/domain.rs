@@ -186,8 +186,7 @@ impl Engine<'_, '_> {
     /// arities, duplicate names, invalid parameters,
     /// exhausted limits and cancellation.
     pub fn declare(&mut self, text: &str) -> Result<Declaration> {
-        let raw = self.parse(text.as_bytes(), Some(Error::Schema("invalid schema JSON")))?;
-        let root = self.domain_from_json(&raw)?;
+        let root = self.embedded(text)?;
         if !root.registered() {
             return Err(Error::Schema("type outside the registered mapping"));
         }
@@ -195,6 +194,16 @@ impl Engine<'_, '_> {
             text: text.to_owned(),
             root,
         })
+    }
+
+    /// Read the text of a type expression that another declaration embeds.
+    /// Unlike [`Self::declare`] this admits [`Domain::Instant`].
+    ///
+    /// # Errors
+    /// Refuses malformed text and every expression that [`Self::domain_from_json`] refuses.
+    pub fn embedded(&mut self, text: &str) -> Result<Domain> {
+        let raw = self.parse(text.as_bytes(), Some(Error::Schema("invalid schema JSON")))?;
+        self.domain_from_json(&raw)
     }
 
     /// Check a type expression embedded in an already parsed JSON document.

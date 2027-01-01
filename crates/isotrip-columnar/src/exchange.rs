@@ -5,8 +5,8 @@
 
 use super::operation::Budget;
 use super::{
-    Cancellation, Cell, Code, Columns, Field, Meter, Quantity, Result, Row, Table, decode, emit,
-    validate,
+    Cancellation, Cell, Code, Columns, Field, Kind, Meter, Quantity, Result, Row, Table, decode,
+    emit, validate,
 };
 use isotrip_format::{
     Digest, Evidence, ExchangePlan, MappingSpec, Residual, Selection, bounded, unpack_with,
@@ -36,13 +36,23 @@ fn bind(mapping: &MappingSpec, fields: &[Field], meter: &mut Meter<'_>) -> Resul
     })
 }
 
-fn copy_cells(row: &[Cell], indices: &[usize], meter: &mut Meter<'_>) -> Result<Row> {
+fn copy_cells(
+    fields: &[Field],
+    row: &[Cell],
+    indices: &[usize],
+    meter: &mut Meter<'_>,
+) -> Result<Row> {
     meter.charge(Quantity::Work, indices.len())?;
     let mut cells = Vec::with_capacity(indices.len());
     for &index in indices {
         let cell = row.get(index).ok_or(Code::Type)?;
         match cell {
-            Cell::Text(text) => meter.string(text.len())?,
+            Cell::Text(text) => {
+                if let Some(Kind::Tree(expression)) = fields.get(index).map(|field| &field.kind) {
+                    meter.tree(text, expression)?;
+                }
+                meter.string(text.len())?;
+            }
             Cell::List(items) => {
                 meter.cells(items.len())?;
                 for item in items.iter().flatten() {
@@ -56,16 +66,26 @@ fn copy_cells(row: &[Cell], indices: &[usize], meter: &mut Meter<'_>) -> Result<
     Ok(cells)
 }
 
-fn project(bound: &Selection, rows: &[Row], meter: &mut Meter<'_>) -> Result<Table> {
+fn project(
+    bound: &Selection,
+    fields: &[Field],
+    rows: &[Row],
+    meter: &mut Meter<'_>,
+) -> Result<Table> {
     meter.rows(rows.len(), bound.selected.len())?;
     let mut selected = Vec::with_capacity(rows.len());
     for row in rows {
-        selected.push(copy_cells(row, &bound.selected, meter)?);
+        selected.push(copy_cells(fields, row, &bound.selected, meter)?);
     }
     Ok(selected)
 }
 
-fn residual(bound: &Selection, rows: &[Row], meter: &mut Meter<'_>) -> Result<Option<Vec<u8>>> {
+fn residual(
+    bound: &Selection,
+    fields: &[Field],
+    rows: &[Row],
+    meter: &mut Meter<'_>,
+) -> Result<Option<Vec<u8>>> {
     if bound.omitted.is_empty() {
         return Ok(None);
     }
@@ -74,7 +94,7 @@ fn residual(bound: &Selection, rows: &[Row], meter: &mut Meter<'_>) -> Result<Op
     for (ordinal, row) in rows.iter().enumerate() {
         residual.push(Residual {
             ordinal: ordinal as u64,
-            cells: copy_cells(row, &bound.omitted, meter)?,
+            cells: copy_cells(fields, row, &bound.omitted, meter)?,
         });
     }
     let data = bounded(&residual, meter.left[Quantity::Product])?;
@@ -142,7 +162,7 @@ pub fn convert(plan: &ExchangePlan, source: &[u8], stop: &Cancellation) -> Resul
     let (schema, rows) = decode(None, source, &mut meter)?;
     meter.use_plan(output)?;
     let bound = bind(mapping, &schema, &mut meter)?;
-    let selected = project(&bound, &rows, &mut meter)?;
+    let selected = project(&bound, &schema, &rows, &mut meter)?;
     let primary = emit(&bound.target, &selected, &mut meter)?;
     meter.use_plan(reopen)?;
     let (_, actual) = decode(Some(&bound.target), &primary, &mut meter)?;
@@ -150,7 +170,7 @@ pub fn convert(plan: &ExchangePlan, source: &[u8], stop: &Cancellation) -> Resul
         return Err(Code::Evidence.into());
     }
     drop(selected);
-    let witness = residual(&bound, &rows, &mut meter)?;
+    let witness = residual(&bound, &schema, &rows, &mut meter)?;
     let restored = restore(&bound, actual, witness.as_deref(), &mut meter)?;
     if rows != restored {
         return Err(Code::Evidence.into());
@@ -243,7 +263,7 @@ fn returned(
         return Err(Code::Evidence.into());
     }
     if let Some(rows) = &expected
-        && project(&bound, rows, &mut meter)? != values
+        && project(&bound, &report.schema, rows, &mut meter)? != values
     {
         return Err(Code::Evidence.into());
     }

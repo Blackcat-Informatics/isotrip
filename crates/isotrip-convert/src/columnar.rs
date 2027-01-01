@@ -18,6 +18,7 @@ use isotrip_format::{
     Amounts, Cell, Code, Column, Interpretation, Kind, ListText, LossTarget, Omission, Plan,
     Registry, Row, Table, TableAsset, TablePlan,
 };
+use isotrip_model::Interrupt;
 pub use isotrip_profile::{Alias, Direction, Pin, Profile, Quantity};
 use purrdf_core::RdfDataset;
 use std::collections::BTreeSet;
@@ -105,6 +106,13 @@ pub struct Physical {
     registered: Option<BTreeSet<String>>,
     report: Option<std::result::Result<isotrip_tree::events::Binding, Code>>,
     limits: Amounts,
+}
+
+impl Physical {
+    /// The most digits of one number in a cell.
+    pub(super) fn digits(&self) -> usize {
+        self.limits[Quantity::Digits]
+    }
 }
 
 impl std::fmt::Debug for Physical {
@@ -1660,8 +1668,11 @@ impl<'a> Engine<'a> {
             }
             if let Read::Fixed { value } = &declared.read
                 && self.stated_list(column)?.is_none()
-                && column.parse_cell(value).is_err()
+                && column
+                    .parse_cell(value, profile.limits()[Quantity::Digits], self.stop)
+                    .is_err()
             {
+                self.stop.check()?;
                 return Err(refuse("a fixed value that the column type cannot hold").into());
             }
         }
@@ -1719,6 +1730,61 @@ impl<'a> Engine<'a> {
         self.binding(&format.codec()?).map(closure_pins)
     }
 
+    /// Read one text as a cell of `column`.
+    /// # Errors
+    /// Refuse a text outside the type and cancellation.
+    fn cell(
+        &self,
+        limits: &Amounts,
+        column: &isotrip_profile::Field,
+        row: usize,
+        text: &str,
+    ) -> Result<Cell> {
+        let cell = column.parse_cell(text, limits[Quantity::Digits], self.stop);
+        self.stop.check()?;
+        Ok(cell.map_err(|reason| unheld(column, row, reason))?)
+    }
+
+    /// The cells inside one text and the octets that the binding charges for it.
+    /// A tree is read to count its values, and comes with them.
+    /// # Errors
+    /// Refuse a tree outside its type, exhausted ceilings and cancellation.
+    fn measure(
+        &self,
+        target: &Format,
+        limits: &Amounts,
+        column: &isotrip_profile::Field,
+        row: usize,
+        text: &str,
+    ) -> Result<(Option<Cell>, usize, usize)> {
+        let expression = match &column.kind {
+            Kind::Tree(expression) => expression,
+            Kind::Text | Kind::Enum(_) => return Ok((None, 0, text.len())),
+            _ => return Ok((None, 0, 0)),
+        };
+        let cell = self.cell(limits, column, row, text)?;
+        let Cell::Text(tree) = &cell else {
+            return Ok((Some(cell), 0, 0));
+        };
+        let account = isotrip_model::Limits {
+            items: limits[Quantity::Work],
+            bytes: limits[Quantity::Scratch],
+        };
+        let mut budget = account.start(self.stop);
+        let checked = expression.check(tree, limits[Quantity::Digits], &mut budget);
+        self.stop.check()?;
+        // The cell is valid, so only its visits or its storage can refuse.
+        let value = checked.map_err(|refusal| TypedRefusal::Ceiling {
+            format: target.clone(),
+            quantity: match refusal {
+                isotrip_format::Refusal::Interrupted(Interrupt::Items) => Quantity::Work,
+                _ => Quantity::Scratch,
+            },
+        })?;
+        let (items, octets) = (value.inside(), tree.len());
+        Ok((Some(cell), items, octets))
+    }
+
     /// Write the grouped values of a field mapping as a new typed file. Each
     /// value is read as the declared type of its column. A value that the type
     /// cannot hold exactly refuses the file, and a spelling that the cell does
@@ -1757,25 +1823,19 @@ impl<'a> Engine<'a> {
             }
             let mut row = Vec::with_capacity(columns.len());
             for (c, (column, value)) in columns.iter().zip(group).enumerate() {
-                let refuse = |reason: &'static str| TypedRefusal::Value {
-                    column: column.name.clone(),
-                    row: r,
-                    reason,
-                };
                 row.push(match value {
                     None if column.nullable => Cell::Null,
                     None => {
-                        return Err(
-                            refuse("a missing value in a column that is not nullable").into()
-                        );
+                        let reason = "a missing value in a column that is not nullable";
+                        return Err(unheld(column, r, reason).into());
                     }
                     Some(text) => {
                         let list = self.stated_list(column)?;
-                        // The amounts that the binding charges for the cell.
-                        let (items, octets) = match (list, &column.kind) {
-                            (Some(list), _) => list.measure(text),
-                            (None, Kind::Text | Kind::Enum(_) | Kind::Tree(_)) => (0, text.len()),
-                            (None, _) => (0, 0),
+                        let (read, items, octets) = if let Some(list) = list {
+                            let (items, octets) = list.measure(text);
+                            (None, items, octets)
+                        } else {
+                            self.measure(target, limits, column, r, text)?
                         };
                         cells = cells.saturating_add(items);
                         if cells > limits[Quantity::Cells] {
@@ -1788,8 +1848,13 @@ impl<'a> Engine<'a> {
                         if let Some(list) = list {
                             Cell::List(list.elements(text))
                         } else {
-                            let cell = column.parse_cell(text).map_err(refuse)?;
-                            if column.display_cell(&cell).as_deref() != Ok(*text) {
+                            let cell = match read {
+                                Some(cell) => cell,
+                                None => self.cell(limits, column, r, text)?,
+                            };
+                            let digits = limits[Quantity::Digits];
+                            let spelled = column.display_cell(&cell, digits, self.stop);
+                            if spelled.as_deref() != Ok(*text) {
                                 charges.charge(
                                     report::Loss::Scale,
                                     "cell",
@@ -1816,6 +1881,15 @@ impl<'a> Engine<'a> {
         }
         charges.observe_reopened(step);
         Ok(bytes)
+    }
+}
+
+/// The refusal of a value that `column` cannot hold in a row.
+fn unheld(column: &isotrip_profile::Field, row: usize, reason: &'static str) -> TypedRefusal {
+    TypedRefusal::Value {
+        column: column.name.clone(),
+        row,
+        reason,
     }
 }
 
@@ -1877,7 +1951,13 @@ impl Engine<'_> {
                     }
                 }
                 // The column admits the cell before a stated text replaces its own.
-                let own = isotrip_profile::display_column(field, cell, alias.time)?;
+                let own = isotrip_profile::display_column(
+                    field,
+                    cell,
+                    alias.time,
+                    self.physical.limits[Quantity::Digits],
+                    self.stop,
+                )?;
                 let stated = match &table.unit.rules().text {
                     Some(text) => text.spell(cell, &mut scratch)?,
                     None => None,

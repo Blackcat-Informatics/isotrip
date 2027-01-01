@@ -3,8 +3,8 @@
 
 use crate::{
     Algorithm, Alias, Amounts, Cancellation, Code, Column, Direction, Directions, Disposition,
-    FormatSpec, MappingSpec, MemberSequence, Part, Pin, Quantity, Registry, Storage, artifact,
-    canonical, definition, unpack,
+    Expression, FormatSpec, MappingSpec, MemberSequence, Part, Pin, Quantity, Registry, Storage,
+    artifact, canonical, definition, unpack,
 };
 use isotrip_value::Model;
 use thin_rust_sha2::Sha256;
@@ -500,4 +500,34 @@ fn the_specification_states_the_portable_preset() {
             .map(|(name, ceiling)| (name.as_str(), *ceiling))
             .collect::<Vec<_>>()
     );
+}
+
+/// INVARIANT: a stored type expression has one text and one kind, and its
+/// numbers obey the digit ceiling of the receiver before they are computed.
+#[test]
+fn a_stored_expression_is_canonical_and_obeys_the_digit_ceiling() {
+    let read = |text: &str, digits: usize| {
+        let bytes = canonical(&text.to_owned()).expect("text");
+        let mut left = Amounts::PORTABLE;
+        left.set(Quantity::Digits, digits);
+        super::portable::unpack_with::<Expression>(&bytes, &mut left, &Cancellation::default())
+    };
+    let wide = format!(r#"["range","0","{}"]"#, "9".repeat(100));
+    assert_eq!(read(&wide, 100).expect("at the ceiling").text(), wide);
+    assert_eq!(read(&wide, 99), Err(Code::Limit));
+    let inner = format!(r#"["sequence",["scaled","2","-{}","0"]]"#, "9".repeat(100));
+    assert!(read(&inner, 100).is_ok());
+    assert_eq!(read(&inner, 99), Err(Code::Limit));
+    // The digits of a label are no number.
+    let label = format!(r#"["sequence",["enum","{}"]]"#, "9".repeat(100));
+    assert!(read(&label, 64).is_ok());
+    for refused in [
+        r#"["range", "0","1"]"#,
+        r#"["nullable",["integer"]]"#,
+        r#"["text"]"#,
+        r#"["scaled","2","0","1"]"#,
+        "integer",
+    ] {
+        assert_eq!(read(refused, 64), Err(Code::Evidence), "{refused}");
+    }
 }

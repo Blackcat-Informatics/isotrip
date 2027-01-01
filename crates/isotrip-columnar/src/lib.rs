@@ -244,17 +244,21 @@ impl<'a> Meter<'a> {
         self.left.spend(key, n).map_err(Error::Limit)
     }
 
-    /// Require the canonical tree of a value of the declared type.
+    /// Require the canonical tree of a value of the declared type. Charge the
+    /// octets and every visit to `Work`, and each value inside it to `Cells`.
+    /// `Scratch` bounds the check, which releases what it held.
     fn tree(&mut self, text: &str, expression: &isotrip_format::Expression) -> Result<()> {
         use isotrip_format::Refusal;
+        self.charge(Quantity::Work, text.len())?;
         let limits = isotrip_core::Limits {
             items: self.left[Quantity::Work],
             bytes: self.left[Quantity::Scratch],
         };
-        self.charge(Quantity::Work, text.len())?;
-        let digits = self.left[Quantity::Digits];
-        match expression.check(text, digits, limits, self.stop) {
-            Ok(_) => Ok(()),
+        let mut budget = limits.start(self.stop);
+        let result = expression.check(text, self.left[Quantity::Digits], &mut budget);
+        self.charge(Quantity::Work, limits.items - budget.remaining().items)?;
+        match result {
+            Ok(value) => self.charge(Quantity::Cells, value.inside()),
             Err(Refusal::Interrupted(Interrupt::Cancelled)) => {
                 Err(Error::Cancelled(Interrupt::Cancelled))
             }

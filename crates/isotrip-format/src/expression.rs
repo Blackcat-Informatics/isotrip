@@ -4,7 +4,7 @@
 //! The one kind of a type expression, and the types that have no kind of their own.
 
 use super::{Cancellation, Kind};
-use isotrip_gpd::{Bounds, Engine, Limits};
+use isotrip_gpd::{Bounds, Budget, Engine, Limits};
 pub use isotrip_gpd::{Domain, Error as Refusal, Integer, Value};
 use isotrip_value::{
     Decode, Describe, Description, Encode, ModelError, ModelPath, ValueReader, ValueWriter,
@@ -35,27 +35,30 @@ impl Expression {
         &self.0.domain
     }
 
-    /// Require `text` to be the cell text of one value of this type.
+    /// Read `text` as the cell text of one value of this type. The budget is
+    /// charged for each visited value, each label that a search can compare
+    /// and the heap that the check holds.
     /// # Errors
     /// Refuse a noncanonical text, a value outside the type, a number of more
-    /// than `digits` digits, work beyond `limits` and cancellation.
+    /// than `digits` digits, work beyond `budget` and cancellation.
     pub fn check(
         &self,
         text: &str,
         digits: usize,
-        limits: Limits,
-        stop: &Cancellation,
+        budget: &mut Budget<'_>,
     ) -> Result<Value, Refusal> {
-        let mut budget = limits.start(stop);
         let bounds = Bounds {
             digits,
             ..Bounds::default()
         };
-        Engine::new(&mut budget, bounds).read_text(self.domain(), text)
+        Engine::new(budget, bounds)
+            .holding()
+            .read_text(self.domain(), text)
     }
 
     /// Read a stored expression. Each octet of the text begins at most one
-    /// value and names at most one type, which bounds the work.
+    /// value and names at most one type, which bounds the work. The reader of
+    /// the document holds the numbers to its ceiling by [`digits`] first.
     fn read(text: &str) -> Option<Self> {
         let limits = Limits {
             items: text.len().saturating_mul(4),
@@ -73,6 +76,21 @@ impl Expression {
             _ => None,
         }
     }
+}
+
+/// The most digits in one bound of a canonical type expression, or zero for
+/// another text. This computes no number and reads each octet once.
+pub(super) fn digits(text: &str) -> usize {
+    let count = |bound: &str| bound.bytes().filter(u8::is_ascii_digit).count();
+    text.split('[')
+        .filter_map(|part| {
+            let bounds = part
+                .strip_prefix("\"range\",")
+                .or_else(|| part.strip_prefix("\"scaled\","))?;
+            bounds.split(']').next()?.split(',').map(count).max()
+        })
+        .max()
+        .unwrap_or(0)
 }
 
 impl Kind {

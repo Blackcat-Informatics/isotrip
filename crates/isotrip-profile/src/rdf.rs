@@ -8,7 +8,7 @@ mod inverse;
 use super::{
     Arc, Assessment, Cell, Code, Fact, Kind, Meter, Profile, Quantity, Result, Row, State, value,
 };
-use crate::{engine, limits::Scratch};
+use crate::{limits::Scratch, value::run_beside};
 pub(super) use inverse::{recover, verify};
 use isotrip_format::{Domain, Value};
 use purrdf_core::{
@@ -220,11 +220,14 @@ impl Graphs<'_, '_> {
         }
         let domain = payload(domain);
         if segment(domain).is_none() {
-            let mut text = engine::run(self.m, Code::Type, |engine| {
+            let live = self.mem.admitted_bytes();
+            let (mut text, _) = run_beside(self.m, live, Code::Type, |engine| {
                 engine.write_spelling(domain, value)
             })?;
             if matches!(domain, Domain::Scaled(0, ..)) {
+                // The literal has one digit more than the spelling.
                 text.push_str(".0");
+                self.m.digits(&text)?;
             }
             return self.literal(&text, datatype(domain));
         }
@@ -302,10 +305,17 @@ impl Graphs<'_, '_> {
                 (Cell::Null, _) => self.known(Term::Null.with(NULL))?,
                 (Cell::Text(text), Kind::Tree(expression)) => {
                     let domain = expression.domain();
-                    let value =
-                        engine::run(self.m, Code::Type, |engine| engine.read_text(domain, text))?;
+                    // The value stays beside both graphs until its statements exist.
+                    let live = self.mem.admitted_bytes();
+                    let (value, held) = run_beside(self.m, live, Code::Type, |engine| {
+                        engine.read_text(domain, text)
+                    })?;
+                    self.mem.add_bytes(held).map_err(storage(self.m))?;
                     let segment = segment(domain).unwrap_or_default();
-                    self.object(domain, &value, &[&subject, segment, &field.name])?
+                    let id = self.object(domain, &value, &[&subject, segment, &field.name])?;
+                    drop(value);
+                    self.mem.release_bytes(held).map_err(storage(self.m))?;
+                    id
                 }
                 (Cell::Text(text), _) => self.literal(text, XSD_STRING)?,
                 (Cell::Utc(ms), kind) => {

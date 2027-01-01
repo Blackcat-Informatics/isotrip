@@ -17,8 +17,8 @@ pub use purrdf_xsd::exact::{Integer, Rational};
 pub use value::{Typed, Value};
 
 use purrdf_lex::{
-    allocation::{Memory, Resident},
-    json::{self, Value as Json},
+    allocation::{Ceiling, Memory, Resident},
+    json::{self, ErrorKind, Value as Json},
     json_escape::JsonEscapeErrorKind,
 };
 use thin_rust_hex as hex;
@@ -27,6 +27,8 @@ use thin_rust_sha2::Sha256;
 /// Stable §U.6 identifier shared with generated binding graphs.
 pub const MAPPING: &str = "https://isotrip.dev/0.2/gpd-2007-v1";
 const TOKEN: &str = "gpd-2007-v1";
+/// The refusal of a document that nests deeper than any admitted type.
+const NESTING: &str = "JSON";
 
 /// A refused operation yields no typed result.
 #[derive(Debug)]
@@ -108,6 +110,7 @@ impl Default for Bounds {
 pub struct Engine<'a, 'stop> {
     budget: &'a mut Budget<'stop>,
     bounds: Bounds,
+    holding: bool,
 }
 
 struct Progress<'a, 'stop>(&'a mut Budget<'stop>);
@@ -122,11 +125,46 @@ impl<'a, 'stop> Engine<'a, 'stop> {
     /// Bind a caller's remaining budget and numeric and structural limits.
     pub fn new(budget: &'a mut Budget<'stop>, mut bounds: Bounds) -> Self {
         bounds.depth = bounds.depth.min(64);
-        Self { budget, bounds }
+        Self {
+            budget,
+            bounds,
+            holding: false,
+        }
+    }
+
+    /// Also charge the heap of each parsed document, value and rendered tree
+    /// to the byte budget before it is allocated, and one item for each label
+    /// that a search can compare.
+    #[must_use]
+    pub const fn holding(mut self) -> Self {
+        self.holding = true;
+        self
     }
 
     fn visit(&mut self) -> Result<()> {
         Ok(self.budget.charge(1, 0)?)
+    }
+
+    /// Admit storage for `count` elements of `T` in an engine that charges its heap.
+    fn hold<T>(&mut self, count: usize) -> Result<()> {
+        if self.holding {
+            let bytes = count.checked_mul(size_of::<T>()).ok_or(Interrupt::Bytes)?;
+            self.budget.charge(0, bytes)?;
+        }
+        Ok(())
+    }
+
+    /// Admit storage for `count` nodes of a rendered tree.
+    fn hold_tree(&mut self, count: usize) -> Result<()> {
+        self.hold::<Json>(count)
+    }
+
+    /// Admit a search among `count` labels in an engine that charges them.
+    fn search(&mut self, count: usize) -> Result<()> {
+        if self.holding {
+            self.budget.charge(count, 0)?;
+        }
+        Ok(())
     }
 
     fn parse(&mut self, bytes: &[u8], invalid: Option<Error>) -> Result<Json> {
@@ -138,26 +176,32 @@ impl<'a, 'stop> Engine<'a, 'stop> {
             ..json::Limits::DEFAULT
         };
         let text = str::from_utf8(bytes)?;
+        let mut ceiling = Ceiling(if self.holding {
+            self.budget.remaining().bytes
+        } else {
+            usize::MAX
+        });
+        let mut memory = Memory::new(&mut ceiling);
         let mut progress = Progress(self.budget);
         let mut reader = json::Reader::new_observed(text, limits, &mut progress);
         let value = reader
-            .read_value()
+            .read_value_with_memory(&mut memory)
             .and_then(|value| {
-                reader.finish()?;
+                reader.finish_with_memory(&mut memory)?;
                 Ok(value)
             })
             .map_err(|error| match error.kind() {
-                json::ErrorKind::Interrupted => Error::Interrupted(Interrupt::Cancelled),
-                json::ErrorKind::Depth { .. }
-                | json::ErrorKind::Values { .. }
-                | json::ErrorKind::StringBytes { .. }
-                | json::ErrorKind::Storage(_)
-                | json::ErrorKind::Escape(JsonEscapeErrorKind::Storage(_)) => Error::Limit("JSON"),
-                json::ErrorKind::DuplicateMember => {
-                    invalid.unwrap_or(Error::Type("duplicate member"))
+                ErrorKind::Interrupted => Error::Interrupted(Interrupt::Cancelled),
+                ErrorKind::Values { .. } => Error::Interrupted(Interrupt::Items),
+                ErrorKind::Storage(_) | ErrorKind::Escape(JsonEscapeErrorKind::Storage(_)) => {
+                    Error::Interrupted(Interrupt::Bytes)
                 }
+                ErrorKind::Depth { .. } | ErrorKind::StringBytes { .. } => Error::Limit(NESTING),
+                ErrorKind::DuplicateMember => invalid.unwrap_or(Error::Type("duplicate member")),
                 _ => invalid.unwrap_or(Error::Profile(error)),
             })?;
+        let held = memory.admitted_bytes();
+        self.hold::<u8>(held)?;
         self.charge_json(&value)?;
         Ok(value)
     }
@@ -185,6 +229,11 @@ impl<'a, 'stop> Engine<'a, 'stop> {
         self.budget.charge(0, out.len())?;
         Ok(out)
     }
+}
+
+/// Append `text` between quotation marks, as a type expression spells a name.
+fn quote(out: &mut String, text: &str) {
+    out.push_str(&json::write_compact(&Json::from(text)));
 }
 
 fn digest(bytes: &[u8]) -> String {

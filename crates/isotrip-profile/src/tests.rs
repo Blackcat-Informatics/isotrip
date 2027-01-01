@@ -393,7 +393,9 @@ fn an_instant_keeps_its_milliseconds_and_has_one_spelling() {
         let view = project(&profile, &rows(text), false, &stop).expect(text);
         assert_eq!(view.rows()[0][3], Cell::Utc(ms));
         assert_eq!(
-            profile.fields()[3].display_cell(&Cell::Utc(ms)).as_deref(),
+            profile.fields()[3]
+                .display_cell(&Cell::Utc(ms), 64, &Cancellation::default())
+                .as_deref(),
             Ok(text)
         );
         let inverse = profile
@@ -610,14 +612,22 @@ fn parse_cell_keeps_decimals_exact_and_refuses_inexact_spellings() {
         ("0.05", 5),
         ("007", 700),
     ] {
-        assert_eq!(scaled.parse_cell(text), Ok(Cell::Scaled(cell)));
+        assert_eq!(
+            scaled.parse_cell(text, 64, &Cancellation::default()),
+            Ok(Cell::Scaled(cell))
+        );
     }
     // The last spelling exceeds 64 bits before the declared interval is read.
     let beyond = "9".repeat(20);
     for text in [
         "1.505", "1e2", "+1", "", ".5", "1.", "10", "-10.00", &beyond,
     ] {
-        assert!(scaled.parse_cell(text).is_err(), "{text:?} is not exact");
+        assert!(
+            scaled
+                .parse_cell(text, 64, &Cancellation::default())
+                .is_err(),
+            "{text:?} is not exact"
+        );
     }
     // A whole number reads its own canonical spelling, which keeps one zero.
     let whole = field(Kind::Scaled {
@@ -626,18 +636,44 @@ fn parse_cell_keeps_decimals_exact_and_refuses_inexact_spellings() {
         high: 9,
     });
     for (text, cell) in [("0.0", 0), ("7", 7), ("7.0", 7), ("-7.0", -7)] {
-        assert_eq!(whole.parse_cell(text), Ok(Cell::Scaled(cell)));
+        assert_eq!(
+            whole.parse_cell(text, 64, &Cancellation::default()),
+            Ok(Cell::Scaled(cell))
+        );
     }
-    assert_eq!(whole.display_cell(&Cell::Scaled(7)).as_deref(), Ok("7.0"));
+    assert_eq!(
+        whole
+            .display_cell(&Cell::Scaled(7), 64, &Cancellation::default())
+            .as_deref(),
+        Ok("7.0")
+    );
     for text in ["7.5", "7.00", "7.", "10.0"] {
-        assert!(whole.parse_cell(text).is_err(), "{text:?} is not exact");
+        assert!(
+            whole
+                .parse_cell(text, 64, &Cancellation::default())
+                .is_err(),
+            "{text:?} is not exact"
+        );
     }
     let label = field(Kind::Enum(vec!["A".into()]));
-    assert!(label.parse_cell("A").is_ok() && label.parse_cell("B").is_err());
+    assert!(
+        label.parse_cell("A", 64, &Cancellation::default()).is_ok()
+            && label.parse_cell("B", 64, &Cancellation::default()).is_err()
+    );
     let when = field(Kind::Utc);
-    assert_eq!(when.parse_cell("1970-01-01T00:00:01Z"), Ok(Cell::Utc(1000)));
-    assert!(when.parse_cell("1970-01-01T00:00:01.5Z").is_err());
-    assert!(field(Kind::List).parse_cell("x").is_err());
+    assert_eq!(
+        when.parse_cell("1970-01-01T00:00:01Z", 64, &Cancellation::default()),
+        Ok(Cell::Utc(1000))
+    );
+    assert!(
+        when.parse_cell("1970-01-01T00:00:01.5Z", 64, &Cancellation::default())
+            .is_err()
+    );
+    assert!(
+        field(Kind::List)
+            .parse_cell("x", 64, &Cancellation::default())
+            .is_err()
+    );
 }
 
 /// INVARIANT: the depth that the caller sets bounds the walk of a declaration,
@@ -829,10 +865,17 @@ fn every_atom_round_trips_and_has_one_tree() {
             );
             let field = &profile.fields()[3];
             assert_eq!(
-                field.display_cell(&view.rows()[0][3]).as_deref(),
+                field
+                    .display_cell(&view.rows()[0][3], 64, &Cancellation::default())
+                    .as_deref(),
                 Ok(spelling)
             );
-            assert_eq!(field.parse_cell(spelling).as_ref(), Ok(&view.rows()[0][3]));
+            assert_eq!(
+                field
+                    .parse_cell(spelling, 64, &Cancellation::default())
+                    .as_ref(),
+                Ok(&view.rows()[0][3])
+            );
             let error = project(&profile, &row(refused), false, &stop).expect_err(refused);
             assert_eq!(error.code, Code::Type, "{ty}");
             let empty = project(&profile, &row("null"), false, &stop);
@@ -1003,5 +1046,187 @@ fn a_wide_scaled_type_takes_bounds_checks_and_the_sum_rule() {
             low: 1,
             high: 5
         }
+    );
+}
+
+/// A profile whose fourth field has the type `ty`, under changed ceilings.
+fn within(ty: &str, ceilings: &[(Quantity, usize)]) -> Result<Profile> {
+    let mut limits = Amounts::PORTABLE;
+    for &(key, ceiling) in ceilings {
+        limits.set(key, ceiling);
+    }
+    let mut store = Store::new();
+    let body = OTHER.replace(r#"["utc"]"#, ty);
+    let root = insert(&mut store, "urn:stock", &body);
+    let stop = Cancellation::default();
+    Profile::compile(&root, &store, &bindings("arrow"), None, limits, &stop)
+}
+
+/// Admit one row whose fourth cell holds `tree`, as a physical reader supplies it.
+fn admit(profile: &Profile, tree: &str) -> Result<Projection> {
+    let stop = Cancellation::default();
+    let row = vec![
+        Cell::Text("a".into()),
+        Cell::Scaled(0),
+        Cell::Null,
+        Cell::Text(tree.into()),
+    ];
+    profile
+        .open(source("", profile.codec()), &stop)?
+        .project(vec![row], 0, false)
+}
+
+fn refusal<T>(result: Result<T>) -> (Code, Option<Quantity>) {
+    let error = result.err().expect("a refusal");
+    (error.code, error.location.limit)
+}
+
+/// INVARIANT: each ceiling is the largest admitted amount. The reported cost of
+/// a projection and of its inverse is enough to repeat them, and one less is not,
+/// so the graphs, the trees and the recovered values share one account.
+#[test]
+fn a_ceiling_equal_to_the_reported_cost_is_admitted() {
+    let stop = Cancellation::default();
+    let choice = r#"["choice",["l",["boolean"]],["r",["text"]]]"#;
+    let rows = r#"[["a","0",null,["l",true]]]"#;
+    let optional = r#"["record",["a","?",["integer"]],["b","?",["text"]],["c","!",["sequence",["rational"]]]]"#;
+    for (ty, rows) in [
+        (choice, rows),
+        (optional, r#"[["a","0",null,[[],["x"],[["1/2","1/3"]]]]]"#),
+        (
+            r#"["scaled","0","0","2147483648"]"#,
+            r#"[["a","0",null,"7"]]"#,
+        ),
+    ] {
+        let view = project(&typed(ty), rows, false, &stop).expect(ty);
+        let inverse = typed(ty)
+            .recover(view.dataset(), false, &stop)
+            .expect("inverse");
+        for key in [Quantity::Cells, Quantity::Scratch, Quantity::Work] {
+            let forward = |n| project(&within(ty, &[(key, n)])?, rows, false, &stop);
+            let cost = view.charges()[key].max(typed(ty).charges()[key]);
+            assert!(forward(cost).is_ok(), "{ty} {key:?}");
+            assert_eq!(refusal(forward(cost - 1)), (Code::Limit, Some(key)), "{ty}");
+            let backward = |n| within(ty, &[(key, n)])?.recover(view.dataset(), false, &stop);
+            let cost = inverse.charges()[key].max(typed(ty).charges()[key]);
+            assert!(backward(cost).is_ok(), "inverse {ty} {key:?}");
+            assert_eq!(
+                refusal(backward(cost - 1)),
+                (Code::Limit, Some(key)),
+                "{ty}"
+            );
+        }
+    }
+}
+
+/// INVARIANT: a tree that no type allows is a type error, and each exhausted
+/// ceiling is the one that the refusal names.
+#[test]
+fn a_tree_is_refused_by_its_type_or_by_the_exhausted_ceiling() {
+    let flags = r#"["sequence",["boolean"]]"#;
+    let deep = format!("{}{}", "[".repeat(200), "]".repeat(200));
+    assert_eq!(refusal(admit(&typed(flags), &deep)), (Code::Type, None));
+    let limited = |ty, key, ceiling, tree: &str| {
+        let profile = within(ty, &[(key, ceiling)]).expect(ty);
+        refusal(admit(&profile, tree))
+    };
+    let many = format!("[{}]", vec!["true"; 2_001].join(","));
+    assert_eq!(
+        limited(flags, Quantity::Work, 1_000, &many),
+        (Code::Limit, Some(Quantity::Work))
+    );
+    // Two octets of text stand for a value that takes many octets of heap.
+    let hollow = format!("[{}]", vec!["[]"; 100_000].join(","));
+    assert_eq!(
+        limited(
+            r#"["sequence",["sequence",["text"]]]"#,
+            Quantity::Scratch,
+            4 << 20,
+            &hollow
+        ),
+        (Code::Limit, Some(Quantity::Scratch))
+    );
+    // Each element searches every label.
+    let labels: Vec<_> = (0..1_000).map(|i| format!(r#""s{i}""#)).collect();
+    let states = format!(r#"["sequence",["enum",{}]]"#, labels.join(","));
+    let last = format!("[{}]", vec![r#""s999""#; 1_000].join(","));
+    assert_eq!(
+        limited(&states, Quantity::Work, 1_000_000, &last),
+        (Code::Limit, Some(Quantity::Work))
+    );
+}
+
+/// INVARIANT: the digits of the literal count, with the zero that a scale of
+/// zero adds, so a projection never writes what its inverse refuses.
+#[test]
+fn the_added_zero_of_a_whole_decimal_counts_as_a_digit() {
+    let ty = r#"["scaled","0","0","2147483648"]"#;
+    let at = |digits| admit(&within(ty, &[(Quantity::Digits, digits)])?, "2147483648");
+    assert!(at(11).is_ok());
+    assert_eq!(refusal(at(10)), (Code::Limit, Some(Quantity::Digits)));
+}
+
+/// REGRESSION: reading or spelling one cell obeys the digit ceiling and stops on
+/// request, so a long number costs nothing past the refusal.
+#[test]
+fn a_single_spelling_obeys_the_digit_ceiling_and_the_stop_request() {
+    let (run, stopped) = (Cancellation::default(), Cancellation::default());
+    stopped.cancel();
+    let long = "7".repeat(65);
+    for (ty, text) in [
+        (r#"["integer"]"#, long.clone()),
+        (r#"["rational"]"#, format!("1/{long}")),
+        (r#"["sequence",["integer"]]"#, format!(r#"["{long}"]"#)),
+    ] {
+        let profile = typed(ty);
+        let field = &profile.fields()[3];
+        let cell = field.parse_cell(&text, 65, &run).expect(ty);
+        assert_eq!(field.display_cell(&cell, 65, &run).as_deref(), Ok(&*text));
+        let past = Err("a number of more digits than the ceiling");
+        assert_eq!(field.parse_cell(&text, 64, &run), past);
+        assert_eq!(
+            field.display_cell(&cell, 64, &run),
+            past.map(|_: Cell| String::new())
+        );
+        assert_eq!(field.parse_cell(&text, 65, &stopped), Err("cancelled"));
+    }
+}
+
+/// INVARIANT: compilation charges the digits of an interval once, however many
+/// modules inherit it, and refuses a ceiling below the reported cost.
+#[test]
+fn inherited_intervals_share_their_digits_in_the_scratch_account() {
+    let stop = Cancellation::default();
+    let compile = |digits: usize, scratch: usize| {
+        let mut store = Store::new();
+        let end = format!("1{}", "0".repeat(digits - 1));
+        let wide = format!(r#"["scaled","0","-{end}","{end}"]"#);
+        let body = OTHER.replace(r#"["scaled","0","-50","60"]"#, &wide);
+        let mut root = insert(&mut store, "urn:stock", &body);
+        let mut bounds = format!(r#","bounds":[["change","-{end}","{end}"]]"#);
+        for i in 0..20 {
+            let digest = hex::encode(&root.digest);
+            let import = format!(r#"["{}","1","{digest}"]"#, root.id);
+            let id = format!("urn:m{i}");
+            let module = format!(
+                r#"{{"language":"isotrip-profile-1","revision":"1","id":"{id}","imports":[{import}]{bounds}}}"#
+            );
+            root = insert(&mut store, &id, &module);
+            bounds.clear();
+        }
+        let mut limits = Amounts::PORTABLE;
+        limits.set(Quantity::Digits, 20_000);
+        limits.set(Quantity::Scratch, scratch);
+        Profile::compile(&root, &store, &bindings("arrow"), None, limits, &stop)
+    };
+    let cost = |digits| compile(digits, 64 << 20).expect("modules").charges()[Quantity::Scratch];
+    let (small, large) = (cost(1_000), cost(10_000));
+    // Nine thousand more digits in each end, held by far fewer copies than modules.
+    assert!(large - small > 2 * 9_000, "{small} {large}");
+    assert!(large - small < 2 * 9_000 * 20, "{small} {large}");
+    assert!(compile(10_000, large).is_ok());
+    assert_eq!(
+        refusal(compile(10_000, large - 1)),
+        (Code::Limit, Some(Quantity::Scratch))
     );
 }

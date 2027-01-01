@@ -177,7 +177,7 @@ impl Engine<'_, '_> {
         Ok(n)
     }
 
-    pub(super) fn atom(&self, t: &Domain, input: &Json, form: Form) -> Result<Value> {
+    pub(super) fn atom(&mut self, t: &Domain, input: &Json, form: Form) -> Result<Value> {
         let fail = Error::Type("invalid atomic value");
         if matches!(t, Domain::Boolean) {
             return match input {
@@ -195,7 +195,11 @@ impl Engine<'_, '_> {
     }
 
     // CSV cells use the native decimal spelling and spell booleans as text.
-    pub(super) fn text_atom(&self, t: &Domain, text: &str, form: Form) -> Result<Value> {
+    pub(super) fn text_atom(&mut self, t: &Domain, text: &str, form: Form) -> Result<Value> {
+        self.hold::<u8>(text.len())?;
+        if let Domain::Enum(labels) = t {
+            self.search(labels.len())?;
+        }
         Ok(match t {
             Domain::Boolean if matches!(text, "true" | "false") => Value::Boolean(text == "true"),
             Domain::Integer | Domain::Range(..) | Domain::Scaled(..) => {
@@ -247,6 +251,25 @@ impl Engine<'_, '_> {
         })
     }
 
+    /// Admit the text of a value that its type states as text.
+    fn stated(&mut self, t: &Domain, text: &String) -> Result<()> {
+        self.budget.charge(0, text.len())?;
+        let (valid, refusal) = match t {
+            Domain::Enum(labels) => {
+                self.search(labels.len())?;
+                (labels.contains(text), "unknown state")
+            }
+            Domain::Utc => (utc(text), "invalid UTC second"),
+            Domain::Instant => (instant(text), "invalid UTC millisecond"),
+            _ => (true, ""),
+        };
+        if valid {
+            Ok(())
+        } else {
+            Err(Error::Type(refusal))
+        }
+    }
+
     pub(super) fn render_atom(&mut self, t: &Domain, value: &Value, tree: bool) -> Result<Json> {
         let s = match (t, value) {
             (Domain::Boolean, Value::Boolean(b)) => return Ok(Json::Bool(*b)),
@@ -254,16 +277,7 @@ impl Engine<'_, '_> {
             | (Domain::Utc, Value::Utc(text))
             | (Domain::Instant, Value::Instant(text))
             | (Domain::Enum(_), Value::State(text)) => {
-                self.budget.charge(0, text.len())?;
-                let (valid, refusal) = match t {
-                    Domain::Enum(labels) => (labels.contains(text), "unknown state"),
-                    Domain::Utc => (utc(text), "invalid UTC second"),
-                    Domain::Instant => (instant(text), "invalid UTC millisecond"),
-                    _ => (true, ""),
-                };
-                if !valid {
-                    return Err(Error::Type(refusal));
-                }
+                self.stated(t, text)?;
                 text.clone()
             }
             (Domain::Octets, Value::Octets(bytes)) => {

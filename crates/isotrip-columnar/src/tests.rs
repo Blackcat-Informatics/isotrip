@@ -268,7 +268,7 @@ fn a_supplied_precision_decides_which_scaled_values_a_profile_holds() {
             .recover(opened.dataset(), false, &stop)
             .expect("inverse of nine fractional digits");
         assert_eq!(inverse.rows(), rows);
-        let spelled = profile.fields()[1].display_cell(&rows[1][1]);
+        let spelled = profile.fields()[1].display_cell(&rows[1][1], 64, &Cancellation::default());
         assert_eq!(spelled.as_deref(), Ok("-0.999999999"));
         let error = emit(&[row("C", 1_000_000_000)]).expect_err("ten digits");
         assert_eq!(error.code(), Code::Type);
@@ -902,4 +902,47 @@ fn a_plan_of_another_model_is_a_missing_capability() {
         code(Operations.write(&pair, &[], &[], limits, &stop).map(drop)),
         Code::Capability
     );
+}
+
+/// INVARIANT: the structural check counts each value inside a tree as a cell, up
+/// to the ceiling itself, and charges every visit of the validator to `Work`.
+#[test]
+fn a_structural_check_charges_the_values_inside_a_tree() {
+    let stop = Cancellation::default();
+    let codec = Alias::lookup("arrow").expect("installed carrier");
+    let fields = r#"["id",["text"],"urn:test:id","Semantic"],
+        ["flags",["sequence",["boolean"]],"urn:test:flags","Semantic"]"#;
+    let profile = compiled(&codec, Amounts::PORTABLE, fields);
+    let plan = shipped(&codec, Direction::Read).expect("installed plan");
+    let columns: Vec<_> = profile
+        .fields()
+        .iter()
+        .map(|field| Field {
+            name: field.name.clone(),
+            nullable: field.nullable,
+            kind: field.kind.clone(),
+        })
+        .collect();
+    let text = "[true,false,true]";
+    let rows = [vec![Cell::Text("A".into()), Cell::Text(text.into())]];
+    let check = |cells| {
+        let mut limits = Amounts::PORTABLE;
+        limits.set(Quantity::Cells, cells);
+        let mut meter = Meter::new(limits, &stop, plan)?;
+        validate(Columns::Profile(&columns), &rows, &mut meter)
+    };
+    // Two cells, and the three values of the sequence.
+    assert!(check(5).is_ok());
+    assert!(matches!(check(4), Err(Error::Limit(Quantity::Cells))));
+    let Kind::Tree(expression) = &profile.fields()[1].kind else {
+        panic!("a tree kind")
+    };
+    let mut meter = Meter::new(Amounts::PORTABLE, &stop, plan).expect("rows plan");
+    let before = meter.left;
+    meter.tree(text, expression).expect("a canonical tree");
+    let spent = |key| before[key] - meter.left[key];
+    assert_eq!(spent(Quantity::Cells), 3);
+    // Parsing, reading and rendering each visit the sequence and its three values.
+    assert_eq!(spent(Quantity::Work), text.len() + 3 * 4);
+    assert_eq!(spent(Quantity::Scratch), 0);
 }

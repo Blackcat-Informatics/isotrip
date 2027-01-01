@@ -528,3 +528,64 @@ fn a_cancelled_compilation_of_bindings_is_refused_without_a_declaration() {
     };
     assert_eq!(refused.code, "E_CANCEL");
 }
+
+/// INVARIANT: the logical rows of an exchange state each tree as the reader of
+/// logical rows expects it, so the evidence opens under the same profile.
+#[test]
+fn logical_rows_state_a_tree_that_the_profile_reads() {
+    use crate::logical::{Rows, Written};
+    use isotrip_profile::{Pin, Profile, Source};
+    let declaration = br#"{"language":"isotrip-profile-1","revision":"1","id":"urn:test:trees",
+        "imports":[],"base":"https://example.org/trees/","codec":"arrow-ipc-1","key":"k",
+        "fields":[["k",["text"],"urn:k","Semantic"],["b",["boolean"],"urn:b","Semantic"],
+          ["n",["nullable",["integer"]],"urn:n","Semantic"],
+          ["c",["choice",["l",["boolean"]],["r",["nullable",["text"]]]],"urn:c","Semantic"],
+          ["r",["record",["a","?",["text"]],["s","!",["sequence",["rational"]]]],"urn:r","Semantic"]]}"#;
+    let pin = Pin {
+        id: "urn:test:trees".into(),
+        revision: "1".into(),
+        digest: Sha256::digest(declaration),
+    };
+    let store = Store::from([(pin.clone(), declaration.to_vec())]);
+    let (stop, limits) = (Cancellation::default(), isotrip_format::Amounts::PORTABLE);
+    let profile =
+        Profile::compile(&pin, &store, &BINDINGS, None, limits, &stop).expect("typed profile");
+    let text = concat!(
+        r#"[["a",true,"-7",["l",false],[[],[["1/2"]]]],"#,
+        r#"["b",false,null,["r",null],[["true"],[[]]]]]"#
+    );
+    let open = |bytes: &[u8]| {
+        let source = Source::from_bytes(profile.codec(), bytes);
+        let input = profile.open(source, &stop).expect("source");
+        input.project_json(false).expect("logical rows")
+    };
+    let view = open(text.as_bytes());
+    let rows: Rows<'_> = view
+        .rows()
+        .iter()
+        .map(|row| {
+            let cells = view.fields().iter().zip(row);
+            cells
+                .map(|(field, cell)| Written::of(field, cell, &stop).expect("admitted cell"))
+                .collect()
+        })
+        .collect();
+    let registry = isotrip_columnar::registry()
+        .join(isotrip_rdf::registry())
+        .and_then(|r| r.join(isotrip_tree::registry()))
+        .and_then(|r| r.join(super::registry()))
+        .expect("disjoint operations");
+    let receiver = Receiver {
+        documents: DocumentLimits::portable(),
+        tables: &isotrip_columnar::Operations,
+        registry: &registry,
+        limits,
+        storage: &[],
+    };
+    let records = receiver.records().expect("document definitions");
+    let bytes = records.rows.encode(&rows, &stop).expect("rows document");
+    assert_eq!(json_value(&bytes), json_value(text.as_bytes()));
+    assert_eq!(open(&bytes).rows(), view.rows());
+    let again: Rows<'_> = records.rows.decode(&bytes, &stop).expect("rows document");
+    assert_eq!(records.rows.encode(&again, &stop).expect("rows"), bytes);
+}

@@ -16,6 +16,19 @@
   their pins keep their values. The definitions `value-pages`,
   `value-arrays` and `value-records` show how to list `Scalar::Tree`.
 
+- Each value inside a tree counts as a cell. The check of a tree charges
+  its visits and label searches to `Work`, and the heap that it holds to
+  `Scratch`. `Field::parse_cell`, `Field::display_cell` and
+  `display_column` take a digit ceiling and a stop request, which they
+  apply to a column of `Kind::Tree`. The bounds of a stored type expression
+  obey the `Digits` ceiling of the receiver. The value engine reports an
+  exhausted parser budget as `Error::Interrupted`, where it was
+  `Error::Limit`.
+
+- A `bounds` entry whose ends lie outside a 32-bit coefficient is compared
+  with the inherited interval, and one outside it is refused with
+  `E_CONFLICT`, where it was `E_SCHEMA`.
+
 - `isotrip-value` and `isotrip-tree` spell the body of a JSON string with
   `thin-rust-json` 0.1.4. The written bytes are unchanged.
 

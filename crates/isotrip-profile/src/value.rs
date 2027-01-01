@@ -3,9 +3,10 @@
 
 //! Storage-level cells retain the exact coefficient and signed epoch count.
 
-use super::{Code, Json, Meter, Quantity, Result, engine, limits::digit_count};
+use super::{Cancellation, Code, Json, Meter, Quantity, Result, limits::digit_count};
+use isotrip_core::Interrupt;
 use isotrip_format::{Integer, Value};
-use isotrip_gpd::{Bounds, Domain, Engine, Error as GpdError, Limits, instant, utc};
+use isotrip_gpd::{Bounds, Domain, Engine, Error as Refusal, Limits, instant, utc};
 use purrdf_xsd::rfc3339;
 use std::{
     fmt::{NumBuffer, Write as _},
@@ -30,6 +31,80 @@ pub struct Field {
     pub nullable: bool,
     /// Effective non-null type.
     pub kind: Kind,
+}
+
+/// Run the value engine on what is left of the `Work`, `Scratch` and `Digits`
+/// ceilings while `live` scratch bytes stay in use. Charge its work, and return
+/// the scratch bytes that it held beside its result. A refused value has `code`.
+pub(super) fn run_beside<T>(
+    meter: &mut Meter<'_>,
+    live: usize,
+    code: Code,
+    work: impl FnOnce(&mut Engine<'_, '_>) -> std::result::Result<T, Refusal>,
+) -> Result<(T, usize)> {
+    let limits = Limits {
+        items: meter.limits[Quantity::Work] - meter.used[Quantity::Work],
+        bytes: meter.limits[Quantity::Scratch].saturating_sub(live),
+    };
+    let mut budget = limits.start(meter.stop);
+    let bounds = Bounds {
+        digits: meter.limits[Quantity::Digits],
+        ..Bounds::default()
+    };
+    let result = work(&mut Engine::new(&mut budget, bounds).holding());
+    let left = budget.remaining();
+    let held = limits.bytes - left.bytes;
+    meter.add(Quantity::Work, limits.items - left.items)?;
+    meter.touch(live + held)?;
+    let value = result.map_err(|e| {
+        let error = match e {
+            Refusal::Limit("numeric digits") => meter.limit(Quantity::Digits),
+            Refusal::Interrupted(Interrupt::Items) => meter.limit(Quantity::Work),
+            Refusal::Limit(_) | Refusal::Interrupted(Interrupt::Bytes) => {
+                meter.limit(Quantity::Scratch)
+            }
+            Refusal::Interrupted(Interrupt::Cancelled) => {
+                meter.error(Code::Cancel, "cancelled value")
+            }
+            _ => meter.error(code, "invalid value tree"),
+        };
+        error.caused(e)
+    })?;
+    Ok((value, held))
+}
+
+/// Run the value engine beside the scratch bytes that the meter keeps. The
+/// caller reserves what it keeps of the result.
+pub(super) fn run<T>(
+    meter: &mut Meter<'_>,
+    code: Code,
+    work: impl FnOnce(&mut Engine<'_, '_>) -> std::result::Result<T, Refusal>,
+) -> Result<T> {
+    let live = meter.used[Quantity::Scratch];
+    run_beside(meter, live, code, work).map(|(value, _)| value)
+}
+
+/// Convert between the two texts of a value that is already in memory. Its
+/// length bounds the visits, and `digits` bounds the cost of each number.
+fn respell(
+    digits: usize,
+    stop: &Cancellation,
+    run: impl FnOnce(&mut Engine<'_, '_>) -> std::result::Result<String, Refusal>,
+) -> std::result::Result<String, &'static str> {
+    let mut budget = Limits {
+        items: usize::MAX,
+        bytes: usize::MAX,
+    }
+    .start(stop);
+    let bounds = Bounds {
+        digits,
+        ..Bounds::default()
+    };
+    run(&mut Engine::new(&mut budget, bounds)).map_err(|refusal| match refusal {
+        Refusal::Limit("numeric digits") => "a number of more digits than the ceiling",
+        Refusal::Interrupted(Interrupt::Cancelled) => "cancelled",
+        _ => "a value outside the declared type",
+    })
 }
 
 /// Record the digits of each number, and count the values inside `value`.
@@ -93,12 +168,12 @@ pub(super) fn kind(value: &Json, meter: &mut Meter<'_>) -> Result<(Kind, bool)> 
     );
     let domain = engine.domain_from_json(value).map_err(|e| {
         let err = match e {
-            GpdError::Limit(what) => meter.limit(if what == "declaration depth" {
+            Refusal::Limit(what) => meter.limit(if what == "declaration depth" {
                 Quantity::Depth
             } else {
                 Quantity::Digits
             }),
-            GpdError::Interrupted(isotrip_core::Interrupt::Cancelled) => {
+            Refusal::Interrupted(Interrupt::Cancelled) => {
                 meter.error(Code::Cancel, "cancelled type")
             }
             _ => meter.schema("invalid type expression"),
@@ -215,7 +290,7 @@ impl Field {
             (Json::Null, _) => Cell::Null,
             (tree, Kind::Tree(expression)) => {
                 let domain = expression.domain();
-                let text = engine::run(meter, code, |engine| {
+                let text = run(meter, code, |engine| {
                     let value = engine.read_tree(domain, tree)?;
                     engine.write_text(domain, &value)
                 })?;
@@ -256,7 +331,7 @@ impl Field {
     pub(super) fn check(&self, cell: &Cell, meter: &mut Meter<'_>, code: Code) -> Result<usize> {
         let valid = match (cell, &self.kind) {
             (Cell::Text(text), Kind::Tree(expression)) => {
-                let value = engine::run(meter, code, |engine| {
+                let value = run(meter, code, |engine| {
                     engine.read_text(expression.domain(), text)
                 })?;
                 return inside(&value, meter);
@@ -342,8 +417,14 @@ impl Field {
     ///
     /// # Errors
     /// Refuses a list field, a spelling outside the field's type and a value
-    /// outside its declared interval or labels.
-    pub fn parse_cell(&self, text: &str) -> std::result::Result<Cell, &'static str> {
+    /// outside its declared interval or labels. In a type of [`Kind::Tree`] it
+    /// refuses a number of more than `digits` digits, and it stops on request.
+    pub fn parse_cell(
+        &self,
+        text: &str,
+        digits: usize,
+        stop: &Cancellation,
+    ) -> std::result::Result<Cell, &'static str> {
         let cell = match &self.kind {
             Kind::Text => Cell::Text(text.to_owned()),
             Kind::Enum(labels) if labels.iter().any(|label| label == text) => {
@@ -367,11 +448,11 @@ impl Field {
             Kind::List => return Err("a list needs one spelling for each element"),
             Kind::Tree(expression) => {
                 let domain = expression.domain();
-                let tree = engine::respell(text, |engine| {
+                let tree = respell(digits, stop, |engine| {
                     let value = engine.read_spelling(domain, text)?;
                     engine.write_text(domain, &value)
                 });
-                Cell::Text(tree.ok_or("a value outside the declared type")?)
+                Cell::Text(tree?)
             }
         };
         Ok(cell)
@@ -380,19 +461,28 @@ impl Field {
     /// Spell a cell for human-readable records. Nulls become empty strings.
     /// # Errors
     /// Reject incompatible physical types, coefficients outside the field's interval or
-    /// invalid timestamps.
-    pub fn display_cell(&self, cell: &Cell) -> std::result::Result<String, &'static str> {
-        display(&self.kind, self.nullable, cell)
+    /// invalid timestamps. In a type of [`Kind::Tree`] reject a number of more
+    /// than `digits` digits, and stop on request.
+    pub fn display_cell(
+        &self,
+        cell: &Cell,
+        digits: usize,
+        stop: &Cancellation,
+    ) -> std::result::Result<String, &'static str> {
+        display(&self.kind, self.nullable, cell, digits, stop)
     }
 }
 
 /// Render a structural cell for the readable record projection.
 /// # Errors
-/// Refuse mismatched types and values outside the supported range.
+/// Refuse mismatched types and values outside the supported range. In a type of
+/// [`Kind::Tree`] refuse a number of more than `digits` digits, and stop on request.
 pub fn display_column(
     column: &isotrip_format::Column,
     cell: &Cell,
     time: isotrip_format::TimeDisplay,
+    digits: usize,
+    stop: &Cancellation,
 ) -> std::result::Result<String, &'static str> {
     if let (Kind::Utc | Kind::Instant, Cell::Utc(ms)) = (&column.kind, cell)
         && time == isotrip_format::TimeDisplay::Milliseconds
@@ -404,20 +494,25 @@ pub fn display_column(
         return rfc3339::format(ms.div_euclid(1000), fraction.subsec_nanos())
             .map_err(|_error| "invalid UTC timestamp");
     }
-    display(&column.kind, column.nullable, cell)
+    display(&column.kind, column.nullable, cell, digits, stop)
 }
 
-fn display(kind: &Kind, nullable: bool, cell: &Cell) -> std::result::Result<String, &'static str> {
+fn display(
+    kind: &Kind,
+    nullable: bool,
+    cell: &Cell,
+    digits: usize,
+    stop: &Cancellation,
+) -> std::result::Result<String, &'static str> {
     match (kind, cell) {
         (_, Cell::Null) if nullable => Ok(String::new()),
         (Kind::Text | Kind::Enum(_), Cell::Text(s)) => Ok(s.clone()),
         (Kind::Tree(expression), Cell::Text(text)) => {
             let domain = expression.domain();
-            engine::respell(text, |engine| {
+            respell(digits, stop, |engine| {
                 let value = engine.read_text(domain, text)?;
                 engine.write_spelling(domain, &value)
             })
-            .ok_or("a value outside the declared type")
         }
         (Kind::Utc | Kind::Instant, Cell::Utc(ms)) => {
             timestamp(kind, *ms).ok_or("invalid UTC timestamp")

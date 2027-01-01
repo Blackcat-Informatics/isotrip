@@ -161,16 +161,6 @@ names = ['gpd']
 note = 'It takes the type expressions of a declaration from the crate that holds their typed domain.'
 
 [[package]]
-prefix = 'crates/isotrip-gpd/src/tree.rs'
-names = ['json']
-note = 'It reads and writes the canonical text of an embedded type and its values, which is a JSON tree.'
-
-[[package]]
-prefix = 'crates/isotrip-profile/src/engine.rs'
-names = ['gpd']
-note = 'It runs the value engine of the typed domain under the ceilings of a profile operation.'
-
-[[package]]
 prefix = 'crates/isotrip-events/src/operation/items.rs'
 names = ['cbor', 'json']
 note = 'The operation recognizes CBOR heads, scalars, tags and magnitudes. Record keys use the JSON member name set.'

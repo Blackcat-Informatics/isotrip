@@ -8,7 +8,7 @@ use super::{
     RdfDataset, Result, Row, TermId, VALUE, Value, XSD_DATE_TIME, XSD_DECIMAL, XSD_INTEGER,
     XSD_STRING, datatype, payload, segment, value,
 };
-use crate::{Error, Table, engine, grammar::valid_name, limits::digit_count};
+use crate::{Error, Table, grammar::valid_name, limits::digit_count};
 use purrdf_core::{QuadIds, TermRef};
 use std::{
     collections::{BTreeMap, HashMap},
@@ -213,7 +213,8 @@ impl<'a> Index<'a> {
         if segment(domain).is_none() {
             let text = literal(self.data, id, datatype(domain), m)?;
             m.add(Quantity::Text, text.len())?;
-            return engine::run(m, Code::Evidence, |engine| {
+            m.reserve(1, text.len())?;
+            return value::run(m, Code::Evidence, |engine| {
                 engine.read_spelling(domain, text)
             });
         }
@@ -226,8 +227,10 @@ impl<'a> Index<'a> {
                 if length > *remaining {
                     return Err(m.limit(Quantity::Cells));
                 }
-                // Every item needs its own statement.
-                let mut items = Vec::with_capacity(length.min(self.fields.len()));
+                // Every item needs its own statement, so no more storage is used.
+                let capacity = length.min(self.fields.len());
+                m.reserve(capacity, size_of::<Value>())?;
+                let mut items = Vec::with_capacity(capacity);
                 for i in 0..length {
                     let value = self
                         .item(node, i, item, remaining, m)?
@@ -237,6 +240,8 @@ impl<'a> Index<'a> {
                 Ok(Value::Sequence(items))
             }
             Domain::Record(fields) => {
+                // An absent member holds a slot too.
+                m.reserve(fields.len(), size_of::<Option<Value>>())?;
                 let mut slots = Vec::with_capacity(fields.len());
                 for (i, field) in fields.iter().enumerate() {
                     let slot = self.item(node, i, &field.domain, remaining, m)?;
@@ -256,6 +261,7 @@ impl<'a> Index<'a> {
                     .iter()
                     .find(|(name, _)| name == label)
                     .ok_or_else(|| invalid(m))?;
+                m.reserve(1, size_of::<Value>() + label.len())?;
                 let value = self.get(Some(id), self.value, m)?;
                 let value = self.below(value, node, case, remaining, m)?;
                 Ok(Value::Choice(label.clone(), Box::new(value)))
@@ -282,7 +288,8 @@ impl<'a> Index<'a> {
         }
     }
 
-    /// The value that `parent` states, which counts as one cell.
+    /// The value that `parent` states, which counts as one cell. The caller
+    /// reserves its storage.
     fn below(
         &self,
         id: TermId,
@@ -294,7 +301,7 @@ impl<'a> Index<'a> {
         *remaining = remaining
             .checked_sub(1)
             .ok_or_else(|| m.limit(Quantity::Cells))?;
-        m.reserve(1, size_of::<Value>() + parent.len() + "/value".len())?;
+        m.reserve(1, parent.len() + "/value".len())?;
         self.tree(id, domain, &format!("{parent}/value"), remaining, m)
     }
 
@@ -336,9 +343,10 @@ impl<'a> Index<'a> {
                 m.reserve(1, row.len() + part.len() + field.name.len())?;
                 let node = format!("{row}{part}{}", field.name);
                 let value = self.tree(value, domain, &node, remaining, m)?;
-                let tree = engine::run(m, Code::Evidence, |engine| {
+                let tree = value::run(m, Code::Evidence, |engine| {
                     engine.write_text(domain, &value)
                 })?;
+                m.reserve(1, tree.len())?;
                 Ok(Cell::Text(tree))
             }
             Kind::List => {

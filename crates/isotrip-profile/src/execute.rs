@@ -253,7 +253,7 @@ impl Profile {
         m.phase = Phase::Inverse;
         rdf::verify(dataset, &projection.dataset, &mut m)?;
         m.poll()?;
-        projection.charges = m.used;
+        projection.charges = m.charges();
         Ok(projection)
     }
 
@@ -307,7 +307,7 @@ impl Profile {
             facts,
             assessments,
             dataset,
-            charges: m.used,
+            charges: m.charges(),
         })
     }
 
@@ -505,9 +505,14 @@ impl Input<'_> {
             let mut row = Vec::with_capacity(cells.len());
             for (i, (raw, field)) in cells.iter_mut().zip(self.profile.fields.iter()).enumerate() {
                 m.at.field = Some(i);
+                // Admission counts the values inside a tree by its type.
+                let items = match field.kind {
+                    super::Kind::List => raw.as_array().map_or(0, Vec::len),
+                    _ => 0,
+                };
                 remaining = remaining
                     .checked_sub(1)
-                    .and_then(|n| n.checked_sub(raw.as_array().map_or(0, Vec::len)))
+                    .and_then(|n| n.checked_sub(items))
                     .ok_or_else(|| m.limit(Quantity::Cells))?;
                 row.push(
                     field
