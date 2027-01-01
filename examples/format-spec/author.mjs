@@ -23,8 +23,14 @@ try {
   write('two.md', '# Appendix\n\n**R-1.** Read the count.\n')
   write('LICENSE', 'CC-BY-4.0')
   run(true, 'preview', 'one.md')
-  write('NOTICE', original)
+  write('NOTICE', '<!--\nSPDX-FileCopyrightText: Example <rights@example.org>\n' +
+    'SPDX-License-Identifier: MIT OR Apache-2.0\n-->\n' + original)
   run(true, 'preview', 'NOTICE', '--out', 'notice-preview')
+  const printed = read('notice-preview/print.html')
+  assert.match(printed, /Copyright<\/strong> · Example &lt;rights@example.org&gt;/)
+  assert.match(printed, /License<\/strong> · MIT OR Apache-2.0/)
+  assert.doesNotMatch(printed, /SPDX-|&lt;!--|--&gt;/)
+  assert.doesNotMatch(read('notice-preview/preview.html'), /from '\.\/rights\.mjs'/)
   run(true, 'init', '.')
   run(false, 'build')
   const project = read('format-spec.tsv').replace(/^edition.*$/m,

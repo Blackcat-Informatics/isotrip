@@ -246,6 +246,62 @@ fn review(rows: &[Row], standards: bool, report: &mut String) -> Result<usize> {
     Ok(missing)
 }
 
+fn rights_field(line: &str) -> Option<(&'static str, &str)> {
+    let (key, value) = line.trim().split_once(':')?;
+    let name = match key {
+        "SPDX-FileCopyrightText" => "Copyright",
+        "SPDX-License-Identifier" => "License",
+        _ => return None,
+    };
+    (!value.trim().is_empty()).then_some((name, value.trim()))
+}
+
+// Consume only complete leading comments so a literal example stays intact.
+fn rights_header(rows: &[Row], report: &mut String) -> Result<usize> {
+    let Some(first) = rows.first().filter(|r| r[1] == "paragraph") else {
+        return Ok(0);
+    };
+    let line = first[3].trim();
+    let mut fields = Vec::new();
+    let count = if line == "<!--" {
+        for row in &rows[1..] {
+            if row[1] != "paragraph" || row[4] != first[4] || row[3].trim() == "-->" {
+                break;
+            }
+            let Some(field) = rights_field(&row[3]) else {
+                return Ok(0);
+            };
+            fields.push((&row[0], field));
+        }
+        if fields.is_empty()
+            || !rows
+                .get(fields.len() + 1)
+                .is_some_and(|r| r[1] == "paragraph" && r[4] == first[4] && r[3].trim() == "-->")
+        {
+            return Ok(0);
+        }
+        fields.len() + 2
+    } else if let Some(field) = line
+        .strip_prefix("<!--")
+        .and_then(|s| s.strip_suffix("-->"))
+        .and_then(rights_field)
+    {
+        fields.push((&first[0], field));
+        1
+    } else {
+        return Ok(0);
+    };
+    for (id, (name, value)) in fields {
+        writeln!(
+            report,
+            "<p id=\"{}\"><strong>{name}</strong> · {}</p>",
+            escape(id),
+            escape(value)
+        )?;
+    }
+    Ok(count)
+}
+
 fn publication(out: &Path, header: &Row, pin: &str, rows: &[Row], opt: &Options) -> Result<usize> {
     let title = escape(&header[2]);
     let mut report = format!(
@@ -279,7 +335,12 @@ fn publication(out: &Path, header: &Row, pin: &str, rows: &[Row], opt: &Options)
         }
     }
     writeln!(report, "<h2>Source passages</h2>")?;
-    for r in rows.iter().filter(|r| !r[4].is_empty() && r[1] != "table") {
+    let mut passages = rows;
+    while let Some((r, rest)) = passages.split_first() {
+        passages = rest;
+        if r[4].is_empty() || r[1] == "table" {
+            continue;
+        }
         let tag = match r[1].as_str() {
             "document" => "h2",
             "section" => "h3",
@@ -292,6 +353,11 @@ fn publication(out: &Path, header: &Row, pin: &str, rows: &[Row], opt: &Options)
             escape(&r[0]),
             escape(&r[3])
         )?;
+        if r[1] == "document" {
+            while let count @ 1.. = rights_header(passages, &mut report)? {
+                passages = &passages[count..];
+            }
+        }
     }
     report.push_str(setting("end")?);
     fs::write(out.join(setting("print")?), report)?;
@@ -327,7 +393,11 @@ fn inline(site: &Path, catalog: &str, wasm: &[u8], limit: usize) -> Result<()> {
         }
     }
     let js = fs::read_to_string(site.join("explorer.mjs"))?
-        .replace("import { library } from './host.mjs'", "");
+        .replace("import { library } from './host.mjs'", "")
+        .replace(
+            "import { notices, noticeEntry, noticeText } from './rights.mjs'",
+            &fs::read_to_string(site.join("rights.mjs"))?,
+        );
     let script = format!(
         "{}\nconst payload={{{payload}}},catalog={catalog},binary='{}';\n{}\n{js}",
         fs::read_to_string(site.join("reader.mjs"))?,

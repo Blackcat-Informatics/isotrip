@@ -81,8 +81,38 @@ For a custom page, ship the wasm file and the three modules
 `reader.mjs`, `worker.mjs` and `host.mjs` beside the catalog. Import
 only `library` from the host. The [independent example](../examples/format-spec/custom/notes.mjs)
 uses its own controls and styles. The standalone explorer owns
-`index.html`, `style.css` and `explorer.mjs`. Neither view parses
+`index.html`, `style.css`, `explorer.mjs` and `rights.mjs`. Neither view parses
 the publication or computes semantic differences.
+
+## Themed publications
+
+Serve the same explorer for every publication. The first catalog record
+can set `reader.theme` to `true` to require a sibling directory named
+`theme` beside the directory containing the explorer. Supply two files.
+
+- `theme.css` loads after the default stylesheet. Use the custom properties
+  in [style.css](web/style.css) for colors and provide local fonts.
+- `theme.json` supplies plain text for `brand`, `section`, `title`, `label`
+  and `search`. Set `home` and `report` to local URLs relative to the reader
+  page. Preserve these destinations in portable copies.
+
+Each record can set `reader.research` to a list of objects with a passage
+`id`, `label` and optional `note`. Set `reader.atlas` to an object with lists
+of `pages`, `roles` and `kinds` to select pages and search shortcuts.
+A single publication hides the selector. Multiple publications retain the
+catalog switcher and cross-publication comparisons.
+
+To pin the catalog, set the content of a `catalog-sha256` meta element in
+the entry page to the lowercase SHA-256 of the exact `catalog.json` bytes.
+Sign the finished page together with the reader and catalog. The host
+checks the digest before it starts the worker. Theme files have no role
+in selecting publication digests.
+
+The [rights module](web/rights.mjs) reads leading SPDX comments for
+display. Use `notices(source)` for a complete document and
+`noticeEntry(entry)` for a paragraph. Preserve the source bytes for
+citations and downloads. Run `node --test examples/format-spec/rights.test.mjs`
+from the repository root.
 
 ## Optional supplements
 

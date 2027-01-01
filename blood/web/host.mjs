@@ -58,8 +58,15 @@ function runner(binary) {
   })
 }
 
-export async function library(base = new URL('./', import.meta.url), limits = {}) {
-  const catalog = JSON.parse(new TextDecoder().decode(await read(new URL('catalog.json', base), null, limits.bytes ?? 16777216)))
+export async function library(base = new URL('./', import.meta.url), limits = {}, expected) {
+  const bytes = await read(new URL('catalog.json', base), null, limits.catalog ?? 16777216)
+  if (expected !== undefined) {
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
+    if (Array.from(digest, b => b.toString(16).padStart(2, '0')).join('') !== expected) {
+      throw Error('Unexpected publication catalog')
+    }
+  }
+  const catalog = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
   const run = runner(await read(new URL('reader.wasm', base), null, limits.wasm ?? 4194304))
   const books = new Map()
   async function edition(pin, signal) {
