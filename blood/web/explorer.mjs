@@ -13,7 +13,7 @@ const settings = () => host.catalog.find(item => item.pin === pin).reader ?? {}
 async function passages(reader, entries, signal) {
   const headers = new Map()
   for (const entry of entries) {
-    if (!entry.source || headers.has(entry.source) || !['paragraph', 'rationale'].includes(entry.kind)
+    if (!entry.source || headers.has(entry.source) || !['paragraph', 'rationale', 'obligation', 'requirement'].includes(entry.kind)
         || !/<!--|--!?>|SPDX-/.test(entry.body)) continue
     const source = await reader.asset(entry.source, signal)
     headers.set(entry.source, notices(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(source)))
@@ -109,8 +109,8 @@ function navigation(key) {
 }
 function prose(node, entry) {
   if (entry.notice) {
-    node.append(...entry.notice.tags.map(rights), entry.notice.body)
-    return
+    node.append(...entry.notice.tags.map(rights))
+    entry = entry.notice
   }
   if (!entry.runs.length) { node.append(entry.body); return }
   for (const run of entry.runs) {
@@ -781,7 +781,8 @@ start().catch(showError)
 
 function draft(entry) {
   const box = el('details')
-  const key = 'draft/' + pin + '/' + entry.id
+  const edition = { pin, revision: book.edition.source }
+  const key = 'draft/' + edition.pin + '/' + entry.id
   const saved = JSON.parse(localStorage.getItem(key) || '{}')
   const body = el('textarea')
   body.value = saved.body || ''
@@ -794,7 +795,7 @@ function draft(entry) {
   const download = el('a','Export note')
   download.download = 'reading-note.json'
   function update() {
-    const note = JSON.stringify({pin,revision:book.edition.source,target:entry.id,author:author.value,
+    const note = JSON.stringify({...edition,target:entry.id,author:author.value,
       status:type.value,body:body.value,license:'CC-BY-4.0'})
     if (body.value) localStorage.setItem(key,note)
     else localStorage.removeItem(key)

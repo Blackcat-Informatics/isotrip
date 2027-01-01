@@ -36,11 +36,29 @@ export function notices(source) {
 // A passage may include several fields or the end of a notice and normal prose.
 export function noticeEntry(entry, header) {
   const start = Number(entry.start), end = Number(entry.end)
-  if (!['paragraph', 'rationale'].includes(entry.kind) || start >= header.end) return null
+  if (!['paragraph', 'rationale', 'obligation', 'requirement'].includes(entry.kind) || start >= header.end) return null
   const tags = header.tags.filter(tag => tag.start >= start && tag.start < end)
   const body = end <= header.end ? '' :
     new TextDecoder().decode(encoder.encode(header.body).subarray(0, end - header.end)).trim()
-  return { tags, body }
+  // Runs omit markup delimiters. Locate the same comment ends in rendered
+  // text, then keep the publisher's styles and resolved citation targets.
+  const runs = []
+  if (body && entry.runs?.length) {
+    const prefix = new TextDecoder().decode(encoder.encode(entry.body).subarray(0, header.end - start))
+    const count = prefix.match(/--!?>/g)?.length ?? 0
+    const text = entry.runs.map(run => run.text).join('')
+    const ends = [...text.matchAll(/--!?>/g)]
+    const last = ends[count - 1]
+    if (last) {
+      let skip = last.index + last[0].length
+      for (const run of entry.runs) {
+        const value = run.text.slice(skip)
+        skip = Math.max(0, skip - run.text.length)
+        if (value) runs.push({ ...run, text: value })
+      }
+    }
+  }
+  return { tags, body, runs }
 }
 
 export function noticeText({ name, value }) {

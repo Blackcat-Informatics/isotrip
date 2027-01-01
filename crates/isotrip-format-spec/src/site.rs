@@ -257,15 +257,19 @@ fn rights_field(line: &str) -> Option<(&'static str, &str)> {
 }
 
 // Consume only complete leading comments so a literal example stays intact.
-fn rights_header(rows: &[Row], report: &mut String) -> Result<usize> {
+fn rights_header(rows: &[Row], report: &mut String) -> Result<(usize, bool)> {
     let Some(first) = rows.first() else {
-        return Ok(0);
+        return Ok((0, false));
     };
     let mut rendered = String::new();
     let mut open = false;
     let mut fields = 0;
     for (index, row) in rows.iter().enumerate() {
-        if !matches!(row[1].as_str(), "paragraph" | "rationale") || row[4] != first[4] {
+        if !matches!(
+            row[1].as_str(),
+            "paragraph" | "rationale" | "obligation" | "requirement"
+        ) || row[4] != first[4]
+        {
             break;
         }
         let mut text = row[3].trim();
@@ -273,7 +277,7 @@ fn rights_header(rows: &[Row], report: &mut String) -> Result<usize> {
         loop {
             if !open {
                 let Some(rest) = text.strip_prefix("<!--") else {
-                    return Ok(0);
+                    return Ok((0, false));
                 };
                 text = rest;
                 open = true;
@@ -291,14 +295,14 @@ fn rights_header(rows: &[Row], report: &mut String) -> Result<usize> {
                 .map_or((text, None), |(a, b)| (a, Some(b)));
             for line in lines.trim().lines() {
                 let Some((name, value)) = rights_field(line) else {
-                    return Ok(0);
+                    return Ok((0, false));
                 };
                 write!(content, "<strong>{name}</strong> · {}<br>", escape(value))?;
                 fields += 1;
             }
             let Some(rest) = after else { break };
             if fields == 0 {
-                return Ok(0);
+                return Ok((0, false));
             }
             open = false;
             text = rest.trim();
@@ -312,10 +316,10 @@ fn rights_header(rows: &[Row], report: &mut String) -> Result<usize> {
         }
         if !open {
             report.push_str(&rendered);
-            return Ok(index + 1);
+            return Ok((index + 1, !text.is_empty()));
         }
     }
-    Ok(0)
+    Ok((0, false))
 }
 
 fn publication(out: &Path, header: &Row, pin: &str, rows: &[Row], opt: &Options) -> Result<usize> {
@@ -370,8 +374,11 @@ fn publication(out: &Path, header: &Row, pin: &str, rows: &[Row], opt: &Options)
             escape(&r[3])
         )?;
         if r[1] == "document" {
-            while let count @ 1.. = rights_header(passages, &mut report)? {
+            while let (count @ 1.., has_prose) = rights_header(passages, &mut report)? {
                 passages = &passages[count..];
+                if has_prose {
+                    break;
+                }
             }
         }
     }

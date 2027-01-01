@@ -18,7 +18,7 @@ test('single and grouped notices retain the rights holder and full license expre
     const header = notices(source)
     assert.deepEqual(values(header.tags), tags)
     assert.equal(header.body, body)
-    for (const kind of ['paragraph', 'rationale']) {
+    for (const kind of ['paragraph', 'rationale', 'obligation', 'requirement']) {
       const entry = { kind, start: 0, end: Buffer.byteLength(source) }
       const notice = noticeEntry(entry, header)
       assert.deepEqual(values(notice.tags), tags)
@@ -27,6 +27,14 @@ test('single and grouped notices retain the rights holder and full license expre
     }
     assert.equal(noticeEntry({ kind: 'code', start: 0 }, header), null)
   }
+  const prefix = '<!-- ' + lines[0] + ' -->\n'
+  const bodyText = 'A reader MUST follow **R-1**.'
+  const joined = prefix + bodyText
+  const citation = { text: 'R-1', style: 'strong', target: 'rules#R-1' }
+  const entry = { kind: 'obligation', body: joined, start: 0, end: Buffer.byteLength(joined),
+    runs: [{ text: prefix + 'A reader MUST follow ' }, citation, { text: '.' }] }
+  assert.deepEqual(noticeEntry(entry, notices(joined)).runs,
+    [{ text: '\nA reader MUST follow ' }, citation, { text: '.' }])
   const alternate = '<!-- ' + lines[1] + ' --!>See the license.'
   assert.equal(notices(alternate).body, 'See the license.')
   assert.equal(notices(alternate).tags[0].value, tags[1].value)
