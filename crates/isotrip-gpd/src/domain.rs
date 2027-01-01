@@ -304,6 +304,8 @@ impl Engine<'_, '_> {
                     .ok_or(Error::Schema("empty component"))?
             };
             let key = name(key)?;
+            // The index holds one entry for each name, in addition to the name itself.
+            self.hold::<&str>(1)?;
             if !names.insert(key) {
                 return Err(Error::Schema("duplicate label or name"));
             }
