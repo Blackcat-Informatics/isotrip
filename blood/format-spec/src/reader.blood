@@ -45,6 +45,7 @@ pub struct Query {
     pub offset: str = ""
     pub target: str = ""
     pub relation: str = ""
+    pub outline: bool = false
     pub skip: u64 = 0
     pub take: u64 = 50
 }
@@ -124,6 +125,12 @@ priv fn lower(text: str) -> str {
 }
 
 priv fn matches(e: Entry, q: Query, needle: str, at: u64) -> bool fails { Refusal } {
+    if q.outline {
+        match e.kind {
+            "section" | "fixture" | "layout" | "procedure" | "encoding" | "registry" | "applicability" => (),
+            _ => return false,
+        }
+    }
     if q.identifier != "" && e.label != q.identifier { return false }
     if q.id != "" && q.id != e.id || q.kind != "" && q.kind != e.kind { return false }
     if q.source != "" && e.source != q.source { return false }

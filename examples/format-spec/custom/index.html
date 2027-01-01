@@ -11,6 +11,8 @@ header{color:#9b381f;letter-spacing:.15em}
 select,button{padding:8px;background:transparent;border:1px solid #79604e;max-width:100%;cursor:pointer}
 section{display:flex;flex-wrap:wrap;gap:4px;padding:25px 0}
 button{min-width:2.5em;border:none;background:#ede1cf}
+button{--hue:calc(174 + var(--range) * 137.508);background-color:hsl(var(--hue) 42% 86%)}
+button.mark{color:white;background:hsl(var(--hue) 42% 27%)}
 button[aria-pressed=true]{text-decoration:underline}
 :focus-visible{outline:3px solid #153238;outline-offset:2px}
 button:hover,button[aria-pressed=true]{background:#91331c;color:#fff}

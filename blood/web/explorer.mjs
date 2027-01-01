@@ -330,8 +330,7 @@ function prose(node, entry) {
 function heading(entry) {
   const fragment = document.createDocumentFragment()
   prose(fragment,entry)
-  const first = fragment.firstElementChild
-  return first?.matches('h1,h2,h3,h4,h5,h6') ? first : el('h2', entry.label)
+  return fragment.firstElementChild
 }
 
 function inspect(e, sections = new Map()) {
@@ -442,9 +441,7 @@ function home() {
 }
 
 async function walkthrough(key, id, signal) {
-  const { entries } = await allEntries(key, {}, signal)
-  const [intro, ...fields] = entries
-  const data = await book.asset(intro.source, signal)
+  const { intro, fields, data, fieldAt } = await book.byteMap(key,signal)
   const requested = new URLSearchParams(location.hash.slice(1)).get('at')
   const refusal = intro.links.find(e=>e.relation === 'first-refusal')
   const selected = id === intro.id && requested != null ? intro :
@@ -460,26 +457,70 @@ async function walkthrough(key, id, signal) {
     if (Math.floor(start/8) !== Number(field.start) || Math.ceil((start+width)/8) !== Number(field.end)) throw Error('Inconsistent field span')
     return [{ field,start,width }]
   })
-  const caption = el('p')
+  const caption = el('p'), bitCaption = eyebrow('')
   caption.setAttribute('aria-live','polite')
-  board.append(eyebrow('Byte offset  /  Hexadecimal'), grid, caption, bits)
+  board.append(eyebrow('Byte offset  /  Hexadecimal'), grid, caption)
+  if (bitFields.length) board.append(bitCaption, bits)
   view.append(board)
   const active = el('div')
   view.append(active)
-  let cursor = Number(selected.start), selection = 0, currentField = selected
+  let cursor = Number(selected.start), currentField = selected
+  const ordinals = new Map(fields.map((field,i)=>[field,i]))
+  const keys = new Map()
+  const bounds = field => field.start + '–' + (Number(field.end)-1)
+  let visible = [], hovered, focused
+
+  // Previewing a range never changes the cursor, bit selection or URL.
+  function preview() {
+    const hint = hovered ?? focused
+    const field = hint ? hint.field : currentField
+    const offset = hint?.offset ?? cursor
+    if (field && field !== intro) grid.style.setProperty('--active-range',ordinals.get(field))
+    for (const byte of visible) {
+      const i = Number(byte.value)
+      byte.classList.toggle('mark', !!field && field !== intro && i >= field.start && i < field.end)
+    }
+    for (const [owner,item] of keys) item.classList.toggle('range-active',owner === field)
+    for (const bit of bits.children) {
+      bit.classList.toggle('range-active',!!field && bit.dataset.field === field.id)
+    }
+    const name = field && field !== intro ? field.label + ' · Bytes ' + bounds(field) : 'Unassigned'
+    caption.textContent = (hint ? 'Preview ' : 'Offset ') + offset + '   /   0x' + data[offset].toString(16).padStart(2,'0') + '   /   ' + name
+  }
+
+  function identify(node, field, offset) {
+    const hint = { field, offset }
+    if (field && field !== intro) {
+      node.style.setProperty('--range',ordinals.get(field))
+      node.dataset.field = field.id
+    }
+    node.onpointerenter = event => {
+      if (event.pointerType !== 'touch') { hovered = hint; preview() }
+    }
+    node.onpointerleave = node.onpointercancel = () => {
+      if (hovered === hint) { hovered = null; preview() }
+    }
+    node.onfocus = () => {
+      if (node.matches(':focus-visible')) { focused = hint; preview() }
+    }
+    node.onblur = () => {
+      if (focused === hint) { focused = null; preview() }
+    }
+  }
+
   function highlight(field, offset) {
     currentField = field
     cursor = offset
+    hovered = focused = null
     if (!grid.querySelector('button[value="' + cursor + '"]')) windowAt(cursor)
-    for (const byte of grid.querySelectorAll('button')) {
-      const i = Number(byte.value)
-      byte.classList.toggle('mark', i >= field.start && i < field.end)
-      byte.setAttribute('aria-pressed', String(i === offset))
-      byte.tabIndex = i === offset ? 0 : -1
+    for (const byte of visible) {
+      const selected = Number(byte.value) === offset
+      byte.setAttribute('aria-pressed',String(selected))
+      byte.tabIndex = selected ? 0 : -1
     }
-    caption.textContent = 'Offset ' + offset + '   /   0x' + data[offset].toString(16).padStart(2, '0') + '   /   ' + field.label
     bits.replaceChildren()
     if (bitFields.length) {
+      bitCaption.textContent = 'Bits of byte ' + offset + ' · 0x' + data[offset].toString(16).padStart(2,'0')
       for (let i=7; i>=0; i--) {
         const position = offset*8+i
         const owner = bitFields.find(f => position >= f.start && position < f.start+f.width)?.field
@@ -488,8 +529,8 @@ async function walkthrough(key, id, signal) {
         bit.setAttribute('aria-label',bit.title)
         bit.setAttribute('aria-pressed',String(owner?.id === field.id))
         bit.disabled = !owner
+        if (owner) identify(bit,owner,offset)
         bit.onclick = () => {
-          selection++
           highlight(owner,offset)
           history.replaceState(null,'',url({id:owner.id,at:offset}))
           bits.children[7-i].focus()
@@ -498,21 +539,23 @@ async function walkthrough(key, id, signal) {
       }
     }
     active.replaceChildren(eyebrow('Bytes [' + field.start + ', ' + field.end + ')'), el('h2', field.label), el('p', field.body, 'lead'))
+    identify(active.firstElementChild,field,offset)
     for (const other of fields) {
       if (other.id !== field.id && offset >= other.start && offset < other.end) {
-        active.append(row('Also covers byte '+offset+' · '+other.label, {id:other.id, at:offset},
-          'Bytes ['+other.start+', '+other.end+')'))
+        const item = row('Also covers byte '+offset+' · '+other.label, {id:other.id, at:offset},
+          'Bytes ['+other.start+', '+other.end+')')
+        identify(item,other,offset)
+        active.append(item)
       }
     }
     inspect(field)
+    identify(related.querySelector('.position'),field,offset)
+    preview()
   }
-  async function choose(offset) {
-    const current = ++selection
-    const found = await allEntries(key, { kind: 'field', source: intro.source, offset: String(offset) }, signal)
-    if (current !== selection) return
-    const [field] = found.entries.sort((a, b) => (a.end - a.start) - (b.end - b.start))
-    highlight(field || intro, offset)
-    history.replaceState(null, '', url({ id: (field || intro).id, at: offset }))
+  function choose(offset) {
+    const field = fieldAt(offset) ?? intro
+    highlight(field,offset)
+    history.replaceState(null, '', url({ id:field.id, at:offset }))
   }
   let width
   function fit() {
@@ -532,16 +575,19 @@ async function walkthrough(key, id, signal) {
   window.addEventListener('resize', fit, {signal})
   function windowAt(at) {
     grid.replaceChildren()
+    visible = []
     const start = Math.max(0, Math.floor(at / width) - 12) * width
     for (let i = start; i < Math.min(data.length, start + 48 * width); i++) {
-    const value = data[i]
-    if (i % width === 0) grid.append(el('small', String(i).padStart(4, '0')))
-    const b = el('button', value.toString(16).padStart(2, '0'))
-    b.value = i
-    b.title = 'Byte ' + i + ' · ' + b.textContent
-    b.setAttribute('aria-label', b.title)
-    b.onclick = () => choose(i).catch(showError)
-    grid.append(b)
+      const field = fieldAt(i)
+      if (i % width === 0) grid.append(el('small', String(i).padStart(4,'0')))
+      const b = el('button',data[i].toString(16).padStart(2,'0'))
+      b.value = i
+      b.title = 'Byte ' + i + ' · ' + b.textContent + (field ? ' · ' + field.label + ' · ' + bounds(field) : '')
+      b.setAttribute('aria-label',b.title)
+      identify(b,field,i)
+      b.onclick = () => choose(i)
+      visible.push(b)
+      grid.append(b)
     }
   }
   const jump = el('input')
@@ -551,7 +597,7 @@ async function walkthrough(key, id, signal) {
   jump.setAttribute('aria-label','Go to byte')
   jump.placeholder = 'Go to byte'
   jump.onchange = () => {
-    if (jump.value && jump.reportValidity()) choose(jump.valueAsNumber).catch(showError)
+    if (jump.value && jump.reportValidity()) choose(jump.valueAsNumber)
   }
   board.prepend(jump)
   grid.onkeydown = e => {
@@ -572,7 +618,15 @@ async function walkthrough(key, id, signal) {
     actions.append(link(label || edge.relation + ' · ' + local(edge.target), { id: edge.target }))
   }
   view.append(actions, el('h2', 'Fields'))
-  for (const f of fields) view.append(row(f.start + '–' + (f.end - 1) + '   ' + f.label, { id: f.id }))
+  const legend = el('div',null,'field-key')
+  for (const f of fields) {
+    const item = row(bounds(f) + '   ' + f.label, { id:f.id })
+    identify(item,f,Number(f.start))
+    keys.set(f,item)
+    legend.append(item)
+  }
+  view.append(legend)
+  preview()
 }
 
 async function diagram(page, id, signal) {
@@ -733,7 +787,7 @@ function passageBlock(entry, selected, section) {
   } else if (entry.source && ['row','assignment','observation','check'].includes(entry.kind)) {
     block.append(el('div', entry.body, 'raw'))
   } else {
-    if (!entry.source || ['fixture','layout','procedure','encoding','registry','applicability'].includes(entry.kind)) {
+    if (!entry.source && !/^h[1-6]$/.test(entry.runs[0]?.style)) {
       block.append(el('h2',entry.label))
     }
     if (entry.kind === 'requirement') block.classList.add('requirement')
@@ -760,6 +814,16 @@ function appendPassage(content, entry, selected, section) {
   else content.append(list)
 }
 
+async function enclosingSection(entry, entries, sections, signal) {
+  const visited = new Set()
+  while (!sections.has(entry.id) && entry.parent) {
+    if (visited.has(entry.id)) throw Error('Circular containment at ' + entry.id)
+    visited.add(entry.id)
+    entry = entries.find(e => e.id === entry.parent) ?? await book.lookup(entry.parent,signal)
+  }
+  return entry.id
+}
+
 async function browse(page, id, params, signal) {
   const take = 36
   let skip = Number(params.get('skip') || 0)
@@ -775,7 +839,8 @@ async function browse(page, id, params, signal) {
   const doc = !['Assets','Evidence','Corpus'].includes(page.role)
   const content = doc ? el('div', null, 'reading') : view
   if (doc) view.append(content)
-  const headings = doc ? (await allEntries(page.id, { kind: 'section' }, signal)).entries : []
+  const headings = doc ? (await allEntries(page.id, { outline:true }, signal)).entries
+    .filter(e => /^h[1-6]$/.test(e.runs[0]?.style)) : []
   const sections = new Map(headings.map(section => [section.id, heading(section)]))
   const title = entries.find(e => e.id === headings[0]?.id && e.label === page.label && sections.get(e.id).localName === 'h1')
   content.append(eyebrow(page.role + ' / ' + page.id))
@@ -794,7 +859,7 @@ async function browse(page, id, params, signal) {
     if (sections.size) {
       const contents = el('details', null, 'contents')
       contents.append(el('summary', 'In this document'))
-      const active = sections.has(selected.id) ? selected.id : selected.parent
+      const active = await enclosingSection(selected, entries, sections, signal)
       const items = el('div',null,'section-list')
       for (const [id,node] of sections) {
         const item = row(node.textContent, { id })

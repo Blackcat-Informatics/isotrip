@@ -14,12 +14,19 @@ async function start() {
   const host = await library()
   const book = await host.edition(host.catalog[0].pin)
   for (const p of book.pages.filter(p => p.role === 'Walkthrough')) choices.add(new Option(p.label, p.id))
+  let map
+  function highlight(field) {
+    for (const b of bytes.children) {
+      const offset = Number(b.value)
+      b.classList.toggle('mark', !!field && offset >= field.start && offset < field.end)
+    }
+  }
   async function inspect(i) {
     active?.abort()
     active = new AbortController()
     const { signal } = active
-    const fields = await book.query(choices.value, { kind: 'field', offset: String(i) }, signal)
-    const [field] = fields.entries.sort((a,b) => (a.end - a.start) - (b.end - b.start))
+    const field = map.fieldAt(i)
+    highlight(field)
     for (const b of bytes.children) {
       b.setAttribute('aria-pressed', String(Number(b.value) === i))
       b.tabIndex = Number(b.value) === i ? 0 : -1
@@ -52,15 +59,22 @@ async function start() {
     active?.abort()
     active = new AbortController()
     const { signal } = active
-    const intro = await book.lookup(choices.value + '#top', signal)
-    const data = await book.asset(intro.source, signal)
+    map = await book.byteMap(choices.value, signal)
+    const { data, fields } = map
     bytes.replaceChildren()
     for (const [i, value] of data.entries()) {
       const button = document.createElement('button')
       button.textContent = value.toString(16).padStart(2, '0')
-      button.title = 'Byte ' + i
+      const field = map.fieldAt(i)
+      if (field) button.style.setProperty('--range',fields.indexOf(field))
+      button.title = 'Byte ' + i + (field ? ' · ' + field.label : '')
       button.setAttribute('aria-label',button.title + ' · ' + button.textContent)
       button.value = i
+      button.onpointerenter = event => { if (event.pointerType !== 'touch') highlight(field) }
+      button.onpointerleave = button.onpointercancel = () => {
+        const selected = bytes.querySelector('[aria-pressed=true]')
+        highlight(selected && map.fieldAt(Number(selected.value)))
+      }
       button.onclick = () => inspect(i).catch(showError)
       bytes.append(button)
     }
