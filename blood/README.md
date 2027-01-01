@@ -11,7 +11,7 @@ time. The example site serves static files.
 
 ## Build and test
 
-Use Blood 0.0.23 from this directory. The lockfile pins the CBOR package.
+Use Blood 0.0.23 from this directory. The lockfile pins the CBOR and Markdown packages.
 
 ```sh
 blood pkg fetch
@@ -42,8 +42,25 @@ body. Other Unicode characters match literally. Use decimal strings for
 byte offsets, including values above the exact integer range of browser
 numbers. A result carries the total match count and position of the first
 returned entry before filtering. Use `skip` and `take` for pagination.
-A linked entry carries typed links and inline text runs. Treat all text as
-inert. Only resolved citations have interactive targets.
+A linked entry carries typed links and presentation runs. The shared
+reader parses each passage with Blood's `md` package in GitHub Flavored
+Markdown mode. A passage is the scope of a link reference definition.
+The original body and byte positions remain available for citation.
+
+A run with an empty `style` holds text. The styles `literal`, `code`, `pre`,
+`hr` and `br` are leaves. Other styles open containers and `/` closes the
+innermost container. An ordered list carries its starting number in
+`value`. A task item carries `checked` or `unchecked`. The `cell` events
+within a published row retain the citation of that row. Treat source HTML
+as text. Render the module and its web assets from the same build.
+
+A run's `target` identifies a resolved citation. A `link` event carries a
+parsed destination in `value`. Resolve it against the entry's citation
+and asset links after parsing. The explorer opens HTTP and HTTPS links in
+a new tab only on activation. Use the arrow beside a label to inspect or
+copy its destination without leaving the passage. Other unresolved links
+offer their destination for copying. No link or image triggers a fetch
+during rendering.
 
 Set byte, row and hit limits in `Limits`. Check cancellation before each
 synchronous page scan. Errors carry a `Refusal.reason`. A missing exact

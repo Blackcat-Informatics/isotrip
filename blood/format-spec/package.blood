@@ -4,5 +4,8 @@
 Package {
     name: "format_spec"
     caps: []
-    deps: [Dep { name: "cbor", source: .Blood, caps: [] }]
+    deps: [
+        Dep { name: "cbor", source: .Blood, caps: [] },
+        Dep { name: "md", source: .Blood, caps: [] },
+    ]
 }

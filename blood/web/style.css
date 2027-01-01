@@ -110,14 +110,32 @@ th,td{padding:.65rem;border-bottom:1px solid var(--line);vertical-align:top}
 th{background:var(--ink);color:white}
 th a{color:var(--mint)}
 tr.selected td,li.selected{background:var(--mint)}
-.math{font:italic 1.1em Georgia,serif}
+.math{font-style:italic;font-size:1.1em;font-family:Georgia,serif}
+.link-info{display:inline-grid;place-items:center;vertical-align:baseline;min-width:24px;min-height:24px;padding:0;border:0;color:var(--accent);background:none;font:600 .94rem/1 system-ui,sans-serif}
+.link-info::before{content:attr(data-symbol)}
+.link-info:hover,.link-info:focus-visible{color:var(--ink);background:var(--mint)}
+.link-details{background:var(--paper);color:var(--ink);padding:1.4rem;border:1px solid var(--line);border-radius:.6rem;max-width:min(32rem,92vw);width:100%}
+.link-details::backdrop{background:rgb(10 30 40 / .42)}
+.link-details h2{margin:0 0 1rem}
+.link-details input{font:.95rem/1.6 var(--mono)}
+.link-details .actions{flex-wrap:wrap;align-items:center;margin-bottom:.3rem}
+.link-details .actions a{color:var(--ink);background:var(--mint);text-decoration:underline}
+.link-details .actions button:first-child{background:var(--ink);color:var(--paper)}
+.link-details [role=status]{display:block;font-size:.9rem}
+.reading li>input[type=checkbox]{float:left;width:auto;margin:.55em .5em 0 0;accent-color:var(--accent)}
+.reading blockquote p+p,.reading article>p+p{margin-top:.85em}
 .bits{display:grid;grid-template-columns:repeat(8,1fr);gap:3px}
 .bits:not(:empty){margin-top:1rem}
 .bits button{padding:.35rem 0;color:var(--ink);font-family:var(--mono)}
 .bits button[aria-pressed=true]{background:#ffa979;font-weight:bold;text-decoration:underline}
 .finding{padding:1rem;border-left:4px solid var(--accent)}
 .finding.error,.finding.warning{border-color:var(--rust)}
-#rail .contents{padding-left:.7rem}
+#rail .contents{margin-bottom:1.4rem;padding:0 0 .65rem}
+#rail .contents summary{font-weight:650}
+#rail .section-list{position:relative;max-height:36vh;overflow:auto;scrollbar-width:thin}
+.contents .section-list a,#rail .section-list a{border:0;padding:.4rem .55rem .4rem calc(.55rem + (var(--level) - 1) * .8rem)}
+.contents .section-list a[aria-current=location],#rail .section-list a[aria-current=location]{background:var(--mint);color:var(--ink);font-weight:650;box-shadow:inset 3px 0 var(--accent)}
+th .link-info{color:var(--mint)}
 aside input,aside select,.filters select{max-width:100%}
 .checkrow input{width:auto}
 main li,main .section,.map a{overflow-wrap:anywhere}
@@ -133,8 +151,7 @@ main li,main .section,.map a{overflow-wrap:anywhere}
 main:has(>.reading)>*{max-width:46rem;margin-inline:auto}
 main:has(>.reading){padding-inline-start:max(2.65rem,3.5vw)}
 .reading{--wash:color-mix(in srgb,var(--ink) 6%,var(--paper));--tint:color-mix(in srgb,var(--mint) 42%,var(--paper))}
-.reading :is(article,li){position:relative;scroll-margin-top:2rem}
-.reading :is(article,li){font:clamp(1.15rem,1rem + .24vw,1.28rem)/1.68 Georgia,serif}
+.reading :is(article,li){position:relative;scroll-margin-top:2rem;font:clamp(1.15rem,1rem + .24vw,1.28rem)/1.68 Georgia,serif}
 .reading article{margin-block:1.05em;padding:0;border:0}
 .reading p{white-space:normal;text-wrap:pretty}
 .reading :is(h2,h3,h4,h5,h6){margin:0;line-height:1.25;text-wrap:balance}

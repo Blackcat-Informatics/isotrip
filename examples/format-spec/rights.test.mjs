@@ -30,11 +30,13 @@ test('single and grouped notices retain the rights holder and full license expre
   const prefix = '<!-- ' + lines[0] + ' -->\n'
   const bodyText = 'A reader MUST follow **R-1**.'
   const joined = prefix + bodyText
-  const citation = { text: 'R-1', style: 'strong', target: 'rules#R-1' }
+  const citation = { text: 'R-1', target: 'rules#R-1' }
+  const tail = [{ style: 'p', text: '' }, { text: 'A reader MUST follow ' }, { style: 'strong', text: '' },
+    citation, { style: '/', text: '' }, { text: '.' }, { style: '/', text: '' }]
   const entry = { kind: 'obligation', body: joined, start: 0, end: Buffer.byteLength(joined),
-    runs: [{ text: prefix + 'A reader MUST follow ' }, citation, { text: '.' }] }
+    runs: [{ text: prefix, style: 'literal' }, ...tail] }
   assert.deepEqual(noticeEntry(entry, notices(joined)).runs,
-    [{ text: '\nA reader MUST follow ' }, citation, { text: '.' }])
+    [{ text: '\n', style: 'literal' }, ...tail])
   const alternate = '<!-- ' + lines[1] + ' --!>See the license.'
   assert.equal(notices(alternate).body, 'See the license.')
   assert.equal(notices(alternate).tags[0].value, tags[1].value)

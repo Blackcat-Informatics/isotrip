@@ -18,22 +18,25 @@ try {
   const cwd = join(folder,'source')
   reading(cwd)
   const publisher = (...args) => execFileSync(resolve(binary), args, {cwd})
+  const external = 'https://example.org/guide?edition=1&section=2'
   const doc = join(cwd,'reading.md')
   writeFileSync(doc,'  ' + readFileSync(doc,'utf8') + `
   ### ${reference('Check *units*','#R-1')} and \`#\` ###
 
-THE READING. Follow *${reference('the _rule_','#R-1')}* with care. Keep \`*literal*\` intact.
+THE READING. Follow *${reference('the *rule*','#R-1')}* with care. Keep \`*literal*\` intact.
 
 3. Apply the rule.
    1. Read \`value\`.
    2. Check the scale.
 
-> Use **both** fields.
-> Keep the result.
+> **Use both
+> fields.** Keep the result.
 
 # Further checks
 
 Use **$R-1^{2}$** with **[^unit]**.
+
+See ${reference('the **field** guide',external)} and ~~old units~~. Keep \`R-1\` linked.
 
 ${reference('Missing','absent.md')}
 `)
@@ -98,13 +101,35 @@ ${reference('Missing','absent.md')}
   assert.equal(await main.locator('h3').innerText(),'Check units and #')
   assert.equal(await main.locator('h3 code').innerText(),'#')
   assert.equal(await main.locator('.contents a').filter({hasText:'Check units and #'}).count(),1)
-  assert.equal(await main.locator('.math strong').getByRole('link').innerText(),'R-1')
-  assert.equal(await main.locator('.math sup strong').innerText(),'2')
-  assert.equal(await main.locator('sup a strong').innerText(),'unit')
+  assert.equal(await main.locator('strong .math').getByRole('link').innerText(),'R-1')
+  assert.equal(await main.locator('strong .math sup').innerText(),'2')
+  assert.equal(await main.locator('strong sup a').innerText(),'unit')
+  assert.equal(await main.locator('del').innerText(),'old units')
+  assert.equal(await main.locator('code a').getByText('R-1',{exact:true}).count(),1)
+  const guide = main.getByRole('link',{name:'the field guide'})
+  assert.equal(await guide.locator('strong').innerText(),'field')
+  assert.equal(await guide.getAttribute('href'),external)
+  await page.context().grantPermissions(['clipboard-read','clipboard-write'],{origin:base})
+  await main.getByRole('button',{name:'Link options for the field guide'}).click()
+  const details = page.getByRole('dialog',{name:'External link'})
+  assert.equal(await details.getByLabel('Destination').inputValue(),external)
+  await details.getByText('Copy link').click()
+  await details.getByText('Link copied').waitFor()
+  assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),external)
+  await page.keyboard.press('Escape')
+  const original = page.url()
+  await page.context().route(external,route=>route.fulfill({body:'Guide'}))
+  const tab = page.waitForEvent('popup')
+  await guide.click()
+  const opened = await tab
+  assert.equal(opened.url(),external)
+  await opened.close()
+  assert.equal(page.url(),original)
   const passage = main.locator('article').filter({hasText:'THE READING.'})
   assert.equal(await passage.locator('p em a em').innerText(),'rule')
   assert.equal(await passage.locator('p code').innerText(),'*literal*')
   assert.equal(await main.locator('ol[start="3"] ol li').count(),2)
+  assert.equal(await main.locator('blockquote strong').innerText(),'Use both fields.')
   assert.equal(await main.locator('blockquote').innerText(),'Use both fields. Keep the result.')
   const anchor = passage.getByRole('link',{name:/Open paragraph at byte/})
   await anchor.focus()

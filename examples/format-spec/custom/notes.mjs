@@ -31,10 +31,19 @@ async function start() {
     for (const link of field.links.filter(l => l.relation === 'governed-by')) {
       const rule = await book.lookup(link.target, signal)
       const article = document.createElement('article')
+      const stack = [article]
       for (const run of rule.runs) {
-        const span = document.createElement(run.style === 'code' ? 'code' : run.style === 'strong' ? 'strong' : 'span')
-        span.textContent = run.text
-        article.append(span)
+        if (run.style === '/') { stack.pop(); continue }
+        const parent = stack.at(-1)
+        if (!run.style || run.style === 'literal') parent.append(run.text)
+        else {
+          const leaf = ['code','br','hr','pre'].includes(run.style)
+          const tag = leaf || ['strong','em','del','p'].includes(run.style) ? run.style : 'span'
+          const element = document.createElement(tag)
+          parent.append(element)
+          if (leaf) element.textContent = run.text
+          else stack.push(element)
+        }
       }
       details.append(article)
     }

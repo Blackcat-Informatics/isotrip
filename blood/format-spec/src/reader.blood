@@ -212,7 +212,7 @@ priv fn scan(data: [u8], page: str, q: Query, limits: Limits) -> Results fails {
         if matches(e, q, needle, at)? {
             if result.total >= q.skip && result.entries.len() < q.take {
                 if result.entries.is_empty() { result.position = i }
-                if page != "" && q.supplement == "" && e.source != "" && e.kind != "case" && e.kind != "diagram" && e.kind != "grammar" {
+                if page != "" && q.supplement == "" && e.kind != "case" && e.kind != "asset" && e.kind != "table" {
                     e.runs = passage(e)
                 }
                 result.entries.push(move e)
