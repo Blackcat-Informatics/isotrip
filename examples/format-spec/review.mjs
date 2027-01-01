@@ -47,6 +47,9 @@ ${reference('Missing','absent.md')}
     'source\tprofile.md\ndocument\tprofile.md\tProfile\ndocument\t\tNormative').replace('\tReceiver\t','\tReader\t')
     .replace('Consumes the sample',reference('Consult the rule','reading.md#R-1')) +
     'classify\treading.md\tpresence\tcondition\n' +
+    'node\trules\tintro\tparagraph\tReading\tREAD SAMPLE. Use the selected definition.\n' +
+    'node\trules\tSAMPLE\tterm\tSample\tThe input contains two temperatures.\n' +
+    'link\trules#intro\tcites\trules#SAMPLE\n' +
     'page\tboundary\tWalkthrough\tOptional trailer\n' +
     `node\tboundary\ttop\texample\tTrailer\tRead the payload.\tsample.bin\t0\t6\t${pin}\n` +
     `node\tboundary\tdata\tfield\tPayload\tSix bytes.\tsample.bin\t0\t6\t${pin}\n` +
@@ -102,6 +105,10 @@ ${reference('Missing','absent.md')}
   assert.equal(await main.locator('tbody td').last().innerText(),'---')
   assert.equal(await main.locator('.contents [aria-current=location]').textContent(),'Checks')
   await go('page=rules')
+  const lead = main.locator('.run-in').getByRole('link',{name:'SAMPLE'})
+  assert.equal(await lead.count(),1)
+  await lead.click()
+  await main.locator('article.selected').filter({hasText:'The input contains two temperatures.'}).waitFor()
   await main.getByRole('link',{name:'Consult the rule'}).click()
   await main.locator('article.selected').filter({hasText:'R-1.'}).waitFor()
   assert.equal(await main.getByRole('heading',{name:'Reading a sample',exact:true}).count(),1)

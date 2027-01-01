@@ -231,8 +231,10 @@ function plainText(node, entry, runs, inLink) {
     }
   }
   if (lead) {
-    node.append(el('span',lead[0],'run-in'))
+    const label = el('span',null,'run-in')
     at = lead[0].length
+    write(label,0,at)
+    node.append(label)
   }
   for (const m of text.matchAll(/\$([^$\n]+)\$|\[\^([\w-]+)\]/g)) {
     write(node, at, m.index)
