@@ -257,3 +257,32 @@ fn octets_admit_one_spelling_of_each_byte_string() -> Result<()> {
     }
     Ok(())
 }
+
+/// INVARIANT: an engine that charges its heap admits the storage of a type
+/// before it builds the type, and the width of a type is that of its text.
+#[test]
+fn the_storage_of_a_type_is_admitted_before_it_is_built() -> Result<()> {
+    let stop = Cancellation::default();
+    let members: Vec<String> = (0..50)
+        .map(|n| format!(r#"["m{n}\u0001","?",["sequence",["range","-7","{n}"]]]"#))
+        .collect();
+    let text = format!(r#"["record",{}]"#, members.join(","));
+    let mut budget = LIMITS.start(&stop);
+    let raw = Engine::new(&mut budget, Bounds::default()).parse(text.as_bytes(), None)?;
+    let read = |bytes| {
+        let mut budget = Limits { bytes, ..LIMITS }.start(&stop);
+        let domain = Engine::new(&mut budget, Bounds::default())
+            .holding()
+            .domain_from_json(&raw)?;
+        Ok((domain, bytes - budget.remaining().bytes))
+    };
+    let (domain, held) = read(LIMITS.bytes)?;
+    assert!(held >= 50 * (size_of::<Field>() + size_of::<Domain>()));
+    assert!(read(held).is_ok());
+    assert!(matches!(
+        read(held - 1),
+        Err(Error::Interrupted(Interrupt::Bytes))
+    ));
+    assert_eq!(domain.width(), domain.expression().len());
+    Ok(())
+}

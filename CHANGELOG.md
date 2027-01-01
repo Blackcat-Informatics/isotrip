@@ -20,7 +20,9 @@
   its visits and label searches to `Work`, and the heap that it holds to
   `Scratch`. `Field::parse_cell`, `Field::display_cell` and
   `display_column` take a digit ceiling and a stop request, which they
-  apply to a column of `Kind::Tree`. An engine without physical operations
+  apply to a column of `Kind::Tree`. A declared type is admitted to
+  `Scratch` by the storage that it keeps, before it is built, so a profile
+  with an `enum` type reports a higher cost. An engine without physical operations
   applies the portable digit ceiling. The bounds of a stored type expression
   obey the `Digits` ceiling and the stop request of the receiver, which
   `ValueReader::bounds` of `isotrip-value` gives to a decoder as `TextBounds`.
@@ -29,7 +31,7 @@
   and `ItemCodec::with_bounds` states the bounds. `isotrip_format::stated`
   returns the code with which a decoder refused a value.
   `isotrip-gpd` gains `Engine::holding`, `Engine::embedded`,
-  `Engine::widest` and `Value::inside`. The value engine reports an
+  `Engine::widest`, `Value::inside` and `Domain::width`. The value engine reports an
   exhausted parser budget as `Error::Interrupted`, where it was
   `Error::Limit`.
 

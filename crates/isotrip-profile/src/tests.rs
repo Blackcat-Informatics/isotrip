@@ -1090,6 +1090,8 @@ fn a_ceiling_equal_to_the_reported_cost_is_admitted() {
     let choice = r#"["choice",["l",["boolean"]],["r",["text"]]]"#;
     let rows = r#"[["a","0",null,["l",true]]]"#;
     let optional = r#"["record",["a","?",["integer"]],["b","?",["text"]],["c","!",["sequence",["rational"]]]]"#;
+    let labels: Vec<String> = (0..400).map(|n| format!("\"l{n}\"")).collect();
+    let labels = &*format!(r#"["enum",{}]"#, labels.join(","));
     for (ty, rows) in [
         (choice, rows),
         (optional, r#"[["a","0",null,[[],["x"],[["1/2","1/3"]]]]]"#),
@@ -1107,6 +1109,8 @@ fn a_ceiling_equal_to_the_reported_cost_is_admitted() {
             r#"["sequence",["range","0","999999999999999999999999999999"]]"#,
             r#"[["a","0",null,["7"]]]"#,
         ),
+        // The storage of the labels is the widest part of the declaration.
+        (labels, r#"[["a","0",null,"l7"]]"#),
     ] {
         let view = project(&typed(ty), rows, false, &stop).expect(ty);
         let inverse = typed(ty)
@@ -1244,4 +1248,39 @@ fn inherited_intervals_share_their_digits_in_the_scratch_account() {
         refusal(compile(10_000, large - 1)),
         (Code::Limit, Some(Quantity::Scratch))
     );
+}
+
+/// INVARIANT: a declared type counts toward the scratch bytes of its profile by
+/// the storage that it keeps, and a ceiling below that storage refuses it.
+#[test]
+fn a_declared_type_is_charged_for_the_storage_that_it_keeps() {
+    let stop = Cancellation::default();
+    let pin = insert(&mut Store::new(), "urn:type", "");
+    let members: Vec<String> = (0..200)
+        .map(|n| format!(r#"["m{n:03}","!",["text"]]"#))
+        .collect();
+    let record = format!(r#"["record",{}]"#, members.join(","));
+    let labels: Vec<String> = (0..200).map(|n| format!("\"l{n}\"")).collect();
+    let labels = format!(r#"["enum",{}]"#, labels.join(","));
+    for (ty, part) in [
+        (record, size_of::<isotrip_gpd::Field>()),
+        (labels, size_of::<String>()),
+    ] {
+        let value = json::read(&ty).expect("type");
+        let charge = |ceiling| {
+            let mut limits = Amounts::PORTABLE;
+            limits.set(Quantity::Scratch, ceiling);
+            let mut meter = limits::Meter::new(&pin, Phase::Resolution, limits, &stop)?;
+            meter.add(Quantity::Values, 10_000)?;
+            value::kind(&value, &mut meter)?;
+            Ok(meter.charges()[Quantity::Scratch])
+        };
+        let cost = charge(1 << 20).expect("charged");
+        assert!(cost >= 200 * part, "{cost}");
+        assert!(charge(cost).is_ok());
+        assert_eq!(
+            refusal(charge(cost - 1)),
+            (Code::Limit, Some(Quantity::Scratch))
+        );
+    }
 }

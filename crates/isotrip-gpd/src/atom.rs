@@ -332,23 +332,19 @@ impl Engine<'_, '_> {
                 t.check_range(n)?;
                 let f = usize::from(scale);
                 let width = if tree { count } else { count.max(f + 1) };
+                let point = !tree && f != 0;
                 self.check_digits(width)?;
-                self.budget.charge(
-                    0,
-                    width + usize::from(n.is_negative()) + usize::from(!tree && f != 0),
-                )?;
-                if tree {
-                    return Ok(n.to_string());
-                }
+                self.budget
+                    .charge(0, width + usize::from(n.is_negative()) + usize::from(point))?;
                 let sign = usize::from(n.is_negative());
-                let mut lexeme = String::with_capacity(sign + width + 1);
+                let mut lexeme = String::with_capacity(sign + width + usize::from(point));
                 if sign != 0 {
                     lexeme.push('-');
                 }
                 lexeme.extend(std::iter::repeat_n('0', width - count));
                 write!(lexeme, "{}", n.abs())
                     .map_err(|_format| Error::Type("invalid representative"))?;
-                if f != 0 {
+                if point {
                     lexeme.insert(sign + width - f, '.');
                 }
                 lexeme

@@ -16,7 +16,7 @@ pub use isotrip_core::{Budget, Cancellation, Interrupt, Limits};
 pub use purrdf_xsd::exact::{Integer, Rational};
 pub use value::{Typed, Value};
 
-use std::cell::Cell;
+use std::{cell::Cell, fmt};
 
 use purrdf_lex::{
     allocation::{Ceiling, Memory, Resident},
@@ -242,8 +242,8 @@ impl<'a, 'stop> Engine<'a, 'stop> {
 }
 
 /// Append `text` between quotation marks, as a type expression spells a name.
-fn quote(out: &mut String, text: &str) {
-    out.push_str(&json::write_compact(&Json::from(text)));
+fn quote(out: &mut impl fmt::Write, text: &str) -> fmt::Result {
+    out.write_str(&json::write_compact(&Json::from(text)))
 }
 
 fn digest(bytes: &[u8]) -> String {

@@ -132,18 +132,20 @@ pub(super) fn exact(cell: &Cell) -> Option<Integer> {
 }
 
 pub(super) fn kind(value: &Json, meter: &mut Meter<'_>) -> Result<(Kind, bool)> {
-    let mut budget = Limits {
+    let live = meter.used[Quantity::Scratch];
+    let limits = Limits {
         items: meter.used[Quantity::Values],
-        bytes: meter.used[Quantity::Text],
-    }
-    .start(meter.stop);
+        bytes: meter.limits[Quantity::Scratch].saturating_sub(live),
+    };
+    let mut budget = limits.start(meter.stop);
     let mut engine = Engine::new(
         &mut budget,
         Bounds {
             digits: meter.limits[Quantity::Digits],
             depth: meter.limits[Quantity::Depth],
         },
-    );
+    )
+    .holding();
     let domain = engine.domain_from_json(value).map_err(|e| {
         let err = match e {
             Refusal::Limit(what) => meter.limit(if what == "declaration depth" {
@@ -154,14 +156,20 @@ pub(super) fn kind(value: &Json, meter: &mut Meter<'_>) -> Result<(Kind, bool)> 
             Refusal::Interrupted(Interrupt::Cancelled) => {
                 meter.error(Code::Cancel, "cancelled type")
             }
+            Refusal::Interrupted(Interrupt::Bytes) => meter.limit(Quantity::Scratch),
             _ => meter.schema("invalid type expression"),
         };
         err.caused(e)
     })?;
     meter.peak(Quantity::Digits, engine.widest())?;
+    let held = limits.bytes - budget.remaining().bytes;
+    // A type without a kind of its own also keeps its text, which is built here.
+    meter.touch(live + held + domain.width())?;
     let (kind, nullable) = Kind::of(domain);
-    if let Kind::Tree(expression) = &kind {
-        meter.reserve(1, expression.text().len())?;
+    match &kind {
+        Kind::Tree(expression) => meter.reserve(1, held + expression.text().len())?,
+        Kind::Enum(_) => meter.reserve(1, held)?,
+        _ => {}
     }
     Ok((kind, nullable))
 }

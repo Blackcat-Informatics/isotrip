@@ -4,7 +4,7 @@
 //! The one text of a type expression and of a value that another declaration embeds.
 
 use super::{Domain, Engine, Error, NESTING, Result, Value, quote, value::Form};
-use std::fmt::Write as _;
+use std::fmt::{self, Write};
 
 impl Domain {
     /// Whether a value of this domain holds values of others.
@@ -20,12 +20,21 @@ impl Domain {
     /// Members and labels keep their order.
     #[must_use]
     pub fn expression(&self) -> String {
-        let mut out = String::new();
-        self.spell(&mut out);
+        let mut out = String::with_capacity(self.width());
+        // Neither a string nor a count refuses a write.
+        let _ = self.spell(&mut out);
         out
     }
 
-    fn spell(&self, out: &mut String) {
+    /// The octets of [`Self::expression`], without building it.
+    #[must_use]
+    pub fn width(&self) -> usize {
+        let mut width = Width(0);
+        let _ = self.spell(&mut width);
+        width.0
+    }
+
+    fn spell(&self, out: &mut impl Write) -> fmt::Result {
         let tag = match self {
             Self::Boolean => "boolean",
             Self::Integer => "integer",
@@ -42,47 +51,56 @@ impl Domain {
             Self::Choice(_) => "choice",
             Self::Nullable(_) => "nullable",
         };
-        out.push('[');
-        quote(out, tag);
-        // Writing to a string never fails.
+        out.write_char('[')?;
+        quote(out, tag)?;
         match self {
             Self::Range(low, high) => {
-                let _ = write!(out, ",\"{low}\",\"{high}\"");
+                write!(out, ",\"{low}\",\"{high}\"")?;
             }
             Self::Scaled(scale, low, high) => {
-                let _ = write!(out, ",\"{scale}\",\"{low}\",\"{high}\"");
+                write!(out, ",\"{scale}\",\"{low}\",\"{high}\"")?;
             }
             Self::Enum(labels) => {
                 for label in labels {
-                    out.push(',');
-                    quote(out, label);
+                    out.write_char(',')?;
+                    quote(out, label)?;
                 }
             }
             Self::Sequence(item) | Self::Nullable(item) => {
-                out.push(',');
-                item.spell(out);
+                out.write_char(',')?;
+                item.spell(out)?;
             }
             Self::Record(fields) => {
                 for field in fields {
-                    out.push_str(",[");
-                    quote(out, &field.name);
-                    out.push_str(if field.required { ",\"!\"," } else { ",\"?\"," });
-                    field.domain.spell(out);
-                    out.push(']');
+                    out.write_str(",[")?;
+                    quote(out, &field.name)?;
+                    out.write_str(if field.required { ",\"!\"," } else { ",\"?\"," })?;
+                    field.domain.spell(out)?;
+                    out.write_char(']')?;
                 }
             }
             Self::Choice(cases) => {
                 for (label, case) in cases {
-                    out.push_str(",[");
-                    quote(out, label);
-                    out.push(',');
-                    case.spell(out);
-                    out.push(']');
+                    out.write_str(",[")?;
+                    quote(out, label)?;
+                    out.write_char(',')?;
+                    case.spell(out)?;
+                    out.write_char(']')?;
                 }
             }
             _ => (),
         }
-        out.push(']');
+        out.write_char(']')
+    }
+}
+
+/// Counts the octets of a text that is not stored.
+struct Width(usize);
+
+impl Write for Width {
+    fn write_str(&mut self, text: &str) -> fmt::Result {
+        self.0 = self.0.saturating_add(text.len());
+        Ok(())
     }
 }
 

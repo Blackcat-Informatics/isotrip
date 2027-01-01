@@ -209,6 +209,7 @@ impl Engine<'_, '_> {
     /// Check a type expression embedded in an already parsed JSON document.
     /// The enclosing reader must bound input bytes and reject duplicate names.
     /// Charge each domain visit and apply this engine's numeric and depth limits.
+    /// An engine that charges its heap admits the storage of each part first.
     ///
     /// # Errors
     /// Refuses invalid schemas, excessive work, allocation failure and cancellation.
@@ -216,9 +217,12 @@ impl Engine<'_, '_> {
         self.domain(value, 1)
     }
 
-    fn range(&self, lo: &Json, hi: &Json) -> Result<(Integer, Integer)> {
-        let lower = self.bound(name(lo)?)?;
-        let upper = self.bound(name(hi)?)?;
+    fn range(&mut self, lo: &Json, hi: &Json) -> Result<(Integer, Integer)> {
+        let (lo, hi) = (name(lo)?, name(hi)?);
+        // A number takes fewer octets than its digits.
+        self.hold::<u8>(lo.len() + hi.len())?;
+        let lower = self.bound(lo)?;
+        let upper = self.bound(hi)?;
         if lower > upper {
             return Err(Error::Schema("reversed bounds"));
         }
@@ -255,8 +259,12 @@ impl Engine<'_, '_> {
             ("utc", []) => Domain::Utc,
             ("instant", []) => Domain::Instant,
             ("octets", []) => Domain::Octets,
-            ("sequence", [t]) => Domain::Sequence(Box::new(self.domain(t, depth + 1)?)),
+            ("sequence", [t]) => {
+                self.hold::<Domain>(1)?;
+                Domain::Sequence(Box::new(self.domain(t, depth + 1)?))
+            }
             ("nullable", [t]) => {
+                self.hold::<Domain>(1)?;
                 let t = self.domain(t, depth + 1)?;
                 if matches!(t, Domain::Nullable(_)) {
                     return Err(Error::Schema("nested nullable"));
@@ -270,9 +278,22 @@ impl Engine<'_, '_> {
 
     fn named(&mut self, kind: &str, args: &[Json], depth: usize) -> Result<Domain> {
         let mut names = BTreeSet::new();
-        let mut labels = Vec::new();
-        let mut fields = Vec::new();
-        let mut choices = Vec::new();
+        let (mut labels, mut fields, mut choices) = (Vec::new(), Vec::new(), Vec::new());
+        self.hold::<&str>(args.len())?;
+        match kind {
+            "enum" => {
+                self.hold::<String>(args.len())?;
+                labels.reserve_exact(args.len());
+            }
+            "record" => {
+                self.hold::<Field>(args.len())?;
+                fields.reserve_exact(args.len());
+            }
+            _ => {
+                self.hold::<(String, Domain)>(args.len())?;
+                choices.reserve_exact(args.len());
+            }
+        }
         for arg in args {
             self.visit()?;
             let (key, rest) = if kind == "enum" {
@@ -286,6 +307,7 @@ impl Engine<'_, '_> {
             if !names.insert(key) {
                 return Err(Error::Schema("duplicate label or name"));
             }
+            self.hold::<u8>(key.len())?;
             match (kind, rest) {
                 ("enum", []) => labels.push(key.to_owned()),
                 ("record", [mode, t]) => {
