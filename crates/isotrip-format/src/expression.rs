@@ -3,7 +3,7 @@
 
 //! The one kind of a type expression, and the types that have no kind of their own.
 
-use super::{Code, Kind};
+use super::{Cancellation, Code, Kind};
 use isotrip_core::Interrupt;
 use isotrip_gpd::{Bounds, Budget, Engine, Limits};
 pub use isotrip_gpd::{Domain, Error as Refusal, Integer, Value};
@@ -58,6 +58,26 @@ impl Expression {
             .read_text(self.domain(), text)
     }
 
+    /// Read the native spelling of one value of this type, and return its cell
+    /// text with the value. The budget is charged as [`Self::check`] states.
+    /// # Errors
+    /// Refuse a spelling outside the type, a number of more than `digits`
+    /// digits, work beyond `budget` and cancellation.
+    pub fn read_spelling(
+        &self,
+        text: &str,
+        digits: usize,
+        budget: &mut Budget<'_>,
+    ) -> Result<(String, Value), Refusal> {
+        let bounds = Bounds {
+            digits,
+            ..Bounds::default()
+        };
+        let mut engine = Engine::new(budget, bounds).holding();
+        let value = engine.read_spelling(self.domain(), text)?;
+        Ok((engine.write_text(self.domain(), &value)?, value))
+    }
+
     /// Read a stored expression under the bounds of its reader. Each octet of
     /// the text begins at most one value and names at most one type, which
     /// bounds the work.
@@ -66,7 +86,8 @@ impl Expression {
             items: text.len().saturating_mul(4),
             bytes: text.len(),
         };
-        let mut budget = limits.start(host.stop);
+        let unstopped = Cancellation::default();
+        let mut budget = limits.start(host.stop.unwrap_or(&unstopped));
         let bounds = Bounds {
             digits: host.digits,
             ..Bounds::default()

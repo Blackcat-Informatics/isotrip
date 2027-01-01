@@ -240,18 +240,16 @@ impl ReadHint {
 pub struct TextBounds<'a> {
     /// The most digits of one number.
     pub digits: usize,
-    /// The stop request of the operation.
-    pub stop: &'a Cancellation,
+    /// The stop request of the operation, where it has one.
+    pub stop: Option<&'a Cancellation>,
 }
-
-static UNSTOPPED: Cancellation = Cancellation::new();
 
 impl TextBounds<'static> {
     /// No ceiling and no stop request. The length of a text still bounds the
     /// digits of its numbers.
     pub const UNBOUNDED: Self = Self {
         digits: usize::MAX,
-        stop: &UNSTOPPED,
+        stop: None,
     };
 }
 
@@ -269,7 +267,8 @@ pub trait ValueReader<'de> {
     ) -> Result<Option<Event<'de>>, ModelError>;
 
     /// The bounds of the host, which a reader without a host leaves open. A
-    /// reader that wraps another one returns the bounds of the inner reader.
+    /// reader that wraps another one returns the bounds of the inner reader,
+    /// or its own where it enforces them.
     fn bounds(&self) -> TextBounds<'_> {
         TextBounds::UNBOUNDED
     }

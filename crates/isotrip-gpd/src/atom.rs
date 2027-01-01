@@ -105,6 +105,7 @@ impl Engine<'_, '_> {
         if count > self.bounds.digits {
             Err(Error::Limit("numeric digits"))
         } else {
+            self.widest.set(self.widest.get().max(count));
             Ok(())
         }
     }

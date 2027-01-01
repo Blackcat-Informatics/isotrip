@@ -132,7 +132,7 @@ fn codec_error(error: &Error) -> &isotrip_profile::Error {
 fn refusal(error: &Error) -> &TypedRefusal {
     error
         .downcast_ref::<TypedRefusal>()
-        .expect("a typed refusal")
+        .unwrap_or_else(|| panic!("a typed refusal, not {error}"))
 }
 
 /// Parquet becomes `csv.gz` with a sidecar whose archive restores the file
@@ -439,6 +439,67 @@ fn a_mapping_reads_a_list_only_as_the_table_definition_states() -> Outcome {
     let error = run(false, Quantity::Cells, 6).expect_err("the installed definition reads no list");
     assert!(matches!(refusal(&error),
         TypedRefusal::Value { column, row: 0, .. } if column == "names"));
+    Ok(())
+}
+
+/// REGRESSION: a mapping reads a text as a tree under the ceilings of its
+/// target from the first value, and names the ceiling that is exhausted.
+#[test]
+fn a_mapping_reads_a_tree_under_the_ceilings_of_its_target() -> Outcome {
+    let stop = Cancellation::default();
+    let fields = r#"[["id",["text"],"urn:test:id","Semantic"],
+        ["counts",["sequence",["integer"]],"urn:test:counts","Structural"]]"#;
+    let mapping = ["id", "counts"].map(|name| Field {
+        name: name.into(),
+        property: format!("urn:test:{name}"),
+    });
+    let run = |tree: &str, key: Quantity, ceiling: usize| -> Outcome<Vec<u8>> {
+        let mut ceilings = Amounts::PORTABLE;
+        ceilings.set(key, ceiling);
+        let binding = compile("parquet-1", fields, &BINDINGS, ceilings);
+        let host = Physical::new(Amounts::PORTABLE)
+            .datasets(isotrip_rdf::installed().to_vec())
+            .writing(Alias::lookup("parquet")?, |_, rows, _| {
+                let Cell::Text(tree) = &rows[0][1] else {
+                    return Err("expected a tree".into());
+                };
+                Ok(tree.clone().into_bytes())
+            });
+        let engine = Engine::new(&stop)
+            .with_physical(host)
+            .with_binding(&binding)?;
+        let literal = tree.replace('"', "\\\"");
+        let trig =
+            format!(r#"<urn:r:1> <urn:test:id> "A" . <urn:r:1> <urn:test:counts> "{literal}" ."#);
+        let unit = mapped_unit(&engine, &trig)?;
+        let target = engine.endpoint("parquet")?;
+        let resolution = Resolution::default();
+        Ok(engine
+            .mapped(&unit, &resolution, &mapping, &target, Preset::Useful)?
+            .primary)
+    };
+    let most = Amounts::PORTABLE[Quantity::Digits];
+    let exact = format!(r#"["{}"]"#, "9".repeat(most));
+    assert_eq!(run(&exact, Quantity::Digits, most)?, exact.as_bytes());
+    let wide = format!(r#"["{}"]"#, "9".repeat(most + 1));
+    let many = format!("[{}]", vec![r#""7""#; 2_000].join(","));
+    for (tree, key, ceiling) in [
+        (&wide, Quantity::Digits, most),
+        (&many, Quantity::Work, 1_000),
+        (&many, Quantity::Scratch, 50_000),
+    ] {
+        let error = run(tree, key, ceiling).expect_err("beyond a ceiling");
+        assert_eq!(
+            refusal(&error),
+            &TypedRefusal::Ceiling {
+                format: carrier("parquet"),
+                quantity: key
+            }
+        );
+    }
+    let error = run("[7]", Quantity::Digits, most).expect_err("another spelling");
+    assert!(matches!(refusal(&error),
+        TypedRefusal::Value { column, row: 0, .. } if column == "counts"));
     Ok(())
 }
 

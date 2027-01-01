@@ -16,6 +16,8 @@ pub use isotrip_core::{Budget, Cancellation, Interrupt, Limits};
 pub use purrdf_xsd::exact::{Integer, Rational};
 pub use value::{Typed, Value};
 
+use std::cell::Cell;
+
 use purrdf_lex::{
     allocation::{Ceiling, Memory, Resident},
     json::{self, ErrorKind, Value as Json},
@@ -111,6 +113,7 @@ pub struct Engine<'a, 'stop> {
     budget: &'a mut Budget<'stop>,
     bounds: Bounds,
     holding: bool,
+    widest: Cell<usize>,
 }
 
 struct Progress<'a, 'stop>(&'a mut Budget<'stop>);
@@ -129,7 +132,14 @@ impl<'a, 'stop> Engine<'a, 'stop> {
             budget,
             bounds,
             holding: false,
+            widest: Cell::new(0),
         }
+    }
+
+    /// The least digit ceiling that admits every number this engine admitted.
+    #[must_use]
+    pub fn widest(&self) -> usize {
+        self.widest.get()
     }
 
     /// Also charge the heap of each parsed document, value and rendered tree

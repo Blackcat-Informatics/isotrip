@@ -1097,12 +1097,27 @@ fn a_ceiling_equal_to_the_reported_cost_is_admitted() {
             r#"["scaled","0","0","2147483648"]"#,
             r#"[["a","0",null,"7"]]"#,
         ),
+        // The value reduces to a number of one digit, and its literal has eleven.
+        (
+            r#"["scaled","10","0","99999999999"]"#,
+            r#"[["a","0",null,"50000000000"]]"#,
+        ),
+        // The bound of a nested type is wider than each value.
+        (
+            r#"["sequence",["range","0","999999999999999999999999999999"]]"#,
+            r#"[["a","0",null,["7"]]]"#,
+        ),
     ] {
         let view = project(&typed(ty), rows, false, &stop).expect(ty);
         let inverse = typed(ty)
             .recover(view.dataset(), false, &stop)
             .expect("inverse");
-        for key in [Quantity::Cells, Quantity::Scratch, Quantity::Work] {
+        for key in [
+            Quantity::Cells,
+            Quantity::Digits,
+            Quantity::Scratch,
+            Quantity::Work,
+        ] {
             let forward = |n| project(&within(ty, &[(key, n)])?, rows, false, &stop);
             let cost = view.charges()[key].max(typed(ty).charges()[key]);
             assert!(forward(cost).is_ok(), "{ty} {key:?}");

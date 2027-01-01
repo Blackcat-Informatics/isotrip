@@ -150,7 +150,10 @@ impl<'de, T: ValueReader<'de>> ValueReader<'de> for Checked<'_, T> {
     }
 
     fn bounds(&self) -> isotrip_value::TextBounds<'_> {
-        self.inner.bounds()
+        isotrip_value::TextBounds {
+            digits: self.budget.left[Quantity::Digits],
+            stop: Some(self.budget.stop),
+        }
     }
 }
 

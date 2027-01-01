@@ -5,7 +5,7 @@
 
 use super::{Cancellation, Code, Json, Meter, Quantity, Result, limits::digit_count};
 use isotrip_core::Interrupt;
-use isotrip_format::{Integer, Value};
+use isotrip_format::Integer;
 use isotrip_gpd::{Bounds, Domain, Engine, Error as Refusal, Limits, instant, utc};
 use purrdf_xsd::rfc3339;
 use std::{
@@ -51,11 +51,14 @@ pub(super) fn run_beside<T>(
         digits: meter.limits[Quantity::Digits],
         ..Bounds::default()
     };
-    let result = work(&mut Engine::new(&mut budget, bounds).holding());
+    let mut engine = Engine::new(&mut budget, bounds).holding();
+    let result = work(&mut engine);
+    let digits = engine.widest();
     let left = budget.remaining();
     let held = limits.bytes - left.bytes;
     meter.add(Quantity::Work, limits.items - left.items)?;
     meter.touch(live + held)?;
+    meter.peak(Quantity::Digits, digits)?;
     let value = result.map_err(|e| {
         let error = match e {
             Refusal::Limit("numeric digits") => meter.limit(Quantity::Digits),
@@ -107,31 +110,6 @@ fn respell(
     })
 }
 
-/// Record the digits of each number, and count the values inside `value`.
-fn inside(value: &Value, meter: &mut Meter<'_>) -> Result<usize> {
-    let mut count = 0_usize;
-    let mut enter = |child: &Value| -> Result<()> {
-        meter.poll()?;
-        count = count
-            .saturating_add(1)
-            .saturating_add(inside(child, meter)?);
-        Ok(())
-    };
-    match value {
-        Value::Sequence(items) => items.iter().try_for_each(enter)?,
-        Value::Record(slots) => slots.iter().flatten().try_for_each(enter)?,
-        Value::Choice(_, payload) => enter(payload)?,
-        Value::Number(number) => {
-            for part in [number.numerator(), number.denominator()] {
-                let digits = usize::try_from(part.decimal_digits()).unwrap_or(usize::MAX);
-                meter.peak(Quantity::Digits, digits)?;
-            }
-        }
-        _ => (),
-    }
-    Ok(count)
-}
-
 /// The scale of a scaled type of any width.
 pub(super) fn scale(kind: &Kind) -> Option<u8> {
     match kind {
@@ -180,14 +158,10 @@ pub(super) fn kind(value: &Json, meter: &mut Meter<'_>) -> Result<(Kind, bool)> 
         };
         err.caused(e)
     })?;
+    meter.peak(Quantity::Digits, engine.widest())?;
     let (kind, nullable) = Kind::of(domain);
-    match &kind {
-        Kind::Scaled { low, high, .. } => {
-            meter.number(low.unsigned_abs().into())?;
-            meter.number(high.unsigned_abs().into())?;
-        }
-        Kind::Tree(expression) => meter.reserve(1, expression.text().len())?,
-        _ => (),
+    if let Kind::Tree(expression) = &kind {
+        meter.reserve(1, expression.text().len())?;
     }
     Ok((kind, nullable))
 }
@@ -334,7 +308,7 @@ impl Field {
                 let value = run(meter, code, |engine| {
                     engine.read_text(expression.domain(), text)
                 })?;
-                return inside(&value, meter);
+                return Ok(value.inside());
             }
             (Cell::Null, _) => self.nullable,
             (Cell::Text(_), Kind::Text) | (Cell::List(_), Kind::List) => true,

@@ -224,9 +224,13 @@ impl Visitor for Meter<'_> {
                 self.decimal(precision, scale, bits, array)?,
             ),
         };
-        self.plan
-            .require_scalar(scalar)
-            .map_err(|_excluded| Fault::Rejected("scalar operation excluded by definition"))?;
+        // A tree is stored as text. The admission of the columns tells them apart.
+        let tree = scalar == Scalar::Text && self.plan.require_scalar(Scalar::Tree).is_ok();
+        if !tree {
+            self.plan
+                .require_scalar(scalar)
+                .map_err(|_excluded| Fault::Rejected("scalar operation excluded by definition"))?;
+        }
         Ok(kind)
     }
 

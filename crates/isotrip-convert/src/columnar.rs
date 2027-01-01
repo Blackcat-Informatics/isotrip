@@ -600,8 +600,8 @@ pub enum TypedRefusal {
     Ceiling {
         /// The target format.
         format: Format,
-        /// The exhausted quantity: rows, cells or text bytes, or the work or
-        /// scratch of the check of a tree.
+        /// The exhausted quantity: rows, cells or text bytes, or the digits,
+        /// work or scratch of a tree.
         quantity: Quantity,
     },
     /// The definition of the unit of a table excludes the file.
@@ -1766,27 +1766,29 @@ impl<'a> Engine<'a> {
             Kind::Text | Kind::Enum(_) => return Ok((None, 0, text.len())),
             _ => return Ok((None, 0, 0)),
         };
-        let cell = self.cell(limits, column, row, text)?;
-        let Cell::Text(tree) = &cell else {
-            return Ok((Some(cell), 0, 0));
-        };
         let account = isotrip_model::Limits {
             items: limits[Quantity::Work],
             bytes: limits[Quantity::Scratch],
         };
         let mut budget = account.start(self.stop);
-        let checked = expression.check(tree, limits[Quantity::Digits], &mut budget);
+        let read = expression.read_spelling(text, limits[Quantity::Digits], &mut budget);
         self.stop.check()?;
-        // The cell is valid, so only its visits or its storage can refuse.
-        let value = checked.map_err(|refusal| TypedRefusal::Ceiling {
-            format: target.clone(),
-            quantity: match refusal {
-                isotrip_format::Refusal::Interrupted(Interrupt::Items) => Quantity::Work,
-                _ => Quantity::Scratch,
-            },
+        let (tree, value) = read.map_err(|refusal| -> Error {
+            use isotrip_format::Refusal;
+            let quantity = match refusal {
+                Refusal::Limit("numeric digits") => Quantity::Digits,
+                Refusal::Interrupted(Interrupt::Items) => Quantity::Work,
+                Refusal::Interrupted(_) | Refusal::Limit(_) => Quantity::Scratch,
+                _ => return unheld(column, row, "a value outside the declared type").into(),
+            };
+            TypedRefusal::Ceiling {
+                format: target.clone(),
+                quantity,
+            }
+            .into()
         })?;
         let (items, octets) = (value.inside(), tree.len());
-        Ok((Some(cell), items, octets))
+        Ok((Some(Cell::Text(tree)), items, octets))
     }
 
     /// Write the grouped values of a field mapping as a new typed file. Each

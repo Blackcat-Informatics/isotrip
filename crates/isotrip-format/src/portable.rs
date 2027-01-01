@@ -128,7 +128,7 @@ pub fn unpack_with<'a, T: Decode<'a> + Encode>(
     charge(bytes, left, stop)?;
     let codec = bootstrap(bytes.len()).with_bounds(TextBounds {
         digits: left[Quantity::Digits],
-        stop,
+        stop: Some(stop),
     });
     let value = unpack_from(&codec, bytes, bytes.len())?;
     stop.check().map_err(|_stop| Code::Cancel)?;

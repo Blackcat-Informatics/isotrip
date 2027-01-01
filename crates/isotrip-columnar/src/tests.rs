@@ -946,3 +946,37 @@ fn a_structural_check_charges_the_values_inside_a_tree() {
     assert_eq!(spent(Quantity::Work), text.len() + 3 * 4);
     assert_eq!(spent(Quantity::Scratch), 0);
 }
+
+/// REGRESSION: a definition that lists trees and no text writes and reads a
+/// declared tree column, and it excludes stored text that no column declares.
+#[test]
+fn a_definition_of_trees_alone_reads_what_it_writes() {
+    let stop = Cancellation::default();
+    let domain = isotrip_format::Domain::Sequence(Box::new(isotrip_format::Domain::Boolean));
+    let (kind, nullable) = Kind::of(domain);
+    let columns = [Field {
+        name: "flags".into(),
+        nullable,
+        kind,
+    }];
+    let rows = [vec![Cell::Text("[true,false]".into())]];
+    for name in ["arrow", "parquet"] {
+        let codec = Alias::lookup(name).expect("installed carrier");
+        let mut spec = isotrip_format::definition(&codec).expect("shipped definition");
+        let isotrip_format::Storage::Rows(binding) = &mut spec.storage else {
+            panic!("a rows model")
+        };
+        binding.types = [isotrip_format::Scalar::Tree].into();
+        let spec = std::sync::Arc::new(spec);
+        let plan = |direction| registry().compile(spec.clone(), direction).expect(name);
+        let (write, read) = (plan(Direction::Write), plan(Direction::Read));
+        let mut meter = Meter::new(Amounts::PORTABLE, &stop, &write).expect(name);
+        let bytes = emit(&columns, &rows, &mut meter).expect(name);
+        let open = |declared| {
+            let mut meter = Meter::new(Amounts::PORTABLE, &stop, &read).expect(name);
+            decode(declared, &bytes, &mut meter)
+        };
+        assert_eq!(open(Some(&columns[..])).expect(name).1, rows, "{name}");
+        assert!(matches!(open(None), Err(Error::Excluded(..))), "{name}");
+    }
+}

@@ -27,8 +27,8 @@ use std::borrow::Cow;
 use purrdf_lex::allocation::{Admission, Memory, StorageError};
 
 use crate::{
-    Compound, EnumTag, Event, ModelError, ModelPath, ReadHint, Scalar, Shape, ValueReader,
-    ValueWriter, VariantAlias, VariantDescription, VariantPayload, VariantShape,
+    Compound, EnumTag, Event, ModelError, ModelPath, ReadHint, Scalar, Shape, TextBounds,
+    ValueReader, ValueWriter, VariantAlias, VariantDescription, VariantPayload, VariantShape,
 };
 
 /// The allocation account that bounds one document of a reader or writer.
@@ -575,6 +575,10 @@ impl<'de, R: ValueReader<'de> + DocumentStorage> ExternalEnumReader<R> {
 }
 
 impl<'de, R: ValueReader<'de> + DocumentStorage> ValueReader<'de> for ExternalEnumReader<R> {
+    fn bounds(&self) -> TextBounds<'_> {
+        self.inner.bounds()
+    }
+
     fn read(
         &mut self,
         path: &ModelPath<'_>,
