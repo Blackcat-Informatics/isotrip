@@ -183,7 +183,8 @@ fn complete(
     for row in &rows[2..] {
         match row.as_slice() {
             ["document", _, _, rest @ ..] if rest.len() <= 2 => (),
-            ["page" | "link", _, _, _] | ["node", _, _, _, _, _, ..] => (),
+            ["page" | "link" | "definition" | "mapping" | "walk", _, _, _]
+            | ["node", _, _, _, _, _, ..] => (),
             ["compare", key, pin, mode] => compare::against(
                 &mut book,
                 peers.ok_or("missing peer directory")?,
@@ -234,6 +235,7 @@ fn complete(
             _ => return Err(format!("invalid directive {row:?}").into()),
         }
     }
+    super::definition::generate(&mut book, rows)?;
     annotate(&mut book, rows)?;
     document::connect(&mut book);
     book.finish(header, &expected)

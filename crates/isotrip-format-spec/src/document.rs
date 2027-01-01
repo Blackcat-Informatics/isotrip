@@ -270,6 +270,37 @@ fn target(path: &str, dest: &str) -> Option<String> {
     Some(format!("{}#{anchor}", parts.join("/")))
 }
 
+/// Resolve local references to their exact UTF-8 byte ranges in source order.
+///
+/// # Errors
+/// Reject invalid markup, unrepresentable positions and exhausted outline limits.
+pub fn references(
+    path: &str,
+    text: &str,
+    limit: usize,
+) -> Result<Vec<(String, std::ops::Range<usize>)>> {
+    let doc = authoring(text, bounds(limit)?).map_err(|e| format!("{path}: {e}"))?;
+    let mut found = Vec::new();
+    for l in doc.links().iter().chain(doc.split_links()) {
+        if let Some(to) = target(path, &l.destination.decoded) {
+            found.push((
+                to,
+                usize::try_from(l.source.start)?..usize::try_from(l.source.end)?,
+            ));
+        }
+    }
+    found.sort_by_key(|(_, span)| span.start);
+    Ok(found)
+}
+
+fn bounds(limit: usize) -> Result<SyntaxLimits> {
+    let mut limits = SyntaxLimits::portable();
+    limits.source_bytes = limit;
+    limits.auxiliary_bytes = limit.saturating_mul(32);
+    limits.work = u64::try_from(limit)?.saturating_mul(128);
+    Ok(limits)
+}
+
 pub(super) fn index(
     path: &str,
     role: &str,
@@ -278,11 +309,7 @@ pub(super) fn index(
     checks: &str,
     limit: usize,
 ) -> Result<Page> {
-    let mut limits = SyntaxLimits::portable();
-    limits.source_bytes = limit;
-    limits.auxiliary_bytes = limit.saturating_mul(32);
-    limits.work = u64::try_from(limit)?.saturating_mul(128);
-    let doc = authoring(text, limits).map_err(|e| format!("{path}: {e}"))?;
+    let doc = authoring(text, bounds(limit)?).map_err(|e| format!("{path}: {e}"))?;
     let mut heads = BTreeMap::new();
     for h in doc.headings() {
         heads.insert(h.source.start, (h.level, h.text.to_string()));

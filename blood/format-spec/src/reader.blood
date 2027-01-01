@@ -149,6 +149,8 @@ priv fn scan(data: [u8], page: str, q: Query, limits: Limits) -> Results fails {
                 }
             } else {
                 if e.kind != "page" || !hash(e.source) || e.id.contains("#") { fail Refusal { reason: "descriptor" } }
+                if q.supplement == "isotrip-review-1" && (e.id != "findings" || i != 1) { fail Refusal { reason: "review page" } }
+                if q.supplement == "isotrip-search-1" && (e.id != "filters" || i != 1) { fail Refusal { reason: "search page" } }
                 if q.supplement == "isotrip-claims-1" && !hash(e.body) { fail Refusal { reason: "graph" } }
                 let _ = decimal(e.label)?
             }
@@ -165,6 +167,14 @@ priv fn scan(data: [u8], page: str, q: Query, limits: Limits) -> Results fails {
             if !e.id.starts_with("$page#") || (q.supplement == "" && e.kind == "asset" && !hash(e.body)) ||
                 (q.supplement == "isotrip-claims-1" && !valid_claim(e)) {
                 fail Refusal { reason: "identity" }
+            }
+            if q.supplement == "isotrip-review-1" {
+                if page != "findings" || e.body == "" || e.parent != "" || (e.label != "error" && e.label != "warning" && e.label != "note") {
+                    fail Refusal { reason: "finding" }
+                }
+            }
+            if q.supplement == "isotrip-search-1" && (page != "filters" || e.kind != "trigrams" || e.id != "filters#${e.label}" || e.body == "") {
+                fail Refusal { reason: "filter" }
             }
             if e.parent != "" { e.links.push(Link { relation: "parent", target: e.parent.clone() }) }
         }
@@ -187,7 +197,8 @@ priv fn scan(data: [u8], page: str, q: Query, limits: Limits) -> Results fails {
 /// and digest. Cancel between calls or before starting a synchronous scan.
 pub fn query(data: [u8], pin: str, page: str, q: Query, limits: Limits, cancelled: bool) -> Results fails { Refusal } {
     if cancelled { fail Refusal { reason: "cancelled" } }
-    if q.supplement != "" && q.supplement != "isotrip-identifiers-1" && q.supplement != "isotrip-claims-1" {
+    if q.supplement != "" && q.supplement != "isotrip-identifiers-1" && q.supplement != "isotrip-claims-1" &&
+        q.supplement != "isotrip-review-1" && q.supplement != "isotrip-search-1" {
         fail Refusal { reason: "unsupported supplement" }
     }
     if q.take == 0 || q.take > limits.hits || q.text.len() > limits.bytes { fail Refusal { reason: "limit" } }

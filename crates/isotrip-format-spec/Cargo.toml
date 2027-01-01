@@ -15,6 +15,9 @@ publish = false
 workspace = true
 
 [dependencies]
+isotrip-value.workspace = true
+isotrip-tree.workspace = true
+isotrip-columnar.workspace = true
 isotrip-format.workspace = true
 purrdf-core.workspace = true
 purrdf-rdf.workspace = true

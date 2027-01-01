@@ -36,17 +36,24 @@ export async function engine(binary) {
   }
 }
 
+function decodeHex(text) {
+  if (!text.length || text.length % 2 || /[^0-9a-f]/.test(text)) throw Error('Invalid hexadecimal bytes')
+  const bytes = new Uint8Array(text.length / 2)
+  for (let i=0;i<bytes.length;i++) bytes[i] = Number.parseInt(text.slice(2*i,2*i+2),16)
+  return bytes
+}
+
 const blank = { id: '', kind: '', text: '', source: '', offset: '', relation: '', target: '', skip: 0, take: 50 }
 const defaults = { bytes: 16 * 1024 ** 2, rows: 32768, hits: 1024, output: 8 * 1024 ** 2, cache: 32 * 1024 ** 2 }
 
-export async function open({ run, load, pin, limits = {}, signal, index, collections = [] }) {
+export async function open({ run, load, pin, limits = {}, signal, index, review, searchIndex, collections = [] }) {
   const { bytes, rows, hits, output, cache } = { ...defaults, ...limits }
   for (const n of [bytes, rows, hits, output, cache]) {
     if (!Number.isSafeInteger(n) || n <= 0 || n > 0x7fffffff) throw RangeError('Invalid limit')
   }
   const entries = new Map()
   let used = 0
-  async function part(key, size, stop) {
+  async function part(key, size, stop, loader = load, request = key) {
     stop?.throwIfAborted()
     if (key !== 'root' && !/^[0-9a-f]{64}$/.test(key)) throw Error('Invalid digest')
     if (size && BigInt(size) > BigInt(bytes)) throw Error('Part exceeds byte limit')
@@ -55,7 +62,7 @@ export async function open({ run, load, pin, limits = {}, signal, index, collect
       if (size && String(data.length) !== size) throw Error('Invalid cached length')
       return data
     }
-    const value = await load(key, stop, bytes)
+    const value = await loader(request, stop, bytes)
     stop?.throwIfAborted()
     if (!(value instanceof Uint8Array) || value.length > bytes ||
         (size && String(value.length) !== size)) throw Error('Invalid part length')
@@ -108,7 +115,30 @@ export async function open({ run, load, pin, limits = {}, signal, index, collect
     return value.slice()
   }
   async function* search(filter, { role, signal: stop } = {}) {
+    const needle = new TextEncoder().encode((filter.text || '').replace(/[A-Z]/g, c => c.toLowerCase()))
+    if (needle.length > bytes) throw RangeError('Query exceeds byte limit')
+    let candidates
+    if (searchIndex && needle.length >= 3) {
+      candidates = new Set()
+      const seen = new Set()
+      for await (const entry of members(searchIndex, 'isotrip-search-1', 'filters', stop)) {
+        descriptor(entry.label)
+        if (seen.has(entry.label)) throw Error('Duplicate search page')
+        seen.add(entry.label)
+        const bits = decodeHex(entry.body)
+        let possible = true
+        for (let at = 0; at <= needle.length - 3; at++) {
+          const code = (needle[at] * 263 + needle[at+1]) * 263 + needle[at+2]
+          const bit = code % (8 * bits.length)
+          if (!(bits[bit >>> 3] & (1 << (bit % 8)))) { possible = false; break }
+        }
+        if (possible) candidates.add(entry.label)
+      }
+      if (seen.size !== pages.length) throw Error('Incomplete search index')
+    }
     for (const page of pages) {
+      stop?.throwIfAborted()
+      if (candidates && !candidates.has(page.id)) continue
       if (role && page.role !== role) continue
       const result = await query(page.id, filter, stop)
       if (result.total) yield { page, ...result }
@@ -116,11 +146,10 @@ export async function open({ run, load, pin, limits = {}, signal, index, collect
   }
   async function supplement(ref, type, key, filter, stop) {
     const contract = { supplement: type, edition_pin: pin }
-    async function fetchPart(hash, name, query) {
+    async function fetchPart(hash, name, query, size) {
       stop?.throwIfAborted()
       if (!/^[0-9a-f]{64}$/.test(hash)) throw Error('Invalid supplement digest')
-      const data = await ref.load(name ? hash : 'root', stop, bytes)
-      if (!(data instanceof Uint8Array) || data.length > bytes) throw Error('Invalid supplement size')
+      const data = await part(hash, size, stop, ref.load, name ? hash : 'root')
       return call(name, hash, data, { ...query, ...contract }, stop)
     }
     const directory = await fetchPart(ref.pin, '', { take: hits })
@@ -131,8 +160,36 @@ export async function open({ run, load, pin, limits = {}, signal, index, collect
       page = match.entries[0]
     }
     if (!page && type === 'isotrip-identifiers-1') return { header, entries: [], total: 0 }
-    if (!page) throw Error('Missing claims page')
-    return { header, ...await fetchPart(page.source, key, filter) }
+    if (!page && type === 'isotrip-review-1' && directory.total === 1) return { header, entries: [], total: 0 }
+    if (!page) throw Error('Missing supplement page ' + key)
+    const result = await fetchPart(page.source, key, filter, page.end)
+    if (result.total > Number(page.label) || (!filter.identifier && !filter.source && String(result.total) !== page.label)) {
+      throw Error('Wrong supplement count')
+    }
+    return { header, ...result }
+  }
+  async function* members(ref, type, key, stop) {
+    let skip = 0
+    for (;;) {
+      const result = await supplement(ref, type, key, { skip, take: hits }, stop)
+      for (const entry of result.entries) {
+        stop?.throwIfAborted()
+        yield { ...entry, base: result.header.body }
+      }
+      skip += result.entries.length
+      if (skip >= result.total) return
+      if (!result.entries.length) throw Error('Incomplete ' + key)
+    }
+  }
+  async function* findings(stop) {
+    if (!review) throw Error('Editorial review is not installed')
+    for await (const entry of members(review, 'isotrip-review-1', 'findings', stop)) {
+      const match = /^findings#(current|persistent|new|resolved):(0|[1-9]\d*):\d+$/.exec(entry.id)
+      if (!match || (match[1] === 'resolved' && !/^[0-9a-f]{64}$/.test(entry.base))) throw Error('Invalid review identity')
+      const target = entry.links.find(e => e.relation === 'passage')?.target
+      if (match[1] !== 'resolved' && target) descriptor(target.split('#', 1)[0])
+      yield { ...entry, target, state: match[1], line: match[2] }
+    }
   }
   async function exact(identifier, { signal: stop, skip = 0, take = hits } = {}) {
     if (!index) throw Error('Identifier index is not installed')
@@ -161,6 +218,22 @@ export async function open({ run, load, pin, limits = {}, signal, index, collect
       }
     }
   }
-  return { edition, pages, descriptor, lookup, query, asset, search, exact, claims,
-    indexed: !!index, annotated: collections.length > 0 }
+  async function* annotations(stop) {
+    for (const ref of collections) {
+      let skip = 0
+      for (;;) {
+        const batch = await supplement(ref, 'isotrip-claims-1', 'claims', { skip, take: hits }, stop)
+        for (const assertion of batch.entries) {
+          stop?.throwIfAborted()
+          await lookup(assertion.source, stop)
+          yield { pin: ref.pin, collection: batch.header, assertion }
+        }
+        skip += batch.entries.length
+        if (skip >= batch.total) break
+        if (!batch.entries.length) throw Error('Incomplete collection')
+      }
+    }
+  }
+  return { edition, annotations, pages, descriptor, lookup, query, asset, search, exact, claims,
+    findings, reviewed: !!review, indexed: !!index, annotated: collections.length > 0 }
 }

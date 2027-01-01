@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
+import { reading, reference } from './reading.mjs'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -16,12 +17,14 @@ function run(success, ...args) {
   const result = spawnSync(binary, args, { cwd, encoding: 'utf8' })
   if (result.error) throw result.error
   assert.equal(result.status, success ? 0 : 1, args.join(' ') + result.stderr)
+  return result.stderr
 }
 try {
   const original = '# Specification\n\n**R-1.** Write a count.\n\nA reader MUST accept X.\n'
   write('one.md', original)
   write('two.md', '# Appendix\n\n**R-1.** Read the count.\n')
   write('LICENSE', 'CC-BY-4.0')
+  run(true, 'init', '.')
   run(true, 'preview', 'one.md')
   write('NOTICE', '<!--\nSPDX-FileCopyrightText: Example <rights@example.org>\n' +
     'SPDX-License-Identifier: MIT OR Apache-2.0\n-->\n' + original)
@@ -39,7 +42,6 @@ try {
   run(true, 'preview', 'rule.md', '--out', 'rule')
   assert.match(read('rule/print.html'), /License<\/strong> · MIT[\s\S]*MUST accept X\.[\s\S]*SPDX-License-Identifier: Example/)
   assert.doesNotMatch(read('rule/print.html'), /SPDX-License-Identifier: MIT/)
-  run(true, 'init', '.')
   run(false, 'build')
   const project = read('format-spec.tsv').replace(/^edition.*$/m,
     'edition\turn:sample:spec\t1\tSpec\tExample\tlocal\tLICENSE')
@@ -52,8 +54,31 @@ try {
   const pin = read('public/edition/root.sha256')
   assert.equal(pin, read('again/edition/root.sha256'))
   assert.equal(read('again/index/root.sha256'), read('public/index/root.sha256'))
-  write('one.md', original.replace('accept', 'reject') + '\n[Absent](missing.md)\n')
-  run(false, 'check', '--standards', '--base', 'public')
+  write('one.md', original.replace('accept', 'reject') + '\n' +
+    ['Absent','Again'].map(label=>reference(label,'missing.md')).join('\n') + '\n')
+  const diagnostics = run(false,'check','--standards','--base','public')
+  assert.match(diagnostics,/one\.md:7 .*error broken-reference/)
+  const findings = dir => JSON.parse(read(dir + '/review.sarif')).runs[0].results
+  const broken = findings('check').find(r=>r.ruleId==='broken-reference')
+  assert.equal(broken.properties.state,'new')
+  const region = broken.locations[0].physicalLocation.region
+  assert.equal(region.startLine,7)
+  assert.match(read('one.md').slice(region.byteOffset,region.byteOffset+region.byteLength),/missing\.md/)
+  assert.ok(read('check/print.html').includes('href="#'+encodeURIComponent(broken.properties.passage)+'"'))
+  const job = spawnSync(process.execPath,[resolve(binary,'../annotations.mjs'),'check/review.sarif','format-spec.tsv'],
+    {cwd,encoding:'utf8',env:{...process.env,GITHUB_STEP_SUMMARY:resolve(cwd,'summary')}})
+  assert.equal(job.status,0,job.stderr)
+  assert.match(job.stdout,/::error title=broken-reference,file=one\.md,line=7::/)
+  assert.match(read('summary'),/error 2/)
+  assert.deepEqual(findings('check').filter(r=>r.ruleId==='broken-reference')
+    .map(r=>r.locations[0].physicalLocation.region.startLine),[7,8])
+  run(true,'build','--out','damaged','--base','public','--standards')
+  write('one.md',original)
+  run(true,'check','--out','repaired','--standards','--base','damaged')
+  assert.ok(findings('repaired').some(r=>r.ruleId==='broken-reference' && r.properties.state==='resolved'))
+  assert.ok(findings('repaired').some(r=>r.properties.state==='persistent'))
+  run(false,'check','--out','strict','--standards','--strict')
+  assert.ok(findings('strict').some(r=>r.level==='warning'))
   assert.match(read('check/print.html'), /Unresolved/)
   assert.match(read('check/print.html'), /Text changes[\s\S]*start = count/)
   assert.match(read('check/print.html'), /Text changes[\s\S]*count \| 42/)
@@ -90,6 +115,75 @@ try {
   const statuses = []
   for await (const { assertion } of book.claims('one.md#R-1')) statuses.push(assertion.label)
   assert.deepEqual(statuses, ['interpretation','dispute','translation'])
+  function edition(folder,limits) {
+    return open({ ...mount(folder+'/edition'), run:options.run, limits,
+      review:mount(folder+'/review'),searchIndex:mount(folder+'/search') })
+  }
+  const prior = await edition('damaged',{hits:1})
+  const items = await Array.fromAsync(prior.findings())
+  const error = items.find(f=>f.kind==='broken-reference')
+  assert.equal(error.target,broken.properties.passage)
+  assert.equal(error.line,'7')
+  assert.equal(error.body,broken.message.text)
+  assert.equal(error.start,String(region.byteOffset))
+  assert.equal(items.length,findings('damaged').length)
+  const stale = await open({...options,review:mount('damaged/review'),searchIndex:mount('damaged/search')})
+  await assert.rejects(stale.findings().next())
+  await assert.rejects(stale.search({text:'count'}).next())
+  const batch = { collection:'urn:study', revision:'1', author:'urn:writer',pin,license:'CC0',scope:'Example',
+    notes:['one','two'].map(name=>({id:name+'#R-1',target:name+'.md#R-1',module:'semantics',status:'dispute',
+      evidence:'urn:source',body:'First line\nSecond line'})) }
+  write('notes.json',JSON.stringify(batch))
+  run(true,'annotate','public/edition','notes.json','--out','batch')
+  const competing = await open({...options,limits:{hits:1},collections:[mount('batch'),mount('notes-site')]})
+  assert.equal((await Array.fromAsync(competing.annotations())).length,5)
+  assert.equal((await Array.fromAsync(competing.claims('one.md#R-1'))).length,4)
+  reading(resolve(cwd,'demo'))
+  const args = ['--project','demo/format-spec.tsv','--standards']
+  run(true,'build',...args,'--out','guide')
+  run(true,'refs','guide/edition','--out','refs')
+  assert.match(read('refs/references.tsv'),/optional#example\texample/)
+  assert.match(read('guide/print.html'),/<thead>[\s\S]*<th>Bit<\/th>/)
+  const guide = await edition('guide',{hits:2})
+  const sample = await guide.asset('sample.bin')
+  assert.equal(Buffer.from(sample).toString('hex'),'d8ff000055f8')
+  assert.equal((await guide.query('optional',{kind:'field',offset:'4'})).total,4)
+  assert.match((await guide.lookup('optional#field-4-0')).body,/-12\.3/)
+  assert.match((await guide.lookup('optional#example')).body,/Accepted/)
+  assert.match((await guide.lookup('required#field-1-1')).body,/Absent.*E_EXCLUDED/)
+  assert.match((await guide.lookup('forward#mapping')).body,/Intrinsic/)
+  const search = async reader => (await Array.fromAsync(reader.search({text:'TEMPERATURE'}))).map(x=>[x.page.id,x.total])
+  const plain = await open({...mount('guide/edition'),run:options.run})
+  reads=0
+  const expected = await search(plain)
+  const cost = reads
+  reads=0
+  assert.deepEqual(await search(await edition('guide')),expected)
+  assert.ok(reads < cost,'A selective query must avoid reading unrelated pages')
+  write('demo/reading.md',read('demo/reading.md').replace('MUST use','MUST always use'))
+  run(true,'build',...args,'--base','guide','--out','changed')
+  const impact = findings('changed')
+  assert.ok(impact.some(r=>r.ruleId==='revision-impact' && r.properties.related.includes('optional#example')))
+  assert.ok(impact.some(r=>r.ruleId==='stale-evidence' && r.properties.passage==='rules#result'))
+  const recipe = read('demo/format-spec.tsv')
+  write('demo/format-spec.tsv',recipe.replace('\tAccepted\t','\tRefused\t'))
+  run(true,'check',...args,'--base','changed','--out','observed')
+  assert.ok(findings('observed').some(r=>r.ruleId==='revision-impact' && /observed behavior/.test(r.message.text)))
+  assert.ok(!findings('observed').some(r=>r.ruleId==='stale-evidence'))
+  write('demo/format-spec.tsv',recipe.replace('Revision 1','Revision 2'))
+  run(false,'check',...args,'--strict','--base','changed','--out','different-reader')
+  assert.ok(findings('different-reader').some(r=>r.ruleId==='stale-evidence'))
+  write('demo/format-spec.tsv',recipe.replace('positive\toptional#example','positive\trules#reader'))
+  run(false,'check',...args,'--strict','--out','wrong-type')
+  assert.ok(findings('wrong-type').some(r=>r.ruleId==='positive-case'))
+  write('demo/format-spec.tsv',recipe)
+  write('demo/reading.cbor',sample)
+  run(false,'build',...args,'--out','changed-bytes')
+  for (const key of ['review','search']) {
+    const reader = await edition('guide')
+    write('guide/'+key+'/directory','changed')
+    await assert.rejects(key==='review' ? reader.findings().next() : search(reader))
+  }
   for (const key of ['public/index','notes-site']) {
     write(key + '/directory', 'damaged')
     const broken = await open({ ...options, collections: [mount('notes-site')] })

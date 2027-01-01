@@ -31,12 +31,26 @@ priv fn supplement(folder: str, page: str, filter: format_spec.Query) needs { st
     let pin = std.bytes.to_str(std.sys.Fs.read("$folder/root.sha256")?)?
     let data = std.sys.Fs.read("$folder/directory")?
     let directory = format_spec.query(data, pin, "", format_spec.Query { supplement: filter.supplement.clone(), edition_pin: filter.edition_pin.clone(), take: 512 }, limits, false)?
+    if page == "findings" && directory.total == 1 { return }
     for part in directory.entries {
         if part.id != page { continue }
         let bytes = std.sys.Fs.read("$folder/objects/${part.source}")?
         let rows = format_spec.query(bytes, part.source, page, filter, limits, false)?
         if rows.total == 0 { fail format_spec.Refusal { reason: "empty supplement" } }
-        if page == "claims" {
+        if page == "findings" {
+            let batch = rows.clone()
+            let seen: u64 = 0
+            while seen < rows.total {
+                if batch.entries.is_empty() { fail format_spec.Refusal { reason: "incomplete review" } }
+                for row in batch.entries {
+                    std.sys.Stdio.eprintln("${row.kind} ${row.source} ${row.start} ${row.body}")
+                    seen += 1
+                }
+                if seen < rows.total {
+                    batch = format_spec.query(bytes, part.source, page, format_spec.Query { supplement: filter.supplement.clone(), edition_pin: filter.edition_pin.clone(), skip: seen }, limits, false)?
+                }
+            }
+        } else if page == "claims" {
             for row in rows.entries {
                 let note = format_spec.claim(directory.entries[0], row)?
                 if note.subject != "docs/v2/P5.md#P5-5" { fail format_spec.Refusal { reason: "wrong claim" } }
@@ -52,6 +66,11 @@ priv fn supplement(folder: str, page: str, filter: format_spec.Query) needs { st
 }
 
 priv fn verify(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, format_spec.Refusal } {
+    if args.len() == 3 && args[0] == "review" {
+        let base = std.bytes.to_str(std.sys.Fs.read("${args[1]}/root.sha256")?)?
+        supplement(args[2], "findings", format_spec.Query { supplement: "isotrip-review-1", edition_pin: base })?
+        return
+    }
     check(args[0])?
     if args.len() > 1 {
         let base = std.bytes.to_str(std.sys.Fs.read("${args[0]}/root.sha256")?)?

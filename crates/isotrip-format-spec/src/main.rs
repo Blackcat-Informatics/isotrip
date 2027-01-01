@@ -4,17 +4,19 @@
 //! Publish a recipe into a fresh directory.
 mod author;
 mod companion;
+mod review;
+mod sarif;
 mod site;
 use isotrip_format_spec::{Result, publish};
 use {
-    evidence_events as _, isotrip_format as _, isotrip_outline as _, purrdf_core as _,
+    evidence_events as _, isotrip_columnar as _, isotrip_outline as _, purrdf_core as _,
     purrdf_rdf as _, thin_rust_hex as _, thin_rust_sha2 as _,
 };
 
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     if let Some(
-        cmd @ ("preview" | "build" | "check" | "init" | "index" | "annotate" | "discover"),
+        cmd @ ("preview" | "build" | "check" | "init" | "index" | "annotate" | "refs" | "discover"),
     ) = args.first().and_then(|s| s.to_str())
     {
         return author::run(cmd, &args[1..]);
