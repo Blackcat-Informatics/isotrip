@@ -41,7 +41,7 @@ pub use parts::{PARTS, PartBinding, PartExtent, TransferRule};
 mod portable;
 mod stored;
 pub use evidence::{Evidence, Residual};
-pub use expression::{Domain, Expression, Integer, Refusal, Value};
+pub use expression::{Domain, Expression, Integer, Refusal, Spelled, Value};
 pub use host::{Directions, Tables, Traversals};
 pub use octets::{LineFraming, LinesBinding, MemberSequence, OctetsBinding};
 pub use portable::{bounded, canonical, stated, unpack, unpack_with};

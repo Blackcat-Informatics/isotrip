@@ -24,6 +24,17 @@ struct Parts {
     domain: Domain,
 }
 
+/// One value of a type expression, read from its native spelling.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Spelled {
+    /// The canonical tree, which is the text of the cell.
+    pub cell: String,
+    /// The value.
+    pub value: Value,
+    /// Whether the cell spells back to the text that was read.
+    pub exact: bool,
+}
+
 impl Expression {
     /// The expression in its one spelling, which is its identity.
     #[must_use]
@@ -58,8 +69,8 @@ impl Expression {
             .read_text(self.domain(), text)
     }
 
-    /// Read the native spelling of one value of this type, and return its cell
-    /// text with the value. The budget is charged as [`Self::check`] states.
+    /// Read the native spelling of one value of this type. The budget is
+    /// charged as [`Self::check`] states.
     /// # Errors
     /// Refuse a spelling outside the type, a number of more than `digits`
     /// digits, work beyond `budget` and cancellation.
@@ -68,14 +79,20 @@ impl Expression {
         text: &str,
         digits: usize,
         budget: &mut Budget<'_>,
-    ) -> Result<(String, Value), Refusal> {
+    ) -> Result<Spelled, Refusal> {
         let bounds = Bounds {
             digits,
             ..Bounds::default()
         };
         let mut engine = Engine::new(budget, bounds).holding();
-        let value = engine.read_spelling(self.domain(), text)?;
-        Ok((engine.write_text(self.domain(), &value)?, value))
+        let domain = self.domain();
+        let value = engine.read_spelling(domain, text)?;
+        Ok(Spelled {
+            cell: engine.write_text(domain, &value)?,
+            // A composite value has one spelling, which the engine compared.
+            exact: domain.composite() || engine.write_spelling(domain, &value)? == text,
+            value,
+        })
     }
 
     /// Read a stored expression under the bounds of its reader. Each octet of

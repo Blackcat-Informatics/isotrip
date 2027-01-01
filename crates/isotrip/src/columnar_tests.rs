@@ -443,17 +443,19 @@ fn a_mapping_reads_a_list_only_as_the_table_definition_states() -> Outcome {
 }
 
 /// REGRESSION: a mapping reads a text as a tree under the ceilings of its
-/// target from the first value, and names the ceiling that is exhausted.
+/// target from the first value, and names the ceiling that is exhausted. All
+/// trees of a file share one allowance of work, and a fixed tree meets the same
+/// ceilings when the plan is prepared.
 #[test]
 fn a_mapping_reads_a_tree_under_the_ceilings_of_its_target() -> Outcome {
     let stop = Cancellation::default();
     let fields = r#"[["id",["text"],"urn:test:id","Semantic"],
         ["counts",["sequence",["integer"]],"urn:test:counts","Structural"]]"#;
-    let mapping = ["id", "counts"].map(|name| Field {
-        name: name.into(),
-        property: format!("urn:test:{name}"),
-    });
-    let run = |tree: &str, key: Quantity, ceiling: usize| -> Outcome<Vec<u8>> {
+    let schema = Schema::new(["id", "counts"].map(|name| format!("urn:test:{name}")));
+    let id = Column::forward("id", "urn:test:id");
+    let read = [id.clone(), Column::forward("counts", "urn:test:counts")];
+    // The outcome of the preparation, and then of the run over one row for each tree.
+    let run = |columns: &[Column], trees: &[&str], key, ceiling| -> Outcome<Outcome<Vec<u8>>> {
         let mut ceilings = Amounts::PORTABLE;
         ceilings.set(key, ceiling);
         let binding = compile("parquet-1", fields, &BINDINGS, ceilings);
@@ -468,19 +470,35 @@ fn a_mapping_reads_a_tree_under_the_ceilings_of_its_target() -> Outcome {
         let engine = Engine::new(&stop)
             .with_physical(host)
             .with_binding(&binding)?;
-        let literal = tree.replace('"', "\\\"");
-        let trig =
-            format!(r#"<urn:r:1> <urn:test:id> "A" . <urn:r:1> <urn:test:counts> "{literal}" ."#);
+        let row = |(r, tree): (usize, &&str)| {
+            let tree = tree.replace('"', "\\\"");
+            format!(r#"<urn:r:{r}> <urn:test:id> "{r}" ; <urn:test:counts> "{tree}" ."#)
+        };
+        let trig = trees
+            .iter()
+            .enumerate()
+            .map(row)
+            .collect::<Vec<_>>()
+            .concat();
         let unit = mapped_unit(&engine, &trig)?;
-        let target = engine.endpoint("parquet")?;
-        let resolution = Resolution::default();
+        let scope = (View::Expanded, Preset::Useful);
+        let bytes = portable_limits().0.bytes;
+        let plan = direct_plan(&engine, (columns, &schema), "parquet", scope, bytes)?;
+        let carrier = Carrier::unit(&unit, View::Expanded);
         Ok(engine
-            .mapped(&unit, &resolution, &mapping, &target, Preset::Useful)?
-            .primary)
+            .execute(&plan, &carrier, Preset::Useful)
+            .map(|made| made.product.primary))
+    };
+    let exhausted = |error: &Error, quantity| {
+        let format = carrier("parquet");
+        assert_eq!(refusal(error), &TypedRefusal::Ceiling { format, quantity });
     };
     let most = Amounts::PORTABLE[Quantity::Digits];
     let exact = format!(r#"["{}"]"#, "9".repeat(most));
-    assert_eq!(run(&exact, Quantity::Digits, most)?, exact.as_bytes());
+    assert_eq!(
+        run(&read, &[&exact], Quantity::Digits, most)??,
+        exact.as_bytes()
+    );
     let wide = format!(r#"["{}"]"#, "9".repeat(most + 1));
     let many = format!("[{}]", vec![r#""7""#; 2_000].join(","));
     for (tree, key, ceiling) in [
@@ -488,16 +506,17 @@ fn a_mapping_reads_a_tree_under_the_ceilings_of_its_target() -> Outcome {
         (&many, Quantity::Work, 1_000),
         (&many, Quantity::Scratch, 50_000),
     ] {
-        let error = run(tree, key, ceiling).expect_err("beyond a ceiling");
-        assert_eq!(
-            refusal(&error),
-            &TypedRefusal::Ceiling {
-                format: carrier("parquet"),
-                quantity: key
-            }
-        );
+        let error = run(&read, &[tree], key, ceiling)?.expect_err("beyond a ceiling");
+        exhausted(&error, key);
+        let fixed = [id.clone(), Column::fixed("counts", tree)];
+        let error = run(&fixed, &["[]"], key, ceiling).expect_err("a fixed tree");
+        exhausted(&error, key);
     }
-    let error = run("[7]", Quantity::Digits, most).expect_err("another spelling");
+    let small = r#"["7","8"]"#;
+    run(&read, &[small], Quantity::Work, 1_000)??;
+    let error = run(&read, &[small; 200], Quantity::Work, 1_000)?.expect_err("shared work");
+    exhausted(&error, Quantity::Work);
+    let error = run(&read, &["[7]"], Quantity::Digits, most)?.expect_err("another spelling");
     assert!(matches!(refusal(&error),
         TypedRefusal::Value { column, row: 0, .. } if column == "counts"));
     Ok(())

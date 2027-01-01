@@ -1652,6 +1652,8 @@ impl<'a> Engine<'a> {
     pub(super) fn typed_target(&self, target: &Format, columns: &[Declared]) -> Result<Vec<Pin>> {
         let (_, profile) = self.writer(target)?;
         let bound = profile.fields();
+        let limits = profile.limits();
+        let mut work = limits[Quantity::Work];
         let refuse = |reason| TypedRefusal::Fields {
             format: target.clone(),
             reason,
@@ -1672,12 +1674,18 @@ impl<'a> Engine<'a> {
             }
             if let Read::Fixed { value } = &declared.read
                 && self.stated_list(column)?.is_none()
-                && column
-                    .parse_cell(value, profile.limits()[Quantity::Digits], self.stop)
-                    .is_err()
             {
-                self.stop.check()?;
-                return Err(refuse("a fixed value that the column type cannot hold").into());
+                let held = if let Kind::Tree(expression) = &column.kind {
+                    self.read_tree(target, limits, &mut work, expression, value)?
+                        .is_ok()
+                } else {
+                    column
+                        .parse_cell(value, limits[Quantity::Digits], self.stop)
+                        .is_ok()
+                };
+                if !held {
+                    return Err(refuse("a fixed value that the column type cannot hold").into());
+                }
             }
         }
         Ok(closure_pins(profile))
@@ -1743,52 +1751,78 @@ impl<'a> Engine<'a> {
         column: &isotrip_profile::Field,
         row: usize,
         text: &str,
-    ) -> Result<Cell> {
-        let cell = column.parse_cell(text, limits[Quantity::Digits], self.stop);
+    ) -> Result<ReadCell> {
+        let digits = limits[Quantity::Digits];
+        let cell = column
+            .parse_cell(text, digits, self.stop)
+            .map_err(|reason| unheld(column, row, reason))?;
+        let exact = column.display_cell(&cell, digits, self.stop).as_deref() == Ok(text);
+        Ok(ReadCell { cell, exact })
+    }
+
+    /// Read one text as a tree under the ceilings of a target. `work` is what is
+    /// left of its work. The inner result is the verdict on the value.
+    /// # Errors
+    /// Refuse an exhausted ceiling and cancellation.
+    fn read_tree(
+        &self,
+        target: &Format,
+        limits: &Amounts,
+        work: &mut usize,
+        expression: &isotrip_format::Expression,
+        text: &str,
+    ) -> Result<std::result::Result<isotrip_format::Spelled, &'static str>> {
+        use isotrip_format::Refusal;
+        let account = isotrip_model::Limits {
+            items: *work,
+            bytes: limits[Quantity::Scratch],
+        };
+        let mut budget = account.start(self.stop);
+        let read = expression.read_spelling(text, limits[Quantity::Digits], &mut budget);
+        *work = budget.remaining().items;
         self.stop.check()?;
-        Ok(cell.map_err(|reason| unheld(column, row, reason))?)
+        let quantity = match read {
+            Ok(spelled) => return Ok(Ok(spelled)),
+            Err(Refusal::Limit("numeric digits")) => Quantity::Digits,
+            Err(Refusal::Interrupted(Interrupt::Items)) => Quantity::Work,
+            Err(Refusal::Interrupted(_) | Refusal::Limit(_)) => Quantity::Scratch,
+            Err(_) => return Ok(Err("a value outside the declared type")),
+        };
+        Err(TypedRefusal::Ceiling {
+            format: target.clone(),
+            quantity,
+        }
+        .into())
     }
 
     /// The cells inside one text and the octets that the binding charges for it.
-    /// A tree is read to count its values, and comes with them.
+    /// A tree is read to count its values, and comes with them and with whether
+    /// it keeps the spelling.
     /// # Errors
     /// Refuse a tree outside its type, exhausted ceilings and cancellation.
     fn measure(
         &self,
         target: &Format,
         limits: &Amounts,
+        work: &mut usize,
         column: &isotrip_profile::Field,
         row: usize,
         text: &str,
-    ) -> Result<(Option<Cell>, usize, usize)> {
+    ) -> Result<(Option<ReadCell>, usize, usize)> {
         let expression = match &column.kind {
             Kind::Tree(expression) => expression,
             Kind::Text | Kind::Enum(_) => return Ok((None, 0, text.len())),
             _ => return Ok((None, 0, 0)),
         };
-        let account = isotrip_model::Limits {
-            items: limits[Quantity::Work],
-            bytes: limits[Quantity::Scratch],
+        let spelled = self
+            .read_tree(target, limits, work, expression, text)?
+            .map_err(|reason| unheld(column, row, reason))?;
+        let (items, octets) = (spelled.value.inside(), spelled.cell.len());
+        let read = ReadCell {
+            cell: Cell::Text(spelled.cell),
+            exact: spelled.exact,
         };
-        let mut budget = account.start(self.stop);
-        let read = expression.read_spelling(text, limits[Quantity::Digits], &mut budget);
-        self.stop.check()?;
-        let (tree, value) = read.map_err(|refusal| -> Error {
-            use isotrip_format::Refusal;
-            let quantity = match refusal {
-                Refusal::Limit("numeric digits") => Quantity::Digits,
-                Refusal::Interrupted(Interrupt::Items) => Quantity::Work,
-                Refusal::Interrupted(_) | Refusal::Limit(_) => Quantity::Scratch,
-                _ => return unheld(column, row, "a value outside the declared type").into(),
-            };
-            TypedRefusal::Ceiling {
-                format: target.clone(),
-                quantity,
-            }
-            .into()
-        })?;
-        let (items, octets) = (value.inside(), tree.len());
-        Ok((Some(Cell::Text(tree)), items, octets))
+        Ok((Some(read), items, octets))
     }
 
     /// Write the grouped values of a field mapping as a new typed file. Each
@@ -1796,7 +1830,8 @@ impl<'a> Engine<'a> {
     /// cannot hold exactly refuses the file, and a spelling that the cell does
     /// not keep is charged as a loss at its cell number. The columns equal the
     /// binding's columns, as [`Engine::typed_target`] checked. The rows, the
-    /// cells and the text bytes are charged to the ceilings of the target
+    /// cells, the text bytes and the work of all trees are charged to the
+    /// ceilings of the target
     /// binding as the rows are built, and no row beyond a ceiling is kept.
     /// The writer then applies the same ceilings to its own work. A file
     /// longer than `limit` bytes is refused.
@@ -1820,6 +1855,7 @@ impl<'a> Engine<'a> {
             return Err(beyond(Quantity::Rows).into());
         }
         let (mut cells, mut text_bytes) = (0_usize, 0_usize);
+        let mut work = limits[Quantity::Work];
         let mut rows = Vec::with_capacity(groups.len());
         for (r, group) in groups.iter().enumerate() {
             self.stop.check()?;
@@ -1841,7 +1877,7 @@ impl<'a> Engine<'a> {
                             let (items, octets) = list.measure(text);
                             (None, items, octets)
                         } else {
-                            self.measure(target, limits, column, r, text)?
+                            self.measure(target, limits, &mut work, column, r, text)?
                         };
                         cells = cells.saturating_add(items);
                         if cells > limits[Quantity::Cells] {
@@ -1854,14 +1890,11 @@ impl<'a> Engine<'a> {
                         if let Some(list) = list {
                             Cell::List(list.elements(text))
                         } else {
-                            let cell = match read {
-                                Some(cell) => cell,
+                            let ReadCell { cell, exact } = match read {
+                                Some(read) => read,
                                 None => self.cell(limits, column, r, text)?,
                             };
-                            let digits = limits[Quantity::Digits];
-                            let spelled = column.display_cell(&cell, digits, self.stop);
-                            self.stop.check()?;
-                            if spelled.as_deref() != Ok(*text) {
+                            if !exact {
                                 charges.charge(
                                     report::Loss::Scale,
                                     "cell",
@@ -1898,6 +1931,12 @@ fn unheld(column: &isotrip_profile::Field, row: usize, reason: &'static str) -> 
         row,
         reason,
     }
+}
+
+/// A cell that was read from a text, and whether it spells back to that text.
+struct ReadCell {
+    cell: Cell,
+    exact: bool,
 }
 
 /// The refusal of a source that the definition `pin` excludes.
