@@ -128,3 +128,46 @@ Even a normative assertion in a supplement cannot amend the edition.
 Preserve competing records and show their attribution, scope, license
 and digest. The graph uses Web Annotation targets and PROV attribution
 and derivation. A translation targets the corresponding source passage.
+
+## Review and search
+
+For `isotrip-review-1`, put the prior edition digest in the header body
+when comparing revisions. Use an empty body otherwise. A clean review
+has only the header. The single optional page is `findings`. Each row
+has ID `findings#STATE:LINE:ORDINAL`, rule code, level, explanation and
+repair, source path, start and end byte offsets, empty parent, actor
+and links. The level is `error`, `warning` or `note`. Lines start at one.
+Zero denotes no line. Offsets are zero-based and exclude the end.
+Use `passage` for the target and `related` for supporting passages.
+An edition-wide finding has no target. State is `current` without a base.
+Match prior findings by code, target and message, retaining multiplicity.
+Use `new` and `persistent` for current findings and `resolved` for those
+only in the base. Keep stale evidence active across unchanged revisions
+until its observation changes or disappears. Resolve a resolved finding
+against the base exclusively. In SARIF its artifact URI is
+`urn:sha256:BASE#PATH` with the base edition digest and escaped source path.
+
+For `isotrip-search-1`, use one page called `filters`. Store one row per
+edition page with ID `filters#PAGE`, kind `trigrams`, page key as label
+and a nonempty lowercase hexadecimal bit array as body. Use zero offsets
+and empty remaining columns. For each identifier, label and body fold
+ASCII capitals to lowercase. Interpret each consecutive triple of
+UTF-8 bytes as three base-263 digits, most significant first. Reduce modulo the
+number of bits and set the selected bit, least significant bit first.
+Require every page exactly once. Skip a page only if a query triple is
+absent. Verify candidates with the ordinary authenticated query. Shorter
+queries visit every page.
+
+## Generated reference pages
+
+The publisher checks selected definition and mapping pins through the
+operation registry. Use only source assets supplied by the project.
+A mapping requires both declared endpoint pins. Preserve original
+declarations and sample bytes. A placed-field example records the
+admission result separately from its physical values. The relation
+`bits-START-WIDTH` links each occurrence to its field declaration.
+Count bits from the low bit of byte zero. The byte anchor covers every
+touched byte. The `presence` edge identifies the controlling element.
+An absent element has no decoded value even when its reserved storage
+contains zeros. A successful physical read alone cannot establish that
+the selected definition admits the example.

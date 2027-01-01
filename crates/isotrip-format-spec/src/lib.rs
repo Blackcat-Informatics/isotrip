@@ -5,6 +5,7 @@
 //! See the specification publication contract for the ten columns of each row.
 mod compare;
 mod corpus;
+mod definition;
 mod document;
 mod graph;
 mod recipe;
@@ -19,6 +20,7 @@ use std::path::Path;
 use thin_rust_hex::encode;
 use thin_rust_sha2::Sha256;
 
+pub use document::references;
 pub use recipe::publish;
 
 /// A publication error retains the offending source or reference.

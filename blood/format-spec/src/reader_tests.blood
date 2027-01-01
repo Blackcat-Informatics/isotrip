@@ -21,3 +21,18 @@ test "cancellation and the hit ceiling precede access to untrusted bytes" {
     let .Err(pin) = try { lookup(empty, "bogus", "", "unknown", limits)? } else { assert false; return }
     assert pin.reason == "digest"
 }
+
+test "review identities distinguish snapshots from comparisons" {
+    let pin = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    assert (try finding_id("findings#current:0:0", "")) is .Ok(_)
+    assert (try finding_id("findings#resolved:12:1", pin)) is .Ok(_)
+    assert (try finding_id("findings#resolved:12:1", "")) is .Err(_)
+    for id in ["findings#bogus", "findings#unknown:0:0", "findings#new:01:0", "findings#persistent:1:02", "findings#current:1:0"] {
+        assert (try finding_id(id, pin)) is .Err(_)
+    }
+}
+
+test "search filters require complete lowercase hex bytes" {
+    assert hex_bytes("00fe")
+    for text in ["", "xyz", "abc", "0F", "gh"] { assert !hex_bytes(text) }
+}

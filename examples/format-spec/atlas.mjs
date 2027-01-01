@@ -37,6 +37,7 @@ for (const line of rows) {
   const [entry] = JSON.parse(readFileSync(folder + '/public/catalog.json'))
   const base = id + '/public'
   catalog.push({...entry, title, path:base + '/edition', print:base,
+    review:{...entry.review,path:base + '/review'}, search:{...entry.search,path:base + '/search'},
     index:{...entry.index, path:base + '/index'}})
 }
 for (const file of ['index.html','style.css','reader.wasm','reader.mjs','rights.mjs','host.mjs','worker.mjs','explorer.mjs']) {

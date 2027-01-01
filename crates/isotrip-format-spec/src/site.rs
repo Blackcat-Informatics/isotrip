@@ -8,7 +8,7 @@ use super::{
 };
 use std::{collections::BTreeMap, fmt::Write as _, fs, path::Path};
 
-fn escape(s: &str) -> String {
+pub(super) fn escape(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
@@ -40,29 +40,10 @@ fn index(rows: &[Row]) -> BTreeMap<&str, &str> {
         .collect()
 }
 
-fn changes(
-    base: &Path,
-    header: &Row,
-    rows: &[Row],
-    limit: usize,
-    notices: &BTreeMap<&str, String>,
-    report: &mut String,
-) -> Result<()> {
-    let dir = if base.join("edition").is_dir() {
-        base.join("edition")
-    } else {
-        base.to_owned()
-    };
-    let mut old = vec![];
-    let (pin, prior) = companion::visit(&dir, limit, |row| {
-        old.push(row);
-        Ok(())
-    })?;
-    if prior[0] != header[0] {
-        return Err("base belongs to another specification".into());
-    }
-    let old_notices = rights(&old)?;
-    let previous = index(&old);
+pub(super) fn changes(pin: &str, old: &[Row], rows: &[Row], report: &mut String) -> Result<()> {
+    let notices = rights(rows)?;
+    let old_notices = rights(old)?;
+    let previous = index(old);
     let current = index(rows);
     writeln!(
         report,
@@ -109,7 +90,7 @@ fn changes(
                 .cloned()
                 .unwrap_or_else(|| escape(previous[id]))
         )?;
-        for r in &old {
+        for r in old {
             if r[9].lines().any(|e| {
                 e.split_once('\t')
                     .is_some_and(|(rel, t)| !rel.starts_with('~') && t == *id)
@@ -121,146 +102,7 @@ fn changes(
     Ok(())
 }
 
-fn keyword(text: &str) -> bool {
-    text.split(|c: char| !c.is_alphabetic()).any(|s| {
-        matches!(
-            s,
-            "MUST" | "SHALL" | "MAY" | "SHOULD" | "OPTIONAL" | "REQUIRED" | "RECOMMENDED"
-        )
-    })
-}
-
-fn standards_review(rows: &[Row], findings: &mut Vec<String>) {
-    let mut statements = BTreeMap::new();
-    let mut assignments = BTreeMap::new();
-    for row in rows {
-        if row[1] == "assignment"
-            && let Some(key) = row[3]
-                .trim_start_matches('|')
-                .split('|')
-                .next()
-                .map(str::trim)
-            && !key.is_empty()
-            && key.bytes().all(|c| c.is_ascii_digit())
-            && let Some(other) = assignments.insert((&row[4], key), &row[0])
-        {
-            findings.push(format!(
-                "{} · Check repeated assignment {key} against {other}.",
-                row[0]
-            ));
-        }
-        if row[8] != "Normative" || matches!(row[1].as_str(), "diagram" | "grammar" | "document") {
-            continue;
-        }
-        let words = row[3].split(|c: char| !c.is_alphabetic());
-        if !keyword(&row[3])
-            && words
-                .clone()
-                .any(|w| matches!(w, "must" | "shall" | "required" | "never" | "always"))
-        {
-            findings.push(format!("{} · Check unmarked normative language.", row[0]));
-        }
-
-        if keyword(&row[3]) {
-            let normalized = row[3].split_whitespace().collect::<Vec<_>>().join(" ");
-            let negated = normalized.contains(" MUST NOT ") || normalized.contains(" SHALL NOT ");
-            let key = normalized
-                .replace(" MUST NOT ", " MUST ")
-                .replace(" SHALL NOT ", " SHALL ");
-            if let Some((prior, opposite)) = statements.insert(key, (&row[0], negated))
-                && opposite != negated
-            {
-                findings.push(format!(
-                    "{} · Check opposite obligations against {prior} and compare scope.",
-                    row[0]
-                ));
-            }
-        }
-    }
-    {
-        for (term, hint) in [
-            ("8174", "BCP 14 terminology (RFC 2119 and RFC 8174)"),
-            ("security", "threats and mitigations (RFC 3552)"),
-            ("privacy", "privacy implications (RFC 6973)"),
-            ("registry", "assignment policy and duplicates (RFC 8126)"),
-            ("extension", "unknown extensions (RFC 9413)"),
-            ("limit", "resource bounds"),
-            ("error", "error behavior"),
-            ("compatib", "compatibility evidence"),
-            ("implementation", "implementation status (RFC 7942)"),
-        ] {
-            if !rows
-                .iter()
-                .any(|r| r[8] == "Normative" && r[3].to_lowercase().contains(term))
-            {
-                findings.push(format!("Check {hint}. No mention of “{term}” found."));
-            }
-        }
-    }
-}
-fn review(rows: &[Row], standards: bool, report: &mut String) -> Result<usize> {
-    let mut missing = 0;
-    let mut candidates = 0;
-    let mut findings = Vec::new();
-
-    let mut identified = 0;
-
-    for row in rows {
-        if row[1] == "unresolved-link" {
-            missing += 1;
-            findings.push(format!(
-                "{} at byte {} · Unresolved {}",
-                row[4], row[5], row[2]
-            ));
-        }
-        if row[8] != "Normative" || matches!(row[1].as_str(), "diagram" | "grammar" | "document") {
-            continue;
-        }
-        let words = row[3].split(|c: char| !c.is_alphabetic());
-        if keyword(&row[3]) {
-            if row[1] == "requirement" {
-                identified += 1;
-            }
-            candidates += 1;
-            if row[1] != "requirement" {
-                findings.push(format!(
-                    "{} · Review normative force and assign an identifier if applicable.",
-                    row[0]
-                ));
-            }
-            if words.clone().any(|w| {
-                matches!(
-                    w,
-                    "appropriate"
-                        | "reasonable"
-                        | "normally"
-                        | "usually"
-                        | "quickly"
-                        | "sufficient"
-                )
-            }) {
-                findings.push(format!("{} · Specify an observable condition.", row[0]));
-            }
-        }
-    }
-    if standards {
-        standards_review(rows, &mut findings);
-    }
-    writeln!(
-        report,
-        "<h2>Editorial review</h2><p>{identified} of {candidates} keyword passages have rule identifiers · {missing} unresolved references. Check suggestions in context. Unmarked text can carry requirements.</p>"
-    )?;
-    if standards {
-        writeln!(
-            report,
-            "<p>Execution, conformance, interoperability and reproducibility each require independent evidence. This text review leaves those measures unassessed.</p>"
-        )?;
-    }
-    for note in findings {
-        writeln!(report, "<p>{}</p>", escape(&note))?;
-    }
-    Ok(missing)
-}
+use super::review::{self, keyword};
 
 fn rights_field(line: &str) -> Option<(&'static str, &str)> {
     let (key, value) = line.trim().split_once(':')?;
@@ -353,7 +195,7 @@ fn rights(rows: &[Row]) -> Result<BTreeMap<&str, String>> {
     Ok(notices)
 }
 
-fn publication(out: &Path, header: &Row, pin: &str, rows: &[Row], opt: &Options) -> Result<usize> {
+fn publication(out: &Path, header: &Row, pin: &str, rows: &[Row], opt: &Options) -> Result<bool> {
     let title = escape(&header[2]);
     let mut report = format!(
         "{}<title>{title}</title><main class=paper><h1>{title}</h1><p>{} · Revision {} · {pin}</p>",
@@ -362,10 +204,7 @@ fn publication(out: &Path, header: &Row, pin: &str, rows: &[Row], opt: &Options)
         escape(&header[6])
     );
     let notices = rights(rows)?;
-    let missing = review(rows, opt.standards, &mut report)?;
-    if let Some(base) = &opt.base {
-        changes(base, header, rows, opt.limit, &notices, &mut report)?;
-    }
+    let missing = review::publish(out, header, pin, rows, opt, &mut report)?;
     for (heading, kind) in [
         ("Glossary", "term"),
         ("Implementation checklist", "requirement"),
@@ -390,27 +229,7 @@ fn publication(out: &Path, header: &Row, pin: &str, rows: &[Row], opt: &Options)
             )?;
         }
     }
-    writeln!(report, "<h2>Source passages</h2>")?;
-    for r in rows {
-        if r[4].is_empty() || r[1] == "table" {
-            continue;
-        }
-        let tag = match r[1].as_str() {
-            "document" => "h2",
-            "section" => "h3",
-            "grammar" | "diagram" => "pre",
-            _ => "p",
-        };
-        writeln!(
-            report,
-            "<{tag} id=\"{}\">{}</{tag}>",
-            escape(&r[0]),
-            notices
-                .get(r[0].as_str())
-                .cloned()
-                .unwrap_or_else(|| escape(&r[3]))
-        )?;
-    }
+    passages(rows, &notices, &mut report)?;
     report.push_str(setting("end")?);
     fs::write(out.join(setting("print")?), report)?;
     fs::write(
@@ -425,7 +244,7 @@ fn publication(out: &Path, header: &Row, pin: &str, rows: &[Row], opt: &Options)
 
 fn inline(site: &Path, catalog: &str, wasm: &[u8], limit: usize) -> Result<()> {
     let mut payload = String::new();
-    for folder in ["edition", "index"] {
+    for folder in ["edition", "index", "review", "search"] {
         let path = site.join(folder);
         let mut keys = vec!["directory".to_owned()];
         for file in fs::read_dir(path.join("objects"))? {
@@ -481,8 +300,9 @@ pub(super) fn build(site: &Path, opt: &Options, cmd: &str) -> Result<()> {
     let missing = publication(site, &header, &pin, &rows, opt)?;
     if cmd == "check" {
         fs::remove_dir_all(dir)?;
-        if missing != 0 {
-            fs::write(site.join("unresolved.txt"), format!("{missing}\n"))?;
+        if missing {
+            let count = rows.iter().filter(|r| r[1] == "unresolved-link").count();
+            fs::write(site.join("unresolved.txt"), format!("{count}\n"))?;
         }
         return Ok(());
     }
@@ -490,8 +310,10 @@ pub(super) fn build(site: &Path, opt: &Options, cmd: &str) -> Result<()> {
     fs::create_dir(&index)?;
     companion::compile(&dir, None, &index, opt.limit)?;
     let hash = fs::read_to_string(index.join("root.sha256"))?;
+    let search = companion::search(site, &header, &pin, &rows, opt.limit)?;
+    let review = fs::read_to_string(site.join("review/root.sha256"))?;
     let catalog = format!(
-        r#"[{{"path":"edition","pin":"{pin}","index":{{"path":"index","pin":"{hash}"}},"print":true}}]"#
+        r#"[{{"path":"edition","pin":"{pin}","index":{{"path":"index","pin":"{hash}"}},"review":{{"path":"review","pin":"{review}"}},"search":{{"path":"search","pin":"{search}"}},"print":true}}]"#
     );
     fs::write(site.join(setting("catalog")?), &catalog)?;
     let wasm = companion::read(&opt.reader, opt.limit)?;
@@ -519,5 +341,93 @@ pub(super) fn build(site: &Path, opt: &Options, cmd: &str) -> Result<()> {
     if cmd == "preview" {
         inline(site, &catalog, &wasm, opt.limit)?;
     }
+    Ok(())
+}
+
+fn passages(rows: &[Row], notices: &BTreeMap<&str, String>, report: &mut String) -> Result<()> {
+    writeln!(report, "<h2>Source passages</h2>")?;
+    let mut table = None;
+    let mut row_number = 0;
+    for r in rows {
+        if let Some(parent) = table {
+            if r[7] == parent {
+                print_row(r, row_number, report)?;
+                row_number += 1;
+                continue;
+            }
+            report.push_str("</tbody></table>");
+            table = None;
+        }
+        if r[1] == "table" {
+            writeln!(report, "<table id=\"{}\">", escape(&r[0]))?;
+            table = Some(r[0].as_str());
+            row_number = 0;
+            continue;
+        }
+        if r[4].is_empty() && matches!(r[1].as_str(), "asset" | "count" | "measure") {
+            continue;
+        }
+        let tag = match r[1].as_str() {
+            "document" => "h2",
+            "section" => "h3",
+            "grammar" | "diagram" => "pre",
+            _ => "p",
+        };
+        let text = if matches!(r[1].as_str(), "section" | "document") {
+            &r[2]
+        } else {
+            &r[3]
+        };
+        let label = if r[4].is_empty() || matches!(r[1].as_str(), "field" | "example") {
+            format!("<strong>{}</strong> · ", escape(&r[2]))
+        } else {
+            String::new()
+        };
+        write!(
+            report,
+            "<{tag} id=\"{}\">{label}{}",
+            escape(&r[0]),
+            notices
+                .get(r[0].as_str())
+                .cloned()
+                .unwrap_or_else(|| escape(text))
+        )?;
+        for (rel, target) in r[9].lines().filter_map(|s| s.split_once('\t')) {
+            if !rel.starts_with('~') && !matches!(rel, "source" | "asset" | "parent") {
+                write!(
+                    report,
+                    " · <a href=\"#{}\">{}</a>",
+                    review::fragment(target),
+                    escape(rel)
+                )?;
+            }
+        }
+        writeln!(report, "</{tag}>")?;
+    }
+    if table.is_some() {
+        report.push_str("</tbody></table>");
+    }
+    Ok(())
+}
+
+fn print_row(r: &Row, row_number: usize, report: &mut String) -> Result<()> {
+    let parts = isotrip_outline::syntax::pipe_table::cells(&r[3]);
+    let heading = row_number == 0;
+    if row_number == 1 && isotrip_outline::syntax::pipe_table::is_delimiter_row(&parts) {
+        return Ok(());
+    }
+    let tag = if heading { "th" } else { "td" };
+    if heading {
+        report.push_str("<thead>");
+    }
+    write!(report, "<tr id=\"{}\">", escape(&r[0]))?;
+    for cell in parts {
+        write!(report, "<{tag}>{}</{tag}>", escape(&cell))?;
+    }
+    report.push_str("</tr>");
+    if heading {
+        report.push_str("</thead><tbody>");
+    }
+
     Ok(())
 }

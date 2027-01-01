@@ -8,8 +8,8 @@ use std::fs;
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 
-const USAGE: &str = "isotrip-format-spec preview FILE | init DIRECTORY | build | check | index EDITION | annotate EDITION NOTES | discover LIST PROVIDER
-Options: --out DIRECTORY --project FILE --base EDITION --limit BYTES --standards --reader WASM";
+const USAGE: &str = "isotrip-format-spec preview [FILE] | init DIRECTORY | build | check | refs EDITION | index EDITION | annotate EDITION NOTES | discover LIST PROVIDER
+Options: --out DIRECTORY --project FILE --base EDITION --limit BYTES --standards --strict --reader WASM";
 pub(super) fn setting(key: &str) -> Result<&'static str> {
     include_str!("publisher.profile")
         .lines()
@@ -25,6 +25,7 @@ pub(super) struct Options {
     pub reader: PathBuf,
     pub limit: usize,
     pub standards: bool,
+    pub strict: bool,
     pub files: Vec<PathBuf>,
 }
 
@@ -37,6 +38,7 @@ fn options(args: &[OsString]) -> Result<Options> {
         base: None,
         limit: 16 << 20,
         standards: false,
+        strict: false,
         files: vec![],
     };
     let mut args = args.iter();
@@ -48,6 +50,7 @@ fn options(args: &[OsString]) -> Result<Options> {
             "--project" => opt.project = value()?.into(),
             "--reader" => opt.reader = value()?.into(),
             "--standards" => opt.standards = true,
+            "--strict" => opt.strict = true,
             "--limit" => opt.limit = value()?.to_str().ok_or("expected decimal limit")?.parse()?,
             flag if flag.starts_with('-') => return Err(USAGE.into()),
             _ => opt.files.push(arg.into()),
@@ -112,6 +115,7 @@ fn init(dir: &Path) -> Result<()> {
         setting("suffix")?,
         setting("dataset")?
     )?;
+    file.write_all(include_bytes!("project.template"))?;
     for path in paths {
         writeln!(file, "source\t{path}")?;
     }
@@ -267,7 +271,7 @@ fn project(opt: &Options, input: &Path) -> Result<String> {
             ["authoring", _, _]
             | [
                 "document" | "node" | "page" | "link" | "classify" | "expect" | "profiles"
-                | "inventory",
+                | "inventory" | "definition" | "mapping" | "walk",
                 ..,
             ] => (),
             _ => {
@@ -315,16 +319,30 @@ fn preview(path: &Path, input: &Path, limit: usize) -> Result<String> {
 fn assemble(cmd: &str, opt: &Options, work: &Path, site: &Path) -> Result<()> {
     match (cmd, opt.files.as_slice()) {
         ("discover", [list, name]) => return discover(list, name, site, opt.limit),
+        ("refs", [dir]) => {
+            let mut out = fs::File::create_new(site.join(setting("references")?))?;
+            companion::visit(dir, opt.limit, |r| {
+                writeln!(
+                    out,
+                    "{}\t{}\t{}",
+                    r[0],
+                    r[1],
+                    r[2].replace(['\t', '\r', '\n'], " ")
+                )?;
+                Ok(())
+            })?;
+            return Ok(());
+        }
         ("index", [edition]) => return companion::compile(edition, None, site, opt.limit),
         ("annotate", [edition, notes]) => {
             return companion::compile(edition, Some(notes), site, opt.limit);
         }
-        ("build" | "check", []) | ("preview", [_]) => (),
+        ("build" | "check" | "preview", []) | ("preview", [_]) => (),
         _ => return Err(USAGE.into()),
     }
     let input = work.join("input");
     fs::create_dir(&input)?;
-    let recipe = if cmd == "preview" {
+    let recipe = if cmd == "preview" && !opt.files.is_empty() {
         preview(&opt.files[0], &input, opt.limit)?
     } else {
         project(opt, &input)?
@@ -360,7 +378,8 @@ pub(super) fn run(cmd: &str, args: &[OsString]) -> Result<()> {
         fs::rename(&temp, &opt.out)?;
         if failed {
             return Err(format!(
-                "unresolved references, see {}",
+                "{}editorial check failed, see {}",
+                fs::read_to_string(opt.out.join("review.txt"))?,
                 opt.out.join(setting("print")?).display()
             )
             .into());

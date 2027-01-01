@@ -15,6 +15,7 @@ pub(crate) use authoring::authoring_with;
 pub(crate) use code_span::replace_code_spans_with;
 pub use code_span::{CodeSpanLimits, replace_code_spans};
 mod inline;
+pub mod pipe_table;
 use crate::span::Span;
 use budget::Budget;
 use std::borrow::Cow;

@@ -1,0 +1,17 @@
+# SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc.
+# SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
+# page	rules	Guide	Reader obligations
+# node	rules	reader	role	Reader	Consumes the file
+# link	rules#reader	defines	spec.md#R-1
+# source	layout.pin
+# source	layout.cbor
+# definition	layout	layout.pin	layout.cbor
+# source	sample.bin
+# walk	sample	layout	sample.bin
+# link	spec.md#R-1	positive	sample#example
+# link	spec.md#R-1	negative	rules#failure
+# node	rules	failure	refusal	E_EXCLUDED	Missing required element
+# node	rules	host	implementation	Reader	Revision 1
+# node	rules	run	observation	Accepted	Expected count matches
+# link	sample#example	observation	rules#run
+# link	rules#run	implementation	rules#host

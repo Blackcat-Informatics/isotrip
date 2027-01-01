@@ -7,15 +7,28 @@ on:
       version:
         type: string
         required: true
+      snapshot_run:
+        type: string
+        default: ''
+      snapshot_commit:
+        type: string
+        default: ''
+      strict:
+        type: boolean
+        default: false
       project:
         type: string
         default: format-spec.tsv
 permissions:
   contents: read
+  actions: read
 jobs:
   publish:
     runs-on: ubuntu-24.04
     env:
+      SNAPSHOT_RUN: ${{ inputs.snapshot_run }}
+      SNAPSHOT_COMMIT: ${{ inputs.snapshot_commit }}
+      STRICT: ${{ inputs.strict }}
       PROJECT: ${{ inputs.project }}
       VERSION: ${{ inputs.version }}
       GH_TOKEN: ${{ github.token }}
@@ -28,11 +41,35 @@ jobs:
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           repo=Blackcat-Informatics/isotrip
           name="isotrip-$VERSION-x86_64-unknown-linux-musl"
-          gh release download "v$VERSION" --repo "$repo" --pattern "$name.tar.gz" -D "$RUNNER_TEMP"
-          gh attestation verify "$RUNNER_TEMP/$name.tar.gz" --repo "$repo" --signer-workflow "$repo/.github/workflows/release.yml" --source-ref "refs/tags/v$VERSION"
+          if [[ -n "$SNAPSHOT_RUN$SNAPSHOT_COMMIT" ]]; then
+            [[ "$SNAPSHOT_RUN" =~ ^[1-9][0-9]*$ && "$SNAPSHOT_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+            gh run download "$SNAPSHOT_RUN" --repo "$repo" --name release -D "$RUNNER_TEMP/snapshot"
+            mv "$RUNNER_TEMP/snapshot/$name.tar.gz" "$RUNNER_TEMP/"
+            source_args=(--source-ref refs/heads/main --source-digest "$SNAPSHOT_COMMIT")
+          else
+            gh release download "v$VERSION" --repo "$repo" --pattern "$name.tar.gz" -D "$RUNNER_TEMP"
+            source_args=(--source-ref "refs/tags/v$VERSION")
+          fi
+          gh attestation verify "$RUNNER_TEMP/$name.tar.gz" --repo "$repo" --signer-workflow "$repo/.github/workflows/release.yml" "${source_args[@]}"
           tar -xzf "$RUNNER_TEMP/$name.tar.gz" -C "$RUNNER_TEMP"
           publisher="$RUNNER_TEMP/$name/isotrip-format-spec"
-          "$publisher" check --project "$PROJECT" --standards --out "$RUNNER_TEMP/review"
+          if [[ ! -x "$publisher" || ! -f "$RUNNER_TEMP/$name/annotations.mjs" ]]; then
+            echo "::error::This archive does not include the review publisher. Select a compatible release."
+            exit 1
+          fi
+          args=()
+          if [[ "$STRICT" == true ]]; then args+=(--strict); fi
+          result=0
+          "$publisher" check --project "$PROJECT" --standards "${args[@]}" --out "$RUNNER_TEMP/review" 2>"$RUNNER_TEMP/check.log" || result=$?
+          if [[ -f "$RUNNER_TEMP/review/review.sarif" ]]; then
+            node "$RUNNER_TEMP/$name/annotations.mjs" "$RUNNER_TEMP/review/review.sarif" "$PROJECT"
+          else
+            mkdir -p "$RUNNER_TEMP/review"
+            cp "$RUNNER_TEMP/check.log" "$RUNNER_TEMP/review/"
+            echo "::error::Publication failed before review. See check.log in the editorial-review artifact."
+            exit 1
+          fi
+          if ((result)); then exit "$result"; fi
           "$publisher" build --project "$PROJECT" --standards --out "$RUNNER_TEMP/public"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:

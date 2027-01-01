@@ -238,6 +238,7 @@ def archive_command(program, version, target, directory, publisher=None):
                        ROOT / "bindings/cli/README.md"):
             archive.add(source, f"{name}/{source.name}")
         if publisher is not None:
+            archive.add(ROOT / "tools/annotations.mjs", f"{name}/annotations.mjs")
             archive.add(publisher, f"{name}/isotrip-format-spec")
             for file in ("reader.wasm", "LICENSE", "THIRD-PARTY-NOTICES.md", "UNICODE-LICENSE.txt"):
                 archive.add(ROOT / "blood/dist" / file, f"{name}/blood/dist/{file}")

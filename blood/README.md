@@ -116,15 +116,25 @@ from the repository root.
 
 ## Optional supplements
 
-Supply the trusted host's `index` and `collections` to `open`.
+Supply the trusted host’s `index`, `review`, `searchIndex` and `collections` to `open`.
 Each has its own pin and object loader. Use `book.exact(localName)`
 for a bounded batch of matches and `book.lookup(entry.body)` for the
 chosen target. Iterate `book.claims(fullId)` only for requested notes.
 The static host mounts paths from its catalog. Source text never selects
 an origin. See the [author example](../examples/format-spec/README.md).
 
+The catalog names the search index `search`. The host binds that entry to
+`searchIndex`. Iterate `book.findings(signal)` for the authenticated review,
+including the base digest, state, line, target and related passages.
+Use `book.search(filter, {role, signal})` for a batch per matching page.
+Continue with `book.query` using the same criteria and the next skip
+until the reported total is reached. A missing optional index selects
+a full scan. A damaged installed index fails the query. Request
+`book.annotations(signal)` only after consent to read all mounted claims.
+
 For a native host set `Query.supplement` and `Query.edition_pin` on
-directory and page reads. Use `partition` for local identifiers and
+directory and page reads. On a review page set `Query.base_pin` to the
+body of the verified review header. Use `partition` for local identifiers and
 `claim` on a verified header and member. Use `selector` to query a byte
 position and `related` to follow a named relation. Check the page digest
 from the authenticated directory before exposing any result.
@@ -134,7 +144,11 @@ from the authenticated directory before exposing any result.
 Use `blood run verify -- EDITION INDEX NOTES` with the GTS current edition
 and an annotation collection targeting `docs/v2/P5.md#P5-5`. The native
 consumer checks the same subject as the browser and reports each reading.
-The two companion directories are optional.
+The two companion directories are optional. Run
+`blood run verify -- review EDITION REVIEW` to verify a review against
+the edition digest. To check a packaged site and the draft exchange run
+`node examples/format-spec/review.mjs BINARY PLAYWRIGHT CHROMIUM AXE` from
+the repository root with the same browser tools as below.
 
 Run the [accessibility check](../examples/format-spec/accessibility.mjs)
 with Node, passing the local site URL, Playwright module path, Chromium
