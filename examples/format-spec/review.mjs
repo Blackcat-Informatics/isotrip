@@ -19,11 +19,24 @@ try {
   reading(cwd)
   const publisher = (...args) => execFileSync(resolve(binary), args, {cwd})
   const doc = join(cwd,'reading.md')
-  writeFileSync(doc,readFileSync(doc,'utf8') + '\n'+reference('Missing','absent.md')+'\n')
+  writeFileSync(doc,readFileSync(doc,'utf8') + `
+### Check \`units\`
+
+THE READING. Follow *${reference('the _rule_','#R-1')}* with care. Keep \`*literal*\` intact.
+
+3. Apply the rule.
+   1. Read \`value\`.
+   2. Check the scale.
+
+> Use **both** fields.
+> Keep the result.
+
+${reference('Missing','absent.md')}
+`)
   const project = join(cwd,'format-spec.tsv')
   writeFileSync(project,readFileSync(project,'utf8').replace('document\t\tNormative',
     'source\tprofile.md\ndocument\tprofile.md\tProfile\ndocument\t\tNormative').replace('\tReceiver\t','\tReader\t'))
-  writeFileSync(join(cwd,'profile.md'),'# Checks\n\n| ID | Name |\n| --- | --- |\n| 1 | `read_all` |\n| 2 | a\\|b |\n| --- | --- |\n')
+  writeFileSync(join(cwd,'profile.md'),'# Checks\n\n| ID | `Name` |\n| --- | --- |\n| 1 | `read_all` |\n| 2 | a\\|b |\n| --- | --- |\n')
   publisher('build','--standards')
   publisher('preview','--project','format-spec.tsv')
   const site = join(cwd,'public')
@@ -63,14 +76,29 @@ try {
   }
   await go('page=profile.md')
   assert.equal(await main.locator('tbody tr').count(),3)
-  assert.match(await main.locator('tbody tr').first().innerText(),/read_all/)
+  assert.equal(await main.locator('tbody tr').first().locator('code').innerText(),'read_all')
   assert.equal(await main.locator('tbody td').count(),6)
   assert.match(await main.locator('tbody td').nth(3).innerText(),/a\|b/)
   assert.match(readFileSync(join(site,'print.html'),'utf8'),/<td>2<\/td><td>a\|b<\/td>/)
   assert.match(readFileSync(join(site,'print.html'),'utf8'),/<td>---<\/td><td>---<\/td>/)
   await go('page=profile.md&skip=5')
   assert.equal(await main.locator('thead th').count(),2)
+  assert.equal(await main.locator('thead code').innerText(),'Name')
   assert.equal(await main.locator('tbody td').last().innerText(),'---')
+  await go('page=reading.md')
+  assert.equal(await main.getByRole('heading',{name:'Reading a sample',exact:true}).count(),1)
+  assert.equal(await main.locator('h3 code').innerText(),'units')
+  const passage = main.locator('article').filter({hasText:'THE READING.'})
+  assert.equal(await passage.locator('p em a em').innerText(),'rule')
+  assert.equal(await passage.locator('p code').innerText(),'*literal*')
+  assert.equal(await main.locator('ol[start="3"] ol li').count(),2)
+  assert.equal(await main.locator('blockquote').innerText(),'Use both fields. Keep the result.')
+  const anchor = passage.getByRole('link',{name:/Open paragraph at byte/})
+  await anchor.focus()
+  await anchor.press('Enter')
+  await main.locator('article.selected').filter({hasText:'THE READING.'}).waitFor()
+  await passage.getByRole('link',{name:'the rule',exact:true}).click()
+  await main.locator('article.selected').filter({hasText:'R-1.'}).waitFor()
   await go('mode=Implement&actor=reader')
   assert.equal(await main.getByRole('option',{name:'Reader',exact:true}).count(),1)
   assert.equal(await main.getByLabel('Reviewed reading.md#R-1').count(),1)

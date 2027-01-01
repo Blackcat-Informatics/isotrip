@@ -116,58 +116,112 @@ async function allEntries(page, filter, signal) {
     if (!part.entries.length) throw Error('Incomplete page ' + page)
   }
 }
-function inlineText(node, text, page, edges = []) {
-  let at = 0
-  for (const m of text.matchAll(/\$([^$\n]+)\$|\[\^([\w-]+)\]|\[([^\]]+)\]\(([^)\n]+)\)/g)) {
-    node.append(text.slice(at,m.index))
-    if (m[4]) {
-      const [file,fragment='top'] = m[4].split('#')
-      const path = page.split('/')
-      if (file) {
-        path.pop()
-        for (const part of file.split('/')) {
-          if (part === '..') path.pop()
-          else if (part && part !== '.') path.push(part)
-        }
-      }
-      const target = path.join('/')
-      const edge = edges.find(e => (e.relation === 'cites' && e.target === target+'#'+fragment) ||
-        (e.relation === 'asset' && e.target === 'assets#'+target))
-      node.append(edge ? link(m[3],{id:edge.target}) : m[0])
-    } else if (m[1]) {
-      const math = el('span', null, 'math')
-      math.setAttribute('role','math')
-      for (const part of m[1].split(/(\^\{[^}]+\})/)) {
-        math.append(part.startsWith('^{') ? el('sup',part.slice(2,-1)) : part)
-      }
-      node.append(math)
-    } else {
-      const note = el('sup')
-      note.append(link(m[2], { find: m[0] + ':', source: page, full: 1 }))
-      node.append(note)
+function destination(entry, href) {
+  if (!entry.source || href.includes(':') || href.startsWith('/')) return
+  const [file, fragment = 'top'] = href.split('#')
+  const path = entry.source.split('/')
+  if (file) {
+    path.pop()
+    for (const part of file.split('/')) {
+      if (part === '..') path.pop()
+      else if (part && part !== '.') path.push(part)
     }
-    at = m.index + m[0].length
   }
-  node.append(text.slice(at))
+  const target = path.join('/')
+  return entry.links.find(e => (e.relation === 'cites' && e.target === target + '#' + fragment) ||
+    (e.relation === 'asset' && e.target === 'assets#' + target))
 }
 
-function prose(node, entry) {
-  const source = entry.source
-  if (entry.notice) {
-    node.append(...entry.notice.tags.map(rights))
-    entry = entry.notice
-  }
-  if (!entry.runs.length) { inlineText(node,entry.body,source,entry.links); return }
-  for (const run of entry.runs) {
-    const span = el(['strong','code'].includes(run.style) ? run.style : 'span')
-    if (run.target) span.append(link(run.text, { id: run.target }))
-    else if (run.style === 'code') span.append(run.text)
-    else inlineText(span,run.text,source,entry.links)
-    node.append(span)
+// Emit disjoint ranges in order, preserving styles across run boundaries.
+function runWriter(runs) {
+  let index = 0, start = 0
+  return (parent, from, to, inLink = false) => {
+    if (from >= to) return
+    while (start < to && index < runs.length) {
+      const run = runs[index]
+      const end = start + run.text.length
+      if (end > from) {
+        const value = run.text.slice(Math.max(0, from - start), to - start)
+        const content = run.target && !inLink ? link(value, { id: run.target }) : value
+        if (run.style === 'strong' || run.style === 'code') {
+          const span = el(run.style)
+          span.append(content)
+          parent.append(span)
+        } else parent.append(content)
+      }
+      if (end > to) break
+      start = end
+      index++
+    }
   }
 }
-function inspect(e) {
-  related.replaceChildren(eyebrow(e.role + ' / ' + e.kind), el('h2', e.label))
+
+// A link label or destination can span multiple citation runs. Match across
+// them, keeping literal code opaque and taking visible text from the runs.
+function inlineText(node, entry, runs) {
+  const text = runs.map(r => r.style === 'code' ? '\uFFFC'.repeat(r.text.length) : r.text).join('')
+  const write = runWriter(runs)
+  const tokens = /\$(?<math>[^$\n\uFFFC]+)\$|\[\^(?<note>[\w-]+)\]|\[(?<label>[^\[\]]+)\]\((?<href>[^)\n\uFFFC]+)\)|(?<![\w*\\])(?:\*(?!\s)(?<star>[^*]+?)(?<!\s)\*|_(?!\s)(?<under>[^_]+?)(?<!\s)_)(?![\w*])|(?<! ) {2,}\r?\n/g
+  function render(parent, fragment, offset, inLink = false) {
+    let at = offset
+    for (const m of fragment.matchAll(tokens)) {
+      const begin = offset + m.index
+      write(parent, at, begin, inLink)
+      at = begin + m[0].length
+      const { label, href, math, note, star, under } = m.groups
+      if (href) {
+        const edge = !inLink && destination(entry, href)
+        if (edge) {
+          const a = link(null, { id: edge.target })
+          render(a, label, begin + 1, true)
+          parent.append(a)
+        } else write(parent, begin, at, true)
+      } else if (math) {
+        const span = el('span', null, 'math')
+        span.setAttribute('role','math')
+        for (const part of math.split(/(\^\{[^}]+\})/)) {
+          span.append(part.startsWith('^{') ? el('sup',part.slice(2,-1)) : part)
+        }
+        parent.append(span)
+      } else if (note) {
+        const sup = el('sup')
+        sup.append(inLink ? note : link(note, { find: m[0] + ':', source: entry.source, full: 1 }))
+        parent.append(sup)
+      } else if (star || under) {
+        const emphasis = el('em')
+        render(emphasis, star ?? under, begin + 1, inLink)
+        parent.append(emphasis)
+      } else parent.append(el('br'))
+    }
+    write(parent, at, offset + fragment.length, inLink)
+  }
+  const lead = node.localName === 'p' && !runs[0]?.style && !runs[0]?.target &&
+    /^[A-Z][A-Z -]*[A-Z]\.(?=\s+\S)/.exec(text)
+  if (lead) {
+    const label = el('span',null,'run-in')
+    write(label,0,lead[0].length)
+    node.append(label)
+    render(node, text.slice(lead[0].length), lead[0].length)
+  } else render(node, text, 0)
+}
+
+function prose(node, entry, prefix = 0) {
+  if (entry.notice) {
+    node.append(...entry.notice.tags.map(rights))
+    entry = { ...entry, ...entry.notice }
+  }
+  const runs = entry.runs.length ? entry.runs : [{ text: entry.body }]
+  inlineText(node, entry, prefix ? runs.map((run,i) =>
+    i ? run : { ...run, text: run.text.slice(prefix) }) : runs)
+}
+function sectionLabel(entry) {
+  if (!entry.runs.length) return entry.label
+  return entry.runs.map(run => run.text).join('').replace(/^#{1,6}[ \t]+/, '')
+}
+
+function inspect(e, sections = new Map()) {
+  const label = sections.get(e.id) ?? (isTableRow(e) ? cells(e).map(cellLabel).join(' · ') : e.label)
+  related.replaceChildren(eyebrow(e.role + ' / ' + e.kind), el('h2', label))
   const citation = el('details')
   const cite = el('a','Download citation')
   const reference = [book.edition.label, book.edition.id, book.edition.source, 'Revision ' + book.edition.end, pin, e.id].join('\n')
@@ -234,8 +288,8 @@ function inspect(e) {
         area.append(section)
       }
       const key = pageKey(id)
-      const label = local(id) === 'top' ? book.descriptor(key).label :
-        rel === '~governed-by' ? book.descriptor(key).label + ' · ' + local(id) : local(id)
+      const label = sections.get(id) ?? (local(id) === 'top' ? book.descriptor(key).label :
+        rel === '~governed-by' ? book.descriptor(key).label + ' · ' + local(id) : local(id))
       const a = link(/-[a-f0-9]{16,}$|^[a-f0-9]{64}$/.test(label) ?
         book.descriptor(key).label + ' · ' + label.split('-')[0].replace(/^[a-f0-9]{64}$/,'Reference') : label, { id })
       a.title = id
@@ -516,26 +570,36 @@ function pager(total, skip, take, params) {
   if (skip + take < total) actions.append(link('Next →', { ...params, skip: skip + take }))
   view.append(actions)
 }
-function cells(text) {
-  const row = text.replace(/^[ \t]*\||[ \t\r\n]+$/g,'')
-  const parts = []
-  let cell = ''
-  for (let i=0; i<row.length; i++) {
-    if (row[i] === '\\' && (row[i+1] === '|' || row[i+1] === '\\')) cell += row[++i]
-    else if (row[i] === '|') {
-      parts.push(cell.replace(/^[ \t]+|[ \t]+$/g,''))
-      cell = ''
-      if (i === row.length - 1) return parts
-    } else cell += row[i]
+function isTableRow(entry) {
+  return entry.parent && ['row','assignment','observation','check'].includes(entry.kind) && entry.body.startsWith('|')
+}
+const cellLabel = part => part.map(run => run.text).join('').trim()
+function cells(entry) {
+  const parts = [[]]
+  const runs = entry.runs.length ? entry.runs : [{ text: entry.body }]
+  for (const run of runs) {
+    let text = ''
+    for (let i = 0; i < run.text.length; i++) {
+      const ch = run.text[i]
+      if (ch === '\\' && (run.text[i+1] === '|' || run.text[i+1] === '\\')) text += run.text[++i]
+      else if (ch === '|' && run.style !== 'code') {
+        if (text) parts.at(-1).push({ ...run, text })
+        parts.push([])
+        text = ''
+      } else text += ch
+    }
+    if (text) parts.at(-1).push({ ...run, text })
   }
-  parts.push(cell.replace(/^[ \t]+|[ \t]+$/g,''))
+  parts.shift()
+  if (!parts.at(-1).some(run => run.text.trim())) parts.pop()
   return parts
 }
 
 function tableRow(table, entry, number, selected) {
   const heading = number === 0
-  const parts = cells(entry.body)
-  if (number === 1 && parts.every(part=>/^:?-+:?$/.test(part))) return
+  const parts = cells(entry)
+  const labels = parts.map(cellLabel)
+  if (number === 1 && labels.every(part=>/^:?-+:?$/.test(part))) return
   const group = heading ? table.createTHead() : table.tBodies[0] || table.createTBody()
   const tr = group.insertRow()
   if (selected) tr.className = 'selected'
@@ -543,13 +607,94 @@ function tableRow(table, entry, number, selected) {
     const cell = el(heading ? 'th' : 'td')
     if (heading) cell.scope = 'col'
     if (i === 0) {
-      const ref = link('§',{id:entry.id})
-      ref.setAttribute('aria-label','Open row ' + parts.join(' '))
-      cell.append(ref,' ')
+      const ref = link('§',{id:entry.id},'row-link')
+      ref.setAttribute('aria-label','Open row ' + labels.join(' '))
+      cell.append(ref)
     }
-    inlineText(cell,part,entry.source,entry.links)
+    inlineText(cell,entry,part)
     tr.append(cell)
   }
+}
+
+function permalink(entry) {
+  const ref = link('§', { id: entry.id }, 'permalink')
+  ref.title = 'Open ' + entry.kind + (entry.source ? ' at byte ' + entry.start : ' ' + entry.label)
+  ref.setAttribute('aria-label', ref.title)
+  return ref
+}
+
+// Indented steps may share one source passage. Keep a single citation for
+// that passage and let the browser number its nested lists.
+function appendList(content, lists, entry, selected, marker) {
+  const items = [{ marker, runs: [] }]
+  const runs = entry.runs.length ? entry.runs : [{ text: entry.body }]
+  for (const [i, run] of runs.entries()) {
+    let from = i ? 0 : marker[0].length
+    if (!run.style) {
+      for (const next of run.text.matchAll(/\n( *)([-*+]|\d+\.)[ \t]+/g)) {
+        if (next.index > from) items.at(-1).runs.push({ ...run, text: run.text.slice(from,next.index) })
+        items.push({ marker: next, runs: [] })
+        from = next.index + next[0].length
+      }
+    }
+    if (from < run.text.length) items.at(-1).runs.push({ ...run, text: run.text.slice(from) })
+  }
+  for (const item of items) {
+    const [, spaces, mark] = item.marker
+    const indent = spaces.length
+    const tag = mark.endsWith('.') ? 'ol' : 'ul'
+    while (lists.at(-1)?.indent > indent) lists.pop()
+    if (lists.at(-1)?.indent === indent && lists.at(-1).list.localName !== tag) lists.pop()
+    if (lists.at(-1)?.indent !== indent) {
+      const parent = lists.at(-1)?.list.lastElementChild ?? content
+      const list = el(tag)
+      if (tag === 'ol') list.start = parseInt(mark,10)
+      parent.append(list)
+      lists.push({indent,list})
+    }
+    const li = el('li')
+    if (item === items[0]) {
+      if (entry === selected) li.className = 'selected'
+      li.append(permalink(entry))
+    }
+    const p = el('p')
+    inlineText(p,entry,item.runs)
+    li.append(p)
+    lists.at(-1).list.append(li)
+  }
+}
+
+function passageBlock(entry, selected) {
+  const block = el('article', null, entry === selected ? 'selected' : '')
+  block.append(permalink(entry))
+  if (['section','fixture','layout','procedure','encoding','registry','applicability'].includes(entry.kind)) {
+    const marker = /^(#{1,6})[ \t]+/.exec(entry.body)
+    const heading = el('h' + Math.max(2, marker?.[1].length ?? 2))
+    if (marker) prose(heading, entry, marker[0].length)
+    else heading.append(entry.label)
+    block.append(heading)
+  } else if (['grammar','diagram'].includes(entry.kind)) {
+    const pre = el('pre')
+    pre.tabIndex = 0
+    pre.append(el('code',entry.body.replace(/^(?:```|~~~)[^\n]*\n([\s\S]*?)\n(?:```|~~~)\s*$/,'$1')))
+    block.append(pre)
+  } else if (['row','assignment','observation','check'].includes(entry.kind)) {
+    block.append(el('div', entry.body, 'raw'))
+  } else if (entry.notice) prose(block, entry)
+  else {
+    if (!entry.source) block.append(el('h2',entry.label))
+    const p = el('p')
+    if (entry.kind === 'requirement') block.classList.add('requirement')
+    if (/^>\s/.test(entry.body)) {
+      const quote = el('blockquote')
+      quote.append(p)
+      block.append(quote)
+      entry = { ...entry, runs: entry.runs.map((run, i) => run.style ? run :
+        { ...run, text: run.text.replace(i ? /(\n)> ?/g : /(^|\n)> ?/g, '$1') }) }
+    } else block.append(p)
+    prose(p, entry)
+  }
+  return block
 }
 
 async function browse(page, id, params, signal) {
@@ -564,27 +709,41 @@ async function browse(page, id, params, signal) {
   const entries = await passages(book, result.entries, signal)
   const selected = entries.find(e => e.id === id) ?? entries[0]
   if (!selected) throw Error('No entries at this position')
-  view.append(eyebrow(page.role + ' / ' + page.id), el('h1', page.label))
-  inspect(selected)
   const doc = !['Assets','Evidence','Corpus'].includes(page.role)
+  const content = doc ? el('div', null, 'reading') : view
+  if (doc) view.append(content)
+  const headings = doc ? (await allEntries(page.id, { kind: 'section' }, signal)).entries : []
+  const sections = new Map(headings.map(section => [section.id, sectionLabel(section)]))
+  const title = entries.find(e => e.id === headings[0]?.id && e.label === page.label && /^#\s/.test(e.body))
+  const h1 = el('h1')
+  content.append(eyebrow(page.role + ' / ' + page.id))
+  if (title) {
+    const block = el('article', null, selected === title ? 'selected' : '')
+    prose(h1, title, /^#\s+/.exec(title.body)[0].length)
+    block.append(permalink(title), h1)
+    content.append(block)
+  } else {
+    h1.append(headings[0]?.label === page.label ? sections.get(headings[0].id) : page.label)
+    content.append(h1)
+  }
+  inspect(selected, sections)
   if (selected.kind === 'case') {
     const target = selected.links.find(e => e.relation === 'expectation')
     if (target) {
       const data = await book.asset(local(target.target), signal)
-      view.append(eyebrow('Expected values'), el('pre', new TextDecoder('utf-8', { fatal: true }).decode(data)))
+      content.append(eyebrow('Expected values'), el('pre', new TextDecoder('utf-8', { fatal: true }).decode(data)))
     }
   }
   if (doc) {
     localStorage.setItem(pin, selected.id)
-    const headings = await allEntries(page.id, { kind: 'section' }, signal)
-    if (headings.total) {
+    if (sections.size) {
       const contents = el('details', null, 'contents')
       contents.append(el('summary', 'Sections in this document'))
-      for (const section of headings.entries) contents.append(row(section.label, { id: section.id }))
+      for (const [id,label] of sections) contents.append(row(label, { id }))
       const outline = contents.cloneNode(true)
       outline.open = true
       rail.querySelector('a[aria-current=page][href*="page="]')?.after(outline)
-      view.append(contents)
+      content.append(contents)
     }
   }
   if (selected.kind === 'asset') {
@@ -608,7 +767,8 @@ async function browse(page, id, params, signal) {
   } else if (!doc) {
     view.append(el('h2', selected.label), el('pre', selected.body))
   }
-  let table, group, list, headerPosition
+  const lists = []
+  let table, group, headerPosition
   for (const [index, entry] of entries.entries()) {
     if (!doc) {
       const a = row(entry.label, { id: entry.id }, ['count','measure'].includes(entry.kind) ? entry.body : entry.kind)
@@ -616,15 +776,15 @@ async function browse(page, id, params, signal) {
       view.append(a)
       continue
     }
-    if (entry.kind === 'document' || entry.boundary) continue
+    if (entry === title || entry.kind === 'document' || entry.boundary) continue
     if (entry.kind === 'table') {
       group = entry
       headerPosition = skip + index + 1
       table = null
-      list = null
+      lists.length = 0
       continue
     }
-    if (entry.body.startsWith('|') && entry.parent && ['row','assignment','observation','check'].includes(entry.kind)) {
+    if (isTableRow(entry)) {
       if (group?.id !== entry.parent) {
         const parent = await book.query(page.id, {id:entry.parent,take:1}, signal)
         group = parent.entries[0]
@@ -640,41 +800,22 @@ async function browse(page, id, params, signal) {
         frame.setAttribute('aria-label','Table in ' + page.label)
         table = el('table')
         frame.append(table)
-        view.append(frame)
-        if (number > 0) tableRow(table,{...group,body:group.label},0,false)
+        content.append(frame)
+        if (number > 0) {
+          const header = await book.query(page.id, { skip: headerPosition, take: 1 }, signal)
+          tableRow(table,header.entries[0],0,false)
+        }
       }
       tableRow(table,entry,number,entry === selected || group === selected)
       continue
     }
-    const marker = !entry.notice && /^( *)([-*+]|\d+\.)\s+/.exec(entry.body)
+    const marker = !entry.notice && /^( *)([-*+]|\d+\.)[ \t]+/.exec(entry.body)
     if (marker) {
-      const tag = marker[2].endsWith('.') ? 'ol' : 'ul'
-      if (!list || list.localName !== tag) {
-        list = el(tag)
-        if (tag === 'ol') list.start = parseInt(marker[2],10)
-        view.append(list)
-      }
-      const li = el('li',null,entry === selected ? 'selected' : '')
-      li.append(link('§',{id:entry.id}),' ')
-      prose(li,{...entry,body:entry.body.slice(marker[0].length),
-        runs:entry.runs.map((r,i)=>i ? r : {...r,text:r.text.slice(marker[0].length)})})
-      list.append(li)
+      appendList(content, lists, entry, selected, marker)
       continue
     }
-    list = null
-    const block = el('article', null, entry === selected ? 'selected' : '')
-    block.append(link('§  ' + entry.kind + '   /   ' + entry.start, { id: entry.id }))
-    if (['section','fixture','layout','procedure','encoding','registry','applicability'].includes(entry.kind)) block.append(el('h2', entry.label))
-    else if (['grammar','diagram'].includes(entry.kind)) {
-      const code = el('pre')
-      code.append(el('code',entry.body.replace(/^(?:```|~~~)[^\n]*\n([\s\S]*?)\n(?:```|~~~)\s*$/,'$1')))
-      block.append(code)
-    } else if (['row','assignment','observation','check'].includes(entry.kind)) block.append(el('div', entry.body, 'raw'))
-    else {
-      if (!entry.source) block.append(el('h2',entry.label))
-      prose(block, entry)
-    }
-    view.append(block)
+    lists.length = 0
+    content.append(passageBlock(entry, selected))
   }
   pager(result.total, skip, take, { page: page.id })
   if (id && doc) view.querySelector('.selected')?.scrollIntoView({ block: 'start' })
