@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
 //! Read pinned publication records and their independent projections.
-use super::{BTreeMap, BTreeSet, Path, Result, Row, digest, fs};
+use super::{BTreeMap, BTreeSet, Path, Result, Row, digest, fs, setting};
 use isotrip_format::{Cancellation, unpack};
 use isotrip_value::Model;
 use std::io::Read;
@@ -47,6 +47,8 @@ struct Entry {
     collections: Vec<Mount>,
     #[model(default)]
     report_only: bool,
+    #[model(default, skip_if=String::is_empty)]
+    report_revision: String,
 }
 
 impl Entry {
@@ -288,8 +290,13 @@ impl Library {
         let mut root = unpack::<Vec<Row>>(&bytes, self.limit)?.into_iter();
         let header = root.next().ok_or("empty directory")?;
         let main = version == "format-spec";
+        let expected = if version == "agent" {
+            setting("facts-version")?.to_owned()
+        } else {
+            format!("isotrip-{version}-1")
+        };
         if (version == "agent" && !hash(&header[3]))
-            || header[1] != format!("isotrip-{version}-1")
+            || header[1] != expected
             || number(&header[6])? == 0
             || (!main && header[4] != edition)
         {
@@ -423,9 +430,10 @@ impl Edition {
     fn validate_parts(&self) -> Result<()> {
         for part in self.parts.values() {
             match part.header[1].as_str() {
-                "isotrip-agent-1" => {
+                version if version == setting("facts-version")? => {
                     for r in &part.rows {
-                        if r[0] != r[4] || self.get(&r[0]).is_none_or(|n| n[1] != r[1]) {
+                        let original = self.get(&r[0]).ok_or("missing fact target")?;
+                        if super::discovery::fact_row(original, &r[3])? != *r {
                             return Err("stale fact".into());
                         }
                         super::corpus::reader(&r[3])?.finish()?;

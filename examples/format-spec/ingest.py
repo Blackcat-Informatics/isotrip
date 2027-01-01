@@ -12,6 +12,9 @@ import shutil
 import tempfile
 
 
+COLUMNS = "id kind label body source start end parent role links".split()
+
+
 def check(path, item):
     if path.is_symlink() or not path.is_file() or path.stat().st_size != item["bytes"]:
         raise ValueError(f"Missing or wrong size: {path}")
@@ -42,6 +45,8 @@ def ingest(source, pin, output, prior=None):
     manifest = json.loads(raw)
     if manifest["version"] != "isotrip-knowledge-1" or output.exists():
         raise ValueError("Expected a new output directory and a supported export")
+    if manifest["schema"] != COLUMNS:
+        raise ValueError("Unknown record schema")
     available = {}
     if prior is not None:
         available = {p.name: p for p in prior.glob("*/*/objects/*")
@@ -70,7 +75,10 @@ def ingest(source, pin, output, prior=None):
         # A consumer can index each record by (scope, id) and keep its ordinal.
         for part in manifest["records"]:
             for ordinal, row in enumerate(records(source, part)):
-                record = dict(zip(manifest["schema"], row, strict=True))
+                if (not isinstance(row, list) or len(row) != len(COLUMNS)
+                        or not all(isinstance(cell, str) for cell in row)):
+                    raise ValueError(f"Invalid row in {part['scope']} at {ordinal}")
+                record = dict(zip(COLUMNS, row, strict=True))
                 if not record["id"]:
                     raise ValueError(f"Empty identity in {part['scope']} at {ordinal}")
         root.rename(output)

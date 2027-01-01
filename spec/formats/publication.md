@@ -180,8 +180,18 @@ the edition digest, source revision, license path and a map of relative
 text paths to digests. Its `overview.md` links to one page per edition
 page. Use the lowercase SHA-256 of the UTF-8 page key as the filename stem
 and the digest of the full entry ID as its fragment. Start text discovery
-at `llms.txt`. A site with a review links its editorial findings and
-revision changes separately. Review state belongs to the review pin.
+at `llms.txt`. A site with a review links its editorial findings in
+`review.md`. With a base edition, `changes.md` lists added, changed and
+removed passages under the two edition digests. Review state belongs to
+the review pin. A report-only catalog carries the edition title and
+`report_revision`. An absent revision is unknown.
+
+The [publisher profile](../../crates/isotrip-format-spec/src/publisher.profile)
+selects versioned column definitions for facts and offline records.
+In a fact projection, copy named columns from the edition row, substitute
+the typed value for `fact` and write the literal zero and empty columns.
+Check the same projection against the edition before returning a fact.
+Include its supplement header and pin with the answer.
 
 Use the original page keys for projected facts. Store the target ID in
 columns zero and four, the original kind, label and collection in their

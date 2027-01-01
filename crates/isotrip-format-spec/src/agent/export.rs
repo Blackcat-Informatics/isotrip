@@ -10,7 +10,14 @@ use crate::setting;
 use std::io::{BufRead, BufReader, BufWriter, Read, Write};
 use thin_rust_sha2::Sha256;
 
-const VERSION: &str = "isotrip-knowledge-1";
+fn columns(version: &str) -> Result<super::Row> {
+    setting(version)?
+        .split_whitespace()
+        .map(String::from)
+        .collect::<Vec<_>>()
+        .try_into()
+        .map_err(|fields: Vec<String>| format!("invalid inventory columns {fields:?}").into())
+}
 
 #[derive(Model)]
 struct File {
@@ -30,7 +37,7 @@ struct Partition {
 struct Inventory {
     version: String,
     editions: usize,
-    schema: Vec<String>,
+    schema: super::Row,
     objects: Partition,
     records: Vec<Partition>,
 }
@@ -120,7 +127,7 @@ impl Snapshot<'_> {
             }
             self.blob(format!("{scope}/root.pin"), &file)?;
         }
-        if p.header[1] == "isotrip-agent-1" {
+        if p.header[1] == setting("facts-version")? {
             let bytes = self
                 .library
                 .read(&p.dir.join(setting("manifest")?), Some(&p.header[3]))?;
@@ -195,13 +202,11 @@ impl Snapshot<'_> {
             entries.push(entry);
         }
         self.blob(setting("catalog")?.into(), project(&entries)?.as_bytes())?;
+        let version = setting("inventory-version")?;
         let inventory = Inventory {
-            version: VERSION.into(),
+            version: version.into(),
             editions: entries.len(),
-            schema: "id kind label body source start end parent role links"
-                .split_whitespace()
-                .map(String::from)
-                .collect(),
+            schema: columns(version)?,
             objects: self.files.finish("files")?,
             records: self.partitions,
         };
@@ -221,8 +226,18 @@ impl Library {
         if out.try_exists()? {
             return Err("output must be fresh".into());
         }
-        let temp = out.with_file_name(format!(".knowledge-{}", std::process::id()));
-        fs::create_dir(&temp)?;
+        let mut attempt = 0_u64;
+        let temp = loop {
+            stop.check()?;
+            let path = out.with_file_name(format!(".knowledge-{}-{attempt}", std::process::id()));
+            match fs::create_dir(&path) {
+                Ok(()) => break path,
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                    attempt = attempt.checked_add(1).ok_or("temporary names exhausted")?;
+                }
+                Err(e) => return Err(e.into()),
+            }
+        };
         let result = (|| {
             stop.check()?;
             fs::create_dir(temp.join("objects"))?;
@@ -289,6 +304,11 @@ fn check(
             if bytes.len() != f.bytes || digest(&bytes) != f.sha256 {
                 return Err(format!("damaged object {}", f.path).into());
             }
+        } else {
+            let row: super::Row = isotrip_tree::installed().decode(&buf, stop)?;
+            if row[0].is_empty() {
+                return Err("missing record identity".into());
+            }
         }
         count += 1;
     }
@@ -308,7 +328,7 @@ pub fn verify(dir: &Path, pin: &str, limit: usize, stop: &Cancellation) -> Resul
         return Err("wrong manifest pin".into());
     }
     let m: Inventory = isotrip_tree::installed().decode(&raw, stop)?;
-    if m.version != VERSION {
+    if m.version != setting("inventory-version")? || m.schema != columns(&m.version)? {
         return Err("unsupported export".into());
     }
     check(dir, &m.objects, limit, stop, true)?;

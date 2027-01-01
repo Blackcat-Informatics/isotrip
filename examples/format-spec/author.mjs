@@ -4,6 +4,7 @@
 import { reading, reference } from './reading.mjs'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
@@ -63,16 +64,24 @@ try {
   run(true, 'build')
   run(true, 'build', '--out', 'again')
   const pin = read('public/edition/root.sha256')
+  const title = query('public','list').items[0].title
+  assert.equal(query('public','list','--edition',title).items[0].pin,pin)
   assert.equal(pin, read('again/edition/root.sha256'))
   assert.equal(read('again/index/root.sha256'), read('public/index/root.sha256'))
   write('one.md', original.replace('accept', 'reject') + '\n' +
     ['Absent','Again'].map(label=>reference(label,'missing.md')).join('\n') + '\n')
+  write('format-spec.tsv',read('format-spec.tsv').replace('spec\t1\tSpec','spec\t2\tSpec'))
   const diagnostics = run(false,'check','--standards','--base','public')
   assert.match(diagnostics,/one\.md:7 .*error broken-reference/)
   const findings = dir => JSON.parse(read(dir + '/review.sarif')).runs[0].results
   assert.ok(query('check','review','--severity','error').items.some(r=>r.kind==='broken-reference'))
   assert.ok(query('check','review','--severity','warning','--kind','positive-case').items.length)
   assert.equal(query('check','explain','R-1').status,'unsupported')
+  assert.equal(query('check','list','--edition','Spec').items[0].revision,'2')
+  assert.match(read('check/llms.txt'),/review\.md[\s\S]*changes\.md/)
+  assert.match(read('check/changes.md'),/MUST accept X/)
+  assert.match(read('check/changes.md'),/MUST reject X/)
+  assert.match(read('check/review.md'),/broken-reference/)
   const broken = findings('check').find(r=>r.ruleId==='broken-reference')
   assert.equal(broken.properties.state,'new')
   const region = broken.locations[0].physicalLocation.region
@@ -163,6 +172,8 @@ try {
   assert.ok(read('guide/llms.txt').includes('agent/overview.md'))
   const facts = await Array.fromAsync(guide.facts('required'))
   const bit = query('guide','inspect','required','--bit','33')
+  assert.equal(bit.supplements['edition/agent'][1],'isotrip-agent-1')
+  assert.equal(bit.supplements['edition/agent'][4],bit.citations.edition)
   assert.match(bit.context,/0x55, bit 33 = 0/)
   const absent = bit.items.find(r=>r.id==='required#field-1-1')
   assert.equal(absent.fact.refused,true)
@@ -185,6 +196,22 @@ try {
   native('verify','knowledge','--pin',digest)
   write('knowledge/records-0.jsonl','damaged')
   run(false,'verify','knowledge','--pin',digest)
+  const sha = data => createHash('sha256').update(data).digest('hex')
+  const manifest = JSON.parse(read('knowledge/manifest.json'))
+  const part = manifest.records[0]
+  const path = 'knowledge/' + part.file.path
+  const data = '"abcdefghij"\n'
+  write(path,data)
+  part.count = 1
+  part.file.sha256 = sha(data)
+  part.file.bytes = data.length
+  const altered = JSON.stringify(manifest)
+  write('knowledge/manifest.json',altered)
+  run(false,'verify','knowledge','--pin',sha(altered))
+  const rejected = spawnSync('python3',['-B',resolve(binary,'../ingest.py'),'knowledge',sha(altered),'invalid'],
+    {cwd,encoding:'utf8'})
+  assert.equal(rejected.status,1,rejected.stderr)
+  assert.match(rejected.stderr,/Invalid row/)
   const sample = await guide.asset('sample.bin')
   assert.equal(Buffer.from(sample).toString('hex'),'d8ff000055f8')
   assert.equal((await guide.query('optional',{kind:'field',offset:'4'})).total,4)

@@ -14,6 +14,28 @@ pub(super) struct Manifest {
     pub files: BTreeMap<String, String>,
 }
 
+pub(super) fn fact_row(row: &Row, fact: &str) -> Result<Row> {
+    let mut tokens = setting(setting("facts-version")?)?.split_whitespace();
+    let mut fields = Row::default();
+    for field in &mut fields {
+        *field = match tokens.next() {
+            Some("id") => &row[0],
+            Some("kind") => &row[1],
+            Some("label") => &row[2],
+            Some("role") => &row[8],
+            Some("fact") => fact,
+            Some("zero") => "0",
+            Some("empty") => "",
+            _ => return Err("invalid projection column".into()),
+        }
+        .into();
+    }
+    if tokens.next().is_some() {
+        return Err("too many projection columns".into());
+    }
+    Ok(fields)
+}
+
 fn page(key: &str) -> Result<String> {
     Ok(format!("{}{}", digest(key.as_bytes()), setting("suffix")?))
 }
@@ -41,12 +63,7 @@ fn describe(p: &super::Page, credit: &str, overview_name: &str) -> Result<(Strin
         }
         if let Some(fact) = &n.fact {
             writeln!(text, "\n    {fact}")?;
-            facts.push(
-                [
-                    &n.id, &n.kind, &n.label, fact, &n.id, "0", "0", "", &p.role, "",
-                ]
-                .map(String::from),
-            );
+            facts.push(fact_row(&n.row(&p.role), fact)?);
         }
         text.push('\n');
         for (rel, id) in n
@@ -72,7 +89,7 @@ pub(super) fn publish(book: &Book<'_>, header: &Row, pin: &str) -> Result<()> {
     let dir = book.out.join("agent");
     fs::create_dir(&dir)?;
     fs::create_dir(dir.join("objects"))?;
-    let version = "isotrip-agent-1";
+    let version = setting("facts-version")?;
     let mut manifest = Manifest {
         version: version.into(),
         edition: pin.into(),

@@ -633,6 +633,14 @@ impl Meta {
     }
 }
 impl Hit<'_> {
+    fn revision(&self) -> &String {
+        if self.edition.entry.report_only {
+            &self.edition.entry.report_revision
+        } else {
+            &self.row[6]
+        }
+    }
+
     fn write(
         &self,
         q: &Query,
@@ -675,10 +683,10 @@ impl Hit<'_> {
                 meta.supplements.insert(key.clone(), p.header.clone());
             }
             if fact.is_some() {
-                meta.citations.insert(
-                    format!("{}/agent", e.entry.path),
-                    e.parts["agent"].pin.clone(),
-                );
+                let name = format!("{}/agent", e.entry.path);
+                let agent = &e.parts["agent"];
+                meta.citations.insert(name.clone(), agent.pin.clone());
+                meta.supplements.insert(name, agent.header.clone());
             }
         }
         if q.output == Output::Brief {
@@ -686,7 +694,11 @@ impl Hit<'_> {
                 writeln!(
                     body,
                     "\n{} · {} · {} · {} · {}",
-                    e.entry.path, title, r[0], r[6], e.entry.pin
+                    e.entry.path,
+                    title,
+                    r[0],
+                    hit.revision(),
+                    e.entry.pin
                 )?;
             } else {
                 writeln!(
@@ -739,7 +751,7 @@ impl Hit<'_> {
             body.push(',');
         }
         let data = if q.task == "list" {
-            vec![&e.entry.path, title, &r[0], &r[6], &e.entry.pin]
+            vec![&e.entry.path, title, &r[0], hit.revision(), &e.entry.pin]
         } else if compact {
             vec![&r[0], &r[3], &r[7], &r[5], &r[6], &r[1], &r[8], &r[4]]
         } else {
@@ -870,7 +882,9 @@ impl Library {
             meta.status = "exhausted".into();
             meta.cursor.clone_from(&q.cursor);
             meta.omitted = brief.hits.len() - start;
-            meta.next = vec!["Increase --budget to include the next complete record.".into()];
+            meta.next.clear();
+            meta.gaps
+                .push("Increase --budget to include the next complete record.".into());
         }
         let reply = meta.encode(q.output, "")?;
         if reply.len() > q.budget {

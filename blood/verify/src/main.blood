@@ -32,7 +32,7 @@ priv fn supplement(folder: str, page: str, filter: format_spec.Query) needs { st
     let data = std.sys.Fs.read("$folder/directory")?
     let directory = format_spec.query(data, pin, "", format_spec.Query { supplement: filter.supplement.clone(), edition_pin: filter.edition_pin.clone(), take: 1 }, limits, false)?
     let request = filter.clone()
-    if page == "findings" {
+    if filter.supplement == "isotrip-review-1" && page == "findings" {
         if directory.total == 1 { return }
         request.base_pin = directory.entries[0].body.clone()
     }

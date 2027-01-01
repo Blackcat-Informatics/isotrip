@@ -22,4 +22,9 @@ envelope	json
 lines	jsonl
 structured	--json
 
+findings	review.md
 changes	changes.md
+facts-version	isotrip-agent-1
+isotrip-agent-1	id kind label fact id zero zero empty role empty
+inventory-version	isotrip-knowledge-1
+isotrip-knowledge-1	id kind label body source start end parent role links

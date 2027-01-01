@@ -212,6 +212,13 @@
             "task"
           ],
           "additionalProperties": false,
+          "dependentSchemas": {
+            "severity": {
+              "properties": {
+                "task": { "const": "review" }
+              }
+            }
+          },
           "if": {
             "properties": {
               "task": {

@@ -184,9 +184,15 @@ export async function open({ run, load, pin, limits = {}, signal, index, review,
   }
   async function* facts(page, stop) {
     if (!agent) throw Error('Published facts are not installed')
-    descriptor(page)
+    const kinds = new Map()
+    for (;;) {
+      const batch = await query(page, { skip: kinds.size, take: hits }, stop)
+      for (const entry of batch.entries) kinds.set(entry.id, entry.kind)
+      if (kinds.size === batch.total) break
+      if (!batch.entries.length) throw Error('Incomplete edition page')
+    }
     for await (const entry of members(agent, 'isotrip-agent-1', page, stop)) {
-      if ((await lookup(entry.id, stop)).kind !== entry.kind) throw Error('Stale fact')
+      if (kinds.get(entry.id) !== entry.kind) throw Error('Stale fact')
       yield { id: entry.id, kind: entry.kind, fact: JSON.parse(entry.body), pin: agent.pin }
     }
   }
