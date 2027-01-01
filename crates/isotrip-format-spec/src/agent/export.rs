@@ -277,6 +277,7 @@ fn check(
     }
     let mut input = BufReader::new(fs::File::open(path)?);
     let mut hash_state = Sha256::new();
+    let mut paths = std::collections::BTreeSet::new();
     let mut count = 0;
     let mut buf = Vec::new();
     let blobs = folder(dir, "objects")?;
@@ -297,6 +298,12 @@ fn check(
         hash_state.update(&buf);
         if objects {
             let f: File = isotrip_tree::installed().decode(&buf, stop)?;
+            if f.path.contains(['\\', ':', '\0'])
+                || f.path.split('/').any(|s| matches!(s, "" | "." | ".."))
+                || !paths.insert(f.path.clone())
+            {
+                return Err(format!("invalid or repeated object path {}", f.path).into());
+            }
             if !hash(&f.sha256) {
                 return Err("invalid object digest".into());
             }

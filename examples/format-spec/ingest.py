@@ -32,7 +32,9 @@ def records(source, partition):
     count = 0
     with path.open("rb") as stream:
         for line in stream:
-            yield json.loads(line)
+            if not line.endswith(b"\n"):
+                raise ValueError(f"Unterminated line in {path}")
+            yield json.loads(line.decode("utf-8"))
             count += 1
     if count != partition["count"]:
         raise ValueError(f"Wrong count: {path}")
@@ -55,9 +57,12 @@ def ingest(source, pin, output, prior=None):
         root = Path(scratch) / "library"
         root.mkdir()
         for item in records(source, manifest["objects"]):
-            path = Path(item["path"])
+            name = item["path"]
+            path = Path(name)
             key = item["sha256"]
-            if path.is_absolute() or ".." in path.parts or not re.fullmatch("[a-f0-9]{64}", key):
+            if (any(c in name for c in ("\\", ":", "\0"))
+                    or any(part in ("", ".", "..") for part in name.split("/"))
+                    or not re.fullmatch("[a-f0-9]{64}", key)):
                 raise ValueError("Invalid object address")
             destination = root / path
             destination.parent.mkdir(exist_ok=True, parents=True)

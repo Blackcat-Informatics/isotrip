@@ -107,7 +107,8 @@ impl<'a> Brief<'a> {
             part: "edition",
         });
     }
-    fn supplements(&mut self, e: &'a Edition, seen: &BTreeSet<&str>) {
+    fn supplements(&mut self, e: &'a Edition, seen: &BTreeSet<&str>) -> bool {
+        let mut observed = false;
         let mut stale = false;
         for (key, part) in &e.parts {
             if key == "review" || key.starts_with("claims-") {
@@ -117,6 +118,7 @@ impl<'a> Brief<'a> {
                         && links(item).any(|(_, id)| seen.contains(id)))
                         || (key != "review" && seen.contains(item[4].as_str()))
                     {
+                        observed |= key != "review" && item[2] == "observation";
                         stale |= key == "review" && item[1] == "stale-evidence";
                         self.hits.push(Hit {
                             row: item,
@@ -136,6 +138,7 @@ impl<'a> Brief<'a> {
             self.gaps
                 .insert("Stale evidence. Recheck the affected observations before reuse.".into());
         }
+        observed
     }
     fn related(
         &mut self,
@@ -184,7 +187,7 @@ impl<'a> Brief<'a> {
                 queue.push_back((target, label, d + 1));
             }
         }
-        self.supplements(e, &seen);
+        observed |= self.supplements(e, &seen);
         if !observed {
             self.gaps.insert("No observed result in the visited records. A witness alone does not verify conformance.".into());
         }

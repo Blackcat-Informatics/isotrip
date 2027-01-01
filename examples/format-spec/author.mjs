@@ -118,6 +118,18 @@ try {
   run(false, 'annotate','public/edition','notes','--limit','32768','--out','large')
   write('notes', notes)
   run(true, 'annotate', 'public/edition', 'notes', '--out', 'notes-site')
+  write('observation',notes.replace('interpretation','observation'))
+  run(true,'annotate','public/edition','observation','--out','public/observed')
+  const collection = read('public/observed/root.sha256')
+  const catalog = JSON.parse(read('public/catalog.json'))
+  catalog[0].collections = [{path:'observed',pin:collection}]
+  write('public/catalog.json',JSON.stringify(catalog))
+  const subject = ['evidence','one.md#R-1','--depth','0']
+  const gap = result => result.gaps.some(g=>g.includes('No observed result'))
+  assert.ok(gap(query('public',...subject)))
+  const authorized = query('public',...subject,'--collection',collection)
+  assert.ok(authorized.items.some(r=>r.relation==='independent claim' && r.label==='observation'))
+  assert.ok(!gap(authorized))
   const { engine, open } = await import(pathToFileURL(resolve(cwd,'public/reader.mjs')))
   const wasm = readFileSync(resolve(cwd,'public/reader.wasm'))
   let reads = 0
@@ -194,24 +206,32 @@ try {
   run(false,'query','search','different','--catalog','guide/catalog.json','--cursor',first.cursor)
   const digest = native('export','--catalog','guide/catalog.json','--out','knowledge').trim()
   native('verify','knowledge','--pin',digest)
+  const rows = read('knowledge/records-0.jsonl')
   write('knowledge/records-0.jsonl','damaged')
   run(false,'verify','knowledge','--pin',digest)
   const sha = data => createHash('sha256').update(data).digest('hex')
   const manifest = JSON.parse(read('knowledge/manifest.json'))
-  const part = manifest.records[0]
-  const path = 'knowledge/' + part.file.path
-  const data = '"abcdefghij"\n'
-  write(path,data)
-  part.count = 1
-  part.file.sha256 = sha(data)
-  part.file.bytes = data.length
-  const altered = JSON.stringify(manifest)
-  write('knowledge/manifest.json',altered)
-  run(false,'verify','knowledge','--pin',sha(altered))
-  const rejected = spawnSync('python3',['-B',resolve(binary,'../ingest.py'),'knowledge',sha(altered),'invalid'],
-    {cwd,encoding:'utf8'})
-  assert.equal(rejected.status,1,rejected.stderr)
-  assert.match(rejected.stderr,/Invalid row/)
+  function rejectPartition(part,data,reason) {
+    write('knowledge/' + part.file.path,data)
+    part.count = 1
+    part.file.sha256 = sha(data)
+    part.file.bytes = Buffer.byteLength(data)
+    const altered = JSON.stringify(manifest)
+    write('knowledge/manifest.json',altered)
+    run(false,'verify','knowledge','--pin',sha(altered))
+    const rejected = spawnSync('python3',['-B',resolve(binary,'../ingest.py'),'knowledge',sha(altered),'invalid'],
+      {cwd,encoding:'utf8'})
+    assert.equal(rejected.status,1,rejected.stderr)
+    assert.match(rejected.stderr,reason)
+  }
+  rejectPartition(manifest.records[0],'"abcdefghij"\n',/Invalid row/)
+  rejectPartition(manifest.records[0],rows.split('\n')[0],/Unterminated/)
+  write('knowledge/records-0.jsonl',rows)
+  manifest.records[0].count = rows.split('\n').length - 1
+  manifest.records[0].file.sha256 = sha(rows)
+  manifest.records[0].file.bytes = Buffer.byteLength(rows)
+  const object = JSON.parse(read('knowledge/files.jsonl').split('\n')[0])
+  rejectPartition(manifest.objects,JSON.stringify({...object,path:'../catalog.json'})+'\n',/Invalid object address/)
   const sample = await guide.asset('sample.bin')
   assert.equal(Buffer.from(sample).toString('hex'),'d8ff000055f8')
   assert.equal((await guide.query('optional',{kind:'field',offset:'4'})).total,4)
