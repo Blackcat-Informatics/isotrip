@@ -114,6 +114,26 @@ export async function open({ run, load, pin, limits = {}, signal, index, review,
     await call('', entry.body, value, {}, stop, true)
     return value.slice()
   }
+  // Walkthroughs can give one byte several meanings. Keep the publication
+  // order for ties and prefer the narrowest field for direct byte selection.
+  async function byteMap(page, stop) {
+    const entries = []
+    for (;;) {
+      const part = await query(page, { skip:entries.length }, stop)
+      entries.push(...part.entries)
+      if (entries.length === part.total) break
+      if (!part.entries.length) throw Error('Incomplete walkthrough ' + page)
+    }
+    const intro = entries[0]
+    if (!intro?.source) throw Error('Missing walkthrough source ' + page)
+    const data = await asset(intro.source, stop)
+    const fields = entries.filter(e => e.kind === 'field' && e.source === intro.source)
+    const narrowest = fields.slice().sort((a,b) => (a.end-a.start) - (b.end-b.start))
+    function fieldAt(offset) {
+      return narrowest.find(f => offset >= f.start && offset < f.end)
+    }
+    return { intro, data, fields, fieldAt }
+  }
   async function* search(filter, { role, signal: stop } = {}) {
     const needle = new TextEncoder().encode((filter.text || '').replace(/[A-Z]/g, c => c.toLowerCase()))
     if (needle.length > bytes) throw RangeError('Query exceeds byte limit')
@@ -252,6 +272,6 @@ export async function open({ run, load, pin, limits = {}, signal, index, review,
       }
     }
   }
-  return { edition, annotations, pages, descriptor, lookup, query, asset, search, exact, claims,
+  return { edition, annotations, pages, descriptor, lookup, query, asset, byteMap, search, exact, claims,
     facts, projected: !!agent, findings, reviewed: !!review, indexed: !!index, annotated: collections.length > 0 }
 }

@@ -53,8 +53,10 @@ with `~` names the inverse direction. The parent column supplies the
 forward containment relation. Preserve direction when presenting results.
 The publisher resolves explicit edges and materializes inverses. An
 unresolved relative link in source text leads to an `unresolved-link`
-entry with the original passage and attempted destination. Links outside
-the publication stay in the source.
+entry with the original passage and attempted destination. External links
+stay in the source and confer no authority to load publication objects.
+Hosts can offer destinations for copying and open web pages on explicit
+activation.
 
 ## Graph and interpretation
 

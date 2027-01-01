@@ -116,58 +116,228 @@ async function allEntries(page, filter, signal) {
     if (!part.entries.length) throw Error('Incomplete page ' + page)
   }
 }
-function inlineText(node, text, page, edges = []) {
-  let at = 0
-  for (const m of text.matchAll(/\$([^$\n]+)\$|\[\^([\w-]+)\]|\[([^\]]+)\]\(([^)\n]+)\)/g)) {
-    node.append(text.slice(at,m.index))
-    if (m[4]) {
-      const [file,fragment='top'] = m[4].split('#')
-      const path = page.split('/')
-      if (file) {
-        path.pop()
-        for (const part of file.split('/')) {
-          if (part === '..') path.pop()
-          else if (part && part !== '.') path.push(part)
-        }
-      }
-      const target = path.join('/')
-      const edge = edges.find(e => (e.relation === 'cites' && e.target === target+'#'+fragment) ||
-        (e.relation === 'asset' && e.target === 'assets#'+target))
-      node.append(edge ? link(m[3],{id:edge.target}) : m[0])
-    } else if (m[1]) {
-      const math = el('span', null, 'math')
-      math.setAttribute('role','math')
-      for (const part of m[1].split(/(\^\{[^}]+\})/)) {
-        math.append(part.startsWith('^{') ? el('sup',part.slice(2,-1)) : part)
-      }
-      node.append(math)
-    } else {
-      const note = el('sup')
-      note.append(link(m[2], { find: m[0] + ':', source: page, full: 1 }))
-      node.append(note)
+function destination(entry, href) {
+  if (!href || href.startsWith('/') || /^[a-z][a-z\d+.\-]*:/i.test(href)) return
+  const hash = href.indexOf('#')
+  const file = hash < 0 ? href : href.slice(0,hash)
+  const fragment = hash < 0 ? 'top' : href.slice(hash + 1)
+  const path = entry.source.split('/')
+  if (file) {
+    path.pop()
+    for (const part of file.split('/')) {
+      if (part === '..') path.pop()
+      else if (part && part !== '.') path.push(part)
     }
-    at = m.index + m[0].length
   }
-  node.append(text.slice(at))
+  const target = path.join('/')
+  return entry.links.find(e => (e.relation === 'cites' && e.target === target + '#' + fragment) ||
+    (e.relation === 'asset' && e.target === 'assets#' + target))
 }
 
+// A reader can inspect or copy a destination without opening it.
+function linkDetails(address, external) {
+  const dialog = el('dialog', null, 'link-details')
+  const title = external ? 'External link' : 'Link destination'
+  dialog.setAttribute('aria-label', title)
+  const url = el('textarea')
+  url.readOnly = true
+  url.value = address
+  url.setAttribute('aria-label','Destination')
+  url.onfocus = () => url.select()
+  const actions = el('div', null, 'actions')
+  const copy = el('button','Copy link')
+  copy.autofocus = true
+  const result = el('span')
+  result.setAttribute('role','status')
+  copy.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(address)
+      result.textContent = 'Link copied'
+    } catch {
+      url.focus()
+      url.select()
+      result.textContent = 'Address selected. Copy it from the text field.'
+    }
+  }
+  actions.append(copy)
+  if (external) {
+    const open = externalAnchor(address)
+    open.textContent = 'Open in new tab'
+    actions.append(open)
+  }
+  const close = el('button','Close')
+  close.onclick = () => dialog.close()
+  actions.append(close)
+  dialog.append(el('h2',title), url, actions, result)
+  dialog.onclose = () => dialog.remove()
+  document.body.append(dialog)
+  dialog.showModal()
+}
+
+function externalAnchor(address) {
+  const a = el('a')
+  a.href = address
+  a.target = '_blank'
+  a.rel = 'noopener noreferrer'
+  a.setAttribute('aria-description','External link, opens in a new tab')
+  return a
+}
+
+// Resolve only parsed links. No source text is inserted as HTML or loaded as an image.
+function attachLink(parent, entry, label, href) {
+  const edge = destination(entry, href)
+  const external = /^https?:\/\//i.test(href) && URL.canParse(href)
+  const name = label.textContent.trim() || href
+  if (!label.textContent.trim()) label.append(name)
+  if (edge) {
+    const a = link(null, { id: edge.target })
+    a.append(label)
+    parent.append(a)
+    return
+  }
+  if (!href) { parent.append(label); return }
+  if (external) {
+    const a = externalAnchor(href)
+    a.append(label)
+    parent.append(a)
+  } else parent.append(label)
+  const info = el('button',null,'link-info')
+  info.dataset.symbol = external ? '↗' : 'ⓘ'
+  info.title = (external ? 'External link' : 'Link destination') + ' · ' + href
+  info.setAttribute('aria-label','Link options for ' + name)
+  info.setAttribute('aria-haspopup','dialog')
+  info.onclick = () => linkDetails(href, external)
+  parent.append(info)
+}
+
+// The specification's math and footnote conventions extend GFM. A citation
+// can split the text of an expression across several adjacent runs.
+function plainText(node, entry, runs, inLink) {
+  const text = runs.map(run => run.text).join('')
+  const lead = node.localName === 'p' && !node.hasChildNodes() && !runs[0].target &&
+    /^[A-Z][A-Z -]*[A-Z]\.(?=\s+\S)/.exec(text)
+  let at = 0, i = 0, start = 0
+  function write(parent, from, to) {
+    while (start < to && i < runs.length) {
+      const run = runs[i]
+      const end = start + run.text.length
+      if (end > from) {
+        const value = run.text.slice(Math.max(0, from - start), to - start)
+        parent.append(run.target && !inLink ? link(value,{ id:run.target }) : value)
+      }
+      if (end > to) break
+      start = end
+      i++
+    }
+  }
+  if (lead) {
+    const label = el('span',null,'run-in')
+    at = lead[0].length
+    write(label,0,at)
+    node.append(label)
+  }
+  for (const m of text.matchAll(/\$([^$\n]+)\$|\[\^([\w-]+)\]/g)) {
+    write(node, at, m.index)
+    at = m.index + m[0].length
+    if (m[2]) {
+      const sup = el('sup')
+      sup.append(inLink ? m[2] : link(m[2],{ find:m[0] + ':', source:entry.source, full:1 }))
+      node.append(sup)
+    } else {
+      const span = el('span',null,'math')
+      let pos = m.index + 1
+      for (const power of m[1].matchAll(/\^\{([^}]+)\}/g)) {
+        const mark = m.index + 1 + power.index
+        write(span,pos,mark)
+        const sup = el('sup')
+        pos = mark + power[0].length
+        write(sup,mark + 2,pos - 1)
+        span.append(sup)
+      }
+      write(span,pos,at - 1)
+      if (!span.querySelector('a')) span.setAttribute('role','math')
+      node.append(span)
+    }
+  }
+  write(node,at,text.length)
+}
+
+function codeBlock(text) {
+  const pre = el('pre')
+  pre.tabIndex = 0
+  pre.append(el('code',text))
+  return pre
+}
+
+const containers = new Set(['p','em','del','strong','blockquote','ol','ul','li',
+  'h1','h2','h3','h4','h5','h6','table','tr'])
+
+// Consume the balanced events from Blood. Containers never come from source HTML.
 function prose(node, entry) {
-  const source = entry.source
   if (entry.notice) {
     node.append(...entry.notice.tags.map(rights))
-    entry = entry.notice
+    entry = { ...entry, ...entry.notice }
   }
-  if (!entry.runs.length) { inlineText(node,entry.body,source,entry.links); return }
-  for (const run of entry.runs) {
-    const span = el(['strong','code'].includes(run.style) ? run.style : 'span')
-    if (run.target) span.append(link(run.text, { id: run.target }))
-    else if (run.style === 'code') span.append(run.text)
-    else inlineText(span,run.text,source,entry.links)
-    node.append(span)
+  const stack = [{ node }]
+  const runs = entry.runs
+  if (!runs.length && entry.body) {
+    node.append(el('p',entry.body))
+    return
   }
+  let links = 0
+  for (let i = 0; i < runs.length; i++) {
+    const { style, text, target, value } = runs[i]
+    const parent = stack.at(-1).node
+    if (!style) {
+      const from = i
+      while (i+1 < runs.length && !runs[i+1].style) i++
+      plainText(parent, entry, runs.slice(from,i+1), links > 0)
+    } else if (style === '/') {
+      const frame = stack.pop()
+      if (frame.href !== undefined) {
+        if (--links) stack.at(-1).node.append(frame.node)
+        else attachLink(stack.at(-1).node,entry,frame.node,frame.href)
+      }
+    } else if (style === 'link') {
+      links++
+      stack.push({ node:document.createDocumentFragment(), href:value })
+    } else if (style === 'literal') parent.append(text)
+    else if (style === 'code') {
+      const code = el('code')
+      code.append(target && !links ? link(text,{ id:target }) : text)
+      parent.append(code)
+    } else if (style === 'pre') parent.append(codeBlock(text))
+    else if (style === 'br' || style === 'hr') parent.append(el(style))
+    else {
+      if (style !== 'cell' && !containers.has(style)) throw Error('Unknown reader event ' + style)
+      const header = parent.localName === 'tr' && parent.rowIndex === 0
+      const child = el(style === 'cell' ? (header ? 'th' : 'td') : style)
+      if (child.localName === 'th') child.scope = 'col'
+      if (style === 'ol') child.start = Number(value)
+      if (style === 'li' && value) {
+        const box = el('input')
+        box.type = 'checkbox'
+        box.checked = value === 'checked'
+        box.disabled = true
+        box.setAttribute('aria-label','Task complete')
+        child.append(box)
+      }
+      parent.append(child)
+      stack.push({ node:child })
+    }
+  }
+  if (stack.length !== 1) throw Error('Unbalanced reader events')
 }
-function inspect(e) {
-  related.replaceChildren(eyebrow(e.role + ' / ' + e.kind), el('h2', e.label))
+
+function heading(entry) {
+  const fragment = document.createDocumentFragment()
+  prose(fragment,entry)
+  return fragment.firstElementChild
+}
+
+function inspect(e, sections = new Map()) {
+  const label = sections.get(e.id)?.textContent ?? (isTableRow(e) ? cells(e).map(cell => cell.textContent.trim()).join(' · ') : e.label)
+  related.replaceChildren(eyebrow(e.role + ' / ' + e.kind), el('h2', label))
   const citation = el('details')
   const cite = el('a','Download citation')
   const reference = [book.edition.label, book.edition.id, book.edition.source, 'Revision ' + book.edition.end, pin, e.id].join('\n')
@@ -234,8 +404,8 @@ function inspect(e) {
         area.append(section)
       }
       const key = pageKey(id)
-      const label = local(id) === 'top' ? book.descriptor(key).label :
-        rel === '~governed-by' ? book.descriptor(key).label + ' · ' + local(id) : local(id)
+      const label = sections.get(id)?.textContent ?? (local(id) === 'top' ? book.descriptor(key).label :
+        rel === '~governed-by' ? book.descriptor(key).label + ' · ' + local(id) : local(id))
       const a = link(/-[a-f0-9]{16,}$|^[a-f0-9]{64}$/.test(label) ?
         book.descriptor(key).label + ' · ' + label.split('-')[0].replace(/^[a-f0-9]{64}$/,'Reference') : label, { id })
       a.title = id
@@ -273,9 +443,7 @@ function home() {
 }
 
 async function walkthrough(key, id, signal) {
-  const { entries } = await allEntries(key, {}, signal)
-  const [intro, ...fields] = entries
-  const data = await book.asset(intro.source, signal)
+  const { intro, fields, data, fieldAt } = await book.byteMap(key,signal)
   const requested = new URLSearchParams(location.hash.slice(1)).get('at')
   const refusal = intro.links.find(e=>e.relation === 'first-refusal')
   const selected = id === intro.id && requested != null ? intro :
@@ -291,26 +459,78 @@ async function walkthrough(key, id, signal) {
     if (Math.floor(start/8) !== Number(field.start) || Math.ceil((start+width)/8) !== Number(field.end)) throw Error('Inconsistent field span')
     return [{ field,start,width }]
   })
-  const caption = el('p')
+  const caption = el('p'), bitCaption = eyebrow('')
   caption.setAttribute('aria-live','polite')
-  board.append(eyebrow('Byte offset  /  Hexadecimal'), grid, caption, bits)
+  board.append(eyebrow('Byte offset  /  Hexadecimal'), grid, caption)
+  if (bitFields.length) board.append(bitCaption, bits)
   view.append(board)
   const active = el('div')
   view.append(active)
-  let cursor = Number(selected.start), selection = 0, currentField = selected
+  let cursor = Number(selected.start), currentField = selected
+  const ordinals = new Map(fields.map((field,i)=>[field,i]))
+  const keys = new Map()
+  const bounds = field => field.start === field.end ? 'Empty at offset ' + field.start :
+    field.start + '–' + (Number(field.end)-1)
+  let visible = [], hovered, focused
+
+  // Previewing a range never changes the cursor, bit selection or URL.
+  function preview() {
+    const hint = hovered ?? focused
+    const field = hint ? hint.field : currentField
+    const offset = hint?.offset ?? cursor
+    if (field && field !== intro) grid.style.setProperty('--active-range',ordinals.get(field))
+    for (const byte of visible) {
+      const i = Number(byte.value)
+      byte.classList.toggle('mark', !!field && field !== intro && i >= field.start && i < field.end)
+    }
+    for (const [owner,item] of keys) item.classList.toggle('range-active',owner === field)
+    for (const bit of bits.children) {
+      bit.classList.toggle('range-active',!!field && bit.dataset.field === field.id)
+    }
+    if (field && field.start === field.end) {
+      caption.textContent = (hint ? 'Preview · ' : '') + field.label + ' · ' + bounds(field)
+      return
+    }
+    const name = field && field !== intro ? field.label + ' · Bytes ' + bounds(field) : 'Unassigned'
+    caption.textContent = (hint ? 'Preview ' : 'Offset ') + offset + '   /   0x' + data[offset].toString(16).padStart(2,'0') + '   /   ' + name
+  }
+
+  function identify(node, field, offset) {
+    const hint = { field, offset }
+    if (field && field !== intro) {
+      node.style.setProperty('--range',ordinals.get(field))
+      node.dataset.field = field.id
+    }
+    node.onpointerenter = event => {
+      if (event.pointerType !== 'touch') { hovered = hint; preview() }
+    }
+    node.onpointerleave = node.onpointercancel = () => {
+      if (hovered === hint) { hovered = null; preview() }
+    }
+    node.onfocus = () => {
+      if (node.matches(':focus-visible')) { focused = hint; preview() }
+    }
+    node.onblur = () => {
+      if (focused === hint) { focused = null; preview() }
+    }
+  }
+
   function highlight(field, offset) {
     currentField = field
     cursor = offset
-    if (!grid.querySelector('button[value="' + cursor + '"]')) windowAt(cursor)
-    for (const byte of grid.querySelectorAll('button')) {
+    hovered = focused = null
+    const empty = field.start === field.end
+    const anchor = Math.min(offset,data.length-1)
+    if (!grid.querySelector('button[value="' + anchor + '"]')) windowAt(offset)
+    for (const byte of visible) {
       const i = Number(byte.value)
-      byte.classList.toggle('mark', i >= field.start && i < field.end)
-      byte.setAttribute('aria-pressed', String(i === offset))
-      byte.tabIndex = i === offset ? 0 : -1
+      byte.setAttribute('aria-pressed',String(!empty && i === offset))
+      byte.tabIndex = i === anchor ? 0 : -1
     }
-    caption.textContent = 'Offset ' + offset + '   /   0x' + data[offset].toString(16).padStart(2, '0') + '   /   ' + field.label
     bits.replaceChildren()
-    if (bitFields.length) {
+    bitCaption.hidden = empty
+    if (!empty && bitFields.length) {
+      bitCaption.textContent = 'Bits of byte ' + offset + ' · 0x' + data[offset].toString(16).padStart(2,'0')
       for (let i=7; i>=0; i--) {
         const position = offset*8+i
         const owner = bitFields.find(f => position >= f.start && position < f.start+f.width)?.field
@@ -319,8 +539,8 @@ async function walkthrough(key, id, signal) {
         bit.setAttribute('aria-label',bit.title)
         bit.setAttribute('aria-pressed',String(owner?.id === field.id))
         bit.disabled = !owner
+        if (owner) identify(bit,owner,offset)
         bit.onclick = () => {
-          selection++
           highlight(owner,offset)
           history.replaceState(null,'',url({id:owner.id,at:offset}))
           bits.children[7-i].focus()
@@ -329,21 +549,23 @@ async function walkthrough(key, id, signal) {
       }
     }
     active.replaceChildren(eyebrow('Bytes [' + field.start + ', ' + field.end + ')'), el('h2', field.label), el('p', field.body, 'lead'))
+    identify(active.firstElementChild,field,offset)
     for (const other of fields) {
-      if (other.id !== field.id && offset >= other.start && offset < other.end) {
-        active.append(row('Also covers byte '+offset+' · '+other.label, {id:other.id, at:offset},
-          'Bytes ['+other.start+', '+other.end+')'))
+      if (!empty && other.id !== field.id && offset >= other.start && offset < other.end) {
+        const item = row('Also covers byte '+offset+' · '+other.label, {id:other.id, at:offset},
+          'Bytes ['+other.start+', '+other.end+')')
+        identify(item,other,offset)
+        active.append(item)
       }
     }
     inspect(field)
+    identify(related.querySelector('.position'),field,offset)
+    preview()
   }
-  async function choose(offset) {
-    const current = ++selection
-    const found = await allEntries(key, { kind: 'field', source: intro.source, offset: String(offset) }, signal)
-    if (current !== selection) return
-    const [field] = found.entries.sort((a, b) => (a.end - a.start) - (b.end - b.start))
-    highlight(field || intro, offset)
-    history.replaceState(null, '', url({ id: (field || intro).id, at: offset }))
+  function choose(offset) {
+    const field = fieldAt(offset) ?? intro
+    highlight(field,offset)
+    history.replaceState(null, '', url({ id:field.id, at:offset }))
   }
   let width
   function fit() {
@@ -354,56 +576,69 @@ async function walkthrough(key, id, signal) {
     if (grid.childElementCount) {
       const focused = grid.contains(document.activeElement)
       windowAt(cursor)
-      const button = grid.querySelector('button[value="'+cursor+'"]')
       highlight(currentField, cursor)
-      if (focused) button.focus()
+      if (focused) grid.querySelector('[tabindex="0"]')?.focus()
     }
   }
   fit()
   window.addEventListener('resize', fit, {signal})
   function windowAt(at) {
     grid.replaceChildren()
+    visible = []
     const start = Math.max(0, Math.floor(at / width) - 12) * width
     for (let i = start; i < Math.min(data.length, start + 48 * width); i++) {
-    const value = data[i]
-    if (i % width === 0) grid.append(el('small', String(i).padStart(4, '0')))
-    const b = el('button', value.toString(16).padStart(2, '0'))
-    b.value = i
-    b.title = 'Byte ' + i + ' · ' + b.textContent
-    b.setAttribute('aria-label', b.title)
-    b.onclick = () => choose(i).catch(showError)
-    grid.append(b)
+      const field = fieldAt(i)
+      if (i % width === 0) grid.append(el('small', String(i).padStart(4,'0')))
+      const b = el('button',data[i].toString(16).padStart(2,'0'))
+      b.value = i
+      b.title = 'Byte ' + i + ' · ' + b.textContent + (field ? ' · ' + field.label + ' · ' + bounds(field) : '')
+      b.setAttribute('aria-label',b.title)
+      identify(b,field,i)
+      b.onclick = () => choose(i)
+      visible.push(b)
+      grid.append(b)
     }
   }
   const jump = el('input')
   jump.type = 'number'
   jump.min = 0
   jump.max = data.length - 1
+  jump.disabled = !data.length
   jump.setAttribute('aria-label','Go to byte')
   jump.placeholder = 'Go to byte'
   jump.onchange = () => {
-    if (jump.value && jump.reportValidity()) choose(jump.valueAsNumber).catch(showError)
+    if (jump.value && jump.reportValidity()) choose(jump.valueAsNumber)
   }
   board.prepend(jump)
   grid.onkeydown = e => {
     const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -width, ArrowDown: width }[e.key]
     if (!step) return
     e.preventDefault()
-    if (cursor + step < 0 || cursor + step >= data.length) return
-    if (!grid.querySelector('button[value="' + (cursor + step) + '"]')) windowAt(cursor + step)
-    const button = grid.querySelector('button[value="' + (cursor + step) + '"]')
+    const next = Number(e.target.value) + step
+    if (next < 0 || next >= data.length) return
+    if (!grid.querySelector('button[value="' + next + '"]')) windowAt(next)
+    const button = grid.querySelector('button[value="' + next + '"]')
     if (button) { button.focus(); button.click() }
   }
   const offset = Number(requested ?? cursor)
   highlight(selected, Number.isInteger(offset) && offset >= selected.start && offset < selected.end ? offset : cursor)
-  grid.scrollTop = grid.querySelector('[aria-pressed=true]').offsetTop - grid.offsetTop - grid.clientHeight / 2
+  const anchor = grid.querySelector('[tabindex="0"]')
+  if (anchor) grid.scrollTop = anchor.offsetTop - grid.offsetTop - grid.clientHeight / 2
   const actions = el('div', null, 'actions')
   for (const edge of intro.links.filter(e => e.relation !== 'source' && !e.relation.endsWith('example'))) {
     const label = {'first-refusal':'First refusal',case:'Expected result','explained-by':'Explanation',counterpart:'Compare counterpart',definition:'Definition',observation:'Observation','~positive':'Positive case','~negative':'Refusal case'}[edge.relation]
     actions.append(link(label || edge.relation + ' · ' + local(edge.target), { id: edge.target }))
   }
   view.append(actions, el('h2', 'Fields'))
-  for (const f of fields) view.append(row(f.start + '–' + (f.end - 1) + '   ' + f.label, { id: f.id }))
+  const legend = el('div',null,'field-key')
+  for (const f of fields) {
+    const item = row(bounds(f) + '   ' + f.label, { id:f.id })
+    identify(item,f,Number(f.start))
+    keys.set(f,item)
+    legend.append(item)
+  }
+  view.append(legend)
+  preview()
 }
 
 async function diagram(page, id, signal) {
@@ -516,40 +751,89 @@ function pager(total, skip, take, params) {
   if (skip + take < total) actions.append(link('Next →', { ...params, skip: skip + take }))
   view.append(actions)
 }
-function cells(text) {
-  const row = text.replace(/^[ \t]*\||[ \t\r\n]+$/g,'')
-  const parts = []
-  let cell = ''
-  for (let i=0; i<row.length; i++) {
-    if (row[i] === '\\' && (row[i+1] === '|' || row[i+1] === '\\')) cell += row[++i]
-    else if (row[i] === '|') {
-      parts.push(cell.replace(/^[ \t]+|[ \t]+$/g,''))
-      cell = ''
-      if (i === row.length - 1) return parts
-    } else cell += row[i]
-  }
-  parts.push(cell.replace(/^[ \t]+|[ \t]+$/g,''))
-  return parts
+function isTableRow(entry) {
+  return entry.parent && ['row','assignment','observation','check'].includes(entry.kind) && entry.body.startsWith('|')
+}
+function cells(entry) {
+  const row = el('tr')
+  prose(row,entry)
+  return Array.from(row.cells)
 }
 
 function tableRow(table, entry, number, selected) {
   const heading = number === 0
-  const parts = cells(entry.body)
-  if (number === 1 && parts.every(part=>/^:?-+:?$/.test(part))) return
+  const parts = cells(entry)
+  const labels = parts.map(cell => cell.textContent.trim())
+  if (number === 1 && labels.every(part=>/^:?-+:?$/.test(part))) return
   const group = heading ? table.createTHead() : table.tBodies[0] || table.createTBody()
   const tr = group.insertRow()
   if (selected) tr.className = 'selected'
   for (const [i,part] of parts.entries()) {
-    const cell = el(heading ? 'th' : 'td')
-    if (heading) cell.scope = 'col'
-    if (i === 0) {
-      const ref = link('§',{id:entry.id})
-      ref.setAttribute('aria-label','Open row ' + parts.join(' '))
-      cell.append(ref,' ')
+    const cell = heading ? el('th') : part
+    if (heading) {
+      cell.scope = 'col'
+      cell.append(...part.childNodes)
     }
-    inlineText(cell,part,entry.source,entry.links)
+    if (i === 0) {
+      const ref = link('§',{id:entry.id},'row-link')
+      ref.setAttribute('aria-label','Open row ' + labels.join(' '))
+      cell.prepend(ref)
+    }
     tr.append(cell)
   }
+}
+
+function permalink(entry) {
+  const ref = link('§', { id: entry.id }, 'permalink')
+  ref.title = 'Open ' + entry.kind + (entry.source ? ' at byte ' + entry.start : ' ' + entry.label)
+  ref.setAttribute('aria-label', ref.title)
+  return ref
+}
+
+function passageBlock(entry, selected, section) {
+  const block = el('article', null, entry === selected ? 'selected' : '')
+  if (section) block.append(section)
+  else if (['grammar','diagram'].includes(entry.kind)) {
+    if (entry.runs[0]?.style === 'pre') prose(block,entry)
+    else block.append(codeBlock(entry.body))
+  } else if (entry.source && ['row','assignment','observation','check'].includes(entry.kind)) {
+    block.append(el('div', entry.body, 'raw'))
+  } else {
+    if (!entry.source && !/^h[1-6]$/.test(entry.runs[0]?.style)) {
+      block.append(el('h2',entry.label))
+    }
+    if (entry.kind === 'requirement') block.classList.add('requirement')
+    prose(block, entry)
+  }
+  block.prepend(permalink(entry))
+  return block
+}
+
+// Consecutive citations can belong to a single list. Nested lists already
+// belong to their parent item in the parsed passage.
+function appendPassage(content, entry, selected) {
+  const block = passageBlock(entry, selected)
+  const list = block.lastElementChild
+  if (block.childElementCount !== 2 || !list.matches('ol,ul')) {
+    content.append(block)
+    return
+  }
+  const first = list.firstElementChild
+  first.prepend(block.firstElementChild)
+  if (entry === selected) first.classList.add('selected')
+  const previous = content.lastElementChild
+  if (previous?.localName === list.localName) previous.append(...list.children)
+  else content.append(list)
+}
+
+async function enclosingSection(entry, entries, sections, signal) {
+  const visited = new Set()
+  while (!sections.has(entry.id) && entry.parent) {
+    if (visited.has(entry.id)) throw Error('Circular containment at ' + entry.id)
+    visited.add(entry.id)
+    entry = entries.find(e => e.id === entry.parent) ?? await book.lookup(entry.parent,signal)
+  }
+  return entry.id
 }
 
 async function browse(page, id, params, signal) {
@@ -564,27 +848,46 @@ async function browse(page, id, params, signal) {
   const entries = await passages(book, result.entries, signal)
   const selected = entries.find(e => e.id === id) ?? entries[0]
   if (!selected) throw Error('No entries at this position')
-  view.append(eyebrow(page.role + ' / ' + page.id), el('h1', page.label))
-  inspect(selected)
   const doc = !['Assets','Evidence','Corpus'].includes(page.role)
+  const content = doc ? el('div', null, 'reading') : view
+  if (doc) view.append(content)
+  const headings = doc ? (await allEntries(page.id, { outline:true }, signal)).entries : []
+  const sections = new Map(headings.map(section => [section.id, heading(section)]))
+  const title = entries.find(e => e.id === headings[0]?.id && e.label === page.label && sections.get(e.id).localName === 'h1')
+  content.append(eyebrow(page.role + ' / ' + page.id))
+  if (title) content.append(passageBlock(title, selected, sections.get(title.id)))
+  else content.append(el('h1', headings[0]?.label === page.label ? sections.get(headings[0].id).textContent : page.label))
+  inspect(selected, sections)
   if (selected.kind === 'case') {
     const target = selected.links.find(e => e.relation === 'expectation')
     if (target) {
       const data = await book.asset(local(target.target), signal)
-      view.append(eyebrow('Expected values'), el('pre', new TextDecoder('utf-8', { fatal: true }).decode(data)))
+      content.append(eyebrow('Expected values'), el('pre', new TextDecoder('utf-8', { fatal: true }).decode(data)))
     }
   }
   if (doc) {
     localStorage.setItem(pin, selected.id)
-    const headings = await allEntries(page.id, { kind: 'section' }, signal)
-    if (headings.total) {
+    if (sections.size) {
       const contents = el('details', null, 'contents')
-      contents.append(el('summary', 'Sections in this document'))
-      for (const section of headings.entries) contents.append(row(section.label, { id: section.id }))
+      contents.append(el('summary', 'In this document'))
+      const active = await enclosingSection(selected, entries, sections, signal)
+      const items = el('div',null,'section-list')
+      for (const [id,node] of sections) {
+        const item = row(node.textContent, { id })
+        item.style.setProperty('--level',node.localName.slice(1))
+        if (id === active) item.setAttribute('aria-current','location')
+        items.append(item)
+      }
+      contents.append(items)
       const outline = contents.cloneNode(true)
       outline.open = true
-      rail.querySelector('a[aria-current=page][href*="page="]')?.after(outline)
-      view.append(contents)
+      rail.querySelector('.modes').after(outline)
+      const current = outline.querySelector('[aria-current=location]')
+      if (current) {
+        const list = current.parentElement
+        list.scrollTop = current.offsetTop - (list.clientHeight - current.offsetHeight) / 2
+      }
+      content.append(contents)
     }
   }
   if (selected.kind === 'asset') {
@@ -608,7 +911,7 @@ async function browse(page, id, params, signal) {
   } else if (!doc) {
     view.append(el('h2', selected.label), el('pre', selected.body))
   }
-  let table, group, list, headerPosition
+  let table, group, headerPosition
   for (const [index, entry] of entries.entries()) {
     if (!doc) {
       const a = row(entry.label, { id: entry.id }, ['count','measure'].includes(entry.kind) ? entry.body : entry.kind)
@@ -616,15 +919,19 @@ async function browse(page, id, params, signal) {
       view.append(a)
       continue
     }
-    if (entry.kind === 'document' || entry.boundary) continue
+    if (entry === title || entry.boundary) continue
+    if (sections.has(entry.id)) {
+      content.append(passageBlock(entry, selected, sections.get(entry.id)))
+      continue
+    }
+    if (entry.kind === 'document') continue
     if (entry.kind === 'table') {
       group = entry
       headerPosition = skip + index + 1
       table = null
-      list = null
       continue
     }
-    if (entry.body.startsWith('|') && entry.parent && ['row','assignment','observation','check'].includes(entry.kind)) {
+    if (isTableRow(entry)) {
       if (group?.id !== entry.parent) {
         const parent = await book.query(page.id, {id:entry.parent,take:1}, signal)
         group = parent.entries[0]
@@ -640,41 +947,16 @@ async function browse(page, id, params, signal) {
         frame.setAttribute('aria-label','Table in ' + page.label)
         table = el('table')
         frame.append(table)
-        view.append(frame)
-        if (number > 0) tableRow(table,{...group,body:group.label},0,false)
+        content.append(frame)
+        if (number > 0) {
+          const header = await book.query(page.id, { skip: headerPosition, take: 1 }, signal)
+          tableRow(table,header.entries[0],0,false)
+        }
       }
       tableRow(table,entry,number,entry === selected || group === selected)
       continue
     }
-    const marker = !entry.notice && /^( *)([-*+]|\d+\.)\s+/.exec(entry.body)
-    if (marker) {
-      const tag = marker[2].endsWith('.') ? 'ol' : 'ul'
-      if (!list || list.localName !== tag) {
-        list = el(tag)
-        if (tag === 'ol') list.start = parseInt(marker[2],10)
-        view.append(list)
-      }
-      const li = el('li',null,entry === selected ? 'selected' : '')
-      li.append(link('§',{id:entry.id}),' ')
-      prose(li,{...entry,body:entry.body.slice(marker[0].length),
-        runs:entry.runs.map((r,i)=>i ? r : {...r,text:r.text.slice(marker[0].length)})})
-      list.append(li)
-      continue
-    }
-    list = null
-    const block = el('article', null, entry === selected ? 'selected' : '')
-    block.append(link('§  ' + entry.kind + '   /   ' + entry.start, { id: entry.id }))
-    if (['section','fixture','layout','procedure','encoding','registry','applicability'].includes(entry.kind)) block.append(el('h2', entry.label))
-    else if (['grammar','diagram'].includes(entry.kind)) {
-      const code = el('pre')
-      code.append(el('code',entry.body.replace(/^(?:```|~~~)[^\n]*\n([\s\S]*?)\n(?:```|~~~)\s*$/,'$1')))
-      block.append(code)
-    } else if (['row','assignment','observation','check'].includes(entry.kind)) block.append(el('div', entry.body, 'raw'))
-    else {
-      if (!entry.source) block.append(el('h2',entry.label))
-      prose(block, entry)
-    }
-    view.append(block)
+    appendPassage(content, entry, selected)
   }
   pager(result.total, skip, take, { page: page.id })
   if (id && doc) view.querySelector('.selected')?.scrollIntoView({ block: 'start' })

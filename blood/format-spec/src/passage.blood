@@ -3,33 +3,122 @@
 
 namespace format_spec
 
-/// Inline emphasis, identifiers and exact citations. Text stays inert.
+/// One display event. A slash closes the last container. Text is inert.
+/// Only target identifies a published citation. A link's value is its destination.
 @derive(std.Json)
-pub struct Run { pub text: str, pub style: str, pub target: str }
+pub struct Run {
+    pub text: str = ""
+    pub style: str = ""
+    pub target: str = ""
+    pub value: str = ""
+}
 
 priv fn word(b: u8) -> bool {
     b == '-' || (b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
 }
 
-priv fn emit(mut runs: Vec<Run>, text: str, style: str, cites: Map<str,str>) {
-    if text == "" { return }
+priv fn emit(mut runs: Vec<Run>, text: str, cites: Map<str,str>) {
     let from = 0u64
     let i = 0u64
-    while i < text.len() {
+    while i < text.len() && !cites.is_empty() {
         if !word(text.byte(i)) { i += 1; continue }
         let start = i
         while i < text.len() && word(text.byte(i)) { i += 1 }
         if cites.get_cloned(text[start..i]) is .Some(target) {
-            if start > from { runs.push(Run { text: text[from..start].clone(), style: style.clone(), target: "" }) }
-            runs.push(Run { text: text[start..i].clone(), style: style.clone(), target })
+            if start > from { runs.push(Run { text: text[from..start].clone() }) }
+            runs.push(Run { text: text[start..i].clone(), target })
             from = i
         }
     }
-    if from < text.len() { runs.push(Run { text: text[from..].clone(), style: style.clone(), target: "" }) }
+    if from < text.len() { runs.push(Run { text: text[from..].clone() }) }
 }
 
-/// Extract presentation runs without interpreting markup as executable content.
-/// Only a citation explicitly resolved by the publisher can be interactive.
+priv fn inline_event(mut runs: Vec<Run>, event: md.Inline, cites: Map<str,str>) {
+    match event {
+        .Text(text) => emit(mut runs, std.text.from_utf8_lossy(text), cites),
+        .Html(text) => runs.push(Run { style: "literal", text: std.text.from_utf8_lossy(text) }),
+        .Code(text) => {
+            let body = std.text.from_utf8_lossy(text)
+            let target = cites.get_cloned(body) ?? ""
+            runs.push(Run { style: "code", text: body, target })
+        }
+        .Break(.Soft) => runs.push(Run { text: "\n" }),
+        .Break(.Hard) => runs.push(Run { style: "br" }),
+        .Open(tag) => {
+            let style = match tag { .Em => "em", .Strong => "strong", .Del => "del" }
+            runs.push(Run { style })
+        }
+        .Link { dest, .. } | .Image { dest, .. } => {
+            runs.push(Run { style: "link", value: std.text.from_utf8_lossy(dest) })
+        }
+        .Autolink { kind, text, .. } => {
+            let label = std.text.from_utf8_lossy(text)
+            let value = match kind { .Www => "http://$label", .Email => "mailto:$label", _ => label.clone() }
+            runs.push(Run { style: "link", value })
+            runs.push(Run { text: label })
+            runs.push(Run { style: "/" })
+        }
+        .Close | .EndLink | .EndImage => runs.push(Run { style: "/" }),
+    }
+}
+
+// The publisher gives each table row its own citation and byte range.
+priv fn cells(mut runs: Vec<Run>, mut inlines: md.Inlines, row: [u8], cites: Map<str,str>) {
+    let spans: Vec<md.Span> = []
+    md.split_table_row(row, mut spans)
+    for span in spans {
+        runs.push(Run { style: "cell" })
+        inlines.parse_cell(span.slice(row)) { event => inline_event(mut runs, event, cites) }
+        runs.push(Run { style: "/" })
+    }
+}
+
+priv fn block_event(mut runs: Vec<Run>, mut inlines: md.Inlines, batch: md.Batch, block: md.Block, cites: Map<str,str>) {
+    match block {
+        .Para { text, .. } | .Heading { text, .. } => {
+            let style = if block is .Heading { level, .. } { "h$level" } else { "p" }
+            runs.push(Run { style })
+            inlines.parse(text.slice(batch.text)) { event => inline_event(mut runs, event, cites) }
+            runs.push(Run { style: "/" })
+        }
+        .Code { text, .. } => runs.push(Run { style: "pre", text: std.text.from_utf8_lossy(text.slice(batch.text)) }),
+        .Raw(text) => runs.push(Run { style: "literal", text: std.text.from_utf8_lossy(text.slice(batch.text)) }),
+        .Rule => runs.push(Run { style: "hr" }),
+        .Quote(count) => { for _ in 0..count { runs.push(Run { style: "blockquote" }) } }
+        .Item { kind, position, task } => {
+            if position is .First {
+                match kind {
+                    .Bullet => runs.push(Run { style: "ul" }),
+                    .Ordered(start) => runs.push(Run { style: "ol", value: "$start" }),
+                }
+            }
+            let value = match task { .None => "", .Unchecked => "unchecked", .Checked => "checked" }
+            runs.push(Run { style: "li", value })
+        }
+        .EndQuote(count) => { for _ in 0..count { runs.push(Run { style: "/" }) } }
+        .EndItem => runs.push(Run { style: "/" }),
+        .EndList { count, .. } => {
+            for _ in 0..count {
+                runs.push(Run { style: "/" })
+                runs.push(Run { style: "/" })
+            }
+        }
+        .Table { text, .. } => {
+            runs.push(Run { style: "table" })
+            let rows = std.text.from_utf8_lossy(text.slice(batch.text)).lines()
+            for i in 0..rows.len() {
+                if i == 1 { continue }
+                runs.push(Run { style: "tr" })
+                cells(mut runs, mut inlines, rows[i], cites)
+                runs.push(Run { style: "/" })
+            }
+            runs.push(Run { style: "/" })
+        }
+    }
+}
+
+/// Parse the original passage as GitHub Flavored Markdown. Link destinations
+/// remain data for the host to resolve after parsing.
 pub fn passage(e: Entry) -> Vec<Run> {
     let cites: Map<str,str> = Map.new()
     for link in e.links {
@@ -37,24 +126,17 @@ pub fn passage(e: Entry) -> Vec<Run> {
             cites.insert(parts.after.clone(), link.target.clone())
         }
     }
-    let runs: Vec<Run> = Vec.new()
-    let text = e.body
-    let start = 0u64
-    let i = 0u64
-    while i < text.len() {
-        let code = text.byte(i) == 96
-        if !code && !(text.byte(i) == '*' && i + 1 < text.len() && text.byte(i+1) == '*') {
-            i += 1
-            continue
+    let runs: Vec<Run> = []
+    let row = e.parent != "" && e.body.starts_with("|") &&
+        (e.kind == "row" || e.kind == "assignment" || e.kind == "observation" || e.kind == "check")
+    md.parse_events(e.body, .Gfm) { batch, mut inlines =>
+        if row {
+            cells(mut runs, mut inlines, e.body, cites)
+        } else {
+            for block in batch.events {
+                block_event(mut runs, mut inlines, batch, block, cites)
+            }
         }
-        let mark = if code { "`" } else { "**" }
-        let after = i + mark.len()
-        let .Ok(parts) = try { text[after..].split_once(mark)? } else { break }
-        emit(mut runs, text[start..i], "", cites)
-        emit(mut runs, parts.before, if code { "code" } else { "strong" }, cites)
-        start = after + parts.before.len() + mark.len()
-        i = start
     }
-    emit(mut runs, text[start..], "", cites)
     runs
 }

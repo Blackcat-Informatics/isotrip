@@ -52,6 +52,7 @@ export function noticeEntry(entry, header) {
     if (last) {
       let skip = last.index + last[0].length
       for (const run of entry.runs) {
+        if (!skip) { runs.push(run); continue }
         const value = run.text.slice(skip)
         skip = Math.max(0, skip - run.text.length)
         if (value) runs.push({ ...run, text: value })
