@@ -192,7 +192,7 @@ impl Engine<'_> {
         if let (Source::Fixed(value), Some(convert)) = (&planned.source, &planned.convert)
             && self.stated_list(convert)?.is_none()
         {
-            exact(self, convert, value).map_err(|reason| {
+            exact(self, convert, value)?.map_err(|reason| {
                 MapRefusal::Declaration(format!(
                     "field {}: the declared conversion refuses the fixed value: {reason}",
                     planned.name
@@ -619,18 +619,27 @@ fn fresh(direct: &Direct) -> Group<'_> {
 
 /// Whether a readable target can hold a value under a conversion. It admits
 /// the conversion only when it keeps the spelling of the value, because no
-/// registered loss reports a normalized spelling there.
-fn exact(
+/// registered loss reports a normalized spelling there. The inner result is
+/// the verdict on the value.
+/// # Errors
+/// Refuse cancellation, which gives no verdict.
+pub(super) fn exact(
     engine: &Engine<'_>,
     column: &isotrip_profile::Field,
     value: &str,
-) -> std::result::Result<(), &'static str> {
+) -> Result<std::result::Result<(), &'static str>> {
     let digits = engine.physical.digits();
-    let cell = column.parse_cell(value, digits, engine.stop)?;
-    if column.display_cell(&cell, digits, engine.stop).as_deref() != Ok(value) {
-        return Err("the type would change the spelling of the value");
-    }
-    Ok(())
+    let spelled = column
+        .parse_cell(value, digits, engine.stop)
+        .and_then(|cell| column.display_cell(&cell, digits, engine.stop));
+    engine.stop.check()?;
+    Ok(spelled.and_then(|text| {
+        if text == value {
+            Ok(())
+        } else {
+            Err("the type would change the spelling of the value")
+        }
+    }))
 }
 
 /// The text of a value under the declared conversion of its column, which
@@ -649,7 +658,7 @@ fn converted<'r>(
     if engine.stated_list(column)?.is_some() {
         return Ok(Cow::Borrowed(value));
     }
-    exact(engine, column, value).map_err(|reason| MapRefusal::Conversion {
+    exact(engine, column, value)?.map_err(|reason| MapRefusal::Conversion {
         field: planned.name.clone(),
         assertion,
         reason,

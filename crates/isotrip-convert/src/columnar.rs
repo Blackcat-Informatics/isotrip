@@ -190,9 +190,12 @@ impl Physical {
         }
     }
 
-    /// The standalone engine borrows the portable document binding.
-    pub(super) const fn portable_documents() -> Self {
-        Self::configured(Amounts::ZERO, Amounts::ZERO, true)
+    /// The standalone engine borrows the portable document binding and its
+    /// digit ceiling, and installs no physical operation that needs another one.
+    pub(super) fn portable_documents() -> Self {
+        let mut limits = Amounts::ZERO;
+        limits.set(Quantity::Digits, Amounts::PORTABLE[Quantity::Digits]);
+        Self::configured(limits, Amounts::ZERO, true)
     }
 
     /// Start with separate ceilings for physical tables, matrices and datasets.
@@ -593,11 +596,12 @@ pub enum TypedRefusal {
         reason: &'static str,
     },
     /// The rows of a field mapping exceed a ceiling of the target binding. No
-    /// value beyond the ceiling is copied, and the writer does not run.
+    /// row beyond the ceiling is kept, and the writer does not run.
     Ceiling {
         /// The target format.
         format: Format,
-        /// The exhausted quantity: rows, cells or text bytes.
+        /// The exhausted quantity: rows, cells or text bytes, or the work or
+        /// scratch of the check of a tree.
         quantity: Quantity,
     },
     /// The definition of the unit of a table excludes the file.
@@ -1791,7 +1795,7 @@ impl<'a> Engine<'a> {
     /// not keep is charged as a loss at its cell number. The columns equal the
     /// binding's columns, as [`Engine::typed_target`] checked. The rows, the
     /// cells and the text bytes are charged to the ceilings of the target
-    /// binding as the rows are built, and no value beyond a ceiling is copied.
+    /// binding as the rows are built, and no row beyond a ceiling is kept.
     /// The writer then applies the same ceilings to its own work. A file
     /// longer than `limit` bytes is refused.
     pub(super) fn mapped_file(
@@ -1854,6 +1858,7 @@ impl<'a> Engine<'a> {
                             };
                             let digits = limits[Quantity::Digits];
                             let spelled = column.display_cell(&cell, digits, self.stop);
+                            self.stop.check()?;
                             if spelled.as_deref() != Ok(*text) {
                                 charges.charge(
                                     report::Loss::Scale,
@@ -1955,9 +1960,11 @@ impl Engine<'_> {
                     field,
                     cell,
                     alias.time,
-                    self.physical.limits[Quantity::Digits],
+                    self.physical.digits(),
                     self.stop,
-                )?;
+                );
+                self.stop.check()?;
+                let own = own?;
                 let stated = match &table.unit.rules().text {
                     Some(text) => text.spell(cell, &mut scratch)?,
                     None => None,

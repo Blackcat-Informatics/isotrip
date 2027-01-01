@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0 OR MulanPSL-2.0
 
 //! The bootstrap encoding and exact byte commitments.
-use super::{Amounts, Cancellation, Code, Quantity, expression::digits};
+use super::{Amounts, Cancellation, Code, Quantity};
 use isotrip_events::items::{ItemCodec, Presence};
-use isotrip_value::{ConversionError, Decode, Encode, InputLimits, ModelError, decode, encode};
+use isotrip_value::{
+    ConversionError, Decode, Encode, InputLimits, ModelError, Sink, TextBounds, decode, encode,
+};
 use purrdf_lex::cbor::head;
 
 /// Decode the embedded bootstrap envelope with the exact length of the publication.
@@ -31,7 +33,7 @@ pub fn canonical(value: &(impl Encode + ?Sized)) -> Result<Vec<u8>, Code> {
 // A declaration has at most one encoded item per octet. Allow for a
 // growing index, open frames, key tables and the writer's staging arena.
 // The fixed bootstrap grammar cannot depend on a catalog it is reading.
-const fn bootstrap(limit: usize) -> ItemCodec {
+const fn bootstrap(limit: usize) -> ItemCodec<'static> {
     let depth = purrdf_lex::cbor::Limits::DEFAULT.max_depth;
     let scratch = limit.saturating_mul(256).saturating_add(4096);
     ItemCodec::new(depth, scratch, Presence::Array)
@@ -43,7 +45,7 @@ struct Output {
     refused: bool,
 }
 
-impl isotrip_value::Sink for Output {
+impl Sink for Output {
     fn write_some(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
         if bytes.len() > self.left || self.bytes.try_reserve(bytes.len()).is_err() {
             self.refused = true;
@@ -91,10 +93,18 @@ fn refusal(error: &ModelError) -> Code {
 /// Reject oversized, malformed or noncanonical evidence, and a value that its
 /// own decoder refuses with a code, which this returns unchanged.
 pub fn unpack<'a, T: Decode<'a> + Encode>(bytes: &'a [u8], limit: usize) -> Result<T, Code> {
+    unpack_from(&bootstrap(limit), bytes, limit)
+}
+
+fn unpack_from<'a, T: Decode<'a> + Encode>(
+    codec: &ItemCodec<'_>,
+    bytes: &'a [u8],
+    limit: usize,
+) -> Result<T, Code> {
     if bytes.len() > limit {
         return Err(Code::Limit);
     }
-    let result: T = decode(&bootstrap(limit), bytes, InputLimits { max_bytes: limit })
+    let result: T = decode(codec, bytes, InputLimits { max_bytes: limit })
         .map_err(|invalid| refusal(&invalid))?;
     if bounded(&result, limit)? != bytes {
         return Err(Code::Evidence);
@@ -105,7 +115,8 @@ pub fn unpack<'a, T: Decode<'a> + Encode>(bytes: &'a [u8], limit: usize) -> Resu
 /// Decode a portable declaration or evidence after charging its definite
 /// items. The caller charges the extent to declaration or input bytes first.
 /// Each item costs one value and 96 scratch bytes. Text costs its UTF-8
-/// length and four scratch bytes per octet. The extent covers replay.
+/// length and four scratch bytes per octet. The extent covers replay. A type
+/// expression obeys the digit ceiling and the stop request as it is read.
 /// # Errors
 /// Refuse malformed, indefinite or noncanonical input, exhausted ceilings
 /// and cancellation. Discard the account after a failed operation.
@@ -115,7 +126,11 @@ pub fn unpack_with<'a, T: Decode<'a> + Encode>(
     stop: &Cancellation,
 ) -> Result<T, Code> {
     charge(bytes, left, stop)?;
-    let value = unpack(bytes, bytes.len())?;
+    let codec = bootstrap(bytes.len()).with_bounds(TextBounds {
+        digits: left[Quantity::Digits],
+        stop,
+    });
+    let value = unpack_from(&codec, bytes, bytes.len())?;
     stop.check().map_err(|_stop| Code::Cancel)?;
     Ok(value)
 }
@@ -160,15 +175,10 @@ pub(super) fn charge(bytes: &[u8], left: &mut Amounts, stop: &Cancellation) -> R
             }
             head::TEXT | head::BYTES => {
                 let len = usize::try_from(n).map_err(|_range| Code::Evidence)?;
-                let (item, after) = rest.split_at_checked(len).ok_or(Code::Evidence)?;
-                rest = after;
+                rest = rest.get(len..).ok_or(Code::Evidence)?;
                 if major == head::TEXT {
                     left.spend(Quantity::Text, len)
                         .map_err(|_quantity| Code::Limit)?;
-                    // A type expression spells its numbers inside text.
-                    if str::from_utf8(item).map_or(0, digits) > left[Quantity::Digits] {
-                        return Err(Code::Limit);
-                    }
                 }
                 left.spend(Quantity::Scratch, len.saturating_mul(4))
                     .map_err(|_quantity| Code::Limit)?;

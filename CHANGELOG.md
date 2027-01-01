@@ -20,8 +20,16 @@
   its visits and label searches to `Work`, and the heap that it holds to
   `Scratch`. `Field::parse_cell`, `Field::display_cell` and
   `display_column` take a digit ceiling and a stop request, which they
-  apply to a column of `Kind::Tree`. The bounds of a stored type expression
-  obey the `Digits` ceiling of the receiver. The value engine reports an
+  apply to a column of `Kind::Tree`. An engine without physical operations
+  applies the portable digit ceiling. The bounds of a stored type expression
+  obey the `Digits` ceiling and the stop request of the receiver, which
+  `ValueReader::bounds` of `isotrip-value` gives to a decoder as `TextBounds`.
+  A reader that wraps another one returns the bounds of the inner reader.
+  `ItemCodec` of `isotrip-events` and its `Reader` gain a lifetime parameter,
+  and `ItemCodec::with_bounds` states the bounds. `Cancellation` of
+  `isotrip-core` gains a constant `new`.
+  `isotrip-gpd` gains `Engine::holding`, `Engine::embedded` and
+  `Value::inside`. The value engine reports an
   exhausted parser budget as `Error::Interrupted`, where it was
   `Error::Limit`.
 

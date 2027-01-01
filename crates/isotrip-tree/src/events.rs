@@ -148,6 +148,10 @@ impl<'de, T: ValueReader<'de>> ValueReader<'de> for Checked<'_, T> {
         }
         Ok(event)
     }
+
+    fn bounds(&self) -> isotrip_value::TextBounds<'_> {
+        self.inner.bounds()
+    }
 }
 
 impl<T: ValueWriter> ValueWriter for Checked<'_, T> {
@@ -290,7 +294,7 @@ impl Binding {
             .comparisons(self.limits()[Quantity::Work]))
     }
 
-    fn items(&self, presence: Presence) -> ItemCodec {
+    fn items(&self, presence: Presence) -> ItemCodec<'static> {
         ItemCodec::new(self.extent.max_depth, self.extent.max_model_bytes, presence)
     }
 

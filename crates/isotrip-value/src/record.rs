@@ -4,7 +4,8 @@
 use purrdf_lex::allocation::{Memory, Resident};
 
 use crate::{
-    Compound, Encode, Event, ModelError, ModelPath, ReadHint, Shape, ValueReader, ValueWriter,
+    Compound, Encode, Event, ModelError, ModelPath, ReadHint, Shape, TextBounds, ValueReader,
+    ValueWriter,
 };
 
 /// How many fields in a record recognize a wire name.
@@ -344,5 +345,9 @@ impl<'de> ValueReader<'de> for FirstEvent<'_, 'de> {
             Some(event) => Ok(Some(event)),
             None => self.reader.read(path, hint),
         }
+    }
+
+    fn bounds(&self) -> TextBounds<'_> {
+        self.reader.bounds()
     }
 }

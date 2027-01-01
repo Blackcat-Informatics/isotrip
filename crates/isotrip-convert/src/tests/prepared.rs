@@ -5,7 +5,10 @@
 //! and the outcomes of reversal, absence, repetition and overlap.
 
 use super::*;
+use crate::execute::exact;
+use isotrip_format::{Amounts, Domain, Quantity};
 use isotrip_ledger::LossSubject;
+use isotrip_model::Interrupt;
 
 const FIRST: &str = r#"<urn:a> <urn:title> "Alpha" ; <urn:author> "Ann" .
     <urn:b> <urn:title> "Beta" ; <urn:other> "x" ."#;
@@ -442,6 +445,50 @@ fn a_declared_conversion_refuses_a_change_of_precision_or_spelling() -> Result<(
                 return Err(format!("{text}: {other:?} against {expected:?}").into());
             }
         }
+    }
+    Ok(())
+}
+
+/// REGRESSION: an engine without physical operations converts to a type without
+/// a compact cell under the portable digit ceiling. A stop request during a
+/// conversion is an interrupt, and not a verdict on the value.
+#[test]
+fn a_standalone_engine_converts_general_numbers_and_reports_a_stop() -> Result<()> {
+    let integer = || Domain::Integer;
+    let most = Amounts::PORTABLE[Quantity::Digits];
+    let (admitted, refused) = ("9".repeat(most), "9".repeat(most + 1));
+    for (domain, text, held) in [
+        (integer(), "7", true),
+        (integer(), admitted.as_str(), true),
+        (integer(), refused.as_str(), false),
+        (Domain::Rational, "1/3", true),
+        (Domain::Sequence(Box::new(integer())), r#"["1"]"#, true),
+    ] {
+        let kind = Kind::of(domain).0;
+        let stop = Cancellation::default();
+        let engine = Engine::new(&stop);
+        let field = isotrip_profile::Field {
+            name: "v".to_owned(),
+            predicate: "urn:v".to_owned(),
+            distinction: String::new(),
+            nullable: false,
+            kind: kind.clone(),
+        };
+        assert_eq!(exact(&engine, &field, text)?.is_ok(), held, "{text}");
+
+        let literal = text.replace('"', "\\\"");
+        let unit = turtle(&engine, &format!(r#"<urn:a> <urn:v> "{literal}" ."#))?;
+        let columns = [Column::forward("v", "urn:v").converting(kind)];
+        let plan = prepare(&engine, &columns, &unit, Preset::Useful)?;
+        assert_eq!(
+            run(&engine, &plan, &unit, Preset::Useful).is_ok(),
+            held,
+            "{text}"
+        );
+
+        stop.cancel();
+        let error = exact(&engine, &field, text).expect_err("stopped");
+        assert_eq!(*refusal::<Interrupt>(&error)?, Interrupt::Cancelled);
     }
     Ok(())
 }

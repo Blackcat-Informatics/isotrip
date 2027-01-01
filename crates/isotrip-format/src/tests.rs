@@ -521,6 +521,10 @@ fn a_stored_expression_is_canonical_and_obeys_the_digit_ceiling() {
     // The digits of a label are no number.
     let label = format!(r#"["sequence",["enum","{}"]]"#, "9".repeat(100));
     assert!(read(&label, 64).is_ok());
+    // Another spelling meets the ceiling before its number is computed.
+    let spaced = format!(r#" [ "range","0","{}"]"#, "9".repeat(100));
+    assert_eq!(read(&spaced, 99), Err(Code::Limit));
+    assert_eq!(read(&spaced, 100), Err(Code::Evidence));
     for refused in [
         r#"["range", "0","1"]"#,
         r#"["nullable",["integer"]]"#,
@@ -530,4 +534,15 @@ fn a_stored_expression_is_canonical_and_obeys_the_digit_ceiling() {
     ] {
         assert_eq!(read(refused, 64), Err(Code::Evidence), "{refused}");
     }
+}
+
+/// REGRESSION: the digit ceiling judges type expressions. A document also holds
+/// the text of source cells, and one that looks like a type is still text.
+#[test]
+fn a_text_that_looks_like_a_type_is_no_number() {
+    let text = format!(r#"["range","{}"]"#, "9".repeat(65));
+    let bytes = canonical(&text).expect("text");
+    let mut left = Amounts::PORTABLE;
+    let read = super::portable::unpack_with::<String>(&bytes, &mut left, &Cancellation::default());
+    assert_eq!(read, Ok(text));
 }

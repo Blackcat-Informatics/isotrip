@@ -3,11 +3,13 @@
 
 //! The one kind of a type expression, and the types that have no kind of their own.
 
-use super::{Cancellation, Kind};
+use super::{Code, Kind};
+use isotrip_core::Interrupt;
 use isotrip_gpd::{Bounds, Budget, Engine, Limits};
 pub use isotrip_gpd::{Domain, Error as Refusal, Integer, Value};
 use isotrip_value::{
-    Decode, Describe, Description, Encode, ModelError, ModelPath, ValueReader, ValueWriter,
+    Decode, Describe, Description, Encode, ModelError, ModelPath, TextBounds, ValueReader,
+    ValueWriter, conversion,
 };
 use std::sync::Arc;
 
@@ -56,41 +58,31 @@ impl Expression {
             .read_text(self.domain(), text)
     }
 
-    /// Read a stored expression. Each octet of the text begins at most one
-    /// value and names at most one type, which bounds the work. The reader of
-    /// the document holds the numbers to its ceiling by [`digits`] first.
-    fn read(text: &str) -> Option<Self> {
+    /// Read a stored expression under the bounds of its reader. Each octet of
+    /// the text begins at most one value and names at most one type, which
+    /// bounds the work.
+    fn read(text: &str, host: TextBounds<'_>) -> Result<Self, Code> {
         let limits = Limits {
             items: text.len().saturating_mul(4),
             bytes: text.len(),
         };
-        let stop = Cancellation::default();
-        let mut budget = limits.start(&stop);
+        let mut budget = limits.start(host.stop);
         let bounds = Bounds {
-            digits: text.len(),
+            digits: host.digits,
             ..Bounds::default()
         };
-        let domain = Engine::new(&mut budget, bounds).embedded(text).ok()?;
+        let domain = Engine::new(&mut budget, bounds)
+            .embedded(text)
+            .map_err(|refusal| match refusal {
+                Refusal::Limit("numeric digits") => Code::Limit,
+                Refusal::Interrupted(Interrupt::Cancelled) => Code::Cancel,
+                _ => Code::Evidence,
+            })?;
         match Kind::of(domain) {
-            (Kind::Tree(expression), false) if expression.text() == text => Some(expression),
-            _ => None,
+            (Kind::Tree(expression), false) if expression.text() == text => Ok(expression),
+            _ => Err(Code::Evidence),
         }
     }
-}
-
-/// The most digits in one bound of a canonical type expression, or zero for
-/// another text. This computes no number and reads each octet once.
-pub(super) fn digits(text: &str) -> usize {
-    let count = |bound: &str| bound.bytes().filter(u8::is_ascii_digit).count();
-    text.split('[')
-        .filter_map(|part| {
-            let bounds = part
-                .strip_prefix("\"range\",")
-                .or_else(|| part.strip_prefix("\"scaled\","))?;
-            bounds.split(']').next()?.split(',').map(count).max()
-        })
-        .max()
-        .unwrap_or(0)
 }
 
 impl Kind {
@@ -149,10 +141,11 @@ impl Encode for Expression {
 impl<'de> Decode<'de> for Expression {
     fn decode(path: &ModelPath<'_>, reader: &mut dyn ValueReader<'de>) -> Result<Self, ModelError> {
         let text = String::decode(path, reader)?;
-        Self::read(&text).ok_or_else(|| {
-            ModelError::mismatch(
+        Self::read(&text, reader.bounds()).map_err(|code| {
+            conversion(
                 path,
                 "a canonical type expression without a kind of its own",
+                code,
             )
         })
     }

@@ -10,6 +10,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 pub struct Cancellation(AtomicBool);
 
 impl Cancellation {
+    /// A token without a request.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self(AtomicBool::new(false))
+    }
+
     /// Request cancellation at the next checkpoint.
     pub fn cancel(&self) {
         self.0.store(true, Ordering::Relaxed);

@@ -24,7 +24,7 @@ use {
 
 type Outcome<T> = Result<T, Box<dyn Error>>;
 
-const ITEMS: ItemCodec = ItemCodec::new(
+const ITEMS: ItemCodec<'static> = ItemCodec::new(
     purrdf_lex::cbor::Limits::DEFAULT.max_depth,
     1 << 26,
     Presence::Array,
