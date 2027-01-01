@@ -1753,9 +1753,9 @@ impl<'a> Engine<'a> {
         text: &str,
     ) -> Result<ReadCell> {
         let digits = limits[Quantity::Digits];
-        let cell = column
-            .parse_cell(text, digits, self.stop)
-            .map_err(|reason| unheld(column, row, reason))?;
+        let cell = column.parse_cell(text, digits, self.stop);
+        self.stop.check()?;
+        let cell = cell.map_err(|reason| unheld(column, row, reason))?;
         let exact = column.display_cell(&cell, digits, self.stop).as_deref() == Ok(text);
         Ok(ReadCell { cell, exact })
     }
