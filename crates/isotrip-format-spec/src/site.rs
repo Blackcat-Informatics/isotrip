@@ -410,16 +410,8 @@ fn passages(rows: &[Row], notices: &BTreeMap<&str, String>, report: &mut String)
 }
 
 fn print_row(r: &Row, heading: &mut bool, report: &mut String) -> Result<()> {
-    let parts: Vec<_> = r[3]
-        .trim()
-        .trim_matches('|')
-        .split('|')
-        .map(str::trim)
-        .collect();
-    if parts
-        .iter()
-        .all(|p| p.trim_matches(':').chars().all(|c| c == '-'))
-    {
+    let parts = isotrip_outline::syntax::pipe_table::cells(&r[3]);
+    if isotrip_outline::syntax::pipe_table::is_delimiter_row(&parts) {
         return Ok(());
     }
     let tag = if *heading { "th" } else { "td" };
@@ -428,7 +420,7 @@ fn print_row(r: &Row, heading: &mut bool, report: &mut String) -> Result<()> {
     }
     write!(report, "<tr id=\"{}\">", escape(&r[0]))?;
     for cell in parts {
-        write!(report, "<{tag}>{}</{tag}>", escape(cell))?;
+        write!(report, "<{tag}>{}</{tag}>", escape(&cell))?;
     }
     report.push_str("</tr>");
     if *heading {

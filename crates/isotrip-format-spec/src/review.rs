@@ -18,7 +18,7 @@ use std::{
 
 #[derive(Clone, Debug)]
 pub(super) struct Finding {
-    pub code: &'static str,
+    pub code: String,
     pub level: &'static str,
     pub message: String,
     pub path: String,
@@ -54,7 +54,7 @@ fn finding(row: &Row, code: &'static str, message: impl Into<String>) -> Result<
         .unwrap_or(&row[0])
         .to_string();
     Ok(Finding {
-        code,
+        code: code.into(),
         level: if code == "broken-reference" {
             "error"
         } else {
@@ -213,21 +213,74 @@ fn checks(rows: &[Row], standards: bool) -> Result<Vec<Finding>> {
     Ok(issues)
 }
 
-fn compare(
-    current: &[Row],
-    prior: &[Row],
-    issues: &mut Vec<Finding>,
-    previous: Vec<Finding>,
-) -> Result<()> {
+fn previous_review(dir: &Path, pin: &str, limit: usize) -> Result<Vec<Finding>> {
+    let mut rows = vec![];
+    let (_, header) = companion::visit_parts(dir, limit, Some(pin), |row| {
+        rows.push(row);
+        Ok(())
+    })?;
+    let mut previous = vec![];
+    let mut ids = BTreeSet::new();
+    for row in &rows {
+        let mut parts = row[0].split(':');
+        let state = parts.next().ok_or("missing finding state")?;
+        let line = parts.next().ok_or("missing finding line")?;
+        let ordinal = parts.next().ok_or("missing finding ordinal")?;
+        if !ids.insert(&row[0])
+            || parts.next().is_some()
+            || line.parse::<usize>()?.to_string() != line
+            || ordinal.parse::<usize>()?.to_string() != ordinal
+            || row[1].is_empty()
+            || row[3].is_empty()
+            || !row[7].is_empty()
+        {
+            return Err("invalid base finding".into());
+        }
+        match state {
+            "findings#current" if header[3].is_empty() => (),
+            "findings#new" | "findings#persistent" if !header[3].is_empty() => (),
+            "findings#resolved" if !header[3].is_empty() => continue,
+            _ => return Err("invalid base review state".into()),
+        }
+        let level = match row[2].as_str() {
+            "note" => "note",
+            "warning" => "warning",
+            "error" => "error",
+            _ => return Err("invalid base review level".into()),
+        };
+        let start = row[5].parse()?;
+        let end = row[6].parse()?;
+        if start > end {
+            return Err("invalid base review range".into());
+        }
+        previous.push(Finding {
+            code: row[1].clone(),
+            level,
+            message: row[3].clone(),
+            path: row[4].clone(),
+            start,
+            end,
+            line: line.parse()?,
+            destination: String::new(),
+            target: links(row, "passage").next().unwrap_or_default().to_owned(),
+            related: links(row, "related").map(String::from).collect(),
+            actor: row[8].clone(),
+            state: "current",
+        });
+    }
+    Ok(previous)
+}
+
+fn compare(issues: &mut Vec<Finding>, previous: Vec<Finding>) {
     let mut old: BTreeMap<_, Vec<_>> = BTreeMap::new();
     for f in previous.into_iter().rev() {
-        old.entry((f.code, f.target.clone(), f.message.clone()))
+        old.entry((f.code.clone(), f.target.clone(), f.message.clone()))
             .or_default()
             .push(f);
     }
     for f in issues.iter_mut() {
         f.state = if old
-            .get_mut(&(f.code, f.target.clone(), f.message.clone()))
+            .get_mut(&(f.code.clone(), f.target.clone(), f.message.clone()))
             .and_then(Vec::pop)
             .is_some()
         {
@@ -240,8 +293,6 @@ fn compare(
         f.state = "resolved";
         issues.push(f);
     }
-    impact(current, prior, issues)?;
-    Ok(())
 }
 
 impl Finding {
@@ -255,7 +306,7 @@ impl Finding {
         }
         [
             format!("findings#{}:{}:{index}", self.state, self.line),
-            self.code.into(),
+            self.code.clone(),
             self.level.into(),
             self.message.clone(),
             self.path.clone(),
@@ -321,6 +372,42 @@ pub(super) fn fragment(text: &str) -> String {
     out
 }
 
+struct Baseline {
+    pin: String,
+    rows: Vec<Row>,
+    findings: Vec<Finding>,
+}
+
+fn baseline(base: &Path, header: &Row, opt: &Options) -> Result<Baseline> {
+    let dir = if base.join("edition").is_dir() {
+        base.join("edition")
+    } else {
+        base.to_owned()
+    };
+    let mut prior = vec![];
+    let (hash, old) = companion::visit(&dir, opt.limit, |r| {
+        prior.push(r);
+        Ok(())
+    })?;
+    if old[0] != header[0] {
+        return Err("base belongs to another specification".into());
+    }
+    let review = base.join("review");
+    let previous = if dir != base && review.try_exists()? {
+        previous_review(&review, &hash, opt.limit)?
+    } else {
+        let mut previous = checks(&prior, opt.standards)?;
+        locate(&dir, &prior, &mut previous, opt.limit)?;
+        previous
+    };
+
+    Ok(Baseline {
+        pin: hash,
+        rows: prior,
+        findings: previous,
+    })
+}
+
 pub(super) fn publish(
     out: &Path,
     header: &Row,
@@ -330,32 +417,21 @@ pub(super) fn publish(
     report: &mut String,
 ) -> Result<bool> {
     let mut items = checks(rows, opt.standards)?;
-    let mut base_pin = String::new();
-    let prior = if let Some(base) = &opt.base {
-        let dir = if base.join("edition").is_dir() {
-            base.join("edition")
-        } else {
-            base.to_owned()
-        };
-        let mut prior = vec![];
-        let (hash, old) = companion::visit(&dir, opt.limit, |r| {
-            prior.push(r);
-            Ok(())
-        })?;
-        if old[0] != header[0] {
-            return Err("base belongs to another specification".into());
-        }
-        base_pin = hash;
-        Some((dir, prior))
-    } else {
-        None
-    };
-    locate(&out.join("edition"), rows, &mut items, opt.limit)?;
-    if let Some((dir, prior)) = prior.as_ref() {
-        let mut previous = checks(prior, opt.standards)?;
-        locate(dir, prior, &mut previous, opt.limit)?;
-        compare(rows, prior, &mut items, previous)?;
+    let mut prior = opt
+        .base
+        .as_deref()
+        .map(|base| baseline(base, header, opt))
+        .transpose()?;
+    if let Some(old) = &prior {
+        impact(rows, &old.rows, &mut items)?;
     }
+    locate(&out.join("edition"), rows, &mut items, opt.limit)?;
+    let base_pin = if let Some(old) = &mut prior {
+        compare(&mut items, std::mem::take(&mut old.findings));
+        old.pin.as_str()
+    } else {
+        ""
+    };
     let candidates: Vec<_> = rows
         .iter()
         .filter(|r| {
@@ -379,14 +455,14 @@ pub(super) fn publish(
             failed = true;
         }
     }
-    sarif::write(out, &items, pin, &base_pin, opt.limit)?;
+    sarif::write(out, &items, pin, base_pin, opt)?;
     let folder = out.join("review");
     fs::create_dir(&folder)?;
     let root = [
         &header[0],
         "isotrip-review-1",
         "Editorial review",
-        &base_pin,
+        base_pin,
         pin,
         "0",
         "1",
@@ -403,8 +479,8 @@ pub(super) fn publish(
         );
     }
     companion::save(groups, root, header, &folder, opt.limit)?;
-    if let Some((_, old)) = prior {
-        super::site::changes(&base_pin, &old, rows, report)?;
+    if let Some(old) = prior {
+        super::site::changes(&old.pin, &old.rows, rows, report)?;
     }
     Ok(failed)
 }

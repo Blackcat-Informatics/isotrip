@@ -36,6 +36,11 @@ isotrip-format-spec build --project docs/format-spec.tsv --standards
 
 Serve `public/` as static files. Retain each revision and its root digest.
 Use `--base previous/` on the next check to compare against a prior site.
+The publisher verifies the earlier review against its edition and matches
+active findings, including changes and stale evidence. For an edition
+without a review it recomputes the source checks. A damaged review stops
+the comparison. SARIF paths include the project directory relative to the
+working directory when the project is inside it.
 A broken reference fails the check. Open `check/print.html` to follow the
 links to the passages. `review.txt` and `review.sarif` carry the same codes
 and source ranges. Invalid declarations stop publication before a report

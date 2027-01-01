@@ -4,6 +4,7 @@
 //! SARIF projection of the exact findings used by the print report and reader.
 use super::{
     Result,
+    author::Options,
     review::{Finding, fragment},
 };
 use isotrip_value::Model;
@@ -53,12 +54,15 @@ struct Physical {
     region: BTreeMap<String, usize>,
 }
 
-fn item(f: &Finding) -> Item {
+fn item(f: &Finding, prefix: &str) -> Item {
     let mut locations = vec![];
     if f.line > 0 {
         locations.push(Location {
             physical: Physical {
-                artifact: BTreeMap::from([("uri".into(), fragment(&f.path))]),
+                artifact: BTreeMap::from([(
+                    "uri".into(),
+                    format!("{prefix}{}", fragment(&f.path)),
+                )]),
                 region: BTreeMap::from([
                     ("startLine".into(), f.line),
                     ("byteOffset".into(), f.start),
@@ -68,7 +72,7 @@ fn item(f: &Finding) -> Item {
         });
     }
     Item {
-        rule_id: f.code.into(),
+        rule_id: f.code.clone(),
         level: if f.state == "resolved" {
             "note"
         } else {
@@ -91,8 +95,23 @@ pub(super) fn write(
     items: &[Finding],
     pin: &str,
     base: &str,
-    limit: usize,
+    opt: &Options,
 ) -> Result<()> {
+    let input = opt.files.first().unwrap_or(&opt.project);
+    let parent = input.parent().ok_or("invalid project path")?;
+    let cwd = std::env::current_dir()?;
+    let root = parent.strip_prefix(&cwd).unwrap_or(parent);
+    let path = root
+        .to_str()
+        .ok_or("non-UTF-8 project path")?
+        .replace(std::path::MAIN_SEPARATOR, "/");
+    let prefix = if path.is_empty() || path == "." {
+        String::new()
+    } else if root.is_absolute() {
+        format!("file:///{}/", fragment(path.trim_matches('/')))
+    } else {
+        format!("{}/", fragment(&path))
+    };
     let mut text = String::new();
     for f in items {
         writeln!(
@@ -111,12 +130,12 @@ pub(super) fn write(
                 ("editionPin".into(), pin.into()),
                 ("basePin".into(), base.into()),
             ]),
-            results: items.iter().map(item).collect(),
+            results: items.iter().map(|f| item(f, &prefix)).collect(),
         }],
     };
     let bytes = isotrip_tree::installed().encode(
         &report,
-        limit,
+        opt.limit,
         &isotrip_format::Cancellation::default(),
     )?;
     fs::write(out.join("review.sarif"), bytes)?;

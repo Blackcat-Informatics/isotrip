@@ -154,6 +154,7 @@ export async function open({ run, load, pin, limits = {}, signal, index, review,
     }
     const directory = await fetchPart(ref.pin, '', { take: hits })
     const header = directory.entries[0]
+    if (type === 'isotrip-review-1') contract.base_pin = header.body
     let page = directory.entries.slice(1).find(e => e.id === key)
     if (!page && directory.total > directory.entries.length) {
       const match = await fetchPart(ref.pin, '', { id: key, take: 1 })
@@ -184,7 +185,7 @@ export async function open({ run, load, pin, limits = {}, signal, index, review,
   async function* findings(stop) {
     if (!review) throw Error('Editorial review is not installed')
     for await (const entry of members(review, 'isotrip-review-1', 'findings', stop)) {
-      const match = /^findings#(current|persistent|new|resolved):(0|[1-9]\d*):\d+$/.exec(entry.id)
+      const match = /^findings#(current|persistent|new|resolved):(0|[1-9]\d*):(?:0|[1-9]\d*)$/.exec(entry.id)
       if (!match || (match[1] === 'resolved' && !/^[0-9a-f]{64}$/.test(entry.base))) throw Error('Invalid review identity')
       const target = entry.links.find(e => e.relation === 'passage')?.target
       if (match[1] !== 'resolved' && target) descriptor(target.split('#', 1)[0])

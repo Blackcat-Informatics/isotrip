@@ -20,6 +20,10 @@ try {
   const publisher = (...args) => execFileSync(resolve(binary), args, {cwd})
   const doc = join(cwd,'reading.md')
   writeFileSync(doc,readFileSync(doc,'utf8') + '\n'+reference('Missing','absent.md')+'\n')
+  const project = join(cwd,'format-spec.tsv')
+  writeFileSync(project,readFileSync(project,'utf8').replace('document\t\tNormative',
+    'source\tprofile.md\ndocument\tprofile.md\tProfile\ndocument\t\tNormative'))
+  writeFileSync(join(cwd,'profile.md'),'# Checks\n\n| ID | Name |\n| --- | --- |\n| 1 | `read_all` |\n| 2 | a\\|b |\n')
   publisher('build','--standards')
   publisher('preview','--project','format-spec.tsv')
   const site = join(cwd,'public')
@@ -57,6 +61,12 @@ try {
     })
     assert.deepEqual(issues,{overflow:false,failures:[]},JSON.stringify(issues)+' at '+page.url())
   }
+  await go('page=profile.md')
+  assert.equal(await main.locator('tbody tr').count(),2)
+  assert.match(await main.locator('tbody tr').first().innerText(),/read_all/)
+  assert.equal(await main.locator('tbody td').count(),4)
+  assert.match(await main.locator('tbody td').last().innerText(),/a\|b/)
+  assert.match(readFileSync(join(site,'print.html'),'utf8'),/<td>2<\/td><td>a\|b<\/td>/)
   await go('page=machine')
   assert.equal(await main.locator('figure').count(),2)
   await scan(320)
@@ -66,10 +76,11 @@ try {
   for (let i=0;i<6;i++) {
     await page.locator('.hex button[value="'+i+'"]').click()
     await page.locator('.bits button[aria-label^="Bit '+(i*8)+' "]').waitFor()
+    assert.ok(await page.locator('.bits button[aria-pressed=true]').count(), 'Missing highlight at offset '+i)
     for (let j=0;j<8;j++) {
       const bit = page.locator('.bits button').nth(j)
       await bit.press('Enter')
-      assert.equal(await bit.getAttribute('aria-pressed'),'true')
+      assert.equal(await bit.getAttribute('aria-pressed'),'true','Bit '+(i*8+7-j))
       assert.ok(await bit.evaluate(el=>el===document.activeElement))
     }
   }

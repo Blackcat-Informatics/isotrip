@@ -310,9 +310,10 @@ async function walkthrough(key, id, signal) {
         const bit = el('button', String((data[offset] >>> i) & 1))
         bit.title = 'Bit ' + position + ' · ' + (owner?.label ?? 'Unassigned') + ' · ' + bit.textContent
         bit.setAttribute('aria-label',bit.title)
-        bit.setAttribute('aria-pressed',String(owner === field))
+        bit.setAttribute('aria-pressed',String(owner?.id === field.id))
         bit.disabled = !owner
         bit.onclick = () => {
+          selection++
           highlight(owner,offset)
           history.replaceState(null,'',url({id:owner.id,at:offset}))
           bits.children[7-i].focus()
@@ -509,7 +510,19 @@ function pager(total, skip, take, params) {
   view.append(actions)
 }
 function cells(text) {
-  return text.trim().replace(/^\||\|$/g,'').split(/(?<!\\)\|/).map(s=>s.trim().replaceAll('\\|','|'))
+  const row = text.replace(/^[ \t]*\||[ \t\r\n]+$/g,'')
+  const parts = []
+  let cell = ''
+  for (let i=0; i<row.length; i++) {
+    if (row[i] === '\\' && (row[i+1] === '|' || row[i+1] === '\\')) cell += row[++i]
+    else if (row[i] === '|') {
+      parts.push(cell.replace(/^[ \t]+|[ \t]+$/g,''))
+      cell = ''
+      if (i === row.length - 1) return parts
+    } else cell += row[i]
+  }
+  parts.push(cell.replace(/^[ \t]+|[ \t]+$/g,''))
+  return parts
 }
 
 function tableRow(table, entry, heading, selected) {
@@ -597,7 +610,7 @@ async function browse(page, id, params, signal) {
     }
     if (entry.kind === 'document' || entry.boundary) continue
     if (entry.kind === 'table') { group = entry; table = null; list = null; continue }
-    if (entry.body.startsWith('|') && entry.parent && ['row','assignment','observation'].includes(entry.kind)) {
+    if (entry.body.startsWith('|') && entry.parent && ['row','assignment','observation','check'].includes(entry.kind)) {
       const continued = group?.id !== entry.parent
       if (continued) {
         group = await book.lookup(entry.parent,signal)

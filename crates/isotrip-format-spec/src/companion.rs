@@ -39,12 +39,36 @@ fn load(path: &Path, pin: &str, limit: usize) -> Result<Vec<Row>> {
 pub(super) fn visit(
     dir: &Path,
     limit: usize,
+    accept: impl FnMut(Row) -> Result<()>,
+) -> Result<(String, Row)> {
+    visit_parts(dir, limit, None, accept)
+}
+
+pub(super) fn visit_parts(
+    dir: &Path,
+    limit: usize,
+    review_of: Option<&str>,
     mut accept: impl FnMut(Row) -> Result<()>,
 ) -> Result<(String, Row)> {
     let pin = String::from_utf8(read(&dir.join("root.sha256"), 64)?)?;
     let root = load(&dir.join("directory"), &pin, limit)?;
     let (header, pages) = root.split_first().ok_or("empty directory")?;
-    if header[1] != "isotrip-format-spec-1" {
+    if let Some(edition) = review_of {
+        if header[1] != "isotrip-review-1"
+            || header[4] != edition
+            || pages.len() > 1
+            || pages
+                .first()
+                .is_some_and(|p| p[0] != "findings" || p[1] != "page")
+            || (!header[3].is_empty()
+                && (header[3].len() != 64
+                    || !header[3]
+                        .bytes()
+                        .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())))
+        {
+            return Err("invalid or stale base review".into());
+        }
+    } else if header[1] != "isotrip-format-spec-1" {
         return Err("unsupported edition".into());
     }
     for page in pages {
@@ -53,7 +77,7 @@ pub(super) fn visit(
             return Err("invalid page pin".into());
         }
         let rows = load(&dir.join("objects").join(key), key, limit)?;
-        if rows.len().to_string() != page[3] {
+        if rows.len().to_string() != page[if review_of.is_some() { 2 } else { 3 }] {
             return Err("page count mismatch".into());
         }
         for row in rows {

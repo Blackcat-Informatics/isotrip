@@ -36,6 +36,7 @@ pub struct Entry {
 pub struct Query {
     pub supplement: str = ""
     pub edition_pin: str = ""
+    pub base_pin: str = ""
     pub identifier: str = ""
     pub id: str = ""
     pub kind: str = ""
@@ -62,12 +63,28 @@ priv fn decimal(s: str) -> u64 fails { Refusal } {
 }
 
 priv fn hash(s: str) -> bool {
-    if s.len() != 64 { return false }
-    for i in 0..64 {
+    s.len() == 64 && hex_bytes(s)
+}
+
+priv fn hex_bytes(s: str) -> bool {
+    if s.len() == 0 || s.len() % 2 != 0 { return false }
+    for i in 0..s.len() {
         let b = s.byte(i)
         if !(b >= '0' && b <= '9' || b >= 'a' && b <= 'f') { return false }
     }
     true
+}
+
+priv fn finding_id(id: str, base: str) fails { Refusal } {
+    let .Ok(state) = try { id.split_once(":")? } else { fail Refusal { reason: "finding state" } }
+    if state.before == "findings#current" {
+        if base != "" { fail Refusal { reason: "unexpected base" } }
+    } else if !hash(base) || (state.before != "findings#persistent" && state.before != "findings#new" && state.before != "findings#resolved") {
+        fail Refusal { reason: "comparison" }
+    }
+    let .Ok(fields) = try { state.after.split_once(":")? } else { fail Refusal { reason: "finding line" } }
+    let _ = decimal(fields.before)?
+    let _ = decimal(fields.after)?
 }
 
 /// Check the caller's exact commitment before interpreting or releasing bytes.
@@ -144,6 +161,9 @@ priv fn scan(data: [u8], page: str, q: Query, limits: Limits) -> Results fails {
         if !ids.insert(e.id.clone()) { fail Refusal { reason: "duplicate" } }
         if page == "" && q.supplement != "" {
             if i == 0 {
+                if q.supplement == "isotrip-review-1" && e.body != "" && !hash(e.body) {
+                    fail Refusal { reason: "review base" }
+                }
                 if e.kind != q.supplement || e.source != q.edition_pin || !hash(e.source) || decimal(e.end)? == 0 {
                     fail Refusal { reason: "supplement" }
                 }
@@ -169,11 +189,12 @@ priv fn scan(data: [u8], page: str, q: Query, limits: Limits) -> Results fails {
                 fail Refusal { reason: "identity" }
             }
             if q.supplement == "isotrip-review-1" {
+                finding_id(e.id, q.base_pin)?
                 if page != "findings" || e.body == "" || e.parent != "" || (e.label != "error" && e.label != "warning" && e.label != "note") {
                     fail Refusal { reason: "finding" }
                 }
             }
-            if q.supplement == "isotrip-search-1" && (page != "filters" || e.kind != "trigrams" || e.id != "filters#${e.label}" || e.body == "") {
+            if q.supplement == "isotrip-search-1" && (page != "filters" || e.kind != "trigrams" || e.id != "filters#${e.label}" || !hex_bytes(e.body)) {
                 fail Refusal { reason: "filter" }
             }
             if e.parent != "" { e.links.push(Link { relation: "parent", target: e.parent.clone() }) }

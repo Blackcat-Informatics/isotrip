@@ -133,7 +133,8 @@ a full scan. A damaged installed index fails the query. Request
 `book.annotations(signal)` only after consent to read all mounted claims.
 
 For a native host set `Query.supplement` and `Query.edition_pin` on
-directory and page reads. Use `partition` for local identifiers and
+directory and page reads. On a review page set `Query.base_pin` to the
+body of the verified review header. Use `partition` for local identifiers and
 `claim` on a verified header and member. Use `selector` to query a byte
 position and `related` to follow a named relation. Check the page digest
 from the authenticated directory before exposing any result.

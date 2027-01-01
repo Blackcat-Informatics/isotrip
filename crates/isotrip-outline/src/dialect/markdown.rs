@@ -14,6 +14,7 @@ use std::sync::Arc;
 
 use super::{DefectiveRow, RawRow, RawSection, RawUnit, Reading};
 use crate::span::RowDefect;
+use crate::syntax::pipe_table::{cells, is_delimiter_row};
 
 /// The heading that opens a concordance table, matched without regard
 /// to case.
@@ -453,93 +454,6 @@ fn verse_number(line: &str) -> Option<u64> {
         return None;
     }
     line[..digits].parse().ok()
-}
-
-/// The cells of a `| a | b | c |` row: the fields its **unescaped** `|`
-/// characters delimit, each unescaped and then trimmed.
-///
-/// # The cell-escape law
-///
-/// A `\` escapes the character after it, and exactly two escapes are
-/// recognized:
-///
-/// * `\|` is a literal `|` and is no delimiter at all — not between two
-///   cells, and not as the row's own leading or trailing delimiter. It
-///   is GFM's spelling of a pipe inside a table cell, so a row carrying
-///   one is ordinary input rather than a hostile one.
-/// * `\\` is a literal `\`, which is what keeps `\\|` a delimiter
-///   standing after a literal backslash rather than an escaped pipe.
-///
-/// A `\` before anything else is content and keeps its backslash: `\n`
-/// in a cell is the two characters `\` and `n`, and a `\` at the end of
-/// the line escapes nothing and is content. Nothing else about a cell is
-/// interpreted — this is the table's own escape, not Markdown's inline
-/// grammar, and the cell's value is what the verse range and the
-/// backticked names are then read from.
-///
-/// Splitting on every `|` regardless is the silent failure this exists
-/// to close, and it is worse than a wrong answer: such a row still
-/// states three cells, so it still reads as a citation and still lifts
-/// onto its verse, and what it lifts is the wreck of two cells cut in
-/// the wrong places. It is neither unmatched nor malformed, so nothing
-/// anywhere reports it.
-///
-/// # What "trimmed" means
-///
-/// GFM §4.10: "Spaces between pipes and cell content are trimmed." So each
-/// cell, and the row itself, is trimmed of [`SPACE_OR_TAB`] — tab included
-/// because CommonMark treats it as white space wherever spaces are admitted,
-/// and nothing wider, because a cell holding U+00A0 holds a value. Trimming it
-/// away is how a backticked name or a verse range silently becomes something
-/// else.
-fn cells(line: &str) -> Vec<String> {
-    let body = line_body(line);
-    // The row was recognized by its opening `|`, so that one is a
-    // delimiter by construction and can be no escaped pipe.
-    let body = body.strip_prefix('|').unwrap_or(body);
-    let mut out: Vec<String> = Vec::new();
-    let mut cell = String::new();
-    let mut escaped = false;
-    // Whether the last character read was a delimiter: how the row's
-    // optional trailing `|` is told from an empty final cell.
-    let mut closed = false;
-    for c in body.chars() {
-        closed = false;
-        match (escaped, c) {
-            (true, '|' | '\\') => cell.push(c),
-            (true, other) => {
-                cell.push('\\');
-                cell.push(other);
-            }
-            (false, '\\') => {
-                escaped = true;
-                continue;
-            }
-            (false, '|') => {
-                out.push(trim_edges(&std::mem::take(&mut cell)).to_owned());
-                closed = true;
-            }
-            (false, other) => cell.push(other),
-        }
-        escaped = false;
-    }
-    if escaped {
-        cell.push('\\');
-    }
-    if !closed {
-        out.push(trim_edges(&cell).to_owned());
-    }
-    out
-}
-
-/// `|---|---|---|`, `|:--|--:|`: the line that separates a table's
-/// header from its body, in any of its alignment spellings.
-fn is_delimiter_row(cells: &[String]) -> bool {
-    !cells.is_empty()
-        && cells.iter().all(|cell| {
-            let body = cell.trim_start_matches(':').trim_end_matches(':');
-            !body.is_empty() && body.bytes().all(|b| b == b'-')
-        })
 }
 
 /// `2–5` (en dash), `2-5`, or `4`.
